@@ -13,7 +13,7 @@ from oea.context.views import STRUCTURED_FIELDS, activity_group, deduplicate_mcp
 
 
 CONVERSATION = """SELECT c.id,c.position,c.run_id,c.resumption_id,a.name AS action_name,a.state AS action_state,m.created_at AS message_created_at,
-CASE WHEN c.role='assistant' AND a.name='model.complete' THEN json_array(json_extract(a.input_json,'$.model.base_url'),json_extract(a.input_json,'$.model.model'),json_extract(a.input_json,'$.model.credential_ref'),json_extract(a.input_json,'$.model.thinking')) END AS model_origin,
+CASE WHEN c.role='assistant' AND a.name='model.complete' THEN json_array(json_extract(a.input_json,'$.model.base_url'),json_extract(a.input_json,'$.model.model'),json_extract(a.input_json,'$.model.credential_ref'),json_extract(a.input_json,'$.model.thinking'),COALESCE(json_extract(a.input_json,'$.model.protocol'),'openai')) END AS model_origin,
 COALESCE(c.body_json,
  CASE WHEN c.action_id IS NOT NULL THEN
    CASE WHEN c.role='tool' THEN json_object('role','tool','tool_call_id',c.tool_call_id,'content',a.result_json)

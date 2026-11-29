@@ -12,6 +12,8 @@ After installation or PATH changes, restart your MCP client so it sees the updat
 
 It exposes `platform_guide(consumer_id, area, action)` and `platform_call(consumer_id, operation, params)`. Discover the current action, then execute the exact shared operation. SDK, HTTP and MCP use the same registry, authorization and receipts. Read the [interface module](interfaces/README.md) for the maintained transport contract.
 
+API Box model configuration is shared across all entry points. Discover `models.save` to configure `model.protocol` as `openai` (default) or `anthropic`; credentials still use `models.set_credential`. Changing the wire protocol adds no MCP tools or separate execution path. See [model protocols](models/README.md#wire-protocols).
+
 The `architectures` area covers template/node discovery, project drafts, validation, immutable publication, comparison, explicit binding, trial runs and node evidence. Discover only the selected action. Large draft writes return references to their original revision; reading them never repeats the write. Native Python factories are registered through trusted source code, not uploaded executable strings. The bundled Skill routes this work to its separate [Agent architecture workflow](../integrations/codex/orchestrate-everything-with-agents/workflows/agent-architecture.md); see the [architecture guide](agent-architectures.md).
 
 Keep a stable consumer identity within one conversation. Independent conversations use separate identities. Lists return bounded pages. Large results return `result_ref`; `results.read` reads the selected JSON Pointer with its original project and consumer ownership. Reading a result never repeats the mutation that created it.

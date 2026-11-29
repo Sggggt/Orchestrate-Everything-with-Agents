@@ -286,6 +286,8 @@ Reader cursors are scoped to the client's stable `consumer_id`. `sessions.unread
 
 ## API Box references
 
+Model connections accept `protocol="openai"` (default) or `protocol="anthropic"`. For native Messages, use `Model(protocol="anthropic", base_url="https://api.anthropic.com/v1", model="MODEL_ID", credential_ref="env:ANTHROPIC_API_KEY")`. The host keeps credentials, converts the wire format and applies the existing usage and execution policies. See [wire protocols](models/README.md#wire-protocols).
+
 Use `Agent(model_ref="MODEL_REFERENCE", ...)` or save an `AgentDefinition` with `model_ref` and optional `summary_model_ref`. Manager references are independent. Obtain references through the user-scoped `models` operations. The SDK convenience `Agent(model=Model(...))` imports that connection into the same API Box during initialization; it never persists inline Agent API settings. It is unnecessary when loading a saved Agent.
 
 Use `agents.set_model` to update a default without replacing other settings, and `instances.set_model` to select a main instance's next model. Accepted Runs retain their snapshot. Resume defaults to `refresh_model=False`; explicit refresh keeps the original Run, action identities and root budget. Manager instance overrides are rejected.

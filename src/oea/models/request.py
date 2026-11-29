@@ -6,6 +6,7 @@ import json
 from oea.contracts.configuration import MODEL_REQUEST_MAX_BYTES
 from oea.contracts.errors import RuntimeFault, require
 from oea.contracts.measurement import measurement
+from oea.models.protocols import protocol_for
 
 
 @dataclass(frozen=True, slots=True)
@@ -17,17 +18,8 @@ class PreparedRequest:
 
 def prepare_request(model, messages, *, tools=(), output_tokens=None):
     output = model.max_output_tokens if output_tokens is None else output_tokens
-    body = {"model": model.model, "messages": messages, "stream": True,
-            "stream_options": {"include_usage": True}, model.token_parameter: output}
-    if model.temperature is not None:
-        body["temperature"] = model.temperature
-    if model.reasoning_effort is not None:
-        body["reasoning_effort"] = model.reasoning_effort
-    if model.thinking is not None:
-        body["thinking"] = {"type": model.thinking}
-    if tools:
-        body["tools"] = tools
     try:
+        body = protocol_for(model).request_body(model, messages, tools, output)
         content = json.dumps(body, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode("utf-8")
     except (TypeError, ValueError):
         raise RuntimeFault("MODEL_PROTOCOL_ERROR", "Model request must contain valid JSON", origin="local", stage="prepare",

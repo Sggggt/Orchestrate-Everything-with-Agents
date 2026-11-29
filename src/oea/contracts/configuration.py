@@ -37,6 +37,7 @@ class ModelPricing(Configuration):
 
 
 class Model(Configuration):
+    protocol: Literal["openai", "anthropic"] = "openai"
     base_url: str = ""
     model: str = ""
     credential_ref: str | None = None
@@ -68,6 +69,8 @@ class Model(Configuration):
 
     @model_validator(mode="after")
     def effective_window(self):
+        if self.protocol == "anthropic":
+            object.__setattr__(self, "usage_format", "anthropic")
         if self.context_window_tokens is not None and self.context_window_tokens <= self.max_output_tokens + 1024:
             raise ValueError("Model window must exceed output reserve and safety margin")
         return self

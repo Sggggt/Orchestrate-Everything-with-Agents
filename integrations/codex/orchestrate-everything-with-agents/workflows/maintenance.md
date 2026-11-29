@@ -3,7 +3,7 @@
 1. 安装匹配平台的预编译 wheel 与需要的 web/mcp/workbench extras；普通安装不需要编译器，核对 oea --version。虚拟环境、状态和构建输出放在源码外。
 2. 新状态用 `oea serve --allow-commands` 开放已绑定的命令和进程能力；不需要命令时省略该参数。Windows 的 Start-Workspace 启动脚本默认携带它，PowerShell 可用 `-AllowCommands:$false` 关闭。用 `oea open` 或启动器取得一次性浏览器登录链接；直接打开回环地址不会取得管理权限。
 3. 已有宿主用 PlatformClient.from_data_dir；MCP 用 `oea mcp`。它只连接已有宿主，不创建第二个 Host。
-4. 首先核对 /api/protocol 或 host.status。版本不符明确停止混用，不增加兼容开关。模型配置和连接状态分别验证。
+4. 首先核对 /api/protocol 或 host.status，并分别核对 CLI、安装元数据和原生组件版本；可编辑安装的源码版本不能替代完整安装核验。版本不符明确停止混用，不增加兼容开关。模型配置和连接状态分别验证。4.0.1 沿用控制协议 4.0 与状态 Schema 6，4.0.0 升级时保留原数据目录，不运行状态转换。
 5. 升级先核对在途工作、未决结果和状态 Schema。宿主停止后备份状态与秘密材料。Schema 相同时使用原数据目录。需要转换时，在新目录离线转换并校验，再按用户授权切换。
 6. 原数据和工作目录不擅自移动、清空或覆盖。新版产生工作后，回滚也先核对新增事实，不能用旧库抹去新结果。
 

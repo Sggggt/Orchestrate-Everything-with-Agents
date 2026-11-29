@@ -1,4 +1,4 @@
-"""OpenAI-compatible streaming transport without platform resource admission."""
+"""Shared streaming transport and bounded capture for model wire protocols."""
 
 import asyncio
 import json
@@ -8,6 +8,7 @@ import httpx
 from oea.contracts.configuration import MODEL_SSE_EVENT_MAX_BYTES, MODEL_OUTPUT_MIN_BYTES, MODEL_OUTPUT_BYTES_PER_TOKEN
 from oea.contracts.measurement import measurement, content_view
 from oea.models.request import prepare_request
+from oea.models.protocols import protocol_for
 from oea.storage.persistence import now_ms
 from oea.contracts.domain import Completion
 from oea.contracts.errors import RuntimeFault, require
@@ -75,6 +76,7 @@ class ModelAPI:
         credential = self.secret(model.credential_ref)
         require(not model.credential_ref or credential, "MODEL_NOT_CONFIGURED", "The configured model credential is unavailable", details={"request_sent": False})
         prepared = prepare_request(model, messages, tools=tools, output_tokens=output_tokens)
+        protocol = protocol_for(model)
         facts = {"prepared_at": now_ms(), "send_started_at": None, "response_received_at": None,
                  "terminal_at": None, "send_started": False, "response_received": False, "provider_accepted": None}
         async def fact(stage):
@@ -82,8 +84,7 @@ class ModelAPI:
                 await on_fact(stage, dict(facts), prepared.measurement)
         await fact("prepared")
         headers = {"Accept": "text/event-stream", "Content-Type": "application/json"}
-        if credential:
-            headers["Authorization"] = "Bearer " + credential
+        headers.update(protocol.headers(credential))
         text, calls, usage, finished, finish_reason, response_bytes = [], {}, {}, False, "stop", 0
         reasoning, details = [], []
         reasoning_seen = False
@@ -102,13 +103,19 @@ class ModelAPI:
             if fragment:
                 fragments.append(fragment)
 
+        native = protocol.Decoder(append_output) if protocol.Decoder else None
+
         def ordered_calls(transform=lambda value: value):
+            if native is not None:
+                return native.calls(transform)
             return tuple({"id": transform("".join(calls[index]["id"])), "type": "function",
                           "function": {key: transform("".join(calls[index][key])) for key in ("name", "arguments")},
                           **({"extra_content": calls[index]["extra_content"]} if "extra_content" in calls[index] else {})}
                          for index in sorted(calls))
 
-        def continuation():
+        def continuation(*, redact=False):
+            if native is not None:
+                return native.continuation(self.redact) if redact else native.continuation()
             return {**({"reasoning_content": "".join(reasoning)} if reasoning_seen else {}),
                     **({"reasoning_details": details} if details else {})}
 
@@ -119,14 +126,14 @@ class ModelAPI:
         def partial():
             return Completion(text=self.redact("".join(text)), tool_calls=ordered_calls(self.redact),
                               usage=usage, finish_reason="interrupted", measurements=(prepared.measurement, output_measurement()), attempt_facts=dict(facts),
-                              continuation=continuation(),
+                              continuation=continuation(redact=True),
                               content_view=content_view("full", integrity="partial", source_complete=False))
 
         try:
             async with self.transport.borrow(model.base_url) as client:
                 facts.update(send_started=True, send_started_at=now_ms())
                 await fact("send_started")
-                async with client.stream("POST", model.base_url + "/chat/completions", content=prepared.content, headers=headers,
+                async with client.stream("POST", model.base_url + protocol.PATH, content=prepared.content, headers=headers,
                                          timeout=model.timeout_seconds) as response:
                     facts.update(response_received=True, response_received_at=now_ms())
                     await fact("response_received")
@@ -148,11 +155,14 @@ class ModelAPI:
                     stream = sse_data(response)
                     async for data in stream:
                         if data.strip() == "[DONE]":
+                            require(native is None, "MODEL_PROTOCOL_ERROR", "Anthropic requires a message_stop event")
                             finished = True
                             break
                         value = json.loads(data)
                         if value.get("error"):
                             raise RuntimeFault("MODEL_PROVIDER_ERROR", "Model provider reported a stream error", details={"provider_error": self.redact(value["error"])})
+                        if native is not None:
+                            value = native.feed(value)
                         if value.get("usage"):
                             usage = value["usage"] if isinstance(value["usage"], dict) else {"invalid_usage_type": type(value["usage"]).__name__}
                         for choice in value.get("choices", []):
@@ -171,7 +181,10 @@ class ModelAPI:
                                 finish_reason = "refusal"
                                 append_output(delta["refusal"], text)
                             if delta.get("content"):
-                                append_output(delta["content"], text)
+                                if native is None:
+                                    append_output(delta["content"], text)
+                                else:
+                                    text.append(delta["content"])
                                 if emit:
                                     await emit({"kind": "model.delta", "text": delta["content"]})
                             for part in delta.get("tool_calls", []):
@@ -192,6 +205,8 @@ class ModelAPI:
                                     finish_reason = choice["finish_reason"]
                                 finished = True
                         if finished:
+                            if native is not None:
+                                break
                             # A completion boundary is authoritative even when
                             # a provider keeps its optional usage tail open.
                             try:
@@ -226,7 +241,7 @@ class ModelAPI:
         except RuntimeFault as error:
             error.details["attempt_facts"] = dict(facts)
             error.identity.setdefault("stage", "stream")
-            if text or calls or usage or reasoning_seen or details:
+            if text or calls or usage or reasoning_seen or details or native is not None and native.blocks:
                 value = partial()
                 if error.code == "MODEL_RESPONSE_TOO_LARGE":
                     value.content_view = content_view("full", integrity="truncated", source_complete=False)

@@ -150,6 +150,8 @@ Agent 只有一个实例时直接打开对话，有多个实例时先显示选�
 
 模型接入与密钥在 API Box 集中管理，已保存的秘密值不会回显。Box 名称唯一，上游模型 ID 可以相同。普通实例在对话页选择下次任务模型；manager 仅在设置页选择独立 Box 引用。切换不替换已接受任务，恢复默认保留原模型。
 
+添加或编辑模型时可选择 **API 协议**：OpenAI Chat Completions 或 Anthropic Messages，已有配置默认 OpenAI。地址填写到 `/v1` 等 API 基础路径，系统追加对应协议的请求路径。Anthropic 原生连接自动使用已有的 Anthropic 用量统计；生成参数说明见[模型协议](models/README.md#wire-protocols)。
+
 新工作采用已经接受的配置快照，撤销的权限会在实际执行边界生效。修改默认目录不会搬迁已有实例文件。高级字段可查阅 [SDK 指南](sdk.md)，也可以读取当前共享配置 Schema：
 
 ```sh

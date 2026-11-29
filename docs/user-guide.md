@@ -150,6 +150,8 @@ The built-in model transport uses OpenAI-compatible Chat Completions. Enter the 
 
 Manage model connections and write-only credentials in API Box. Box names are unique; upstream model identifiers may repeat. Main conversations select subsequent-task models, while managers select their independent Box reference only in settings. Accepted Runs keep their resolved model.
 
+When adding or editing a model, choose OpenAI Chat Completions or Anthropic Messages in the protocol selector. Existing configurations default to OpenAI. Enter the API base URL, including its version prefix; the adapter appends the protocol endpoint. See [wire protocols](models/README.md#wire-protocols) for generation parameters and native usage accounting.
+
 New work uses accepted configuration snapshots. Current permission revocation takes effect at execution boundaries. Changing a default path does not move an existing instance's files. For advanced fields, use [the SDK guide](sdk.md) or inspect the current shared schema:
 
 ```sh

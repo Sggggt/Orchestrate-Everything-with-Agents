@@ -12,6 +12,18 @@ Upgrade stopped earlier state into a separate target with the offline converter.
 
 Exact `models`, `agents`, `instances` and `runs` parameters are maintained by the shared typed registry.
 
+## Wire protocols
+
+API Box's **API 协议** selector saves `Model.protocol`: `openai` (the default for existing connections) or `anthropic`. SDK, HTTP and control MCP use the same model configuration. Set a versioned API base URL, such as `https://api.openai.com/v1` or `https://api.anthropic.com/v1`; the adapter appends `/chat/completions` or `/messages`.
+
+OpenAI retains its Bearer authentication, generation parameters and stream format. Anthropic uses `x-api-key` and the pinned `anthropic-version: 2023-06-01`, converts system messages, assigned images, function declarations and tool results to Messages blocks, and waits for `message_stop`. Native block order, thinking signatures and redacted thinking are preserved for subsequent tool turns and host restarts. Switching the endpoint, model, credential, thinking mode or protocol removes incompatible continuation fields from the working projection while keeping original history.
+
+For Anthropic, `max_output_tokens` maps to `max_tokens`; `token_parameter` is only used by OpenAI. `thinking: "enabled"` maps to adaptive thinking and requires a model supporting it; `disabled` is sent explicitly, and an omitted value leaves the provider default. `reasoning_effort` maps to `output_config.effort`. Parameters remain explicit and must be supported by the selected upstream model. No model-name guessing or automatic provider fallback is used.
+
+Native Anthropic selects the existing Anthropic usage normalization for input, cache reads, cache creation and output. `usage_format` remains independently configurable on OpenAI-compatible gateways. Both protocols share the existing execution, budget, credential, request-size, cancellation, reconnect and receipt mechanisms; no new budget policy is introduced. Protocol-specific encoding and decoding live in `models/protocols`, with transport and request encoding boundaries in the existing model module.
+
+Protocol references: [Messages](https://platform.claude.com/docs/en/api/messages), [streaming](https://platform.claude.com/docs/en/build-with-claude/streaming), [API versions](https://platform.claude.com/docs/en/api/versioning).
+
 ## 请求编码边界
 
 完整请求只进行一次紧凑 UTF-8 JSON 编码，按编码后的实际字节检查 40 MiB 上限，并将同一份字节作为 HTTP 请求正文发送，声明 `Content-Type: application/json`。Context 的编码图片总量边界为 32 MiB，请求另外留出 8 MiB 正文、工具定义及 JSON 封装空间；两者使用 contracts 中的共享常量。单图仍最多 5 MiB，原件哈希、当前授权和路径校验继续生效。图片在 Context 投影中按图像成本估算，不把 base64 字符量当作正文 token，因此传输上限需覆盖编码膨胀。
