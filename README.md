@@ -31,7 +31,7 @@ Use Python 3.12+ and download the wheel matching your system from the [OEA 4.0.1
 
 MSVC-built Windows wheels also need the [Microsoft Visual C++ v14 x64 runtime](docs/getting-started.md#windows-runtime).
 
-If you are upgrading an existing installation, follow the [offline state upgrade instructions](docs/getting-started.md#update-tool) before starting 4.0.1.
+If you are upgrading an existing installation, follow the [update instructions](docs/getting-started.md#update-tool) before starting 4.0.1.
 
 ```sh
 python -m pip install "./orchestrate_everything_with_agents-4.0.1-py3-none-win_amd64.whl[web,mcp,workbench]"

@@ -5,7 +5,7 @@ Start with the **[User Guide](user-guide.md)** or **[中文用户指南](user-gu
 | Guide | What it covers |
 | --- | --- |
 | [User Guide](user-guide.md) · [中文用户指南](user-guide.zh-CN.md) | Concepts, browser walkthroughs, SDK/MCP entry points, results, maintenance and troubleshooting |
-| [Getting started](getting-started.md) | Recommended uv CLI installation, Python SDK environments, local storage and first project |
+| [Getting started](getting-started.md) | Platform wheels, Python SDK environments, local storage and first project |
 | [Python SDK](sdk.md) | Remote clients, owned hosts and isolated Agent processes |
 | [API Box and model protocols](models/README.md) | Shared model references, OpenAI Chat Completions, Anthropic Messages and streaming contracts |
 | [Agent architectures](agent-architectures.md) | Editable ReAct, Plan-and-Execute and Reflexion graphs, drafts, binding and recovery |

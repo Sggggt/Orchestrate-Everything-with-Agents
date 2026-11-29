@@ -17,7 +17,7 @@ Run the installation command from the directory containing the downloaded file. 
 
 Windows users should complete the [Visual C++ runtime prerequisite](#windows-runtime) before starting native tools.
 
-If you already have an OEA state directory, follow the [offline upgrade steps](#update-tool) before starting 4.0.1.
+If you already have an OEA state directory, follow the [update instructions](#update-tool) before starting 4.0.1.
 
 ```sh
 python -m pip install "./orchestrate_everything_with_agents-4.0.1-py3-none-win_amd64.whl[web,mcp,workbench]"

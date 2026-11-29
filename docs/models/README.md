@@ -8,7 +8,7 @@ Independent summary-model references are preserved. API Box is available without
 
 Model execution, usage normalization, cached-token accounting, request limits and root-budget inheritance retain their existing contracts. No new budget mechanism is introduced.
 
-Upgrade stopped earlier state into a separate target with the offline converter. It imports all model roles, verifies references, removes legacy inline API fields from active definitions and instance configurations, and removes only unreferenced legacy credentials. Source backups and recoverable historical receipts remain intact.
+For installations predating 4.0, upgrade stopped earlier state into a separate target with the offline converter. It imports all model roles, verifies references, removes legacy inline API fields from active definitions and instance configurations, and removes only unreferenced legacy credentials. Source backups and recoverable historical receipts remain intact. Updating 4.0.0 to 4.0.1 keeps the original state directory and requires no conversion.
 
 Exact `models`, `agents`, `instances` and `runs` parameters are maintained by the shared typed registry.
 

@@ -33,7 +33,7 @@ OEA 需要 Python 3.12+。从 [OEA 4.0.1 发布页](https://github.com/Sggggt/Or
 
 MSVC 构建的 Windows wheel 还需要 [Microsoft Visual C++ v14 x64 运行库](docs/getting-started.md#windows-runtime)。请先安装或修复微软官方运行库；OEA 安装器不代为安装此系统依赖。
 
-如果是在已有安装上升级，请在启动 4.0.1 前按[离线状态升级说明](docs/getting-started.md#update-tool)操作。
+如果是在已有安装上升级，请在启动 4.0.1 前按[安装更新说明](docs/getting-started.md#update-tool)操作。
 
 ```sh
 python -m pip install "./orchestrate_everything_with_agents-4.0.1-py3-none-win_amd64.whl[web,mcp,workbench]"
@@ -42,7 +42,7 @@ oea serve --allow-commands
 
 Linux 请使用下载的 `linux_x86_64` 安装包文件名。在另一个终端运行 `oea open` 打开已授权的工作台。首次默认地址是 **http://127.0.0.1:8890**，直接访问首页不会获得管理权限。状态保存在本机源码和同步目录之外。Windows 也可用安装器的 `-Wheel` 参数准备托管环境和启动脚本；直接下载链接、源码开发及系统依赖见[安装指南](docs/getting-started.md)。
 
-创建项目，配置默认目录与网络策略，再保存 Agent 的模型、密钥和能力。先让一个 Agent 完成工作，需要独立上下文或职责时再增加实例。manager 是可选角色；主模型和摘要可独立配置。
+创建项目，配置默认目录与网络策略，在 API Box 保存模型连接与密钥，再为 Agent 选择模型引用和能力。先让一个 Agent 完成工作，需要独立上下文或职责时再增加实例。manager 是可选角色；主模型和摘要可独立配置。
 
 本地工具默认使用[原生沙箱](docs/native/README.md)，Windows 为 PSEC，Linux 为 Bubblewrap；不可用时明确报错。命令和进程 Agent 还需要宿主的 `--allow-commands` 授权。显式 `trusted` 模式没有 OS 隔离。启动不会创建演示工作或调用模型。
 
