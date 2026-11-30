@@ -25,7 +25,7 @@
   - `register(self, provider)`
   - `catalog(self, names)`
   - `prepare(self, name, arguments)`
-  - `async invoke(self, run_id, name, arguments, operation_key)`
+  - `async invoke(self, run_id, name, arguments, operation_key, *, contract_hash=None, model_step=None)`
   - `async invoke_intent(self, intent_id, prepared, operation_key, *, wait=True)`
   - `guard(db, run_id, intent_id)`
   - `has_inflight(self, run_id)`

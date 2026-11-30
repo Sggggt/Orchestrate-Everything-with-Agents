@@ -6,9 +6,9 @@
 
 ## Python 接口
 
-- `artifacts/service.py`：`file_io(function, *args)`
+- `artifacts/service.py`：`async file_io(function, *args)`
 - `artifacts/service.py`：`Artifacts`
-  - `async publish(self, run_id, source, name, *, media_type=None, expected_sha256=None)`
+  - `async publish(self, run_id, source, name, *, media_type=None, expected_sha256=None, validate_image=False)`
   - `consumer(consumer_id)`
   - `async begin_upload(self, project_id: str, name: str, bytes: int, sha256: str, idempotency_key: str, *, session_id: str | None=None, consumer_id: str | None=None)`
   - `async get_upload(self, upload_id: str, project_id: str, *, consumer_id: str | None=None)`

@@ -2,7 +2,7 @@
 
 English · [简体中文](user-guide.zh-CN.md) · [Documentation](README.md)
 
-This guide covers local conversations, tools, collaboration, and reusable workflows in Orchestrate Everything with Agents (OEA). Start with the browser sections to configure and supervise work, or use the SDK and MCP sections for integrations. Chinese browser labels appear alongside their English descriptions below.
+This guide covers local conversations, tools, collaboration, and reusable workflows in Orchestrate Everything with Agents (OEA). Start with the browser sections to configure and supervise work, or use the SDK and MCP sections for integrations. Chinese browser labels appear alongside their English descriptions below. This guide describes OEA 4.1.0; the control protocol is 4.0, OAP is 1.0 and the state schema is revision 7.
 
 ## Contents
 
@@ -22,6 +22,7 @@ This guide covers local conversations, tools, collaboration, and reusable workfl
 14. [Maintain your installation and data](#maintenance)
 15. [Troubleshoot common problems](#troubleshooting)
 16. [Continue with the reference documentation](#references)
+17. [Manage plugins and application access](#plugins-applications)
 
 <a id="choose"></a>
 ## 1. Choose a way to work
@@ -120,9 +121,12 @@ Select the project and session before acting on their work. The main navigation 
 | **Agent** | Manage reusable Agent definitions and open their configuration |
 | **工作流** — Workflows | Create and inspect project graphs and their executions |
 | **API Box** | Manage model connections and write-only credentials |
-| **插件** — Plugins | Configure installed plugins; manage standalone MCP tools and Skills in their tabs |
+| **插件** — Plugins | Import and configure global plugins and MCP services; manage global or project-private Skills |
+| **应用接入** — Application access | Register external applications, grant selected Agents and save their OAP connection configuration |
 | **设置与配置** — Settings | Edit the selected Agent's configuration groups |
 | **回收站** — Recycle bin | Find and restore archived sessions for the current project |
+
+API Box, plugins, MCP registrations and application identities are managed across the local Host. Independent Skills default to global visibility and may be made private to one project; plugin-owned or plugin-referenced Skills remain global. An Agent still needs explicit capability bindings to use visible components.
 
 **最近任务** on the overview and the task panel inside a conversation open the original task details. Those details link back to the instance conversation. Use **搜索或快速跳转** to find loaded projects, sessions, Agents and instances by name.
 
@@ -150,7 +154,9 @@ The built-in model transport supports OpenAI-compatible Chat Completions and nat
 
 Manage model connections and write-only credentials in API Box. Box names are unique; upstream model identifiers may repeat. Main conversations select subsequent-task models, while managers select their independent Box reference only in settings. Accepted Runs keep their resolved model.
 
-When adding or editing a model, choose OpenAI Chat Completions or Anthropic Messages in the protocol selector. Existing configurations default to OpenAI. Enter the API base URL, including its version prefix; the adapter appends the protocol endpoint. See [wire protocols](models/README.md#wire-protocols) for generation parameters and native usage accounting.
+Choose **连接模型 API** in API Box to open the connection form. A provider template fills initial settings; review its API address and protocol. **读取可用模型列表** optionally reads the provider catalog, or enter the exact model ID yourself. Saving a connection or reading its model list does not prove generation works. When adding or editing a model, choose OpenAI Chat Completions or Anthropic Messages in the protocol selector. Existing configurations default to OpenAI. Enter the API base URL, including its version prefix; the adapter appends the protocol endpoint.
+
+A saved key is retained only when the API address and protocol remain the same. Changing either requires entering a replacement key; earlier Run snapshots keep their accepted configuration. Unshown advanced fields and decimal prices are preserved. See [wire protocols](models/README.md#wire-protocols) for generation parameters and native usage accounting.
 
 New work uses accepted configuration snapshots. Current permission revocation takes effect at execution boundaries. Changing a default path does not move an existing instance's files. For advanced fields, use [the SDK guide](sdk.md) or inspect the current shared schema:
 
@@ -173,6 +179,8 @@ In **工作目录与环境**, distinguish:
 - **References**: additional read-only material.
 - **Writable project paths**: explicit exceptions for file-tool edits to selected project subpaths.
 
+Use the file or folder controls beside local paths to open the system selector. On Windows, references to original host paths use a native dialog owned by the current browser window, without a Python GUI. ZIP uploads and exported connection files use browser system dialogs when supported, with ordinary file-upload/download fallback. In a remote or headless setup, an explicitly entered path identifies the Host filesystem.
+
 Commands, patches and file/image capture default to one native OS policy; unsupported policies fail explicitly. Only explicit trusted mode uses host-user authority without isolation. Agents may override project directory/network defaults and receive explicit external write grants. Command and process tools also require the host startup grant:
 
 ```sh
@@ -191,8 +199,8 @@ For a first file task, enable reading, writing and artifact publishing, attach a
 
 ### Business MCP tools
 
-1. Open **MCP 工具** and register a service using its documented local program or HTTP connection settings. You can also selectively import supported entries from a local Codex TOML configuration.
-2. Store service credentials through secret references. Imported configuration is saved before you separately initiate connection and discovery.
+1. Open **插件 → MCP**. Choose **从其他客户端导入工具** to select registrations from a detected client or a selected TOML/JSON file. Choose **从本地配置添加工具** to select `mcp.json` or its folder and review the preview. **手动添加工具** remains available for explicit program or HTTP settings.
+2. Select only the services you intend to import. Imported non-empty credentials are stored in the vault; existing registrations are skipped. MCP registrations are global, while use and receipts retain their project, Agent and Run authorization boundaries. Import saves configuration; connection and discovery are separate actions.
 3. Discover the service's current tool catalog. A saved service, a successful discovery and a successful tool call are separate results.
 4. Bind the selected service and upstream tool names to the Agent in **常用能力**, then save its configuration.
 5. Run one small, intended task and inspect the original tool receipt. An explicit tool trial can itself perform the tool's documented action.
@@ -205,8 +213,8 @@ The platform control MCP in [section 13](#mcp) operates OEA itself. Business MCP
 A Skill supplies instructions; its tools still need their own grants.
 
 1. Prepare an external directory containing `SKILL.md` and any referenced files.
-2. Open **Skills**, enter its directory in **注册 Skill 目录**, and register it.
-3. Inspect its description, Markdown and reference files.
+2. Open **插件 → Skills**, choose **添加技能**, and select `SKILL.md` or its folder with the system selector. Review the preview before choosing **添加技能**.
+3. Confirm its description, Markdown, reference files and visibility. The default is **全局可见**. Independent Skills may be restricted to one project; plugin-owned or plugin-referenced Skills must stay global.
 4. Bind the Skill to an Agent in **常用能力**. Mark it required when its instructions must be loaded before execution, then save the Agent.
 5. Validate it with one relevant task and check the actual result and execution evidence.
 
@@ -398,16 +406,22 @@ calls; use a new conversation to select another binding. See
 
 ## 13. Connect an Agent client through MCP
 
-1. Start the OEA host and confirm its project and data directory.
-2. In your MCP-capable client, configure the stdio command `oea` with arguments `["mcp"]`. The client must be able to find the installed command and reach the local host. If its PATH does not include your Python environment, use the absolute executable path found with the [command lookup instructions](getting-started.md#mcp-client).
-3. Restart the MCP client after installation or PATH changes.
-4. If using the supplied control Skill, export it to a new external directory and install that directory through the client's Skill mechanism. Replace the destination below with your intended new absolute directory:
+1. Start the OEA host and confirm its data directory.
+2. Open **插件 → MCP → 连接 AI 客户端**. Choose Codex or Antigravity, review the target configuration and optionally select **同时安装 OEA Skill**.
+3. Choose **一键生成并合并配置**. OEA writes this Host's absolute command and data-directory arguments, preserves unrelated client settings and backs up a changed configuration. An existing Skill directory is preserved.
+4. Reload the client to apply its configuration. Check its MCP connection and read `host.status` to verify the actual Host version.
+
+For another client, use the generated snippet or save its configuration file. Manual stdio configuration remains available: command `oea`, arguments `["mcp"]`, plus `--data-dir` for a nondefault Host. If the client cannot find the command, use the absolute executable path from the [command lookup instructions](getting-started.md#mcp-client).
+
+For manual Skill installation, export to a new absolute external directory and install it through the client's Skill mechanism:
 
 ```sh
 oea export-skill --output EXTERNAL_NEW_SKILL_DIRECTORY
+oea export-skill --client antigravity --output EXTERNAL_NEW_ANTIGRAVITY_SKILL_DIRECTORY
+oea export-integration --client antigravity --output EXTERNAL_NEW_PACKAGE_DIRECTORY
 ```
 
-Export refuses an existing destination so locally edited instructions are preserved. The bundled [OEA control Skill](../integrations/codex/orchestrate-everything-with-agents/SKILL.md) routes configuration, execution, collaboration and maintenance to focused instructions.
+The default Skill export is Codex; the complete Antigravity package also contains its manifest, MCP configuration and assets. Exports refuse existing destinations so locally edited instructions are preserved. The bundled [OEA control Skill](../integrations/codex/orchestrate-everything-with-agents/SKILL.md) routes configuration, execution, collaboration and maintenance to focused instructions.
 
 The control bridge provides two tools:
 
@@ -435,9 +449,11 @@ Let active work settle or inspect its cancellation and unresolved outcomes befor
 
 Stop the host before changing its installed environment or taking an offline backup. Preserve the complete state directory, including databases, graph checkpoints, secrets and their key material, artifacts and connection information. Back up external work/input directories separately when their contents are needed. Protect backups as private runtime data.
 
-With the host stopped, activate its Python environment and install the new matching platform wheel, then run `oea serve`. Follow the [update and migration instructions](getting-started.md#update-tool) when changing protocol versions. An editable installation references the source checkout directly; frontend changes need a browser refresh and Python changes need an idle-host restart. If you chose the optional Windows managed installation, pass the new wheel to its installer while that host is stopped. Installation updates do not relocate user data.
+With the host stopped, activate its Python environment and install the new matching platform wheel, and complete any required offline state upgrade before running `oea serve`. Check the [update and migration instructions](getting-started.md#update-tool) for product, protocol and schema changes. An editable installation references the source checkout directly; frontend changes need a browser refresh and Python changes need an idle-host restart. If you chose the optional Windows managed installation, pass the new wheel to its installer while that host is stopped. Installation updates do not relocate user data.
 
 ### State upgrades and migration
+
+OEA 4.1.0 uses schema revision 7. For protocol-four revision-6 state, stop the Host and inspect `oea upgrade-state --data-dir STATE_DIRECTORY --in-place`; apply with a new `--backup-dir NEW_BACKUP_DIRECTORY --apply`. This preserves the state directory, IDs, revisions, history, graph checkpoints, credentials and budgets while globalizing plugin/MCP registrations and normalizing controller settings. A current revision-7 directory needs no repeated conversion.
 
 Inspect protocol-2 state with `oea upgrade-state --data-dir SOURCE`, then convert with `--target NEW_TARGET --apply`. Old graphs and unknown effects remain for review and are not replayed. Other supported legacy formats use `oea migrate`, also into a separate new target.
 
@@ -455,8 +471,10 @@ Read the [migration guide](migration/README.md) before applying either operation
 | A model request fails | Check the saved base URL, exact model name, credential source, provider-supported parameters and the original error/attempt; a configuration check does not establish connectivity |
 | The manager fails while direct work succeeds | Check the manager's separate model, secret, instructions and communication scope |
 | A local command or process cannot start | Check the host's original command grant, the Agent binding, executable path and selected environment |
-| An MCP tool is unavailable | Check service enablement, project scope, discovery and the Agent's selected upstream tool binding; inspect an existing receipt before repeating a trial |
-| A Skill update is not visible | Refresh its registration and review the revision bound to the Agent |
+| An MCP tool is unavailable | Check global service enablement, discovery and the Agent's selected upstream tool binding; inspect an existing receipt before repeating a trial |
+| A Skill update is not visible | Check global/project-private visibility, refresh its registration and review the revision bound to the Agent |
+| A system selector is unavailable | Confirm the browser and Host are on the intended machine and a desktop is available; use the upload/download fallback or an explicit Host path as appropriate |
+| An application is still pending connection | Save/import its OAP connection file, confirm an enabled Agent grant and use **验证接入** to inspect connection facts |
 | Saving reports a revision conflict | Reload the latest saved configuration, reconcile the draft and save against that revision |
 | Work remains `waiting` | Inspect whether it is waiting for human input or a child dependency; continue that original boundary |
 | Work reports `needs_review` | Verify the original file or external-system effect; record evidence rather than resubmitting the action |
@@ -484,8 +502,23 @@ When reporting a problem, include the application version, operation, task/actio
 | [Module interfaces](modules.md) | Per-module Python interfaces |
 | [Contributing](../CONTRIBUTING.md) | Developing and validating framework changes |
 
-## API Box and plugins
+<a id="plugins-applications"></a>
+## 17. Manage plugins and application access
 
-Manage model endpoints and write-only credentials centrally in API Box, which is available without a project. Agent creation selects a default Box reference. Main-instance conversations select a model for subsequent tasks or update the Agent default; ordinary settings contain no model API fields. Managers select only in their settings. Accepted Runs and default resumes retain their pinned model.
+### Import and export plugins
 
-Plugins groups Installed, MCP and Skills. Standalone connections and Skills remain supported. Editing a shared MCP connection through a plugin creates a dedicated copy; it does not modify the original registration or third-party files. The built-in Plugin Creator packages capabilities, and Agent Factory creates project Agents within explicitly granted model, plugin and execution scopes. Existing root-budget rules remain unchanged. See [API Box](models/README.md) and [plugins](plugins/README.md).
+Open **插件 → 已安装 → 添加插件** to choose a catalog entry, local folder, ZIP or HTTPS Git source pinned to a commit. Inspect its components, then choose **安装插件**. Use **更多操作 → 管理插件来源** to select a catalog JSON file or enter its HTTPS URL, preview its contents and add the source. A catalog lists installable packages; adding a source does not install every entry.
+
+Plugins and MCP registrations are global. Skills default to global visibility, and every Skill owned or referenced by a plugin must remain global. Installation does not grant capabilities to every Agent. Bind the required plugin, tools and Skills in the Agent configuration.
+
+**导出插件包** combines selected registered MCP services and global Skills into a reusable package. Choose **选择保存位置并导出 ZIP** for a browser save dialog or **下载插件包 ZIP** for a download. A portable export contains templates rather than local credentials or executable paths. Editing a referenced MCP connection through a plugin creates a dedicated copy and preserves the independent registration and third-party files.
+
+The built-in Plugin Creator packages capabilities, and Agent Factory creates project Agents within explicitly granted model, plugin and execution scopes. Existing root-budget rules remain unchanged. See [plugins](plugins/README.md).
+
+### Connect an external application
+
+Open **应用接入 → 接入应用**. Name the application, select the Agents it may use and review its allowed tools, Skills, folders and network access. You may save a registration without Agents and grant them later; it remains pending authorization.
+
+Save the generated OAP connection JSON through **配置到应用（写入配置文件）**, or choose **下载连接配置 JSON** and import it in software that supports OEA. Custom software implements the [OAP interface](applications/README.md). Saving a file does not establish an application connection. **验证接入** reports registration, enabled grants and observed authentication/activity facts; review business results in the application itself. Management pages do not show application conversations or artifacts.
+
+The connection file contains the application credential. Keep it in the application's private configuration. Rotating the credential invalidates the previous one. Application permissions remain the intersection of its explicit grant and the source Agent's current permissions.

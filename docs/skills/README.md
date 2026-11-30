@@ -13,7 +13,7 @@ Skill 注册、版本、发现、按需加载和撤权。
   - `main_body(self, definition)`
   - `async schema(self)`
   - `metadata(body, *, required=False)`
-  - `inspect_local(self, target: Path)`
+  - `async inspect_local(self, path: Path)`
   - `async register_directory(self, directory: Path, project_id: str | None=None, *, enabled: bool=True)`
   - `async describe(self, skill_id: str, project_id: str | None=None)`
   - `async register(self, definition: SkillSource, *, expected_revision: int | None=None)`

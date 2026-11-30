@@ -7,7 +7,7 @@ SQLite 状态、事实/事件事务、结果引用和数据库 Schema。
 ## Python 接口
 
 - `storage/events.py`：`Events`
-  - `async list(self, project_id: str, *, session_id: str | None=None, run_id: str | None=None, after: int=0, limit: int=100)`
+  - `async list(self, project_id: str | None=None, *, session_id: str | None=None, run_id: str | None=None, after: int=0, limit: int=100)`
   - `async stream(self, project_id, *, session_id=None, after=0)`
 - `storage/persistence.py`：`new_id(prefix)`
 - `storage/persistence.py`：`now_ms()`
@@ -28,6 +28,8 @@ SQLite 状态、事实/事件事务、结果引用和数据库 Schema。
   - `async read(self, result_ref: str, *, project_id: str | None=None, consumer_id: str | None=None, json_pointer: str='', offset: int=0, limit: int=16384)`
 
 ## 依赖与边界
+
+OEA 4.1.0 的状态 Schema 为修订版 7，控制协议为 4.0。插件与 MCP 登记表不再保存项目归属；独立 Skill 仍可按项目私有，插件所属或引用的 Skill 保持全局。普通启动只接受当前 Schema；旧状态由[离线升级](../migration/README.md#controller-settings)转换，不在打开数据库时隐式迁移。
 
 依赖模块：catalog、contracts、interfaces。
 

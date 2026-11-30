@@ -1,6 +1,6 @@
 # Offline migration to protocol 4
 
-Migration reads an idle source and creates a separate new target. Normal startup accepts only the current schema; it never upgrades a database in place or selects an old execution path.
+Offline conversion of older protocol formats reads an idle source and creates a separate new target. Protocol-four revision-6 state can instead use the explicit, backed-up [in-place upgrade to revision 7](#controller-settings). Normal startup accepts only the current schema; it never migrates a database or selects an old execution path.
 
 ```console
 oea migrate --source /path/to/old-state

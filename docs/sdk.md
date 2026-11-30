@@ -126,7 +126,7 @@ async def inspect(data_dir):
         return await client.call("runs.inspect", {"run_id": "<run-id>"})
 ```
 
-The client reads loopback connection metadata and its local credential. It verifies protocol `3.0` and never starts a host. It cannot silently connect through an old response view. Pass an open client to `Agent(client=client, project_id=..., session_id=...)` to use an existing collaboration space. Python function implementations must be registered in the host process before binding them remotely.
+The client reads loopback connection metadata and its local credential. It verifies protocol `4.0` and never starts a host. It cannot silently connect through an old response view. Pass an open client to `Agent(client=client, project_id=..., session_id=...)` to use an existing collaboration space. Python function implementations must be registered in the host process before binding them remotely.
 
 Model, tools, Skills, workspace, memory, execution, and communication use `AgentDefinition.model_json_schema()`, also available through `agents.schema`. SDK, MCP, and Web consume that shared schema. Secret values are managed separately from configuration.
 
@@ -287,6 +287,8 @@ Reader cursors are scoped to the client's stable `consumer_id`. `sessions.unread
 ## API Box references
 
 Model connections accept `protocol="openai"` (default) or `protocol="anthropic"`. For native Messages, use `Model(protocol="anthropic", base_url="https://api.anthropic.com/v1", model="MODEL_ID", credential_ref="env:ANTHROPIC_API_KEY")`. The host keeps credentials, converts the wire format and applies the existing usage and execution policies. See [wire protocols](models/README.md#wire-protocols).
+
+Custom model adapters return retained provider blocks under `Completion.continuation["provider_content"]`; the other supported continuation keys are `reasoning_content` and `reasoning_details`. Older provider-specific blocks are normalized when reading the working context projection, without rewriting original receipts. Custom adapters and configuration writers must use the current field names.
 
 Use `Agent(model_ref="MODEL_REFERENCE", ...)` or save an `AgentDefinition` with `model_ref` and optional `summary_model_ref`. Manager references are independent. Obtain references through the user-scoped `models` operations. The SDK convenience `Agent(model=Model(...))` imports that connection into the same API Box during initialization; it never persists inline Agent API settings. It is unnecessary when loading a saved Agent.
 

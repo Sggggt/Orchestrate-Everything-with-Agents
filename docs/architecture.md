@@ -4,6 +4,8 @@ OEA is a personal, local, single-host Agent platform. The main Agent understands
 
 The public `oea` package provides the SDK and CLI. HTTP, control MCP and SDK share one application service and operation registry. Each [code module](modules.md) has a matching interface directory under `docs/`.
 
+Plugins and upstream MCP registrations are global Host configuration. Independent Skills default to global visibility and may be private to one project; plugin-owned or plugin-referenced Skills must stay global. Visibility does not grant execution permission: Agent bindings, per-Run narrowing and current revocation still apply. Project deletion removes project-owned work and private Skills while preserving global capability registrations. State schema revision 7 records this scope; older state uses the explicit [offline migration](migration/README.md#controller-settings).
+
 [OAP](applications/README.md) adds independent application identities and explicit
 Agent bindings to that same Host. Application sessions retain their saved
 ownership through instance, Run, budget, context, action, artifact, event and

@@ -31,17 +31,17 @@ Agent 内部架构使用 `ArchitectureGraph`／`ArchitectureBuilder`，通过 `a
   - `async deliver(self, state: AgentState)`
   - `async apply_reply(self, state: AgentState, value)`
 - `orchestration/graphs/default.py`：`AgentGraphContext`
-- `orchestration/graphs/default.py`：`prepare(state: AgentState, runtime: Runtime[AgentGraphContext])`
-- `orchestration/graphs/default.py`：`model(state: AgentState, runtime: Runtime[AgentGraphContext])`
-- `orchestration/graphs/default.py`：`tools(state: AgentState, runtime: Runtime[AgentGraphContext])`
-- `orchestration/graphs/default.py`：`observe(state: AgentState, runtime: Runtime[AgentGraphContext])`
-- `orchestration/graphs/default.py`：`deliver(state: AgentState, runtime: Runtime[AgentGraphContext])`
-- `orchestration/graphs/default.py`：`wait(state: AgentState, runtime: Runtime[AgentGraphContext])`
+- `orchestration/graphs/default.py`：`async prepare(state: AgentState, runtime: Runtime[AgentGraphContext])`
+- `orchestration/graphs/default.py`：`async model(state: AgentState, runtime: Runtime[AgentGraphContext])`
+- `orchestration/graphs/default.py`：`async tools(state: AgentState, runtime: Runtime[AgentGraphContext])`
+- `orchestration/graphs/default.py`：`async observe(state: AgentState, runtime: Runtime[AgentGraphContext])`
+- `orchestration/graphs/default.py`：`async deliver(state: AgentState, runtime: Runtime[AgentGraphContext])`
+- `orchestration/graphs/default.py`：`async wait(state: AgentState, runtime: Runtime[AgentGraphContext])`
 - `orchestration/graphs/default.py`：`compile_agent_graph(checkpointer)`
-- `orchestration/graphs/process.py`：`prepare(state, runtime: Runtime[AgentGraphContext])`
-- `orchestration/graphs/process.py`：`execute(state, runtime: Runtime[AgentGraphContext])`
-- `orchestration/graphs/process.py`：`wait(state, runtime: Runtime[AgentGraphContext])`
-- `orchestration/graphs/process.py`：`deliver(state, runtime: Runtime[AgentGraphContext])`
+- `orchestration/graphs/process.py`：`async prepare(state, runtime: Runtime[AgentGraphContext])`
+- `orchestration/graphs/process.py`：`async execute(state, runtime: Runtime[AgentGraphContext])`
+- `orchestration/graphs/process.py`：`async wait(state, runtime: Runtime[AgentGraphContext])`
+- `orchestration/graphs/process.py`：`async deliver(state, runtime: Runtime[AgentGraphContext])`
 - `orchestration/graphs/process.py`：`compile_process_graph(checkpointer)`
 - `orchestration/graphs/templates.py`：`references(value)`
 - `orchestration/graphs/templates.py`：`lookup(scope, path)`

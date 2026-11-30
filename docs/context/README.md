@@ -26,10 +26,10 @@
   - `ContextStore(store, *, redact=..., command_facts=None)`；命令事实读取由宿主注入，独立使用时按原始证据保守处理。恢复含活动命令引用的记忆时必须提供该读取能力。
   - `check_access(db, instance, source)`
   - `async authorize_reference(self, run, instance, reference, authorize)`
-  - `async source(self, run, instance, text, origin, *, action_key=None, on_insert=None)`
+  - `async source(self, run, instance, text, origin, *, action_key=None)`
   - `async read(self, run, instance, reference, *, offset=0, limit=8192, authorize=None)`
   - `async revoke(self, reference: str, instance_id: str, *, project_id: str)`
-  - `async append(self, run, instance, message, key)`
+  - `async append(self, run, instance, message, key, *, on_insert=None)`
   - `async message(self, instance_id, key)`
   - `async input(self, run, instance)`
   - `async inbox(self, run, instance)`

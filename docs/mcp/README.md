@@ -29,7 +29,7 @@
   - `async codex_candidates(self, config_path: Path, *, cursor: int=0, limit: int=25)`
   - `async import_codex(self, config_path: Path, server_names: tuple[str, ...])`
   - `async register_directory(self, directory: Path)`
-  - `async inspect(self, server_id: str, project_id: str | None=None)`
+  - `async inspect(self, server_id: str, *, project_id: str | None=None)`
   - `connection_state(self, server_id, revision)`
   - `async calls(self, server_id: str, project_id: str | None=None, *, cursor: int=0, limit: int=25)`
   - `async disconnect(self, server_id: str)`
@@ -41,7 +41,7 @@
   - `async cancel_call(self, call_id: str, *, project_id: str, consumer_id: str | None=None)`
   - `async confirm_call(self, call_id: str, idempotency_key: str, evidence: str, outcome: Literal['completed', 'not_applied'], *, project_id: str, consumer_id: str | None=None, result: dict | None=None)`
   - `async get(self, server_id: str)`
-  - `async list(self, project_id: str | None=None, *, cursor: int=0, limit: int=25, include_removed: bool=False)`
+  - `async list(self, *, cursor: int=0, limit: int=25, include_removed: bool=False, project_id: str | None=None)`
   - `async schema(self)`
   - `async set_credential(self, server_id: str, target: Literal['header', 'environment'], name: str, value: str, expected_revision: int)`
   - `async tools(self, server_id: str, *, revision: int | None=None)`

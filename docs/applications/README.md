@@ -37,6 +37,14 @@ application conversations. A binding's application, project and Agent are
 immutable; create another binding to change them. Narrowing a grant applies to
 subsequent capability calls and stops affected live command environments.
 
+**接入应用** guides naming, Agent selection, capability grants and OAP connection
+export. Choose **配置到应用（写入配置文件）** to save through the browser's system
+dialog, or download the JSON for import in a compatible application. A file
+contains the one-time returned credential and belongs in private application
+configuration. Saving it does not authenticate the application. **验证接入** reads
+configuration and observed connection facts, not application business content.
+An application without an enabled Agent binding remains pending authorization.
+
 Applications do not receive platform member lists, boards, inboxes, messages,
 manager roles or delegation. These capabilities are absent from discovery and
 rejected at execution boundaries. MCP connections use application-instance
@@ -173,14 +181,17 @@ and grants no additional filesystem scope.
 Published artifacts retain the common immutable artifact store and are authorized
 by their recorded conversation and Run, not by file names or caller-supplied IDs.
 
-The OAP schema transition is an explicit offline operation. Use `oea upgrade-state`
-against stopped state, first as a dry run and then with a new target directory.
+The original OAP schema transition is an explicit offline operation. For pre-OAP
+state, use `oea upgrade-state` against stopped state, first as a dry run and then
+with a new target directory.
 Recognized pre-OAP protocol-3 state retains its original IDs, absolute workspace
 bindings and graph checkpoints. Earlier protocol transitions retain their own
 documented recovery restrictions. The source is never rewritten in place.
 This transition rotates the local control credential in the upgraded target;
 model credentials remain unchanged. Connect clients to that target and reopen
-the browser through `oea open` or the Windows launcher.
+the browser through `oea open` or the Windows launcher. Current 4.1.0 upgrades
+follow the [schema revision 7 procedure](../migration/README.md#controller-settings)
+when the source is protocol-four revision 6.
 
 Normal platform SDK, control MCP, workbench lists, search, unread counts, events,
 downloads, candidates and result references exclude application business

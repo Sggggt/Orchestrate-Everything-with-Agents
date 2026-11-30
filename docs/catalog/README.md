@@ -8,36 +8,36 @@
 
 - `catalog/service.py`：`need(db, table, identity)`
 - `catalog/service.py`：`Projects`
-  - `async create(self, name: str, *, folder: Path | None=None, project_id: str | None=None)`
+  - `async create(self, name: str, *, folder: Path | None=None, project_id: str | None=None, workspace: ProjectWorkspace | None=None)`
   - `async get(self, project_id: str)`
-  - `async update(self, project_id: str, name: str)`
+  - `async update(self, project_id: str, name: str, *, workspace: ProjectWorkspace | None=None, expected_revision: int | None=None)`
   - `async delete(self, project_id: str, confirm_name: str, idempotency_key: str)`
   - `async list(self, *, cursor: int=0, limit: int=25)`
 - `catalog/service.py`：`Agents`
   - `async save(self, definition: AgentDefinition, *, expected_revision: int | None=None)`
   - `async get(self, agent_id: str)`
-  - `async list(self, project_id: str, *, cursor: int=0, limit: int=25)`
+  - `async list(self, project_id: str, *, cursor: int=0, limit: int=25, include_removed: bool=False)`
   - `async schema(self)`
   - `async set_model(self, agent_id: str, project_id: str, model_ref: str | None, expected_revision: int, *, role="main")`
   - `async create(self, definition: AgentDefinition, idempotency_key: str)`
   - `async check(self, agent_id: str, *, project_id: str | None=None)`
-  - `async probe(self, agent_id: str, session_id: str, idempotency_key: str, *, role='main')`：接受独立模型连接探测，返回原 RunHandle；结果及用量通过 runs 查询。
+  - `async probe(self, agent_id: str, session_id: str, idempotency_key: str, *, role: Literal['main', 'manager']='main', model_ref: str | None=None)`：接受独立模型连接探测，返回原 RunHandle；结果及用量通过 runs 查询。
   - `async remove(self, agent_id: str, project_id: str, expected_revision: int)`：删除活动登记，保留历史和文件；未结束或待核对的 Run 阻止删除。
 - `catalog/service.py`：`Sessions`
   - `async create(self, project_id: str, name: str='Session', *, session_id: str | None=None)`
   - `async get(self, session_id: str)`
   - `async update(self, session_id: str, project_id: str, name: str)`
   - `async set_archived(self, session_id: str, project_id: str, archived: bool)`
-  - `async summary(self, session_id: str, project_id: str)`
+  - `async summary(self, session_id: str, project_id: str, *, consumer_id: str | None=None)`
   - `async list(self, project_id: str, *, archived: bool | None=None, cursor: int=0, limit: int=25)`
   - `async set_mode(self, session_id: str, mode: str, expected_epoch: int)`
 - `catalog/service.py`：`Instances`
-  - `async create(self, session_id: str, agent_id: str, *, name: str | None=None, role: str='main')`
-  - `view(row)`
+  - `async create(self, session_id: str, agent_id: str, *, name: str | None=None, role: str='main', model_ref: str | None=None)`
+  - `view(self, row)`
   - `async get(self, instance_id: str)`
   - `async history(self, instance_id: str, project_id: str, *, before: int | None=None, after: int | None=None, limit: int=25, message_page: bool=False)`
   - `async message(self, instance_id: str, project_id: str, entry_id: str, *, offset: int=0, limit: int=65536)`
-  - `async list(self, session_id: str, *, agent_id: str | None=None, cursor: int=0, limit: int=25)`
+  - `async list(self, session_id: str, *, agent_id: str | None=None, cursor: int=0, limit: int=25, consumer_id: str | None=None)`
 
 ## 依赖与边界
 

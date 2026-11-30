@@ -2,7 +2,7 @@
 
 [English](user-guide.md) · 简体中文 · [文档目录](README.md)
 
-本指南介绍 Orchestrate Everything with Agents（OEA）的本机对话、工具、协作和可复用工作流。配置和监督任务可查看浏览器操作章节，开发或接入 Agent 客户端可查看 SDK 和 MCP 章节。
+本指南介绍 Orchestrate Everything with Agents（OEA）的本机对话、工具、协作和可复用工作流。配置和监督任务可查看浏览器操作章节，开发或接入 Agent 客户端可查看 SDK 和 MCP 章节。本文对应 OEA 4.1.0，控制协议为 4.0，OAP 为 1.0，状态 Schema 为修订版 7。
 
 ## 目录
 
@@ -22,6 +22,7 @@
 14. [维护安装与运行数据](#maintenance)
 15. [常见问题与排障](#troubleshooting)
 16. [继续阅读参考文档](#references)
+17. [管理插件与应用接入](#plugins-applications)
 
 <a id="choose"></a>
 ## 1. 选择适合的使用方式
@@ -120,9 +121,12 @@ Windows 可运行 `Install-OEA.ps1 -Wheel PLATFORM_WHEEL.whl`，再用 `Start-Wo
 | **Agent** | 管理可复用的 Agent 定义，打开配置 |
 | **工作流** | 创建项目中的图，查看图和节点执行 |
 | **API Box** | 集中管理模型连接与只写入的密钥 |
-| **插件** | 配置已安装插件，在 MCP 和 Skills 分页管理独立组件 |
+| **插件** | 导入、配置全局插件与 MCP 服务，管理全局或项目私有的 Skill |
+| **应用接入** | 登记外部应用，授权选定 Agent，保存 OAP 连接配置 |
 | **设置与配置** | 编辑选中 Agent 的各组配置 |
 | **回收站** | 查看并恢复当前项目已归档的会话 |
+
+API Box、插件、MCP 登记和应用身份由本机 Host 全局管理。独立 Skill 默认全局可见，也可设为单个项目私有；插件所属或引用的 Skill 必须全局。可见性不自动授予使用权限，Agent 仍需显式绑定所需能力。
 
 总览的**最近任务**和对话中的任务记录都可打开原任务详情，并从详情返回实例对话。通过**搜索或快速跳转**可以按名称查找当前已加载的项目、会话、Agent 和实例。
 
@@ -150,7 +154,9 @@ Agent 只有一个实例时直接打开对话，有多个实例时先显示选�
 
 模型接入与密钥在 API Box 集中管理，已保存的秘密值不会回显。Box 名称唯一，上游模型 ID 可以相同。普通实例在对话页选择下次任务模型；manager 仅在设置页选择独立 Box 引用。切换不替换已接受任务，恢复默认保留原模型。
 
-添加或编辑模型时可选择 **API 协议**：OpenAI Chat Completions 或 Anthropic Messages，已有配置默认 OpenAI。地址填写到 `/v1` 等 API 基础路径，系统追加对应协议的请求路径。Anthropic 原生连接自动使用已有的 Anthropic 用量统计；生成参数说明见[模型协议](models/README.md#wire-protocols)。
+在 API Box 选择**连接模型 API**，可先选服务商模板，再核对地址和协议。**读取可用模型列表**可选，也可直接填写准确的模型 ID。保存连接或读取列表成功不代表模型生成已经验证。添加或编辑模型时可选择 **API 协议**：OpenAI Chat Completions 或 Anthropic Messages，已有配置默认 OpenAI。地址填写到 `/v1` 等 API 基础路径，系统追加对应协议的请求路径。Anthropic 原生连接自动使用已有的 Anthropic 用量统计。
+
+地址和协议不变时可保留原密钥；更换任一项后需要重新填写密钥，旧 Run 的已接受配置保留。未展示的高级配置和十进制价格不会因表单保存丢失。生成参数说明见[模型协议](models/README.md#wire-protocols)。
 
 新工作采用已经接受的配置快照，撤销的权限会在实际执行边界生效。修改默认目录不会搬迁已有实例文件。高级字段可查阅 [SDK 指南](sdk.md)，也可以读取当前共享配置 Schema：
 
@@ -173,6 +179,8 @@ oea schema agent
 - **只读参考目录**：补充材料。
 - **允许写入的项目子目录**：文件工具可修改项目原件的明确例外。
 
+本地路径旁的文件或文件夹按钮可直接打开系统选择窗。Windows 的原目录引用使用归属于当前浏览器窗口的原生弹窗，不创建 Python GUI；ZIP 上传和连接文件导出优先使用浏览器系统弹窗，不支持时使用标准上传或下载。远程或无桌面环境中，显式填写的路径属于 Host 所在机器。
+
 命令、补丁、图片与文件捕获默认共用原生 OS 沙箱，策略不可用时明确拒绝。显式 trusted 模式才使用宿主用户权限。项目默认目录和网络可被 Agent 覆盖，项目外写目录须明确授予。命令和进程 Agent 还需宿主启动授权：
 
 ```sh
@@ -191,8 +199,8 @@ Windows 启动器默认开放命令权限，PowerShell 可用 `-AllowCommands:$f
 
 ### 业务 MCP 工具
 
-1. 进入 **插件 → MCP**，按服务自身说明注册本机程序或 HTTP 连接；也可以从本机 Codex TOML 配置中选择导入受支持的条目。
-2. 使用秘密引用保存服务凭据。导入先保存配置，连接与发现需另行发起。
+1. 进入 **插件 → MCP**。**从其他客户端导入工具**可读取已检测到的客户端或选定的 TOML/JSON 配置；**从本地配置添加工具**可选择 `mcp.json` 或所在文件夹并预览。需要显式填写程序或 HTTP 连接时使用**手动添加工具**。
+2. 勾选需要导入的服务。非空凭据写入秘密存储，已有登记跳过。MCP 登记全局可见，实际使用和回执仍按项目、Agent、Run 授权校验。导入保存配置，连接与发现需另行发起。
 3. 发现服务的当前工具目录。服务保存成功、发现成功和工具调用成功是三个不同结果。
 4. 在 Agent 的**常用能力**中绑定所选服务及其上游工具名称，然后保存 Agent。
 5. 使用一项明确的小任务验证，读取原始工具回执。显式试调工具时，该操作本身可能执行工具声明的实际动作。
@@ -205,8 +213,8 @@ Windows 启动器默认开放命令权限，PowerShell 可用 `-AllowCommands:$f
 Skill 提供任务指导，所需工具仍要分别授权。
 
 1. 在外部目录准备 `SKILL.md` 和引用的参考文件。
-2. 打开 **插件 → Skills**，在**注册 Skill 目录**中填写目录并注册。
-3. 查看名称、描述、Markdown 正文和参考文件。
+2. 打开 **插件 → Skills → 添加技能**，通过系统选择窗选择 `SKILL.md` 或技能文件夹，检查预览后选择**添加技能**。
+3. 确认名称、描述、Markdown 正文、参考文件和可见范围。默认**全局可见**；独立 Skill 可以限制到单个项目，插件所属或引用的 Skill 必须保持全局。
 4. 在 Agent 的**常用能力**中关联该 Skill；要求执行前加载时设为必需，然后保存 Agent。
 5. 使用一个相关任务验证实际结果和执行证据。
 
@@ -393,16 +401,22 @@ Agent 拥有这份隔离 SDK 状态，退出上下文时关闭自己创建的资
 
 ## 13. 通过 MCP 接入 Agent 客户端
 
-1. 启动 OEA 宿主，确认项目与数据目录。
-2. 在支持 MCP 的客户端配置 stdio 命令 `oea`，参数为 `["mcp"]`。客户端需要能找到安装后的命令，并能访问本机宿主。客户端 PATH 没有包含 Python 环境时，按[命令定位说明](getting-started.md#mcp-client)填写可执行文件绝对路径。
-3. 安装程序或修改 PATH 后，重启 MCP 客户端。
-4. 需要使用配套控制 Skill 时，先导出到新的外部目录，再按客户端的 Skill 安装方式放置。下面的目标参数应替换为计划新建的绝对目录：
+1. 启动 OEA 宿主并确认数据目录。
+2. 打开 **插件 → MCP → 连接 AI 客户端**，选择 Codex 或 Antigravity，核对配置目标，并按需勾选**同时安装 OEA Skill**。
+3. 选择**一键生成并合并配置**。OEA 写入当前宿主的绝对命令路径和数据目录参数，保留其他客户端设置，并在配置变更前备份。已有 Skill 目录保留。
+4. 重新加载客户端，检查 MCP 连接，再读取 `host.status` 验证实际宿主版本。
+
+其他客户端可以复制生成的片段或保存配置文件。手动 stdio 配置仍可使用命令 `oea` 和参数 `["mcp"]`；非默认宿主还需指定 `--data-dir`。客户端找不到命令时，按[命令定位说明](getting-started.md#mcp-client)填写可执行文件绝对路径。
+
+需要手动安装 Skill 时，导出到新的外部绝对目录，再按客户端的 Skill 安装方式接入：
 
 ```sh
 oea export-skill --output EXTERNAL_NEW_SKILL_DIRECTORY
+oea export-skill --client antigravity --output EXTERNAL_NEW_ANTIGRAVITY_SKILL_DIRECTORY
+oea export-integration --client antigravity --output EXTERNAL_NEW_PACKAGE_DIRECTORY
 ```
 
-导出拒绝已存在的目标，以保留本地修改。[配套 OEA 控制 Skill](../integrations/codex/orchestrate-everything-with-agents/SKILL.md)会把配置、执行、协作和维护路由到对应的简短工作流。
+默认导出 Codex Skill；Antigravity 完整配置包还包含清单、MCP 配置和资源。导出拒绝已有目标，保留本地修改。[内置 OEA 控制 Skill](../integrations/codex/orchestrate-everything-with-agents/SKILL.md)把配置、执行、协作和维护路由到对应工作流。
 
 控制桥提供两个工具：
 
@@ -430,9 +444,11 @@ oea export-skill --output EXTERNAL_NEW_SKILL_DIRECTORY
 
 修改安装环境和离线备份前先停止宿主。完整保留状态目录，包括数据库、图检查点、秘密及其密钥材料、产物和连接信息。需要保留的外部工作目录与输入目录另行备份，备份按照私有运行数据管理。
 
-宿主停止后，激活其 Python 环境，安装与平台匹配的新版 wheel，再运行 `oea serve`。跨协议版本更新时，按[更新与迁移说明](getting-started.md#update-tool)处理已有状态。可编辑安装直接引用源码，前端修改后刷新浏览器，Python 修改后重启空闲宿主。选择可选 Windows 托管安装方式的用户，在对应宿主停止后将新版 wheel 传给安装器更新。更新安装不会搬迁用户数据。
+宿主停止后，激活其 Python 环境，安装与平台匹配的新版 wheel，按需完成离线状态升级后再运行 `oea serve`。产品、协议或 Schema 变化时，先核对[更新与迁移说明](getting-started.md#update-tool)。可编辑安装直接引用源码，前端修改后刷新浏览器，Python 修改后重启空闲宿主。选择可选 Windows 托管安装方式的用户，在对应宿主停止后将新版 wheel 传给安装器更新。更新安装不会搬迁用户数据。
 
 ### 状态升级与迁移
+
+OEA 4.1.0 使用 Schema 修订版 7。协议四修订版 6 状态应停止宿主，先执行 `oea upgrade-state --data-dir STATE_DIRECTORY --in-place` 检查，再指定新的 `--backup-dir NEW_BACKUP_DIRECTORY --apply` 应用。迁移保留原目录、ID、修订、历史、图检查点、秘密和预算，将插件/MCP 登记全局化并规范控制端字段。已是修订版 7 的目录无需重复转换。
 
 协议 2 状态先用 `oea upgrade-state --data-dir SOURCE` 离线检查，再以 `--target NEW_TARGET --apply` 转换；旧图与未知效果保留供核对，不重放。其他受支持旧格式使用 `oea migrate`，同样写入独立新目标。
 
@@ -450,8 +466,10 @@ oea export-skill --output EXTERNAL_NEW_SKILL_DIRECTORY
 | 模型请求失败 | 核对已保存的 API 地址、准确模型名、密钥来源、供应商参数及原错误或调用尝试；配置检查不能证明连通 |
 | 直接工作正常，manager 失败 | 检查 manager 独立模型、密钥、指令和通信范围 |
 | 本机命令或进程无法启动 | 核对宿主原启动权限、Agent 绑定、可执行文件路径和选定环境 |
-| MCP 工具不可用 | 检查服务启用、项目范围、工具发现与 Agent 上游绑定；重复试调前先查看已有回执 |
-| Skill 更新没有生效 | 刷新注册项，核对 Agent 绑定的修订 |
+| MCP 工具不可用 | 检查全局服务启用、工具发现与 Agent 上游绑定；重复试调前先查看已有回执 |
+| Skill 更新没有生效 | 核对全局或项目私有范围，刷新注册项并检查 Agent 绑定的修订 |
+| 系统选择窗不可用 | 核对浏览器与 Host 所在机器及桌面环境，按用途使用上传/下载回退或显式 Host 路径 |
+| 应用仍待连接 | 保存并导入 OAP 连接文件，核对已启用的 Agent 授权，再用**验证接入**查看连接事实 |
 | 保存时修订冲突 | 读取最新配置，核对草稿，再按新修订保存 |
 | 工作一直 `waiting` | 查看等待人工输入还是子工作依赖，接续原等待边界 |
 | 工作显示 `needs_review` | 核验原文件或外部系统实际效果，登记证据，不直接重新提交动作 |
@@ -472,17 +490,30 @@ oea export-skill --output EXTERNAL_NEW_SKILL_DIRECTORY
 | [工作流](workflows.md) | 图执行与节点行为 |
 | [工作能力](workbench.md) | 本地工具、程序环境与文件 |
 | [Skills](skills.md) | 注册、修订与执行策略 |
-| [协作](collaboration.md) | 消息用途、归属和 manager 协调 |
+| [协作](collaboration.md) | 自由正文留言、板块归属和可选 manager 协调 |
 | [监督与指导](operations.md) | 原回执、指导和确认 |
 | [API](api.md) | 共享操作、传输与错误契约 |
 | [架构](architecture.md) | 宿主、LangGraph 与持久化职责 |
 | [模块接口](modules.md) | 各模块 Python 接口 |
 | [参与贡献](../CONTRIBUTING.md) | 框架开发与验证 |
 
-## API Box、插件与 Agent 工厂
+<a id="plugins-applications"></a>
+## 17. 管理插件与应用接入
 
-API Box 为用户级入口，无项目也可增删改模型配置。普通 Agent 设置不再保存模型 API，创建时选默认模型，对话页可以独立切换实例或设为 Agent 默认。manager 对话只读显示模型。探测沿已有项目、会话与 Agent 的精简 Run 进行。
+### 导入和导出插件
 
-插件页包含已安装、MCP 和 Skills；可从页首安装插件和管理目录来源。官方插件创建器可组合现有 MCP 与配套 Skill；Agent 工厂在常用能力中授权后可创建项目 Agent，再创建实例和派发工作。允许的模型、插件和递归创建需显式配置；所有工作沿用已有预算，不增加配额或账本。
+打开 **插件 → 已安装 → 添加插件**，可选择目录来源中的条目、本地文件夹、ZIP 或固定到提交的 HTTPS Git 来源。核对组件预览后选择**安装插件**。通过**更多操作 → 管理插件来源**选择清单 JSON 文件或填写 HTTPS 地址，预览后添加。来源清单用于列出可安装插件，添加来源不会安装全部条目。
 
-插件引用独立 MCP 时，首次保存连接修改生成专用副本；第三方原配置和原共享登记不变。外部 Agent 在自己的宿主中配置 OEA 控制 MCP，即可按认证权限管理平台生态，无需把控制 MCP 注册成内部业务插件。详见[插件协议](plugins/README.md)。
+插件与 MCP 登记全局可见。Skill 默认全局，插件所属或引用的 Skill 必须全局。安装不自动授予所有 Agent 使用权限，仍须在 Agent 配置中绑定所需插件、工具和 Skill。
+
+**导出插件包**可以组合已登记 MCP 和全局 Skill。选择**选择保存位置并导出 ZIP**打开浏览器保存窗口，或使用**下载插件包 ZIP**。可移植导出包含模板，不带本机凭据或可执行文件路径。插件引用独立 MCP 时，首次保存连接修改生成专用副本，原共享登记和第三方文件保留。
+
+内置插件创建器用于组合能力，Agent 工厂按显式授予的模型、插件和执行范围创建项目 Agent。现有根预算规则不变。详见[插件协议](plugins/README.md)。
+
+### 连接外部应用
+
+打开 **应用接入 → 接入应用**，填写名称，选择允许使用的 Agent，检查工具、Skill、目录和网络授权。也可先保存未绑定 Agent 的登记，稍后补充授权；此时状态为待授权。
+
+使用**配置到应用（写入配置文件）**保存生成的 OAP 连接 JSON，或选择**下载连接配置 JSON**，再导入支持 OEA 的软件。自定义软件按 [OAP 接口](applications/README.md)接入。保存文件不代表应用已连接；**验证接入**显示登记、启用授权及观察到的认证或活动事实，业务成果在应用本身核对。管理页不展示应用会话或产物正文。
+
+连接文件包含应用密钥，应保存在应用的私有配置中；更换密钥会使旧密钥失效。应用权限始终取显式授权与来源 Agent 当前权限的交集。

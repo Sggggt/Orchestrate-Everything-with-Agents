@@ -15,7 +15,7 @@
   - `async prepare(self, state, *, uses_model=True)`
   - `tool_names(self)`
   - `deferred_tools(self, names=None)`
-  - `async load_tool(self, name, *, load=True)`
+  - `async load_tool(self, name, *, load=True, pin=False, action_id=None)`
   - `async restore_tools(self)`
   - `filter_tools(self, names)`
   - `coordination_tools(self)`
@@ -26,7 +26,7 @@
   - `async read_skill(self, skill_id, relative='SKILL.md')`
   - `async summarize(self, messages, output_tokens)`
   - `async call_model(self, state)`
-  - `async model_input(self, output_tokens=None)`
+  - `async model_input(self, output_tokens=None, *, input_cap=None)`
     - 上下文选择复用宿主注入的只读命令事实能力；当前生命周期元数据与历史回执分别投影，原动作、命令和实例作用域保持一致。压缩和恢复不发起命令观察工具、模型探测或重复执行。
   - `async response(self, identity)`
   - `async execute_tools(self, state)`
@@ -43,7 +43,7 @@
   - `redact(self, value)`
   - `secret(self, reference)`
   - `register_tool(self, provider)`
-  - `register_graph(self, name, factory, *, version)`
+  - `register_graph(self, name, factory, *, version, required_tools=(), required_skills=(), source=None)`
   - `notify(self)`
   - `run_signal(self, run_id)`
   - `notify_run(self, run_id)`
@@ -52,7 +52,7 @@
   - `on_intent_settle(self, intent_id)`
   - `async emit_progress(self, run_id, frame)`
   - `async events(self, run_id)`
-  - `async authorize_model(self, context)`
+  - `async authorize_model(self, context, *, purpose='model')`
   - `async authorize(self, run_id, name, *, source_path=None)`
   - `async resolve_workspace(self, run_id)`
   - `launch(self, run_id)`

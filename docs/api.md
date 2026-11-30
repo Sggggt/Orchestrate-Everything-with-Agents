@@ -16,7 +16,7 @@ async def status(data_dir):
         return await client.call("host.status", {})
 ```
 
-The local HTTP gateway serves `/api/protocol`, `/api/rpc`, authenticated events and source-owned artifact downloads. Protocol version is `3.0`; an RPC request includes `protocol_version`, `operation`, `params`, and `request_id`. The response carries a result or structured error. Programmatic clients use the data directory's private token. `POST /api/browser-login` requires management authentication and issues a single-use 60-second ticket. `POST /api/browser-login/redeem` exchanges that ticket for a local HttpOnly cookie. `PlatformClient.browser_url()` and `oea open` handle this flow without putting the control credential in a URL. The public homepage supplies no credential or cookie. Only loopback and same-origin requests are accepted.
+The local HTTP gateway serves `/api/protocol`, `/api/rpc`, authenticated events and source-owned artifact downloads. Protocol version is `4.0`; an RPC request includes `protocol_version`, `operation`, `params`, and `request_id`. The response carries a result or structured error. Programmatic clients use the data directory's private token. `POST /api/browser-login` requires management authentication and issues a single-use 60-second ticket. `POST /api/browser-login/redeem` exchanges that ticket for a local HttpOnly cookie. `PlatformClient.browser_url()` and `oea open` handle this flow without putting the control credential in a URL. The public homepage supplies no credential or cookie. Only loopback and same-origin requests are accepted.
 
 ```sh
 oea --version
@@ -29,6 +29,8 @@ oea migrate --source OLD_STATE_DIRECTORY
 A request ID correlates transport messages. A domain idempotency key identifies one intended action; retain it when recovering a lost response. Lists are paginated. Large control results use `result_ref` and bounded `results.read`; a reference read never replays a mutation. Current project, consumer and source-version checks remain in force.
 
 See [SDK](sdk.md), [MCP](mcp.md), [workflows](workflows.md), and [migration](migration/README.md) for domain examples.
+
+Authenticated workbench requests under `/api/ui` provide local system pickers, import previews, client configuration, model-list retrieval and application connection summaries. These browser adapters reuse the domain services; they do not expose arbitrary platform control through OAP. Application credentials cannot use these management routes. Browser uploads and saved exports use file handles when supported; references to original host paths use the Host's native picker. See the [web module](web/README.md) for the adapter boundaries.
 
 `results.read` defaults to 16,384 characters and accepts `limit` 1..65,536, `offset` 0..2^63-1 and a JSON Pointer of at most 512 characters. Pages identify an immutable `content_version`, the selected JSON text's `content_sha256`, `characters` and `page_limit`. Offsets count Unicode code points. Dynamic responses use saved snapshots; configuration references retain revision checks. An offset beyond the selected text is invalid. Old dynamic references without a content version fail explicitly.
 

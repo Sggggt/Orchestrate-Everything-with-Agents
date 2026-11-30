@@ -1,4 +1,4 @@
-# MCP and Codex skills
+# MCP and client Skills
 
 The control MCP connects to an already running OEA 4 host using protocol 4.0. Install the matching [platform wheel](getting-started.md#quick-install) with the `mcp` extra, then use the installed command:
 
@@ -6,7 +6,9 @@ The control MCP connects to an already running OEA 4 host using protocol 4.0. In
 oea mcp
 ```
 
-The normal connection needs no directory argument. It reads the saved endpoint and authentication from `~/.oea/data`, or an explicitly isolated `OEA_HOME`. The server only connects to the existing host; start `oea serve` first. A Codex connection uses command `oea` and arguments `["mcp"]`. Calls create OEA-owned records in that host, not a new database for each Codex chat.
+The workbench offers **插件 → MCP → 连接 AI 客户端** to merge a connection for Codex or Antigravity and optionally install its bundled Skill. It pins this Host's absolute command and data directory, preserves unrelated settings and backs up a changed configuration. Existing Skill directories are preserved. Reload the client, then read `host.status` to verify the connection.
+
+A manually configured default connection needs no directory argument. It reads the saved endpoint and authentication from `~/.oea/data`, or an explicitly isolated `OEA_HOME`. The server only connects to the existing host; start `oea serve` first. A Codex connection uses command `oea` and arguments `["mcp"]`. Calls create OEA-owned records in that host, not a new database for each Codex chat.
 
 After installation or PATH changes, restart your MCP client so it sees the updated environment. With a manually managed Python environment, a graphical client may not inherit the activated terminal's PATH. Use `(Get-Command oea).Source` in Windows PowerShell, `where oea` in Windows Command Prompt, or `command -v oea` on Linux to find the installed executable. Set that absolute executable path as the client command when needed; keep arguments `["mcp"]`. The [setup guide](getting-started.md#mcp-client) covers command lookup. Windows convenience scripts are optional.
 

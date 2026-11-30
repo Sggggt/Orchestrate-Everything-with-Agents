@@ -104,4 +104,4 @@ Runtime state belongs on a local disk outside Git repositories and synchronized 
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for setup and checks, and [SECURITY.md](SECURITY.md) for sensitive reports. The repository includes generic automated contract tests and source fixtures, with no populated workspace or generated test output.
 
-Licensed under [MIT](LICENSE). The `oea` package and CLI use control protocol 4.0. Migrate supported older state formats offline into a new directory. Updates with the same state schema can reuse the existing data directory.
+Licensed under [MIT](LICENSE). The `oea` package and CLI use control protocol 4.0. OEA 4.1.0 uses state schema revision 7. Follow the [offline upgrade procedure](docs/migration/README.md) for older state: protocol-four revision 6 supports a backed-up in-place migration, while earlier formats use a separate target. Updates with the same state schema can reuse the existing data directory.

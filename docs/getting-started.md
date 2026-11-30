@@ -102,6 +102,8 @@ State must be on local disk outside source, Git and synchronized folders. `OEA_H
 <a id="mcp-client"></a>
 ## Connect an MCP client
 
+In the workbench, open **插件 → MCP → 连接 AI 客户端**, choose Codex or Antigravity, review the target and select **一键生成并合并配置**. The generated entry points to this Host; unrelated settings are preserved and changed configuration is backed up. The optional Skill install preserves existing Skill directories. Reload the client and verify `host.status`. For manual setup, follow the command lookup below.
+
 Use command `oea` and arguments `["mcp"]`, with the host already running. The bridge connects to that same state rather than creating another host. Use a stable consumer identity per conversation.
 
 Find the actual executable with `(Get-Command oea).Source` in PowerShell, `where oea` in Command Prompt, or `command -v oea` on Linux. A graphical client may need the absolute executable path. Restart it after PATH or installation changes. See [MCP](mcp.md).
