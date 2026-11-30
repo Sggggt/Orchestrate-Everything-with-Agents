@@ -55,6 +55,8 @@ class APIBoxMigrationTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(hashlib.sha256((source / "oea.sqlite").read_bytes()).hexdigest(), original_hash)
             self.assertEqual(set(SecretVault(target).values), {"shared", "mcp"})
             with closing(sqlite3.connect(target / "oea.sqlite")) as db:
+                from oea.migration.structure import execution_repairs
+                self.assertEqual(execution_repairs(db), [])
                 declaration = json.loads(db.execute("SELECT config_json FROM agent_definitions").fetchone()[0])
                 self.assertNotIn("model", declaration)
                 self.assertNotIn("summary_model", declaration)

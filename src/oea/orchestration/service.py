@@ -273,9 +273,9 @@ class Workflows:
                 if budget_id:
                     self.host.budgets.require_scope(db, budget_id, project_id=project_id, session_id=session["id"])
                 root_run_id, root_workflow_run_id = None, identity
-            db.execute("INSERT INTO workflow_runs(id,workflow_id,session_id,budget_id,root_run_id,root_workflow_run_id,parent_workflow_run_id,revision,graph_json,inputs_json,state,idempotency_key,input_hash,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,'accepted',?,?,?,?)",
+            db.execute("INSERT INTO workflow_runs(id,workflow_id,session_id,budget_id,root_run_id,root_workflow_run_id,parent_workflow_run_id,revision,graph_json,inputs_json,state,idempotency_key,input_hash,created_at,updated_at,execution_version) VALUES(?,?,?,?,?,?,?,?,?,?,'accepted',?,?,?,?,?)",
                        (identity, workflow_id, session["id"], budget, root_run_id, root_workflow_run_id, parent_workflow_run_id,
-                        definition["revision"], definition["graph_json"], encode(self.host.redact(inputs)), idempotency_key, fingerprint, now_ms(), now_ms()))
+                        definition["revision"], definition["graph_json"], encode(self.host.redact(inputs)), idempotency_key, fingerprint, now_ms(), now_ms(), PROTOCOL_VERSION))
             event(db, "workflow.accepted", project_id=project_id, session_id=session["id"], data={"workflow_run_id": identity, "workflow_id": workflow_id})
             return need(db, "workflow_runs", identity), False
         row, reused = await self.host.store.call(accept, transaction=True)

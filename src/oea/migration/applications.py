@@ -40,9 +40,8 @@ def transition(original, source, destination, apply, check, *, source_revision):
         output.executescript('BEGIN;\n' + additions)
         if source_revision < 3:
             upgrade_canvas(output)
-        if source_revision < 4:
-            from oea.migration.handling import upgrade_handling
-            upgrade_handling(output)
+        from oea.migration.handling import upgrade_handling
+        upgrade_handling(output)
         output.execute("ALTER TABLE instances ADD COLUMN removed_at INTEGER")
         output.execute("DROP INDEX instances_identity")
         output.execute("CREATE UNIQUE INDEX instances_identity ON instances(session_id,agent_id,name,role) WHERE removed_at IS NULL")

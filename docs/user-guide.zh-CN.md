@@ -448,7 +448,7 @@ oea export-integration --client antigravity --output EXTERNAL_NEW_PACKAGE_DIRECT
 
 ### 状态升级与迁移
 
-OEA 4.1.0 使用 Schema 修订版 7。协议四修订版 6 状态应停止宿主，先执行 `oea upgrade-state --data-dir STATE_DIRECTORY --in-place` 检查，再指定新的 `--backup-dir NEW_BACKUP_DIRECTORY --apply` 应用。迁移保留原目录、ID、修订、历史、图检查点、秘密和预算，将插件/MCP 登记全局化并规范控制端字段。已是修订版 7 的目录无需重复转换。
+OEA 4.1.0 使用 Schema 修订版 7。应停止宿主，先执行 `oea upgrade-state --data-dir STATE_DIRECTORY --in-place` 检查；报告存在变更时，指定新的 `--backup-dir NEW_BACKUP_DIRECTORY --apply` 应用。迁移保留原目录、ID、修订、历史、图检查点、秘密和预算，升级修订版 6 设置或修复已知执行表结构遗漏。更新后的迁移器即使看到修订版 7 标记，也会核对实际列和默认值；实表匹配时不做变更。已安装 4.1.0 时按[同版本安装包更新说明](getting-started.md#update-tool)重新安装已核验 wheel。
 
 协议 2 状态先用 `oea upgrade-state --data-dir SOURCE` 离线检查，再以 `--target NEW_TARGET --apply` 转换；旧图与未知效果保留供核对，不重放。其他受支持旧格式使用 `oea migrate`，同样写入独立新目标。
 

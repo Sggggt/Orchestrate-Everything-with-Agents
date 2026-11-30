@@ -39,7 +39,7 @@ def parser():
     upgrade = commands.add_parser("upgrade-state", help="Inspect or migrate stored state and settings while its host is stopped")
     upgrade.add_argument("--data-dir", type=Path)
     upgrade.add_argument("--target", type=Path)
-    upgrade.add_argument("--in-place", action="store_true", help="Rename current MCP settings atomically while the host is stopped")
+    upgrade.add_argument("--in-place", action="store_true", help="Upgrade stored settings and repair known execution-table drift while the host is stopped")
     upgrade.add_argument("--backup-dir", type=Path, help="New database backup directory for in-place settings migration")
     upgrade.add_argument("--apply", action="store_true", help="Apply the selected offline state or settings conversion")
     request = commands.add_parser("request", help="Call one operation on an existing protocol-4 host")

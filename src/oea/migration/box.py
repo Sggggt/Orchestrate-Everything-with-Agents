@@ -157,6 +157,8 @@ def transition(original, source, destination, apply, check):
         output.executescript("BEGIN;\n" + additions)
         from oea.migration.settings import rename_configurations
         rename_configurations(output)
+        from oea.migration.structure import repair_execution_tables
+        report["execution_tables_repaired"] = repair_execution_tables(output)
         converter = BoxConversion(output, vault)
         for table in ("agent_definitions", "instances", "runs"):
             report["table_counts"][table] = original.execute("SELECT COUNT(*) FROM " + table).fetchone()[0]

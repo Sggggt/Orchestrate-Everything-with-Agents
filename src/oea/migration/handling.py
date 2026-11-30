@@ -4,5 +4,7 @@ PRE_HANDLING_SCHEMA = '6e2d834852d8d215408789d4d1966337b806bc96bd9e00dd1e17fe806
 
 
 def upgrade_handling(db):
-    db.execute("ALTER TABLE runs ADD COLUMN handled_at INTEGER")
-    db.execute("CREATE INDEX usage_attention ON usage(run_id) WHERE state='needs_review'")
+    for table in ("runs", "workflow_runs"):
+        if "handled_at" not in {row[1] for row in db.execute(f"PRAGMA table_info({table})")}:
+            db.execute(f"ALTER TABLE {table} ADD COLUMN handled_at INTEGER")
+    db.execute("CREATE INDEX IF NOT EXISTS usage_attention ON usage(run_id) WHERE state='needs_review'")

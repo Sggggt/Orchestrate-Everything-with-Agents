@@ -453,7 +453,7 @@ With the host stopped, activate its Python environment and install the new match
 
 ### State upgrades and migration
 
-OEA 4.1.0 uses schema revision 7. For protocol-four revision-6 state, stop the Host and inspect `oea upgrade-state --data-dir STATE_DIRECTORY --in-place`; apply with a new `--backup-dir NEW_BACKUP_DIRECTORY --apply`. This preserves the state directory, IDs, revisions, history, graph checkpoints, credentials and budgets while globalizing plugin/MCP registrations and normalizing controller settings. A current revision-7 directory needs no repeated conversion.
+OEA 4.1.0 uses schema revision 7. Stop the Host and inspect `oea upgrade-state --data-dir STATE_DIRECTORY --in-place`; apply with a new `--backup-dir NEW_BACKUP_DIRECTORY --apply` when changes are reported. This preserves the state directory, IDs, revisions, history, graph checkpoints, credentials and budgets while upgrading revision-6 settings or repairing known execution-table drift. The refreshed converter checks physical columns and defaults even when metadata already says revision 7. A matching physical structure is a no-op. See [same-version package updates](getting-started.md#update-tool) when 4.1.0 is already installed.
 
 Inspect protocol-2 state with `oea upgrade-state --data-dir SOURCE`, then convert with `--target NEW_TARGET --apply`. Old graphs and unknown effects remain for review and are not replayed. Other supported legacy formats use `oea migrate`, also into a separate new target.
 

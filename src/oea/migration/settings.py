@@ -8,6 +8,7 @@ import sqlite3
 
 from oea.contracts.errors import require
 from oea.security.lock import WorkspaceLock
+from oea.migration.structure import execution_repairs, repair_execution_tables
 from oea.workspace.paths import external_path, resolve_data_dir
 
 
@@ -134,11 +135,13 @@ def inspect_v4(db) -> dict:
     mcp_updates = _prepare_mcp(db)
     skill_updates = _prepare_skills(db)
     schema_changed = installed_hash == PRE_GLOBAL_CAPABILITIES_SCHEMA or "project_id" in _table_columns(db, "mcp_servers") or "project_id" in _table_columns(db, "plugins")
+    execution_tables = execution_repairs(db)
     return {
         "schema_changed": schema_changed,
         "mcp_settings_renamed": len(mcp_updates),
         "plugin_skills_globalized": len(skill_updates),
-        "changed": bool(schema_changed or mcp_updates or skill_updates),
+        "execution_tables_repaired": execution_tables,
+        "changed": bool(schema_changed or mcp_updates or skill_updates or execution_tables),
         "current_hash": current_hash,
     }
 
@@ -162,6 +165,7 @@ def migrate_settings(data_dir=None, *, apply=False, backup_dir=None):
                 "applied": False,
                 "mcp_settings_renamed": plan["mcp_settings_renamed"],
                 "plugin_skills_globalized": plan["plugin_skills_globalized"],
+                "execution_tables_repaired": plan["execution_tables_repaired"],
                 "ready_for_apply": True,
                 "history_policy": "unchanged",
                 "revision_policy": "unchanged",
@@ -186,6 +190,7 @@ def migrate_settings(data_dir=None, *, apply=False, backup_dir=None):
                 db.execute("BEGIN IMMEDIATE")
                 try:
                     rename_configurations(db)
+                    repair_execution_tables(db)
                     if plan["schema_changed"]:
                         db.execute("UPDATE metadata SET value='7' WHERE key='schema_revision'")
                         db.execute("UPDATE metadata SET value=? WHERE key='schema_sha256'", (plan["current_hash"],))
