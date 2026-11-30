@@ -36,7 +36,7 @@ export function describeLaunch(command, defaultMode = "python-script") {
 
 export function buildLaunch(model) {
   if (!model.program.trim()) throw new Error("请填写用于启动的程序。");
-  if (model.mode !== "program" && !model.entry.trim()) throw new Error(model.mode === "python-module" ? "请填写 Agent 模块名称。" : "请填写需要运行的入口文件。");
+  if (model.mode !== "program" && !model.entry.trim()) throw new Error(model.mode === "python-module" ? "请填写模块名称。" : "请填写需要运行的入口文件。");
   const args = [];
   if (pythonMode(model.mode)) args.push(...model.flags);
   if (model.mode === "python-module") args.push("-m");
@@ -54,59 +54,140 @@ export function buildLaunch(model) {
   return [model.program, ...args];
 }
 
-// A view of the existing argv contract. It neither executes code nor changes saved settings.
-export function createLaunchEditor({ scope, getDraft, read, write, escape: esc, icon, render, purpose, defaultMode = "python-script" }) {
+// Single-submit structured launch editor placed under advanced settings, with system file picking.
+export function createLaunchEditor({ scope, getDraft, read, write, escape: esc, icon, render, purpose, defaultMode = "python-script", pick = null, markDirty = null }) {
   const views = new WeakMap();
   function view(draft) {
     if (!views.has(draft)) {
       const original = [...read(draft)];
-      views.set(draft, { original, model: describeLaunch(original, defaultMode), editing: !original.length, customProgram: false, dirty: false, advanced: false, locations: false });
+      views.set(draft, {
+        original,
+        model: describeLaunch(original, defaultMode),
+        touched: false,
+        expanded: !original.length,
+        advanced: false,
+      });
     }
     return views.get(draft);
   }
-  const field = (label, name, value, hint = "", required = false) => `<label class="field">${label}<input data-launch-field="${name}" data-focus="${scope}-launch-${name}" value="${esc(value)}" ${required ? "required" : ""}>${hint ? `<span class="hint-icon" role="img" title="${esc(hint)}" aria-label="${esc(hint)}">${icon("info")}</span>` : ""}</label>`;
-  function optionRows(model, editable) {
-    return model.options.map((row, index) => editable ? `<div class="launch-option"><label class="check-row"><input type="checkbox" data-launch-option="enabled" data-index="${index}" ${row.enabled ? "checked" : ""}>使用此${row.kind === "argument" ? "参数" : "选项"}</label>${row.kind !== "argument" ? `<label class="field">${row.kind === "switch" ? "开关名称" : "选项名称"}<input data-launch-option="name" data-index="${index}" data-focus="${scope}-option-${index}-name" value="${esc(row.name)}" placeholder="例如 --mode"></label>` : ""}${row.kind !== "switch" ? `<label class="field">${row.kind === "argument" ? "附加参数" : "设置值"}<input data-launch-option="value" data-index="${index}" data-focus="${scope}-option-${index}-value" value="${esc(row.value)}"></label>` : ""}<button type="button" class="icon-btn danger-text" data-action="launch-remove-option" data-index="${index}" title="移除此参数" aria-label="移除此参数">${icon("trash")}</button></div>` : `<div><dt>${esc(row.kind === "argument" ? "附加参数" : row.name)}</dt><dd>${row.kind === "switch" ? "已开启" : esc(row.value || "（空值）")}</dd></div>`).join("");
+
+  function syncDraft(draft) {
+    const current = view(draft);
+    current.touched = true;
+    markDirty?.();
+    try {
+      const argv = buildLaunch(current.model);
+      write(draft, argv);
+    } catch {
+      // Keep partial edits in model until form submit validates and commits.
+    }
   }
+
+  function optionRows(model) {
+    return model.options.map((row, index) => `<div class="launch-option">
+      <label class="check-row"><input type="checkbox" data-launch-option="enabled" data-index="${index}" ${row.enabled ? "checked" : ""}>启用</label>
+      ${row.kind !== "argument" ? `<label class="field">${row.kind === "switch" ? "开关名称" : "选项名称"}<input data-launch-option="name" data-index="${index}" data-focus="${scope}-option-${index}-name" value="${esc(row.name)}" placeholder="例如 --mode"></label>` : ""}
+      ${row.kind !== "switch" ? `<label class="field">${row.kind === "argument" ? "附加参数" : "设置值"}<input data-launch-option="value" data-index="${index}" data-focus="${scope}-option-${index}-value" value="${esc(row.value)}"></label>` : ""}
+      <button type="button" class="icon-btn danger-text" data-action="launch-remove-option" data-index="${index}" title="移除此参数" aria-label="移除此参数">${icon("trash")}</button>
+    </div>`).join("");
+  }
+
   function panel(draft = getDraft()) {
-    const current = view(draft), model = current.editing ? current.model : describeLaunch(read(draft), defaultMode);
-    const configured = read(draft).length > 0;
-    const options = model.options.filter(row => row.enabled);
-    const flags = [model.flags.includes("-B") ? "不生成 Python 缓存" : "", model.flags.includes("-u") ? "及时传回输出" : ""].filter(Boolean);
-    const summary = `<dl class="launch-summary"><div><dt>启动方式</dt><dd>${modes[model.mode]}</dd></div><div><dt>${model.mode === "python-module" ? "Agent 模块" : model.mode === "program" ? "运行程序" : "入口文件"}</dt><dd>${esc(model.mode === "program" ? fileName(model.program) : model.mode === "python-module" ? model.entry : fileName(model.entry))}</dd></div>${flags.length ? `<div><dt>Python 设置</dt><dd>${flags.join(" · ")}</dd></div>` : ""}${options.length ? `<div><dt>附加选项</dt><dd>${options.length} 项，由程序定义</dd></div>` : ""}</dl>`;
-    if (!current.editing) return `<section class="form-section launch-settings" data-launch-scope="${scope}"><div class="section-heading"><h3>${scope === "agent" ? "本机运行方式" : "本地服务启动方式"}</h3><button type="button" class="icon-btn" data-action="launch-edit" title="修改启动设置" aria-label="修改启动设置">${icon("settings")}</button></div>${purpose?`<span class="hint-icon" title="${esc(purpose)}" role="img" aria-label="${esc(purpose)}">${icon("info")}</span>`:""}${summary}${current.dirty ? `<p class="launch-unsaved" role="status">启动参数未保存</p>` : ""}<details class="form-advanced launch-locations" data-launch-disclosure="locations" ${current.locations ? "open" : ""}><summary>查看完整位置与选项</summary><dl class="launch-summary"><div><dt>运行程序</dt><dd>${esc(model.program)}</dd></div>${model.entry ? `<div><dt>${model.mode === "python-module" ? "模块名称" : "入口文件"}</dt><dd>${esc(model.entry)}</dd></div>` : ""}${optionRows(model, false)}</dl></details></section>`;
+    const current = view(draft);
+    const model = current.model;
+    const enabledOptions = model.options.filter(row => row.enabled);
     const programLabel = pythonMode(model.mode) ? "Python 运行程序" : model.mode === "node-script" ? "Node.js 运行程序" : "运行程序";
-    const defaultProgram = pythonMode(model.mode) ? "python" : model.mode === "node-script" ? "node" : "";
-    return `<section class="form-section launch-settings" data-launch-scope="${scope}"><h3>${scope === "agent" ? "设置 Agent 的启动方式" : "设置本地服务的启动方式"}</h3>${purpose?`<span class="hint-icon" title="${esc(purpose)}" role="img" aria-label="${esc(purpose)}">${icon("info")}</span>`:""}<div class="form-grid"><label class="field">启动方式<select data-launch-field="mode" data-focus="${scope}-launch-mode">${Object.entries(modes).map(([mode, name]) => `<option value="${mode}" ${model.mode === mode ? "selected" : ""}>${name}</option>`).join("")}</select></label><label class="field">${programLabel}<select data-launch-field="program-choice" data-focus="${scope}-launch-program-choice"><option value="current" ${!current.customProgram ? "selected" : ""}>${model.program ? (configured ? "沿用 " : "使用 ") + esc(fileName(model.program)) : "选择程序"}</option>${defaultProgram ? `<option value="default">使用本机默认 ${defaultProgram === "python" ? "Python" : "Node.js"}</option>` : ""}<option value="custom" ${current.customProgram ? "selected" : ""}>指定其他程序</option></select></label></div>${current.customProgram || !model.program ? field(programLabel + "位置", "program", model.program, "填写本机程序的完整路径，或已可用的程序名称。", true) : ""}${model.mode !== "program" ? field(model.mode === "python-module" ? "Agent 模块名称" : "需要运行的入口文件", "entry", model.entry, model.mode === "python-module" ? "例如 my_agent.main，由所选 Python 环境加载。" : scope === "agent" ? "填写开发者提供的 Agent 入口文件，程序需能接收平台任务并回传结果。" : "填写 MCP 服务脚本的本机路径。", true) : ''}<details class="form-advanced" data-launch-disclosure="advanced" ${current.advanced ? "open" : ""}><summary>其他启动选项（高级） · ${options.length} 项</summary>${pythonMode(model.mode) ? `<label class="check-row"><input type="checkbox" data-launch-flag="-B" ${model.flags.includes("-B") ? "checked" : ""}>不生成 Python 缓存文件</label><label class="check-row"><input type="checkbox" data-launch-flag="-u" ${model.flags.includes("-u") ? "checked" : ""}>及时传回输出</label>` : ""}<div class="launch-options">${optionRows(model, true)}</div><div class="launch-option-add"><label class="field">添加哪类选项<select data-launch-new-kind><option value="option">带设置值的选项</option><option value="switch">开启或关闭的开关</option><option value="argument">按顺序传入的附加参数</option></select></label><button type="button" class="icon-btn" data-action="launch-add-option" title="添加选项" aria-label="添加选项">${icon("plus")}</button></div></details><div class="launch-actions"><button type="button" class="icon-btn" data-action="launch-apply" title="应用启动参数到草稿" aria-label="完成修改">${icon("check")}</button>${configured ? '<button type="button" class="text-link" data-action="launch-cancel">取消修改</button>' : ""}</div></section>`;
+    const summaryText = model.program
+      ? `${modes[model.mode]} · ${fileName(model.program)}${model.entry ? " · " + fileName(model.entry) : ""}${enabledOptions.length ? ` · ${enabledOptions.length} 项参数` : ""}`
+      : "尚未配置启动程序";
+
+    const programField = `<div class="field full">
+      <label>${esc(programLabel)}</label>
+      <div class="path-picker">
+        <input data-launch-field="program" data-focus="${scope}-launch-program" value="${esc(model.program)}" placeholder="${pythonMode(model.mode) ? "python 或本机 Python 程序路径" : model.mode === "node-script" ? "node 或本机 Node.js 路径" : "本机程序路径或可执行命令"}" required>
+        ${pick ? `<button type="button" class="icon-btn" data-action="launch-pick-program" title="选择运行程序" aria-label="选择运行程序">${icon("file")}</button>` : ""}
+      </div>
+    </div>`;
+
+    const entryField = model.mode !== "program" ? `<div class="field full">
+      <label>${model.mode === "python-module" ? "Python 模块名称" : "入口脚本文件"}</label>
+      <div class="path-picker">
+        <input data-launch-field="entry" data-focus="${scope}-launch-entry" value="${esc(model.entry)}" placeholder="${model.mode === "python-module" ? "例如 my_service.main" : "选择或粘贴脚本文件绝对路径"}" required>
+        ${pick && model.mode !== "python-module" ? `<button type="button" class="icon-btn" data-action="launch-pick-entry" title="选择入口脚本" aria-label="选择入口脚本">${icon("file")}</button>` : ""}
+      </div>
+    </div>` : "";
+
+    return `<details class="form-section form-advanced launch-settings" data-launch-scope="${scope}" data-launch-disclosure="expanded" ${current.expanded ? "open" : ""}>
+      <summary>${scope === "agent" ? "高级设置：本机启动方式" : "高级设置：启动程序与参数"} · <span class="v2-muted">${esc(summaryText)}</span></summary>
+      ${purpose ? `<p class="form-hint">${esc(purpose)}</p>` : ""}
+      <div class="form-grid">
+        <label class="field">启动方式<select data-launch-field="mode" data-focus="${scope}-launch-mode">${Object.entries(modes).map(([mode, name]) => `<option value="${mode}" ${model.mode === mode ? "selected" : ""}>${name}</option>`).join("")}</select></label>
+        ${pythonMode(model.mode) ? `<div class="field"><label>Python 运行选项</label><div class="v2-actions"><label class="check-row"><input type="checkbox" data-launch-flag="-B" ${model.flags.includes("-B") ? "checked" : ""}>不生成缓存 (-B)</label><label class="check-row"><input type="checkbox" data-launch-flag="-u" ${model.flags.includes("-u") ? "checked" : ""}>及时输出 (-u)</label></div></div>` : ""}
+        ${programField}
+        ${entryField}
+      </div>
+      <div class="launch-options">${optionRows(model)}</div>
+      <div class="launch-option-add">
+        <label class="field">添加启动参数<select data-launch-new-kind><option value="option">带设置值的选项</option><option value="switch">开启或关闭的开关</option><option value="argument">按顺序传入的附加参数</option></select></label>
+        <button type="button" class="icon-btn" data-action="launch-add-option" title="添加参数" aria-label="添加参数">${icon("plus")}</button>
+      </div>
+    </details>`;
   }
+
   function commit(draft = getDraft()) {
     const current = view(draft);
-    if (!current.editing) return read(draft);
+    if (!current.touched && read(draft).length) return read(draft);
     const command = buildLaunch(current.model);
     write(draft, command);
-    current.dirty = command.length !== current.original.length || command.some((value, index) => value !== current.original[index]);
-    current.editing = false;
     return command;
   }
-  function action(name, element) {
+
+  async function action(name, element) {
     if (!name.startsWith("launch-") || element.closest("[data-launch-scope]")?.dataset.launchScope !== scope) return false;
-    const current = view(getDraft());
-    if (name === "launch-edit") { current.model = describeLaunch(read(getDraft()), defaultMode); current.editing = true; current.customProgram = false; }
-    if (name === "launch-cancel") { current.model = describeLaunch(read(getDraft()), defaultMode); current.editing = false; }
-    if (name === "launch-apply") commit();
-    if (name === "launch-remove-option") current.model.options.splice(Number(element.dataset.index), 1);
+    const draft = getDraft();
+    const current = view(draft);
+    if (name === "launch-remove-option") {
+      current.model.options.splice(Number(element.dataset.index), 1);
+      syncDraft(draft);
+      render();
+      return true;
+    }
     if (name === "launch-add-option") {
-      current.advanced = true;
       const kind = element.closest("[data-launch-scope]").querySelector("[data-launch-new-kind]").value;
       current.model.options.push({ kind, name: "", value: "", joined: false, enabled: true });
+      current.expanded = true;
+      syncDraft(draft);
+      render();
+      return true;
     }
-    render();
-    return true;
+    if (name === "launch-pick-program" && pick) {
+      const picked = await pick("program", current.model.program);
+      if (picked) {
+        current.model.program = picked;
+        syncDraft(draft);
+        render();
+      }
+      return true;
+    }
+    if (name === "launch-pick-entry" && pick) {
+      const picked = await pick("script", current.model.entry);
+      if (picked) {
+        current.model.entry = picked;
+        syncDraft(draft);
+        render();
+      }
+      return true;
+    }
+    return false;
   }
+
   function input(element) {
     if (element.closest("[data-launch-scope]")?.dataset.launchScope !== scope) return;
-    const current = view(getDraft()), model = current.model, field = element.dataset.launchField;
-    if (element.dataset.launchOption) model.options[Number(element.dataset.index)][element.dataset.launchOption] = element.type === "checkbox" ? element.checked : element.value;
+    const draft = getDraft();
+    const current = view(draft), model = current.model, field = element.dataset.launchField;
+    if (element.dataset.launchOption) {
+      model.options[Number(element.dataset.index)][element.dataset.launchOption] = element.type === "checkbox" ? element.checked : element.value;
+    }
     if (element.dataset.launchFlag) {
       const flag = element.dataset.launchFlag;
       if (!element.checked) model.flags = model.flags.filter(value => value !== flag);
@@ -114,24 +195,23 @@ export function createLaunchEditor({ scope, getDraft, read, write, escape: esc, 
     }
     if (field === "entry" || field === "program") model[field] = element.value;
     if (field === "mode" && element.value !== model.mode) {
-      model.mode = element.value; model.entry = ""; model.flags = pythonMode(model.mode) ? ["-B"] : [];
-      model.options = [];
+      model.mode = element.value;
+      model.entry = "";
+      model.flags = pythonMode(model.mode) ? ["-B"] : [];
       model.program = pythonMode(model.mode) ? "python" : model.mode === "node-script" ? "node" : "";
-      current.customProgram = false;
     }
+    syncDraft(draft);
   }
+
   function change(element) {
     if (element.closest("[data-launch-scope]")?.dataset.launchScope !== scope) return;
-    const current = view(getDraft());
-    if (element.dataset.launchField === "program-choice") {
-      current.customProgram = element.value === "custom";
-      if (element.value === "default") current.model.program = pythonMode(current.model.mode) ? "python" : "node";
-      render();
-    } else if (element.dataset.launchField === "mode") render();
+    if (element.dataset.launchField === "mode") render();
   }
+
   function toggle(element) {
     if (!element.isConnected || element.closest("[data-launch-scope]")?.dataset.launchScope !== scope) return;
     if (element.dataset.launchDisclosure) view(getDraft())[element.dataset.launchDisclosure] = element.open;
   }
+
   return { panel, action, input, change, toggle, commit };
 }

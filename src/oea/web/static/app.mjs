@@ -1,4 +1,5 @@
 import { $,escape,icon,iconButton,rpc,element,modal,notify,empty } from "./ui.mjs";
+import { pickPath } from "./file-picker.mjs";
 import { renderSettings,selectSettingsAgent } from "./settings.mjs";
 import { shell,overview,workspacePages } from "./workbench-shell.mjs";
 import { bindWorkbench,renderAgentCatalog,renderArtifactsPage,renderConversation,disposeConversation,openInstance,openAgent } from "./workbench-pages.mjs";
@@ -53,8 +54,8 @@ async function loadInstances(){
 }
 async function loadProject(identity){
   disposeConversation();disposeChat();stream?.close();const s=app.state;s.project=s.projects.find(value=>value.id===identity)||null;const epoch=++s.epoch;
-  if(s.project){const [agents,sessions,mcp,skills]=await Promise.all([rpc("agents.list",{project_id:identity,limit:100}),rpc("sessions.list",{project_id:identity,archived:false,limit:100}),rpc("mcp.list",{project_id:identity,limit:100}),rpc("skills.list",{project_id:identity,limit:100})]);if(s.epoch!==epoch)return;s.agents=agents.items;s.sessions=sessions.items.filter(value=>!value.archived);s.sessionCursor=sessions.cursor;s.mcp=mcp.items;s.skills=skills.items;s.openTabs=[];s.selectedInstance=null;s.session=s.sessions.find(value=>value.id===localStorage.getItem("oea-session:"+identity))||s.sessions[0]||null;localStorage.setItem("oea-project",identity);rememberSession();await loadInstances();}
-  else{Object.assign(s,{agents:[],sessions:[],session:null,sessionCursor:null,instances:[],runs:[],attentionRuns:[],artifacts:[],artifactCursor:null,summary:{},unread:null,unread:null,mcp:[],skills:[],openTabs:[],selectedInstance:null});localStorage.removeItem("oea-project");}
+  if(s.project){const [agents,sessions,mcp,skills]=await Promise.all([rpc("agents.list",{project_id:identity,limit:100}),rpc("sessions.list",{project_id:identity,archived:false,limit:100}),rpc("mcp.list",{limit:100}),rpc("skills.list",{project_id:identity,limit:100})]);if(s.epoch!==epoch)return;s.agents=agents.items;s.sessions=sessions.items.filter(value=>!value.archived);s.sessionCursor=sessions.cursor;s.mcp=mcp.items;s.skills=skills.items;s.openTabs=[];s.selectedInstance=null;s.session=s.sessions.find(value=>value.id===localStorage.getItem("oea-session:"+identity))||s.sessions[0]||null;localStorage.setItem("oea-project",identity);rememberSession();await loadInstances();}
+  else{const [mcp,skills]=await Promise.all([rpc("mcp.list",{limit:100}),rpc("skills.list",{project_id:null,limit:100})]);if(s.epoch!==epoch)return;Object.assign(s,{agents:[],sessions:[],session:null,sessionCursor:null,instances:[],runs:[],attentionRuns:[],artifacts:[],artifactCursor:null,summary:{},unread:null,mcp:mcp.items,skills:skills.items,openTabs:[],selectedInstance:null});localStorage.removeItem("oea-project");}
   await transitionView(async()=>{frame();await app.render();});connect();
 }
 let agentsLoad=0;
@@ -102,28 +103,39 @@ function pluginHash(tab,id){
   return "#plugins/"+tab+(id?"/"+encodeURIComponent(id):"");
 }
 
-let navigation=0;
-app.navigate=async(page,{fromHistory=false,canvasRoute:nextCanvas=null,push=false,pluginTab="installed",pluginId=null,replace=false}={})=>{
-  const request=++navigation;
-  if(app.canvasController){if(!await app.canvasController.leave()){app.updateCanvasRoute();return;}app.canvasController.dispose();app.canvasController=null;}
-  await transitionView(async()=>{
-    if(request!==navigation)return;
-    if(nextCanvas)app.state.canvasRoute=nextCanvas;
-    if(push)history.pushState(null,"","#agent-canvas");
-    disposeConversation();disposeChat();
-    app.state.mobileNavigationOpen=false;
-    app.state.page=page;
-    app.state.pluginId=page==="plugins"&&pluginTab==="installed"?pluginId:null;
-    if(page==="plugins")app.state.pluginTab=pluginTab;
-    if(page==="agent-canvas")app.updateCanvasRoute();
-    else if(!fromHistory){
-      const hash=page==="plugins"?pluginHash(pluginTab,app.state.pluginId):workspacePages.has(page)?"#workspace":page==="agent-settings"?"#settings":"#"+page;
-      const method=!replace&&hash!==location.hash&&(page==="plugins"||page==="api-box")?"pushState":"replaceState";
-      const origin=app.state.pluginId&&location.hash==="#plugins/installed"?{pluginList:true}:null;
-      history[method](origin,"",hash);
+const pluginTabOrder = Object.keys(pluginTabs);
+let navigation = 0;
+app.navigate = async (page, { fromHistory = false, canvasRoute: nextCanvas = null, push = false, pluginTab = "installed", pluginId = null, replace = false } = {}) => {
+  const request = ++navigation;
+  if (app.canvasController) { if (!await app.canvasController.leave()) { app.updateCanvasRoute(); return; } app.canvasController.dispose(); app.canvasController = null; }
+  const prevPage = app.state.page, prevPluginTab = app.state.pluginTab, prevPluginId = app.state.pluginId;
+  const nextPluginId = page === "plugins" && pluginTab === "installed" ? pluginId : null;
+  let direction = 0;
+  if (page === "agent-canvas" && prevPage !== "agent-canvas") direction = 1;
+  else if (prevPage === "agent-canvas" && page !== "agent-canvas") direction = -1;
+  else if (page === "plugins" && prevPage === "plugins") {
+    if (!prevPluginId && nextPluginId) direction = 1;
+    else if (prevPluginId && !nextPluginId) direction = -1;
+    else if (pluginTab !== prevPluginTab) direction = pluginTabOrder.indexOf(pluginTab) > pluginTabOrder.indexOf(prevPluginTab) ? 1 : -1;
+  }
+  await transitionView(async () => {
+    if (request !== navigation) return;
+    if (nextCanvas) app.state.canvasRoute = nextCanvas;
+    if (push) history.pushState(null, "", "#agent-canvas");
+    disposeConversation(); disposeChat();
+    app.state.mobileNavigationOpen = false;
+    app.state.page = page;
+    app.state.pluginId = nextPluginId;
+    if (page === "plugins") app.state.pluginTab = pluginTab;
+    if (page === "agent-canvas") app.updateCanvasRoute();
+    else if (!fromHistory) {
+      const hash = page === "plugins" ? pluginHash(pluginTab, app.state.pluginId) : workspacePages.has(page) ? "#workspace" : page === "agent-settings" ? "#settings" : "#" + page;
+      const method = !replace && hash !== location.hash && (page === "plugins" || page === "api-box") ? "pushState" : "replaceState";
+      const origin = app.state.pluginId && location.hash === "#plugins/installed" ? { pluginList: true } : null;
+      history[method](origin, "", hash);
     }
-    frame();await app.render();
-  });
+    frame(); await app.render();
+  }, { direction });
 };
 app.leavePluginSettings=()=>history.state?.pluginList?history.back():app.navigate("plugins",{replace:true});
 app.updateCanvasRoute=()=>{const r=app.state.canvasRoute;if(!r)return;const params=new URLSearchParams({project:app.state.project.id,agent:r.agent_id});if(r.architecture_id)params.set("draft",r.architecture_id);if(r.version)params.set("version",r.version);history.replaceState(null,"","#agent-canvas?"+params);};
@@ -169,6 +181,14 @@ function connectGlobal(){
         if(s.page==="plugins")await app.onPluginEvent?.(value.event);
         if(s.page==="agent-settings")await app.onAgentEvent?.(value.event);
       }
+      if(kind==="mcp.saved"||kind==="mcp.disconnected"||kind.startsWith("skill.")){
+        const mcp=kind.startsWith("mcp.");
+        const handled=await(mcp?app.onMCPEvent?.(value.event):app.onSkillEvent?.(value.event));
+        const page=await rpc(mcp?"mcp.list":"skills.list",mcp?{limit:100}:{project_id:s.project?.id||null,limit:100});
+        s[mcp?"mcp":"skills"]=page.items;
+        if(s.page==="agent-settings")await app.onAgentEvent?.(value.event);
+        if(!handled)app.refreshFrame();
+      }
     }catch(error){notify(error.message,true);}
   };
 }
@@ -183,7 +203,7 @@ function connect(){connectGlobal();
 }
 async function scheduleRefresh(fact){
   for(const listener of app.runListeners)listener(fact);
-  if(["plugin.saved","plugin.removed"].includes(fact.kind)){if(app.state.page==="plugins")await app.onPluginEvent?.(value.event);if(app.state.page==="agent-settings")await app.onAgentEvent?.(fact);return;}
+  if(["plugin.saved","plugin.removed"].includes(fact.kind)){if(app.state.page==="plugins")await app.onPluginEvent?.(fact);if(app.state.page==="agent-settings")await app.onAgentEvent?.(fact);return;}
   if(fact.kind==="model.completed"){
     if(fact.session_id===app.state.session?.id){try{await app.reloadUnread();if(app.state.page==="overview"){const root=$("#page");root.innerHTML=overview(app.state);bindWorkbench(app,root);}}catch(error){notify(error.message,true);}}
     return;
@@ -204,10 +224,10 @@ async function scheduleRefresh(fact){
   if(["architecture.created","architecture.saved","architecture.published","architecture.removed"].includes(fact.kind))app.onArchitectureEvent?.(fact);
   if(fact.kind.startsWith("architecture."))return;
   if(fact.kind==="agent.saved"||fact.kind==="agent.removed"){await app.reloadAgents();await app.onAgentEvent?.(fact);if(["agents","overview","conversation"].includes(app.state.page))await app.render();app.refreshFrame();return;}
-  if(fact.kind==="mcp.saved"||fact.kind.startsWith("skill.")){
-    if(!app.state.project||fact.project_id&&fact.project_id!==app.state.project.id)return;
-    const mcp=fact.kind==="mcp.saved",handled=await(mcp?app.onMCPEvent?.(fact):app.onSkillEvent?.(fact));
-    if(!handled){const page=await rpc(mcp?"mcp.list":"skills.list",{project_id:app.state.project.id,limit:100});app.state[mcp?"mcp":"skills"]=page.items;app.refreshFrame();}
+  if(fact.kind==="mcp.saved"||fact.kind==="mcp.disconnected"||fact.kind.startsWith("skill.")){
+    if(fact.kind.startsWith("skill.")&&fact.project_id&&fact.project_id!==app.state.project?.id)return;
+    const mcp=fact.kind.startsWith("mcp."),handled=await(mcp?app.onMCPEvent?.(fact):app.onSkillEvent?.(fact));
+    if(!handled){const page=await rpc(mcp?"mcp.list":"skills.list",mcp?{limit:100}:{project_id:app.state.project?.id||null,limit:100});app.state[mcp?"mcp":"skills"]=page.items;app.refreshFrame();}
     return;
   }
   if(fact.kind.startsWith("workflow.")){app.onWorkflowEvent?.(fact);app.onWorkflowRunEvent?.(fact);return;}
@@ -225,7 +245,7 @@ async function scheduleRefresh(fact){
   try {do{refreshAgain=false;const updateSessions=sessionsChanged,updateInstances=instancesChanged;sessionsChanged=false;instancesChanged=false;const selected=s.session?.id;if(selected){const session=await rpc("sessions.get",{session_id:selected});if(s.session?.id===selected)s.session=session;}if(updateSessions||s.session?.archived){const switched=s.session?.archived;await app.reloadSessions();if(switched)s.page="overview";}else await loadInstances();if(s.page==="chat")await refreshChat(app);else if((updateInstances&&s.page==="overview")||(["overview","artifacts","conversation"].includes(s.page)&&!$(".v2-dialog-backdrop,.modal-backdrop")))await app.render();app.refreshFrame();}while(refreshAgain);}
   catch(error){notify(error.message,true);}finally{refreshing=false;}
 }
-function createProject(){const form=element(`<form><div class="field"><label for="project-name">项目名称</label><input id="project-name" required maxlength="80"></div><div class="field"><label for="project-folder">项目原件目录（可选）</label><input id="project-folder" title="原件默认只读"></div><p>${iconButton("plus","创建项目",{type:"submit",className:"primary"})}</p></form>`);const close=modal("新建项目",form);form.onsubmit=async event=>{event.preventDefault();try{const project=await rpc("projects.create",{name:$("#project-name",form).value,folder:$("#project-folder",form).value||null});app.state.projects.push(project);close();await loadProject(project.id);}catch(error){notify(error.message,true);}};}
+function createProject(){const form=element(`<form><div class="field"><label for="project-name">项目名称</label><input id="project-name" required maxlength="80"></div><div class="field"><label for="project-folder">项目原件目录（可选）</label><div class="path-picker"><input id="project-folder" title="原件默认只读" placeholder="点击右侧图标选择文件夹，或留空">${iconButton("folder","选择项目原件目录",{id:"pick-project-folder"})}</div></div><footer class="dialog-footer">${iconButton("plus","创建项目",{type:"submit",className:"primary"})}</footer></form>`);const close=modal("新建项目",form);$("#pick-project-folder",form).onclick=async()=>{try{const picked=await pickPath({mode:"folder",category:"workspace_dir",title:"选择项目原件目录",currentValue:$("#project-folder",form).value});if(!picked.cancelled)$("#project-folder",form).value=picked.path;}catch(error){notify(error.message,true);}};form.onsubmit=async event=>{event.preventDefault();try{const project=await rpc("projects.create",{name:$("#project-name",form).value,folder:$("#project-folder",form).value||null});app.state.projects.push(project);close();await loadProject(project.id);}catch(error){notify(error.message,true);}};}
 function createSession(){if(!app.state.project)return;const form=element(`<form><div class="field"><label for="session-name">会话名称</label><input id="session-name" required maxlength="80" placeholder="例如：本轮开发协作"></div><p>${iconButton("plus","创建会话",{type:"submit",className:"primary"})}</p></form>`);const close=modal("新建会话",form);form.onsubmit=async event=>{event.preventDefault();try{const session=await rpc("sessions.create",{project_id:app.state.project.id,name:$("#session-name",form).value});localStorage.setItem("oea-session:"+app.state.project.id,session.id);close();await loadProject(app.state.project.id);}catch(error){notify(error.message,true);}};}
 async function boot(){try{if(browserTicket){const ticket=browserTicket;browserTicket=null;const response=await fetch("/api/browser-login/redeem",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({ticket})}),value=await response.json();if(!response.ok||value.error){const error=new Error(value.error?.safe_message||"Browser login failed");error.code=value.error?.code||"PERMISSION_DENIED";throw error;}}const [schema,status,projects]=await Promise.all([rpc("agents.schema"),rpc("host.status"),rpc("projects.list",{limit:100})]);Object.assign(app.state,{schema,status,projects:projects.items,projectCursor:projects.cursor});await loadProject(projects.items.find(value=>value.id===(initialCanvas?.project_id||localStorage.getItem("oea-project")))?.id||projects.items[0]?.id);}catch(error){$("#app").innerHTML=error.code==="PERMISSION_DENIED"?empty("请从本机启动器打开工作区","运行 oea open，或使用 Start-Workspace 启动器获取新的登录链接。") : empty("暂时无法连接工作区",error.message);}}
 window.addEventListener("pagehide",()=>{stream?.close();disposeConversation();disposeChat();});

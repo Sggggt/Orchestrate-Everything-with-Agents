@@ -62,7 +62,7 @@ print(json.dumps({'version':oea.__version__,'metadata_version':version('orchestr
     if installed["version"] != expected or installed["metadata_version"] != expected or installed["native"]["version"] != expected:
         raise RuntimeError("Installed Python, metadata and native versions must match the release")
     environment["PYTHONPATH"] = str(ROOT / "tests")
-    cases = ["test_release", "test_sdk", "test_entrypoints", "test_http", "test_model_api", "test_anthropic"]
+    cases = ["test_release", "test_sdk", "test_entrypoints", "test_http", "test_model_api", "test_anthropic", "test_client_integrations"]
     if args.native:
         environment["OEA_TEST_NATIVE_COMPONENT"] = installed["binary"]
         environment["OEA_TEST_NATIVE_NETWORK_ALLOW"] = "1"

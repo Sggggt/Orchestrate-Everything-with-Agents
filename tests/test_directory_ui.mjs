@@ -5,7 +5,7 @@ import { createSkillIntegration } from "../src/oea/web/static/skill-directory.mj
 
 test("editing MCP display metadata preserves saved argv and secret references through the shared configuration contract",async t=>{
   const previous=globalThis.document;globalThis.document={querySelector:()=>null};t.after(()=>globalThis.document=previous);
-  let saved={definition:{id:"tools",name:"Tools",description:"Original",project_id:"p",enabled:true,expose_to_codex:false,session_scope:"consumer",allowed_tools:["echo"],transport:"stdio",command:["python","-B","service.py","--mode","stdio"],cwd:"/tools",url:"",environment:{PUBLIC_OPTION:"value"},environment_refs:{API_KEY:"env:TOOL_KEY"},header_refs:{},timeout_seconds:120},revision:1,connection_state:"disconnected",tool_count:null,active_calls:0,bound_agents:[]};
+  let saved={definition:{id:"tools",name:"Tools",description:"Original",project_id:"p",enabled:true,expose_to_controller:false,session_scope:"consumer",allowed_tools:["echo"],transport:"stdio",command:["python","-B","service.py","--mode","stdio"],cwd:"/tools",url:"",environment:{PUBLIC_OPTION:"value"},environment_refs:{API_KEY:"env:TOOL_KEY"},header_refs:{},timeout_seconds:120},revision:1,connection_state:"disconnected",tool_count:null,active_calls:0,bound_agents:[]};
   const calls=[],state={project:{id:"p"},mcpServers:[],mcpQuery:"",mcpDirectory:"",mcpDraft:null,mcpEpoch:0};
   const rpc=async(operation,params)=>{calls.push({operation,params:structuredClone(params)});if(operation==="mcp.inspect")return structuredClone(saved);if(operation==="mcp.save"){assert.deepEqual(Object.keys(params).sort(),["definition","expected_revision"]);assert.equal(params.expected_revision,1);saved={...saved,definition:params.definition,revision:2};return structuredClone(saved);}throw new Error(operation);};
   const component=createMCPDirectory({state,escape:String,icon:()=>"",badge:String,markdown:String,rpc,toast:()=>{},render:()=>{},loadBootstrap:async()=>{},time:String});
@@ -18,7 +18,7 @@ test("editing MCP display metadata preserves saved argv and secret references th
   assert.deepEqual(saved.definition.environment_refs,{API_KEY:"env:TOOL_KEY"});
   assert.deepEqual(saved.definition.environment,{PUBLIC_OPTION:"value"});
   assert.equal(saved.definition.session_scope,"consumer");
-  assert.equal(saved.definition.expose_to_codex,false);
+  assert.equal(saved.definition.expose_to_controller,false);
   assert.deepEqual(saved.definition.allowed_tools,["echo"]);
   assert.equal(saved.definition.description,"Changed description");
   assert.equal("max_concurrency" in saved.definition,false);

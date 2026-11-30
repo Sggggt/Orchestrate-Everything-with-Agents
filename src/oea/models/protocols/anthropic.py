@@ -40,8 +40,8 @@ def request_body(model, messages, tools, output):
         if role == "tool":
             role, blocks = "user", [{"type": "tool_result", "tool_use_id": message["tool_call_id"],
                                       "content": message.get("content") or ""}]
-        elif role == "assistant" and "anthropic_content" in message:
-            blocks = message["anthropic_content"]
+        elif role == "assistant" and "provider_content" in message:
+            blocks = message["provider_content"]
         else:
             blocks = content_blocks(message.get("content"))
             for call in message.get("tool_calls", ()):
@@ -165,4 +165,4 @@ class Decoder:
                 continue
             value = {key: "".join(parts) if isinstance(parts, list) else parts for key, parts in block.items() if key != "arguments"}
             blocks.append(project(value) if transform else value)
-        return {"anthropic_content": blocks} if blocks else {}
+        return {"provider_content": blocks} if blocks else {}

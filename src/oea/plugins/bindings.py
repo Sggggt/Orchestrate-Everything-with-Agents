@@ -12,7 +12,7 @@ class PluginBindings:
     def validate(self, definition):
         require(len(set(definition.plugins)) == len(definition.plugins), "INVALID_REQUEST", "Plugin bindings must be unique")
         for identity in (*definition.plugins, *definition.creation.plugins):
-            self.lookup(identity, definition.project_id, available=False)
+            self.lookup(identity, available=False)
         require(not definition.creation.enabled or "agent-factory" in definition.plugins, "PERMISSION_DENIED", "Agent creation requires the Agent Factory plugin")
 
     def pin(self, db, snapshot, project_id, *, scope):
@@ -22,7 +22,7 @@ class PluginBindings:
         skills = {item.id: item for item in snapshot.skills}
         versions, grants = {}, {}
         for identity in snapshot.plugins:
-            plugin = self.lookup(identity, project_id, available=False)
+            plugin = self.lookup(identity, available=False)
             if not plugin["enabled"] or plugin["removed"]:
                 continue
             versions[identity] = plugin["revision"]
@@ -40,7 +40,7 @@ class PluginBindings:
         mcp = {item.server_id: item for item in definition.tools.mcp}
         skills = {item.id: item for item in definition.skills}
         for identity in definition.plugins:
-            plugin = self.lookup(identity, project_id, available=False)
+            plugin = self.lookup(identity, available=False)
             if not plugin["enabled"] or plugin["removed"]:
                 continue
             if snapshot is not None:
@@ -61,7 +61,7 @@ class PluginBindings:
         saved = (self.mcp.configurations if kind == "mcp" else self.skills.definitions).get(identity)
         owner = saved[0].plugin_owner if saved else None
         if owner:
-            plugin = self.lookup(owner, saved[0].project_id, available=False)
+            plugin = self.lookup(owner, available=False)
             return bool(plugin["enabled"] and not plugin["removed"])
         return True
 

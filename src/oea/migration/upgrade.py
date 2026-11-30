@@ -304,9 +304,14 @@ def _upgrade_to_v3(data_dir=None, *, target=None, apply=False):
         return report
 
 
-def upgrade_state(data_dir=None, *, target=None, apply=False):
+def upgrade_state(data_dir=None, *, target=None, apply=False, in_place=False, backup_dir=None):
     """Inspect or convert supported stopped state into the current API Box schema."""
     from oea.migration.box import chain, transition
+    if in_place:
+        require(target is None, "MIGRATION_TARGET_INVALID", "In-place settings migration uses --backup-dir, not --target")
+        from oea.migration.settings import migrate_settings
+        return migrate_settings(data_dir, apply=apply, backup_dir=backup_dir)
+    require(backup_dir is None, "INVALID_REQUEST", "Use --backup-dir only with --in-place")
     source = resolve_data_dir(data_dir)
     database = source / "oea.sqlite"
     require(database.is_file(), "STATE_UNAVAILABLE", "Choose an existing state directory")
@@ -323,7 +328,65 @@ def upgrade_state(data_dir=None, *, target=None, apply=False):
         if metadata.get("protocol_version") == "3.0" and metadata.get("schema_sha256") == current_v3:
             return transition(original, source, destination, apply, check)
         if metadata.get("protocol_version") == "4.0":
-            schema = Path(__file__).parents[1].joinpath("storage/schema-v4.sql").read_text(encoding="utf-8")
-            require(metadata.get("schema_sha256") == hashlib.sha256(schema.encode()).hexdigest(), "SCHEMA_MISMATCH", "State schema is not recognized")
-            return {"format_version": "4.0", "changed": False, "applied": False, "ready_for_apply": True}
+            from oea.migration.settings import inspect_v4, rename_configurations
+            plan = inspect_v4(original)
+            if not plan["changed"]:
+                return {"format_version": "4.0", "schema_revision": "7", "schema_changed": False, "changed": False,
+                        "applied": False, "ready_for_apply": True, "mcp_settings_renamed": 0, "plugin_skills_globalized": 0}
+            if not plan["schema_changed"]:
+                require(not apply, "MIGRATION_SETTINGS_REQUIRED", "Use --in-place --backup-dir for the MCP configuration-key migration")
+                return {"format_version": "4.0", "schema_revision": "7", "schema_changed": False, "changed": True,
+                        "applied": False, "ready_for_apply": False, "mcp_settings_renamed": plan["mcp_settings_renamed"],
+                        "plugin_skills_globalized": plan["plugin_skills_globalized"],
+                        "continuation": "upgrade-state --in-place --backup-dir BACKUP --apply"}
+            files = inventory_files(source)
+            require(original.execute("PRAGMA integrity_check").fetchone()[0] == "ok" and not original.execute("PRAGMA foreign_key_check").fetchall(),
+                    "STATE_INTEGRITY", "Source state needs integrity review")
+            report = {"format_version": "4.0", "source_protocol": "4.0", "schema_revision": "7", "schema_changed": True,
+                      "changed": True, "applied": False, "ready_for_apply": True,
+                      "mcp_settings_renamed": plan["mcp_settings_renamed"], "plugin_skills_globalized": plan["plugin_skills_globalized"],
+                      "continuation": "upgrade-state --in-place --backup-dir BACKUP --apply"}
+            if apply:
+                destination.mkdir(parents=True, exist_ok=False)
+            with closing(sqlite3.connect(destination / "oea.sqlite" if apply else ":memory:", isolation_level=None)) as output:
+                output.row_factory = sqlite3.Row
+                original.backup(output)
+                output.execute("PRAGMA foreign_keys=OFF")
+                output.execute("PRAGMA legacy_alter_table=ON")
+                output.execute("BEGIN IMMEDIATE")
+                try:
+                    rename_configurations(output)
+                    output.execute("UPDATE metadata SET value='7' WHERE key='schema_revision'")
+                    # Keep a copied target unstartable until its files are verified.
+                    output.execute("UPDATE metadata SET value=? WHERE key='schema_sha256'", ("migration-incomplete" if apply else plan["current_hash"],))
+                    require(not output.execute("PRAGMA foreign_key_check").fetchall() and output.execute("PRAGMA integrity_check").fetchone()[0] == "ok",
+                            "MIGRATION_REFERENCE_INVALID", "Converted references are invalid")
+                    output.execute("COMMIT")
+                except BaseException:
+                    output.execute("ROLLBACK")
+                    raise
+                finally:
+                    output.execute("PRAGMA legacy_alter_table=OFF")
+                    output.execute("PRAGMA foreign_keys=ON")
+                require(not output.execute("PRAGMA foreign_key_check").fetchall() and output.execute("PRAGMA integrity_check").fetchone()[0] == "ok",
+                        "MIGRATION_REFERENCE_INVALID", "Converted references are invalid")
+            if apply:
+                for item in files:
+                    relative = Path(item["relative_path"])
+                    if len(relative.parts) == 1 and (relative.name.startswith("oea.sqlite") or relative.name == "client-token"):
+                        continue
+                    copied = destination / relative
+                    copied.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(source / relative, copied)
+                    require(file_sha256(copied) == item["sha256"], "MIGRATION_SOURCE_CHANGED", "Copied state bytes differ")
+                if (source / "client-token").exists() or (source / "client.json").exists():
+                    atomic_write(destination / "client-token", token_urlsafe(32).encode("utf-8"))
+            check()
+            verify_files(source, files)
+            if apply:
+                with closing(sqlite3.connect(destination / "oea.sqlite")) as output, output:
+                    output.execute("UPDATE metadata SET value=? WHERE key='schema_sha256'", (plan["current_hash"],))
+                report["applied"] = True
+                (destination / "migration-report.json").write_text(encode(report), encoding="utf-8")
+            return report
     return chain(_upgrade_to_v3, source, target=destination, apply=apply)

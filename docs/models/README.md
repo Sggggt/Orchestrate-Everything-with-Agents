@@ -12,6 +12,8 @@ For installations predating 4.0, upgrade stopped earlier state into a separate t
 
 Exact `models`, `agents`, `instances` and `runs` parameters are maintained by the shared typed registry.
 
+The connection form offers provider presets, an explicit protocol selector and optional model-list retrieval. Retrieving a list does not prove generation works. A saved credential can be reused only with its original address and protocol; changing either unbinds the credential from the new configuration while preserving immutable historical versions. Enter a replacement key when changing providers. Advanced fields not displayed in the form remain intact, and prices retain decimal precision.
+
 ## Wire protocols
 
 API Box's **API 协议** selector saves `Model.protocol`: `openai` (the default for existing connections) or `anthropic`. SDK, HTTP and control MCP use the same model configuration. Set a versioned API base URL, such as `https://api.openai.com/v1` or `https://api.anthropic.com/v1`; the adapter appends `/chat/completions` or `/messages`.

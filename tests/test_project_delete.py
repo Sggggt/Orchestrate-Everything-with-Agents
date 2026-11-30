@@ -49,7 +49,7 @@ class ProjectDeletionTests(unittest.IsolatedAsyncioTestCase):
         p = {"project": project, "instance": self.instances[project], "session": project + "-session", "artifact_path": str(artifact)}
         for field in ("budget", "run", "workflow", "workflow_run", "message", "resumption", "action", "intent", "control", "usage", "source", "memory", "artifact", "upload", "step", "workflow_resumption", "server", "skill", "private_body", "private_contract"):
             p[field] = project + "-" + field
-        p["server_json"] = MCPServer(id=p["server"], project_id=project, command=("example-server",)).model_dump_json()
+        p["server_json"] = MCPServer(id=p["server"], command=("example-server",)).model_dump_json()
         p["skill_json"] = SkillSource(id=p["skill"], project_id=project, path=self.root / (project + "-skill-source")).model_dump_json()
         statements = (
             "INSERT INTO budgets(id,project_id,session_id,policy_json,created_at) VALUES(:budget,:project,:session,'{}',1)",
@@ -88,7 +88,7 @@ class ProjectDeletionTests(unittest.IsolatedAsyncioTestCase):
             "INSERT INTO workflow_map_members VALUES(:step,0,:instance,:run,NULL)",
             "INSERT INTO run_progress VALUES(:run,'progress','fixture',1)",
             "INSERT INTO run_activity(run_id,stalled_model_calls) VALUES(:run,0)",
-            "INSERT INTO mcp_servers VALUES(:server,:project,:server_json,1,1)",
+            "INSERT INTO mcp_servers VALUES(:server,:server_json,1,1)",
             "INSERT INTO mcp_catalogs VALUES(:server,1,'[]',1)",
             "INSERT INTO run_mcp_bindings VALUES(:run,:server,1)",
             "INSERT INTO skills VALUES(:skill,:project,:skill_json,1,0,1)",
@@ -150,7 +150,7 @@ class ProjectDeletionTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("p-agent", self.host.definitions)
         self.assertIn("other-agent", self.host.definitions)
         self.assertIn("global", self.host.definitions)
-        self.assertNotIn("p-server", self.host.mcp.configurations)
+        self.assertIn("p-server", self.host.mcp.configurations)
         self.assertIn("other-server", self.host.mcp.configurations)
         self.assertNotIn("p-skill", self.host.skills.definitions)
         self.assertIn("other-skill", self.host.skills.definitions)
@@ -289,8 +289,8 @@ class ProjectDeletionTests(unittest.IsolatedAsyncioTestCase):
             return SimpleNamespace(tools=[], nextCursor=None)
         connection = SimpleNamespace(session=SimpleNamespace(list_tools=list_tools))
         with patch.object(self.host.mcp, "connection", new_callable=AsyncMock, return_value=connection):
-            task = asyncio.create_task(self.host.mcp.discover("p-server", "p"))
-            other = asyncio.create_task(self.host.mcp.discover("other-server", "other"))
+            task = asyncio.create_task(self.host.mcp._discover("p-server", '["instance","p-inst"]', project_id="p"))
+            other = asyncio.create_task(self.host.mcp._discover("other-server", '["instance","other-inst"]', project_id="other"))
             try:
                 await asyncio.wait_for(entered.wait(), timeout=5)
                 self.assertTrue((await self.delete())["deleted"])

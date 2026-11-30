@@ -2,7 +2,7 @@
 
 Skills provide task guidance. Tools provide executable capabilities. Both belong to accepted Agent configuration, while actual permission is enforced by the host at the point of use.
 
-Register an explicit directory containing `SKILL.md` with `skills.register_directory`. Discovery retains its name and description; the model reads the body and references only when needed. Shared Skill bindings pin accepted metadata and content revisions. Direct SDK directory bindings can supply name and description explicitly.
+Register an explicit directory containing `SKILL.md` with `skills.register_directory`. Skills default to global visibility (`project_id=None`) and may optionally be scoped to a single project; Skills owned or referenced by a plugin must remain global. Standalone Skills can switch visibility with `skills.set_scope`. Discovery retains its name and description; the model reads the body and references only when needed. Shared Skill bindings pin accepted metadata and content revisions. Direct SDK directory bindings can supply name and description explicitly.
 
 Use `skills.get`, `skills.describe`, `skills.files`, and `skills.read` for bounded inspection. `refresh` adopts a new source revision. Disabling or removing a registration withdraws its current grant and preserves original files. Registration is distinct from real model or business validation.
 

@@ -38,8 +38,22 @@ OEA 3.4.7 uses state schema revision 5 to record instance removal while retainin
 
 ## OEA 4.0 API Box upgrade
 
-The current target is control protocol 4.0 and schema revision 6. The offline converter imports all main, summary and manager model connections into the user API Box, preserving distinct settings and credentials. Definitions and instance configurations retain only model references. Immutable Run snapshots retain their accepted model settings and original receipts. Compatible protocol-3 graph positions remain recoverable; archived older execution versions stay unsupported and are never replayed.
+OEA 4.0 introduced control protocol 4.0 and schema revision 6; the current converter produces revision 7. The offline converter imports all main, summary and manager model connections into the user API Box, preserving distinct settings and credentials. Definitions and instance configurations retain only model references. Immutable Run snapshots retain their accepted model settings and original receipts. Compatible protocol-3 graph positions remain recoverable; archived older execution versions stay unsupported and are never replayed.
 
 Conversion verifies record counts, references, artifact hashes, credentials and source stability before marking the new target usable. Only credentials without retained references are removed from the new vault; MCP credentials, pending actions and source backups remain. Budgets and usage are unchanged. After verifying the target, update the matching runtime, switch the data entry explicitly and reconnect control MCP clients. A source checkout is not a published installation package.
 
 An offline product upgrade holds accepted, running and waiting work for explicit continuation. Original states and errors are retained in the private migration receipt; actions, checkpoints, waits and budgets remain. Startup does not replay imported business work. Previously unresolved work remains unresolved.
+
+<a id="controller-settings"></a>
+## Global capabilities and controller settings in 4.1.0
+
+State schema revision 7 removes `project_id` from `plugins` and `mcp_servers` so plugins and upstream MCP registrations are strictly global, promotes any plugin-bound Skills to global scope (`project_id=NULL`), and renames the MCP access key to `expose_to_controller`. Standalone Skills keep their optional `project_id` scope. Preserve the existing state directory, service IDs, revisions, credentials, workspaces and receipts.
+
+Stop the host, then inspect and apply the offline in-place upgrade:
+
+```sh
+oea upgrade-state --data-dir STATE_DIRECTORY --in-place
+oea upgrade-state --data-dir STATE_DIRECTORY --in-place --backup-dir NEW_BACKUP_DIRECTORY --apply
+```
+
+Use absolute local paths outside source and synchronized directories. The backup directory must not exist and must be separate from the state. The converter acquires the exclusive host lock, validates affected settings, backs up SQLite, rebuilds the affected tables in one transaction and verifies foreign-key and integrity checks before committing. Conflicting old/new values are rejected. False grants stay false; configuration revisions and historical bodies are unchanged. Repeating a completed migration is a no-op. Earlier protocol-three conversions produce revision 7 directly while creating their new target.

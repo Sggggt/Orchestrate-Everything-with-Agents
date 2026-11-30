@@ -65,7 +65,7 @@ class ResultReferences:
         elif operation in {"architectures.create", "architectures.save", "architectures.adjust"}:
             operation, params = "architectures.get", {"architecture_id": result["id"], "project_id": result["project_id"]}
         elif operation == "mcp.discover":
-            operation, params = "mcp.tools", {"server_id": result["server_id"], "project_id": result["project_id"], "revision": result["revision"]}
+            operation, params = "mcp.tools", {"server_id": result["server_id"], "revision": result["revision"]}
         elif operation == "mcp.call":
             operation, params = "mcp.call_result", {"call_id": result["id"], "project_id": result["project_id"], "consumer_id": result["consumer_id"], "version": result["version"]}
             overlay = {"in_flight": result["in_flight"], "stop_confirmed": result["stop_confirmed"]}

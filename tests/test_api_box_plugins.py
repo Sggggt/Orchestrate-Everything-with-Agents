@@ -106,15 +106,16 @@ class APIBoxPluginTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(all(item["project_id"] is None and set(item["data"]) <= {"id", "revision"} for item in page["items"]))
 
     async def test_plugin_connection_edit_copies_shared_registration(self):
-        original = MCPServer(id="example", project_id="p", command=(sys.executable, "-c", "pass"))
+        original = MCPServer(id="example", command=(sys.executable, "-c", "pass"))
         await self.host.mcp.save(original)
         package = self.root / "package"
         package.mkdir()
         text = json.dumps({"$schema": PLUGIN_SCHEMA, "name": "example-plugin", "version": "1.0.0", "extensions": {NAMESPACE: {"mcp_refs": ["example"]}}})
         (package / "plugin.json").write_text(text, encoding="utf-8")
-        plugin = await self.host.plugins.install(str(package), "p", "install")
-        repeated = await self.host.plugins.install(str(package), "p", "install")
+        plugin = await self.host.plugins.install(str(package), "install")
+        repeated = await self.host.plugins.install(str(package), "install")
         self.assertEqual(repeated, plugin)
+        self.assertNotIn("project_id", plugin)
         updated = await self.host.plugins.configure_component(plugin["id"], "mcp:example", original.model_copy(update={"name": "Private copy"}), plugin["revision"])
         self.assertNotEqual(updated["components"][0]["server_id"], "example")
         self.assertEqual(updated["components"][0]["ownership"], "owned")
@@ -191,13 +192,13 @@ class APIBoxPluginTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(any(item["message"].get("reasoning_content") == "opaque" for item in history["items"]))
 
     async def test_local_wrapping_and_portable_export_never_copy_connection_credentials(self):
-        original = MCPServer(id="example", project_id="p", command=(sys.executable, "-c", "pass"))
+        original = MCPServer(id="example", command=(sys.executable, "-c", "pass"))
         await self.host.mcp.save(original)
-        wrapped = await self.host.plugins.build("wrapped-example", ["example"], [], "p", "wrap")
-        plugin = await self.host.plugins.install(wrapped["path"], "p", "install-wrap")
+        wrapped = await self.host.plugins.build("wrapped-example", ["example"], [], "wrap")
+        plugin = await self.host.plugins.install(wrapped["path"], "install-wrap")
         self.assertEqual(plugin["components"][0]["server_id"], "example")
         self.assertEqual(plugin["components"][0]["ownership"], "reference")
-        exported = await self.host.plugins.export(plugin["id"], "p", "portable")
+        exported = await self.host.plugins.export(plugin["id"], "portable")
         package = Path(exported["path"])
         content = "\n".join(path.read_text(encoding="utf-8") for path in package.rglob("*") if path.is_file())
         self.assertNotIn(str(self.root), content)
@@ -206,10 +207,10 @@ class APIBoxPluginTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(exported["connection_configuration_required"])
 
     async def test_official_plugin_can_be_removed_and_reinstalled(self):
-        plugin = await self.host.plugins.get("agent-factory", "p")
+        plugin = await self.host.plugins.get("agent-factory")
         await self.host.plugins.remove(plugin["id"], plugin["revision"])
         self.assertFalse(next(item for item in (await self.host.plugins.catalog())["items"] if item["id"] == "agent-factory")["installed"])
-        restored = await self.host.plugins.install("official:agent-factory", "p", "restore")
+        restored = await self.host.plugins.install("official:agent-factory", "restore")
         self.assertTrue(restored["enabled"])
         self.assertFalse(restored["removed"])
 
@@ -222,13 +223,13 @@ class APIBoxPluginTests(unittest.IsolatedAsyncioTestCase):
         source = await self.host.plugins.add_source(str(catalog), "Local catalog")
         self.assertEqual(source["entry_count"], 1)
         item = next(item for item in (await self.host.plugins.catalog())["items"] if item["id"] == "catalog-plugin")
-        installed = await self.host.plugins.install(item["source"], "p", "from-catalog")
+        installed = await self.host.plugins.install(item["source"], "from-catalog")
         catalog.write_text(json.dumps({"plugins": []}), encoding="utf-8")
         self.assertEqual((await self.host.plugins.sources())["items"][0]["entry_count"], 1)
         await self.host.plugins.refresh_source(source["id"])
         self.assertEqual((await self.host.plugins.sources())["items"][0]["entry_count"], 0)
         await self.host.plugins.remove_source(source["id"])
-        self.assertFalse((await self.host.plugins.get(installed["id"], "p"))["removed"])
+        self.assertFalse((await self.host.plugins.get(installed["id"]))["removed"])
 
     async def test_component_registration_rolls_back_with_failed_installation(self):
         package = self.root / "atomic-package"
@@ -242,7 +243,7 @@ class APIBoxPluginTests(unittest.IsolatedAsyncioTestCase):
                 raise RuntimeFault("FIXTURE_FAILURE", "Stop after preparing the first component")
             return save(db, definition, expected_revision)
         with patch.object(self.host.mcp, "_save", side_effect=failure), self.assertRaises(RuntimeFault):
-            await self.host.plugins.install(str(package), "p", "atomic")
+            await self.host.plugins.install(str(package), "atomic")
         self.assertNotIn("atomic-package", self.host.plugins.current)
         self.assertEqual(self.host.mcp.configurations, {})
         self.assertEqual(await self.host.store.call(lambda db: one(db, "SELECT COUNT(*) AS n FROM mcp_servers")["n"]), 0)
@@ -253,7 +254,7 @@ class APIBoxPluginTests(unittest.IsolatedAsyncioTestCase):
         manifest = {"$schema": PLUGIN_SCHEMA, "name": "versioned-package", "version": "1.0.0"}
         (package / "plugin.json").write_text(json.dumps(manifest), encoding="utf-8")
         (package / "mcp.json").write_text(json.dumps({"$schema": MCP_SCHEMA, "mcpServers": {"server": {"type": "stdio", "command": "python"}}}), encoding="utf-8")
-        plugin = await self.host.plugins.install(str(package), "p", "version-one")
+        plugin = await self.host.plugins.install(str(package), "version-one")
         definition = self.definition.model_copy(update={"plugins": (plugin["id"],)})
         await self.host.agents.save(definition, expected_revision=1)
         def accept(db, key):
@@ -284,16 +285,50 @@ class APIBoxPluginTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_factory_capabilities_are_not_added_to_a_run_accepted_while_disabled(self):
         for identity in ("agent-factory", "plugin-creator"):
-            row = await self.host.plugins.get(identity, "p")
+            row = await self.host.plugins.get(identity)
             await self.host.plugins.set_enabled(identity, False, row["revision"])
         parent = self.definition.model_copy(update={"plugins": ("agent-factory", "plugin-creator"), "creation": AgentCreation(enabled=True, model_refs=(self.first["id"],))})
         await self.host.agents.save(parent, expected_revision=1)
         run = await self.active()
         for identity in parent.plugins:
-            row = await self.host.plugins.get(identity, "p")
+            row = await self.host.plugins.get(identity)
             await self.host.plugins.set_enabled(identity, True, row["revision"])
         self.assertNotIn("create_agent", self.host.active[run.id].tool_names())
         self.assertNotIn("build_plugin", self.host.active[run.id].tool_names())
+
+    async def test_plugin_bound_skills_must_remain_global(self):
+        private_dir = self.root / "private-skill"
+        global_dir = self.root / "global-skill"
+        for d in (private_dir, global_dir):
+            d.mkdir()
+            (d / "SKILL.md").write_text("---\nname: " + d.name + "\ndescription: Test skill\n---\nBody", encoding="utf-8")
+        await self.host.skills.register(SkillSource(id="private-skill", path=private_dir, project_id="p"))
+        await self.host.skills.register(SkillSource(id="global-skill", path=global_dir, project_id=None))
+
+        with self.assertRaises(RuntimeFault) as err:
+            await self.host.plugins.build("bad-pkg", [], ["private-skill"], "bad-build")
+        self.assertEqual(err.exception.code, "PERMISSION_DENIED")
+
+        pkg = self.root / "ref-plugin"
+        pkg.mkdir()
+        (pkg / "plugin.json").write_text(json.dumps({
+            "$schema": PLUGIN_SCHEMA, "name": "ref-plugin", "version": "1.0.0",
+            "extensions": {NAMESPACE: {"skill_refs": ["private-skill"]}},
+        }), encoding="utf-8")
+        with self.assertRaises(RuntimeFault) as ref_err:
+            await self.host.plugins.install(str(pkg), "install-private-ref")
+        self.assertEqual(ref_err.exception.code, "PERMISSION_DENIED")
+
+        (pkg / "plugin.json").write_text(json.dumps({
+            "$schema": PLUGIN_SCHEMA, "name": "ref-plugin", "version": "1.0.0",
+            "extensions": {NAMESPACE: {"skill_refs": ["global-skill"]}},
+        }), encoding="utf-8")
+        await self.host.plugins.install(str(pkg), "install-global-ref")
+        with self.assertRaises(RuntimeFault) as lock_err:
+            await self.host.skills.set_scope("global-skill", "p", 1)
+        self.assertEqual(lock_err.exception.code, "PERMISSION_DENIED")
+        described = await self.host.skills.describe("global-skill")
+        self.assertTrue(described["plugin_bound"])
 
     async def test_child_skill_sources_and_revisions_are_bounded_for_main_and_manager(self):
         approved = self.root / "approved"

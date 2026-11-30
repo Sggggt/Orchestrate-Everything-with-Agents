@@ -144,7 +144,7 @@ class MCPTests(unittest.IsolatedAsyncioTestCase):
         from oea import AgentDefinition, MCPServer, SkillSource
         await self.host.projects.create("Project", project_id="p")
         await self.host.agents.save(AgentDefinition(id="worker", name="Worker", project_id="p"))
-        await self.host.mcp.save(MCPServer(id="service", project_id="p", command=("not-installed",)))
+        await self.host.mcp.save(MCPServer(id="service", command=("not-installed",)))
         source = self.root / "skill"
         source.mkdir()
         (source / "SKILL.md").write_text("Read original evidence.", encoding="utf-8")
@@ -152,13 +152,19 @@ class MCPTests(unittest.IsolatedAsyncioTestCase):
         (source / "SKILL.md").unlink()
         source.rmdir()
         async with self.connected():
-            for area, key, identity in (("agents", "agent_id", "worker"), ("mcp", "server_id", "service"), ("skills", "skill_id", "guide")):
+            for area, key, identity, scoped in (("agents", "agent_id", "worker", True), ("mcp", "server_id", "service", False), ("skills", "skill_id", "guide", True)):
                 guide = await self.client.call_tool("platform_guide", {"consumer_id": "deletion", "area": area, "action": "remove"})
                 self.assertFalse(guide.isError)
-                result = await self.call(area + ".remove", {key: identity, "project_id": "p", "expected_revision": 1}, consumer="deletion")
+                params = {key: identity, "expected_revision": 1}
+                if scoped:
+                    params["project_id"] = "p"
+                result = await self.call(area + ".remove", params, consumer="deletion")
                 self.assertFalse(result.isError)
-                active = value(await self.call(area + ".list", {"project_id": "p"}, consumer="deletion"))["items"]
-                self.assertEqual([row for row in active if row["definition"]["project_id"] == "p"], [])
+                active = value(await self.call(area + ".list", {"project_id": "p"} if scoped else {}, consumer="deletion"))["items"]
+                if scoped:
+                    self.assertEqual([row for row in active if row["definition"]["project_id"] == "p"], [])
+                else:
+                    self.assertEqual(active, [])
         self.assertEqual(self.host.mcp.connections, {})
 
     async def check_discovery(self):

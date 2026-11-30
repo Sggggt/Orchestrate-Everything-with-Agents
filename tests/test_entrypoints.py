@@ -59,13 +59,13 @@ class EntrypointTests(unittest.IsolatedAsyncioTestCase):
         source = self.root / "config.toml"
         source.write_text('[mcp_servers.business]\ncommand = "python"\nargs = ["-m", "business"]\n', encoding="utf-8")
         call = self.host.registry.call
-        candidates = await call("mcp.codex_candidates", {"project_id": "p", "config_path": str(source)})
+        candidates = await call("mcp.codex_candidates", {"config_path": str(source)})
         self.assertEqual(candidates["items"][0]["name"], "business")
-        result = await call("mcp.import_codex", {"project_id": "p", "config_path": str(source), "server_names": ["business"]})
+        result = await call("mcp.import_codex", {"config_path": str(source), "server_names": ["business"]})
         saved = result["imported"][0]
-        removed = await call("mcp.remove", {"server_id": saved["definition"]["id"], "project_id": "p", "expected_revision": saved["revision"]})
+        removed = await call("mcp.remove", {"server_id": saved["definition"]["id"], "expected_revision": saved["revision"]})
         self.assertTrue(removed["definition"]["removed"])
-        self.assertEqual((await self.host.mcp.list("p"))["items"], [])
+        self.assertEqual((await self.host.mcp.list())["items"], [])
         self.assertEqual(self.host.mcp.connections, {})
         self.assertTrue(source.exists())
 

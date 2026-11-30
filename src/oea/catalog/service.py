@@ -298,7 +298,7 @@ class Agents:
                 unavailable.append(name + ":host_grant")
         for binding in definition.tools.mcp:
             saved = self.host.mcp.configurations.get(binding.server_id)
-            if not saved or not saved[0].enabled or project_id is None or saved[0].project_id not in {None, project_id} or (
+            if not saved or not saved[0].enabled or (
                 binding.tools is not None and saved[0].allowed_tools is not None and not set(binding.tools) <= set(saved[0].allowed_tools)):
                 unavailable.append("mcp:" + binding.server_id)
         if not self.host.agent_graphs.available(definition.execution):

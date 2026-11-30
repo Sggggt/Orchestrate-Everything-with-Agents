@@ -37,7 +37,7 @@ class APIBoxMigrationTests(unittest.IsolatedAsyncioTestCase):
             db.execute("INSERT INTO budgets(id,project_id,root_run_id,policy_json,created_at) VALUES('budget','p','run','{}',1)")
             db.execute("INSERT INTO runs(id,instance_id,root_run_id,budget_id,state,input_json,idempotency_key,input_hash,model_role,created_at,updated_at,config_json) VALUES('run','instance','run','budget','needs_review','{}','work','hash','main',1,1,?)", (definition.model_dump_json(),))
             db.execute("INSERT INTO actions(id,run_id,operation_key,name,input_hash,input_json,side_effects,state,created_at,updated_at) VALUES('action','run','original','model.complete','hash','{}','external','needs_review',1,1)")
-            mcp = {"id": "service", "project_id": "p", "command": ["example"], "environment_refs": {"KEY": "vault:mcp"}}
+            mcp = {"id": "service", "project_id": "p", "command": ["example"], "environment_refs": {"KEY": "vault:mcp"}, "expose_to_codex": False}
             db.execute("INSERT INTO mcp_servers VALUES('service','p',?,1,1)", (json.dumps(mcp),))
         return hashlib.sha256((root / "oea.sqlite").read_bytes()).hexdigest()
 
@@ -68,6 +68,7 @@ class APIBoxMigrationTests(unittest.IsolatedAsyncioTestCase):
             async with Host(target) as host:
                 self.assertEqual((await host.agents.get("worker"))["model_summary"]["manager"]["model_id"], "manager")
                 self.assertEqual((await host.runs.get("run"))["state"], "needs_review")
+                self.assertFalse((await host.mcp.get("service"))["definition"]["expose_to_controller"])
 
     async def test_missing_credential_prevents_cleanup_and_target_activation(self):
         with tempfile.TemporaryDirectory(prefix="oea-box-migration-") as temporary:

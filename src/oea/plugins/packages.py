@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 from pathlib import Path
 import re
@@ -14,7 +15,21 @@ import zipfile
 
 from oea.contracts.errors import require
 from oea.mcp.upstream import MCPServer
-from oea.plugins.contracts import PLUGIN_SCHEMA, MCP_SCHEMA, NAMESPACE, component_id, package_json as encode
+from oea.plugins.contracts import OFFICIAL, PLUGIN_SCHEMA, MCP_SCHEMA, NAMESPACE, component_id, package_json as encode
+from oea.security.secrets import atomic_write
+from oea.storage.persistence import new_id
+
+
+def extract_archive(archive, root):
+    entries = archive.infolist()
+    require(len(entries) <= 5000 and sum(entry.file_size for entry in entries) <= 200 * 1024 * 1024,
+            "INVALID_PLUGIN", "Unpacked plugin exceeds 200 MiB or 5,000 entries")
+    root = root.resolve()
+    for entry in entries:
+        target = (root / entry.filename).resolve()
+        require(target.is_relative_to(root) and (entry.external_attr >> 16) & 0o170000 != 0o120000,
+                "INVALID_PLUGIN_PATH", "Archive entries must stay in the package")
+    archive.extractall(root)
 
 
 class PluginPackages:
@@ -68,11 +83,7 @@ class PluginPackages:
                 shutil.copytree(origin, temporary / "package", ignore=shutil.ignore_patterns(".git", "__pycache__"))
             elif path.is_file() and zipfile.is_zipfile(path):
                 with zipfile.ZipFile(path) as archive:
-                    for entry in archive.infolist():
-                        target = (temporary / "package" / entry.filename).resolve()
-                        require(target.is_relative_to(temporary / "package") and (entry.external_attr >> 16) & 0o170000 != 0o120000,
-                                "INVALID_PLUGIN_PATH", "Archive entries must stay in the package")
-                    archive.extractall(temporary / "package")
+                    extract_archive(archive, temporary / "package")
             else:
                 url, separator, commit = source.rpartition("#")
                 parsed = urlsplit(url)
@@ -95,13 +106,13 @@ class PluginPackages:
                 shutil.move(str(root), str(target))
             return target, manifest
 
-    def server(self, root, plugin_id, revision, name, entry, project_id):
+    def server(self, root, plugin_id, revision, name, entry):
         data = self.root / "plugin-data" / component_id(plugin_id, name, 0)
         substitutions = {"PLUGIN_ROOT": str(root), "PLUGIN_DATA": str(data)}
         def expand(value):
             require(isinstance(value, str), "INVALID_PLUGIN", "MCP arguments and environment values must be text")
             return re.sub(r"\$\{(PLUGIN_ROOT|PLUGIN_DATA)\}", lambda match: substitutions[match[1]], value)
-        base = {"id": component_id(plugin_id, name, revision), "name": name, "project_id": project_id, "source_directory": root, "plugin_owner": plugin_id}
+        base = {"id": component_id(plugin_id, name, revision), "name": name, "source_directory": root, "plugin_owner": plugin_id}
         require(isinstance(entry.get("args", []), list) and all(isinstance(value, str) for value in entry.get("args", [])), "INVALID_PLUGIN", "MCP args must be a string array")
         require(isinstance(entry.get("env", {}), dict) and all(isinstance(value, str) for value in entry.get("env", {}).values()), "INVALID_PLUGIN", "MCP environment must contain strings")
         transport = entry.get("type")
@@ -144,7 +155,7 @@ class PluginPackages:
         """Carry actual user edits forward while adopting new package defaults."""
         previous_root = Path(previous_root)
         original = json.loads((previous_root / "mcp.json").read_text(encoding="utf-8"))["mcpServers"][name]
-        baseline = self.server(previous_root, desired.plugin_owner, previous_root.name, name, original, desired.project_id)
+        baseline = self.server(previous_root, desired.plugin_owner, previous_root.name, name, original)
         if "mcp:" + name in previous_manifest.get("extensions", {}).get(NAMESPACE, {}).get("configuration_required", {}):
             baseline = baseline.model_copy(update={"enabled": False})
         old, current, merged = (item.model_dump(mode="json") for item in (baseline, configured, desired))
@@ -155,7 +166,7 @@ class PluginPackages:
             if isinstance(value, list):
                 return [rebase(item) for item in value]
             return value
-        for field in set(current) - {"id", "project_id", "source_directory", "plugin_owner", "command"}:
+        for field in set(current) - {"id", "source_directory", "plugin_owner", "command"}:
             if field in {"environment", "environment_refs", "headers", "header_refs"}:
                 values = dict(merged[field])
                 for key in set(old[field]) | set(current[field]):
@@ -177,9 +188,9 @@ class PluginPackages:
             merged["command"] = []
         return MCPServer.model_validate(merged)
 
-    def build(self, name, configurations, material, project_id, idempotency_key, *, portable=False):
+    def build(self, name, configurations, material, idempotency_key, *, portable=False):
         require(re.fullmatch(r"[a-z0-9](?:[a-z0-9.-]{0,62}[a-z0-9])?", name) and "--" not in name and ".." not in name, "INVALID_PLUGIN", "Choose a portable plugin name")
-        export = self.root / "plugin-exports" / hashlib.sha256(encode([project_id, idempotency_key]).encode()).hexdigest()
+        export = self.root / "plugin-exports" / hashlib.sha256(encode(["global", idempotency_key]).encode()).hexdigest()
         target = export / "package"
         manifest = {"$schema": PLUGIN_SCHEMA, "name": name, "version": "1.0.0"}
         server_ids = [config.id for config in configurations]
@@ -218,3 +229,135 @@ class PluginPackages:
                   "credential_configuration_required": any(config.environment_refs or config.header_refs for config in configurations)}
         receipt.write_text(encode(result), encoding="utf-8")
         return result
+
+    def inspect_root(self, root: Path, *, source: str, source_kind: str) -> dict:
+        manifest = self.manifest(root)
+        components = []
+        extension = manifest.get("extensions", {}).get(NAMESPACE, {})
+        for sid in extension.get("mcp_refs", []):
+            components.append({"kind": "mcp", "name": sid, "ownership": "reference"})
+        for kid in extension.get("skill_refs", []):
+            components.append({"kind": "skill", "name": kid, "ownership": "reference"})
+        mcp_file = root / "mcp.json"
+        if mcp_file.is_file():
+            try:
+                mcp_cfg = json.loads(mcp_file.read_text(encoding="utf-8"))
+                if isinstance(mcp_cfg, dict) and isinstance(mcp_cfg.get("mcpServers"), dict):
+                    for name, entry in mcp_cfg["mcpServers"].items():
+                        transport = entry.get("type", "stdio") if isinstance(entry, dict) else "unknown"
+                        components.append({"kind": "mcp", "name": name, "transport": transport, "ownership": "owned"})
+            except (OSError, ValueError):
+                pass
+        skills_dir = root / "skills"
+        if skills_dir.is_dir():
+            for child in sorted(skills_dir.iterdir()):
+                if child.is_dir() and (child / "SKILL.md").is_file():
+                    components.append({"kind": "skill", "name": child.name, "ownership": "owned"})
+        return {
+            "source": source,
+            "source_kind": source_kind,
+            "name": manifest["name"],
+            "version": str(manifest.get("version", "0.0.0")),
+            "description": str(manifest.get("description", "")),
+            "components": components,
+            "operations": list(extension.get("operations", [])),
+            "configuration_required": sorted(extension.get("configuration_required", {}).keys()),
+        }
+
+    def inspect_source(self, source: str, *, fetch: bool = False) -> dict:
+        if source.startswith("official:"):
+            identity = source.partition(":")[2]
+            require(identity in OFFICIAL, "PLUGIN_NOT_FOUND", "Unknown official plugin")
+            spec = OFFICIAL[identity]
+            return {
+                "source": source,
+                "source_kind": "official",
+                "name": identity,
+                "version": "1.0.0",
+                "description": spec["description"],
+                "components": [{"kind": "skill", "name": "oea-" + identity}],
+                "operations": list(spec["operations"]),
+                "configuration_required": [],
+            }
+        path = Path(source).expanduser()
+        if path.is_dir():
+            origin = path.resolve()
+            managed = origin.is_relative_to(self.root / "plugin-exports") or origin.is_relative_to(self.root / "plugins" / "packages")
+            require(managed or (not origin.is_relative_to(self.root) and not self.root.is_relative_to(origin)),
+                    "INVALID_PLUGIN_PATH", "Inspect a package outside private host state")
+            return self.inspect_root(origin, source=str(origin), source_kind="folder")
+        if path.is_file():
+            require(zipfile.is_zipfile(path), "INVALID_PLUGIN", "Selected file is not a valid ZIP archive")
+            staging = self.root / "plugin-staging"
+            staging.mkdir(exist_ok=True)
+            with tempfile.TemporaryDirectory(dir=staging) as temporary:
+                extract_root = (Path(temporary) / "package").resolve()
+                with zipfile.ZipFile(path) as archive:
+                    extract_archive(archive, extract_root)
+                return self.inspect_root(extract_root, source=str(path.resolve()), source_kind="zip")
+        url, separator, commit = source.rpartition("#")
+        parsed = urlsplit(url)
+        require(separator and re.fullmatch(r"[0-9a-f]{40}", commit) and parsed.scheme == "https" and not parsed.username and not parsed.password and not parsed.query,
+                "INVALID_PLUGIN_SOURCE", "Use a local directory, ZIP, or HTTPS Git URL pinned with #COMMIT")
+        if fetch:
+            prepared_root, _ = self.prepare(source)
+            return self.inspect_root(prepared_root, source=source, source_kind="git")
+        repo_name = Path(parsed.path.rstrip("/")).stem or "git-plugin"
+        return {
+            "source": source,
+            "source_kind": "git",
+            "name": repo_name,
+            "version": commit[:8],
+            "description": "",
+            "components": [],
+            "operations": [],
+            "configuration_required": [],
+            "remote_unfetched": True,
+        }
+
+    def stage_zip_upload(self, filename: str, data: bytes) -> dict:
+        require(0 < len(data) <= 50 * 1024 * 1024, "INVALID_REQUEST", "Upload a non-empty ZIP archive within 50 MiB")
+        safe_name = re.sub(r"[^A-Za-z0-9._-]", "_", Path(filename).name) or "plugin.zip"
+        if not safe_name.lower().endswith(".zip"):
+            safe_name += ".zip"
+        upload_dir = self.root / "plugin-staging" / "uploads" / new_id("zip")
+        upload_dir.mkdir(parents=True, exist_ok=True)
+        target = upload_dir / safe_name
+        target.write_bytes(data)
+        try:
+            preview = self.inspect_source(str(target), fetch=False)
+        except Exception:
+            shutil.rmtree(upload_dir)
+            raise
+        return {"source": str(target), "preview": preview}
+
+    def export_zip(self, path: str | Path, *, save_to: str | Path | None = None) -> dict:
+        exports_root = (self.root / "plugin-exports").resolve()
+        source = Path(path).expanduser().resolve()
+        require(source.is_dir() and source.is_relative_to(exports_root), "PERMISSION_DENIED", "Only exported plugin packages can be archived")
+        manifest_path = source / "plugin.json"
+        name = "plugin"
+        if manifest_path.is_file():
+            try:
+                name = json.loads(manifest_path.read_text(encoding="utf-8")).get("name", "plugin")
+            except (OSError, ValueError):
+                pass
+        safe_name = re.sub(r"[^a-zA-Z0-9._-]", "-", name) or "plugin"
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            for item in sorted(source.rglob("*")):
+                if item.is_file():
+                    archive.write(item, item.relative_to(source).as_posix())
+        payload = buffer.getvalue()
+        if save_to:
+            dest = Path(save_to).expanduser().resolve()
+            require(not dest.is_relative_to(self.root) and not self.root.is_relative_to(dest),
+                    "PERMISSION_DENIED", "Target path must stay outside private host state")
+            if dest.is_dir():
+                dest = dest / f"{safe_name}.zip"
+            elif dest.suffix.lower() != ".zip":
+                dest = dest.with_suffix(".zip")
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            atomic_write(dest, payload)
+            return {"path": str(dest), "bytes": len(payload), "filename": dest.name}
+        return {"bytes": payload, "filename": f"{safe_name}.zip"}

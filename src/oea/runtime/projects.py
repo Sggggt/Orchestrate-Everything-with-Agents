@@ -5,7 +5,6 @@ import json
 
 from oea.contracts.errors import require
 from oea.storage.persistence import encode, event, now_ms, one, rows
-from oea.mcp.upstream import UpstreamTool
 
 
 def assert_project_inactive(host, project_id):
@@ -59,7 +58,6 @@ async def prepare_project_deletion(host, project_id):
 
 
 async def on_project_deleted(host, project_id):
-    host.plugins.current = {identity: value for identity, value in host.plugins.current.items() if value["project_id"] != project_id}
     scope = host.project_deletion_scopes.get(project_id, {"instances": set(), "runs": set(), "workflows": set()})
     if await host.store.call(lambda db: one(db, "SELECT 1 FROM projects WHERE id=?", (project_id,))):
         return
@@ -69,19 +67,10 @@ async def on_project_deleted(host, project_id):
     for identity, (definition, _) in tuple(host.skills.definitions.items()):
         if definition.project_id == project_id:
             host.skills.definitions.pop(identity, None)
-    servers = {identity for identity, (definition, _) in tuple(host.mcp.configurations.items()) if definition.project_id == project_id}
-    for identity in servers:
-        host.mcp.configurations.pop(identity, None)
-        host.mcp.retiring.discard(identity)
-    for name, provider in tuple(host.tools.providers.items()):
-        if isinstance(provider, UpstreamTool) and provider.server_id in servers:
-            host.tools.providers.pop(name, None)
-            host.tools.validators.pop(name, None)
-            host.tools.contracts.pop(name, None)
     connections = []
     for key, connection in tuple(host.mcp.connections.items()):
-        owned = key[0] in servers or connection.definition.project_id == project_id
-        if not owned and key[2].startswith("["):
+        owned = False
+        if key[2].startswith("["):
             consumer = json.loads(key[2])
             owned = (consumer[0] == "controller" and consumer[1] == project_id
                      or consumer[0] in {"instance", "application"} and consumer[1] in scope["instances"])

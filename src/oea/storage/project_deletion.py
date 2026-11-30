@@ -18,7 +18,6 @@ SOURCES = "SELECT id FROM context_sources WHERE project_id=:project_id"
 MESSAGES = "SELECT id FROM messages WHERE project_id=:project_id"
 ARTIFACTS = "SELECT id FROM artifacts WHERE project_id=:project_id"
 SKILLS = "SELECT id FROM skills WHERE project_id=:project_id"
-SERVERS = "SELECT id FROM mcp_servers WHERE project_id=:project_id"
 
 
 def deletion_receipt(db, project_id: str, key_hash: str, input_hash: str):
@@ -84,9 +83,8 @@ def delete_project(db, project_id: str, confirm_name: str, key_hash: str, input_
         f"DELETE FROM workflow_nodes WHERE workflow_run_id IN ({WORKFLOW_RUNS})",
         f"DELETE FROM workflow_resumptions WHERE workflow_run_id IN ({WORKFLOW_RUNS})",
         f"DELETE FROM workflow_steps WHERE workflow_run_id IN ({WORKFLOW_RUNS})",
-        f"DELETE FROM run_mcp_bindings WHERE run_id IN ({RUNS}) OR server_id IN ({SERVERS})",
+        f"DELETE FROM run_mcp_bindings WHERE run_id IN ({RUNS})",
         f"DELETE FROM skill_versions WHERE skill_id IN ({SKILLS})",
-        f"DELETE FROM mcp_catalogs WHERE server_id IN ({SERVERS})",
         f"DELETE FROM usage WHERE run_id IN ({RUNS})",
         f"DELETE FROM run_progress WHERE run_id IN ({RUNS})",
         f"DELETE FROM run_activity WHERE run_id IN ({RUNS})",
@@ -104,11 +102,7 @@ def delete_project(db, project_id: str, confirm_name: str, key_hash: str, input_
         "DELETE FROM budgets WHERE project_id=:project_id",
         "DELETE FROM workflows WHERE project_id=:project_id",
         "DELETE FROM skills WHERE project_id=:project_id",
-        "DELETE FROM plugin_components WHERE plugin_id IN (SELECT id FROM plugins WHERE project_id=:project_id)",
-        "DELETE FROM plugin_versions WHERE plugin_id IN (SELECT id FROM plugins WHERE project_id=:project_id)",
-        "DELETE FROM plugins WHERE project_id=:project_id",
         "DELETE FROM plugin_intents WHERE project_id=:project_id",
-        "DELETE FROM mcp_servers WHERE project_id=:project_id",
         "DELETE FROM architecture_versions WHERE architecture_id IN (SELECT id FROM agent_architectures WHERE project_id=:project_id)",
         "DELETE FROM agent_architectures WHERE project_id=:project_id",
         "DELETE FROM agent_definitions WHERE project_id=:project_id",

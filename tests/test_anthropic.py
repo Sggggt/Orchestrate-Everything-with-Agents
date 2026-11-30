@@ -160,16 +160,21 @@ class AnthropicTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ModelFailure) as caught:
             await api.complete(self.model(), [{"role": "user", "content": "Work"}])
         self.assertEqual(caught.exception.code, "MODEL_RESPONSE_TOO_LARGE")
-        self.assertEqual(len(caught.exception.partial.continuation["anthropic_content"][0]["thinking"]), 3 * 600 * 1024)
+        self.assertEqual(len(caught.exception.partial.continuation["provider_content"][0]["thinking"]), 3 * 600 * 1024)
 
     def test_protocol_switch_strips_native_state_without_changing_history(self):
         model = self.model()
-        message = {"role": "assistant", "content": "Done", "anthropic_content": [{"type": "text", "text": "Done"}]}
+        message = {"role": "assistant", "content": "Done", "provider_content": [{"type": "text", "text": "Done"}]}
         row = {"body_json": json.dumps(message), "model_origin": json.dumps([model.base_url, model.model, model.credential_ref, model.thinking, "anthropic"]), "run_id": "r"}
         self.assertEqual(project_message(row, model, "r"), message)
         portable = project_message(row, model.model_copy(update={"protocol": "openai"}), "r")
         self.assertEqual(portable, {"role": "assistant", "content": "Done"})
         self.assertEqual(json.loads(row["body_json"]), message)
+        legacy = {**message, "anthropic_content": message["provider_content"]}
+        legacy.pop("provider_content")
+        historical = {**row, "body_json": json.dumps(legacy)}
+        self.assertEqual(project_message(historical, model, "r"), message)
+        self.assertEqual(json.loads(historical["body_json"]), legacy)
 
     def test_existing_connections_default_to_openai(self):
         model = Model(base_url="https://example.invalid/v1", model="model")

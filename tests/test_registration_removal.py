@@ -108,13 +108,13 @@ class RegistrationRemovalTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.host.store.call(lambda db: one(db, "SELECT COUNT(*) AS n FROM events WHERE kind='skill.removed'")["n"]), 1)
 
     async def test_mcp_removal_does_not_start_missing_service_and_replays_original_revision(self):
-        await self.host.mcp.save(MCPServer(id="service", project_id="p", command=("not-installed-program",), source_directory=self.root / "missing-source"))
-        removed = await self.host.registry.call("mcp.remove", {"server_id": "service", "project_id": "p", "expected_revision": 1})
+        await self.host.mcp.save(MCPServer(id="service", command=("not-installed-program",), source_directory=self.root / "missing-source"))
+        removed = await self.host.registry.call("mcp.remove", {"server_id": "service", "expected_revision": 1})
         self.assertTrue(removed["definition"]["removed"])
-        self.assertEqual((await self.host.mcp.list("p"))["items"], [])
+        self.assertEqual((await self.host.mcp.list())["items"], [])
         self.assertEqual(self.host.mcp.connections, {})
-        self.assertEqual(await self.host.mcp.remove("service", "p", 1), removed)
-        self.assertEqual((await self.host.mcp.list("p", include_removed=True))["items"][0]["revision"], 2)
+        self.assertEqual(await self.host.mcp.remove("service", 1), removed)
+        self.assertEqual((await self.host.mcp.list(include_removed=True))["items"][0]["revision"], 2)
         events = await self.host.store.call(lambda db: rows(db, "SELECT data_json FROM events WHERE kind='mcp.saved' ORDER BY position"))
         self.assertIn('"removed":true', events[-1]["data_json"])
 

@@ -31,9 +31,9 @@ class ControllerCalls(unittest.IsolatedAsyncioTestCase):
         self.host = await Host(self.root / "state", model_api=NoModel()).__aenter__()
         await self.host.projects.create("Project", project_id="p")
         await self.host.projects.create("Other", project_id="q")
-        await self.host.mcp.save(MCPServer(id="business", project_id="p", session_scope="shared", command=(sys.executable, "-B", str(script)),
+        await self.host.mcp.save(MCPServer(id="business", session_scope="shared", command=(sys.executable, "-B", str(script)),
             environment={"PYTHONDONTWRITEBYTECODE": "1", "PYTHONUTF8": "1", "TEMP": os.environ["TEMP"], "TMP": os.environ["TMP"], "EFFECT_FILE": str(self.root / "effect.txt")}, timeout_seconds=30))
-        await self.host.mcp.discover("business", "p")
+        await self.host.mcp.discover("business")
 
     async def asyncTearDown(self):
         await self.host.aclose()
@@ -128,7 +128,7 @@ class ControllerCalls(unittest.IsolatedAsyncioTestCase):
         connection = await self.host.mcp.connection("business", 1)
         self.assertEqual(content(await asyncio.wait_for(connection.session.call_tool("observe_ready"), 15)), {"active": 20, "peak": 20})
         with self.assertRaises(RuntimeFault) as busy:
-            await self.host.mcp.disconnect("business", "p")
+            await self.host.mcp.disconnect("business")
         self.assertEqual(busy.exception.code, "MCP_IN_USE")
         cancelled = await self.host.mcp.cancel_call(receipts[0]["id"], project_id="p", consumer_id="controller")
         self.assertEqual(cancelled["state"], "needs_review")

@@ -1,4 +1,4 @@
-import { animate,reducedMotion } from "./motion.mjs";
+import { animate, reducedMotion, MODAL_IN_EASE, EXIT_EASE } from "./motion.mjs";
 export const controlProtocol="4.0";
 export const $=(selector,root=document)=>root.querySelector(selector);
 export const escape=(value="")=>String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
@@ -55,6 +55,10 @@ const paths = {
   unlink: "M9 15l6-6 M4 4l16 16 M8 5l2-2a4 4 0 0 1 6 6l-1 1 M9 14l-1 1a4 4 0 0 0 6 6l2-2",
   archive: "M3 3h18v5H3z M5 8v13h14V8 M9 12h6",
   sliders: "M4 3v18 M12 3v18 M20 3v18 M1 8h6 M9 16h6 M17 7h6",
+  globe: "M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20 M2 12h20 M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10",
+  key: "M21 2l-2 2m-7.6 7.6a5.5 5.5 0 1 1-7.8 7.8 5.5 5.5 0 0 1 7.8-7.8zm0 0L15.5 7.5m0 0 3 3L22 7l-3-3m-3.5 3.5L19 4",
+  folderOpen: "M2 7V5a2 2 0 0 1 2-2h5l2 2h9a2 2 0 0 1 2 2v2 M2 9h20l-2 10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2L2 9z",
+  link: "M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71 M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71",
 };
 export const icon=name=>`<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${paths[name]||paths.agents}"/></svg>`;
 export function iconButton(name,label,{className="",type="button",...attributes}={}){
@@ -67,8 +71,15 @@ export const stateLabel={accepted:"已接受",running:"执行中",waiting:"等�
 export const badge=(state,node=false)=>`<span class="v2-state ${escape(state)}"><i class="dot ${escape(state)}"></i>${escape(node&&state==="completed"?"已完成":stateLabel[state]||state)}</span>`;
 export const date=value=>new Date(value).toLocaleString("zh-CN",{month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit"});
 export function notify(message,error=false) {const root=$("#toast"); root.textContent=message; root.className=error?"visible error":"visible"; clearTimeout(notify.timer); notify.timer=setTimeout(()=>root.className="",4500);}
+export function consumerId() {
+  try {
+    let consumer = localStorage.getItem("oea-consumer");
+    if (!consumer) { consumer = "browser-" + crypto.randomUUID(); localStorage.setItem("oea-consumer", consumer); }
+    return consumer;
+  } catch { return "browser"; }
+}
 export async function rpc(operation,params={}) {
-  let consumer=localStorage.getItem("oea-consumer"); if(!consumer){consumer="browser-"+crypto.randomUUID();localStorage.setItem("oea-consumer",consumer);}
+  const consumer=consumerId();
   let response;
   try {response=await fetch("/api/rpc",{method:"POST",headers:{"Content-Type":"application/json","X-OEA-Protocol-Version":controlProtocol,"X-OEA-Consumer-ID":consumer},body:JSON.stringify({protocol_version:controlProtocol,operation,params,request_id:crypto.randomUUID()})});}
   catch {throw new Error("连接中断。请先查询原回执，再继续原工作。");}
@@ -76,23 +87,26 @@ export async function rpc(operation,params={}) {
 }
 export function element(html) {const template=document.createElement("template");template.innerHTML=html.trim();return template.content.firstElementChild;}
 export function modal(title,content,{size="default"}={}) {
-  const previous=document.activeElement, backdrop=element(`<div class="v2-dialog-backdrop"><section class="v2-drawer dialog-${escape(size)}" role="dialog" aria-modal="true" aria-label="${escape(title)}"><header><h2>${escape(title)}</h2><button class="icon-btn" aria-label="关闭">${icon("close")}</button></header><div class="dialog-body"></div></section></div>`);
+  const previous=document.activeElement, backdrop=element(`<div class="v2-dialog-backdrop"><section class="v2-drawer dialog-${escape(size)}" role="dialog" aria-modal="true" aria-label="${escape(title)}"><header><h2>${escape(title)}</h2><button class="icon-btn" aria-label="关闭" title="关闭">${icon("close")}</button></header><div class="dialog-body"></div></section></div>`);
   $(".dialog-body",backdrop).append(content);$("#modal-root").append(backdrop);
   const drawer=$(".v2-drawer",backdrop);
-  animate(backdrop,[{opacity:0},{opacity:1}],{duration:180});
-  animate(drawer,[{transform:"translateY(14px) scale(.98)"},{transform:"translateY(0) scale(1)"}],{duration:260});
-  let closed=false,closing;
+  animate(backdrop,[{opacity:0},{opacity:1}],{duration:220,easing:"ease-out"});
+  animate(drawer,[{opacity:0,transform:"translateY(18px) scale(.965)"},{opacity:1,transform:"translateY(0) scale(1)"}],{duration:300,easing:MODAL_IN_EASE});
+  let closed=false,closing,downOnBackdrop=false;
   const close=()=>{
     if(closed)return closing;closed=true;close.onclose?.();
     const finish=()=>{backdrop.remove();const top=$("#modal-root").lastElementChild;if(previous?.isConnected&&(!top||top.contains(previous)))previous.focus({preventScroll:true});document.dispatchEvent(new Event("oea-modal-close"));};
     if(reducedMotion()||!backdrop.animate){finish();return;}
-    const opacity=getComputedStyle(backdrop).opacity,transform=getComputedStyle(drawer).transform;
+    const opacity=getComputedStyle(backdrop).opacity,drawerOpacity=getComputedStyle(drawer).opacity,transform=getComputedStyle(drawer).transform;
     for(const animation of backdrop.getAnimations({subtree:true}))animation.cancel();
     backdrop.inert=true;backdrop.classList.add("is-closing");
-    animate(drawer,[{transform},{transform:"translateY(8px) scale(.985)"}],{duration:150,easing:"cubic-bezier(.4,0,1,1)"});
-    closing=animate(backdrop,[{opacity},{opacity:0}],{duration:150,easing:"ease-in"}).finished.catch(()=>{}).then(finish);
+    animate(drawer,[{opacity:drawerOpacity,transform},{opacity:0,transform:"translateY(10px) scale(.975)"}],{duration:180,easing:EXIT_EASE,fill:"forwards"});
+    closing=animate(backdrop,[{opacity},{opacity:0}],{duration:180,easing:"ease-in",fill:"forwards"}).finished.catch(()=>{}).then(finish);
     return closing;
-  };$("header button",backdrop).onclick=close;
+  };
+  $("header button",backdrop).onclick=close;
+  backdrop.addEventListener("pointerdown",event=>{downOnBackdrop=event.target===backdrop;});
+  backdrop.addEventListener("click",event=>{if(downOnBackdrop&&event.target===backdrop)close();downOnBackdrop=false;});
   backdrop.addEventListener("keydown",event=>{if(event.key==="Escape"){event.stopPropagation();close();}if(event.key==="Tab"){const items=[...backdrop.querySelectorAll('button,input,textarea,select,a[href],summary,[tabindex]:not([tabindex="-1"])')].filter(item=>!item.disabled&&item.getClientRects().length);if(event.shiftKey&&document.activeElement===items[0]){event.preventDefault();items.at(-1)?.focus();}else if(!event.shiftKey&&document.activeElement===items.at(-1)){event.preventDefault();items[0]?.focus();}}});
   (content.querySelector('input:not([type="hidden"]),textarea,select,[tabindex="0"]')||$("header button",backdrop))?.focus();return close;
 }

@@ -68,19 +68,21 @@ class ReadinessTests(unittest.IsolatedAsyncioTestCase):
         check = await self.host.agents.check("observer", project_id="p")
         self.assertIn("write_stdin:host_grant", check["tools"]["unavailable"])
 
-    async def test_check_reports_foreign_capabilities_missing_directories_and_programs(self):
+    async def test_check_reports_foreign_skills_disabled_mcp_missing_directories_and_programs(self):
         source = self.root / "guide"
         source.mkdir()
         (source / "SKILL.md").write_text("A bounded guide.", encoding="utf-8")
         await self.host.skills.register(SkillSource(id="guide", path=source, project_id="q"))
-        await self.host.mcp.save(MCPServer(id="foreign", project_id="q", command=(sys.executable, "-B")))
+        await self.host.mcp.save(MCPServer(id="disabled", enabled=False, command=(sys.executable, "-B")))
+        await self.host.mcp.save(MCPServer(id="global-ok", command=(sys.executable, "-B")))
         await self.host.agents.save(AgentDefinition(id="worker", name="Worker", project_id="p",
-            tools=Tools(mcp=(MCPBinding(server_id="foreign"),)), skills=(SkillBinding(id="guide"),),
+            tools=Tools(mcp=(MCPBinding(server_id="disabled"), MCPBinding(server_id="global-ok"))), skills=(SkillBinding(id="guide"),),
             workspace=Workspace(sandbox="trusted", project=self.root / "missing-project", work=self.root / "uncreated-work"),
             execution=Execution(program=(str(self.root / "unavailable-program.exe"),))))
         check = await self.host.agents.check("worker", project_id="p")
         self.assertIn("skill:guide", check["tools"]["unavailable"])
-        self.assertIn("mcp:foreign", check["tools"]["unavailable"])
+        self.assertIn("mcp:disabled", check["tools"]["unavailable"])
+        self.assertNotIn("mcp:global-ok", check["tools"]["unavailable"])
         self.assertIn("program:program_unavailable", check["tools"]["unavailable"])
         self.assertEqual(check["workspace_check"]["issues"][0]["code"], "WORKSPACE_UNAVAILABLE")
         self.assertFalse((self.root / "uncreated-work").exists())

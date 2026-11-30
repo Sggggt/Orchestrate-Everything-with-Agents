@@ -7,6 +7,9 @@ def project_message(row, model, run_id):
     message = json.loads(row["body_json"])
     if message.get("role") != "assistant":
         return message
+    # Normalize only the working view of older immutable model receipts.
+    if "anthropic_content" in message:
+        message["provider_content"] = message.pop("anthropic_content")
     portable = {"role", "content", "tool_calls", "name"}
     calls = message.get("tool_calls", ())
     if set(message) <= portable and all(set(call) <= {"id", "type", "function"} for call in calls):

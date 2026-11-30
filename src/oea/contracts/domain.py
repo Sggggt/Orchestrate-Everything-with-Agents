@@ -132,6 +132,6 @@ class Completion(Configuration):
     @field_validator("continuation")
     @classmethod
     def continuation_fields(cls, value):
-        if set(value) - {"reasoning_content", "reasoning_details", "anthropic_content"}:
+        if set(value) - {"reasoning_content", "reasoning_details", "provider_content"}:
             raise ValueError("Unknown model continuation field")
         return value

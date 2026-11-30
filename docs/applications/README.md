@@ -2,7 +2,7 @@
 
 OAP 1.0 is available at `/api/oap/v1` for local application backends. Its
 `ApplicationClient` connects to an existing Host. The normal control protocol
-remains 3.0; the product release introducing OAP is 3.3.1.
+is 4.0; OAP was introduced in product release 3.3.1.
 
 The applications module owns external application registrations, credentials,
 Agent bindings and execution scope. OAP (OEA Application Protocol) has its own

@@ -23,7 +23,7 @@ def saved_output_measurement(value):
         size += sum(len(part.encode("utf-8")) for part in (call["id"], call["function"]["name"], call["function"]["arguments"]))
         if "extra_content" in call:
             size += len(encode(call["extra_content"]).encode("utf-8"))
-    for name in ("reasoning_content", "reasoning_details", "anthropic_content"):
+    for name in ("reasoning_content", "reasoning_details", "provider_content"):
         if name in message:
             size += len(encode(message[name]).encode("utf-8"))
     return measurement("saved_output_bytes", size, "byte", "measured")

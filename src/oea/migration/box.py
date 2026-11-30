@@ -149,10 +149,14 @@ def transition(original, source, destination, apply, check):
               "source_policy": "unchanged", "legacy_model_fields_removed": 0, "orphan_credentials_removed": 0}
     if apply:
         destination.mkdir(parents=True, exist_ok=False)
-    with closing(sqlite3.connect(destination / "oea.sqlite" if apply else ":memory:")) as output:
+    with closing(sqlite3.connect(destination / "oea.sqlite" if apply else ":memory:", isolation_level=None)) as output:
         output.row_factory = sqlite3.Row
         original.backup(output)
+        output.execute("PRAGMA foreign_keys=OFF")
+        output.execute("PRAGMA legacy_alter_table=ON")
         output.executescript("BEGIN;\n" + additions)
+        from oea.migration.settings import rename_configurations
+        rename_configurations(output)
         converter = BoxConversion(output, vault)
         for table in ("agent_definitions", "instances", "runs"):
             report["table_counts"][table] = original.execute("SELECT COUNT(*) FROM " + table).fetchone()[0]
@@ -181,7 +185,7 @@ def transition(original, source, destination, apply, check):
                     "MIGRATION_ARTIFACT_INVALID", "Artifact bytes differ from the original receipt")
             output.execute("UPDATE artifacts SET path=? WHERE id=?", (str((destination or source) / relative), row["id"]))
         output.execute("UPDATE metadata SET value='4.0' WHERE key='protocol_version'")
-        output.execute("UPDATE metadata SET value='6' WHERE key='schema_revision'")
+        output.execute("UPDATE metadata SET value='7' WHERE key='schema_revision'")
         output.execute("UPDATE metadata SET value=? WHERE key='schema_sha256'", (hashlib.sha256(script.encode()).hexdigest(),))
         output.execute("INSERT OR REPLACE INTO metadata VALUES('migration_complete','true')")
         require(not output.execute("PRAGMA foreign_key_check").fetchall() and output.execute("PRAGMA integrity_check").fetchone()[0] == "ok", "MIGRATION_REFERENCE_INVALID", "Converted references are invalid")
@@ -234,7 +238,10 @@ def transition(original, source, destination, apply, check):
             report["applied"] = True
         check()
         verify_files(source, files)
-        output.commit()
+        output.execute("COMMIT")
+        output.execute("PRAGMA legacy_alter_table=OFF")
+        output.execute("PRAGMA foreign_keys=ON")
+        require(not output.execute("PRAGMA foreign_key_check").fetchall() and output.execute("PRAGMA integrity_check").fetchone()[0] == "ok", "MIGRATION_REFERENCE_INVALID", "Converted references are invalid")
     if apply:
         (destination / "migration-report.json").write_text(encode(report), encoding="utf-8")
     return report

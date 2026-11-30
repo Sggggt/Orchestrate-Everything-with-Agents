@@ -196,7 +196,8 @@ class Converter:
             self.db.execute("INSERT INTO agent_definitions VALUES(?,?,?,?,?)", (row["id"], definition.project_id, definition.model_dump_json(), 1, row["updated_at"]))
             self.link("agent_configs", row["id"], "agent", row["id"])
         for row in self.read("mcp_servers"):
-            old, credentials = _decode(row["config_json"]), _decode(row.get("credentials_json"))
+            from oea.migration.settings import configuration
+            old, credentials = configuration(_decode(row["config_json"])), _decode(row.get("credentials_json"))
             value = {name: old[name] for name in MCPServer.model_fields if name in old}
             value.update(command=([old["command"], *old.get("args", [])] if isinstance(old.get("command"), str) and old["command"] else old.get("command") or []))
             if value.get("transport") == "streamable-http":
@@ -212,7 +213,7 @@ class Converter:
             except ValidationError:
                 self.issue("MCP_CONFIG_REQUIRES_REVIEW", "mcp_servers", row["id"])
                 continue
-            self.db.execute("INSERT INTO mcp_servers VALUES(?,?,?,?,?)", (row["id"], config.project_id, config.model_dump_json(), row.get("revision", 1), row["updated_at"]))
+            self.db.execute("INSERT INTO mcp_servers VALUES(?,?,?,?,?)", (row["id"], None, config.model_dump_json(), row.get("revision", 1), row["updated_at"]))
             self.link("mcp_servers", row["id"], "mcp_server", row["id"])
         for row in self.read("skill_registry"):
             old = _decode(row["skill_json"])

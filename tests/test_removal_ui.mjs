@@ -28,13 +28,13 @@ test("MCP list deletion uses saved metadata without connecting or opening detail
   const calls=[];let confirm;
   const rpc=async(operation,params)=>{calls.push({operation,params});assert.equal(operation,"mcp.remove");return {removed:true};};
   const component=createMCPDirectory({state,escape:String,icon:()=>"",badge:String,markdown:String,rpc,toast:()=>{},render:()=>{},
-    loadBootstrap:async()=>{state.mcpServers=[];},showRemove:(item,after)=>{assert.equal(item,saved);confirm=async()=>{await rpc("mcp.remove",{project_id:"p",server_id:item.id,expected_revision:item.revision});await after();};}});
+    loadBootstrap:async()=>{state.mcpServers=[];},showRemove:(item,after)=>{assert.equal(item,saved);confirm=async()=>{await rpc("mcp.remove",{server_id:item.id,expected_revision:item.revision});await after();};}});
   assert.match(component.page(),/data-action="mcp-remove" data-id="service"/);
   assert.match(component.page(),/mcp-card-actions[\s\S]*title="管理服务"[\s\S]*data-action="mcp-remove"/);
   await component.action("mcp-remove",{dataset:{id:"service"}});
   assert.equal(calls.length,0);
   await confirm();
-  assert.deepEqual(calls,[{operation:"mcp.remove",params:{project_id:"p",server_id:"service",expected_revision:4}}]);
+  assert.deepEqual(calls,[{operation:"mcp.remove",params:{server_id:"service",expected_revision:4}}]);
   assert.doesNotMatch(component.page(),/data-id="service"/);
 });
 

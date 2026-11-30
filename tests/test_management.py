@@ -39,13 +39,13 @@ class ManagementTests(unittest.IsolatedAsyncioTestCase):
         secret = uuid.uuid4().hex
         source = self.root / "config.toml"
         source.write_text('[mcp_servers.business]\ncommand = "python"\nargs = ["-m", "business"]\n[mcp_servers.business.env]\nAPI_KEY = ' + json.dumps(secret) + '\nEMPTY = ""\n[mcp_servers.other]\nurl = "https://business.invalid/mcp"\n[mcp_servers.control]\ncommand = "oea"\nargs = ["mcp"]\n', encoding="utf-8")
-        page = await self.host.mcp.codex_candidates("p", source, limit=2)
+        page = await self.host.mcp.codex_candidates(source, limit=2)
         self.assertNotIn(secret, json.dumps(page))
         self.assertEqual(len(page["items"]), 2)
         self.assertEqual(page["cursor"], 2)
-        last = await self.host.mcp.codex_candidates("p", source, cursor=page["cursor"], limit=2)
+        last = await self.host.mcp.codex_candidates(source, cursor=page["cursor"], limit=2)
         self.assertFalse(last["items"][0]["importable"])
-        result = await self.host.mcp.import_codex("p", source, ("business", "control"))
+        result = await self.host.mcp.import_codex(source, ("business", "control"))
         self.assertEqual(len(result["imported"]), 1)
         self.assertEqual(result["errors"][0]["error"]["code"], "CONTROL_BRIDGE_FORBIDDEN")
         self.assertNotIn(secret, json.dumps(result))
@@ -53,8 +53,8 @@ class ManagementTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.host.secret(definition["environment_refs"]["API_KEY"]), secret)
         self.assertEqual(definition["environment"], {"EMPTY": ""})
         self.assertEqual(self.host.mcp.connections, {})
-        self.assertEqual(len((await self.host.mcp.list("p"))["items"]), 1)
-        again = await self.host.mcp.import_codex("p", source, ("business",))
+        self.assertEqual(len((await self.host.mcp.list())["items"]), 1)
+        again = await self.host.mcp.import_codex(source, ("business",))
         self.assertEqual(again["skipped"], [{"name": "business", "id": "business"}])
 
     async def test_soft_removal_preserves_source_catalog_and_credentials(self):
@@ -62,21 +62,22 @@ class ManagementTests(unittest.IsolatedAsyncioTestCase):
         directory.mkdir()
         marker = directory / "source.txt"
         marker.write_text("retained", encoding="utf-8")
-        await self.host.mcp.save(MCPServer(id="business", project_id="p", command=("python",), source_directory=directory))
+        await self.host.mcp.save(MCPServer(id="business", command=("python",), source_directory=directory))
         await self.host.store.call(lambda db: db.execute("INSERT INTO mcp_catalogs VALUES(?,?,?,?)", ("business", 1, "[]", 1)), transaction=True)
-        credential = await self.host.mcp.set_credential("business", "p", "environment", "API_KEY", uuid.uuid4().hex, 1)
+        credential = await self.host.mcp.set_credential("business", "environment", "API_KEY", uuid.uuid4().hex, 1)
         secret = self.host.secret(credential["credential_ref"])
-        removed = await self.host.mcp.remove("business", "p", credential["revision"])
+        removed = await self.host.mcp.remove("business", credential["revision"])
         self.assertTrue(removed["definition"]["removed"])
         self.assertFalse(removed["definition"]["enabled"])
-        self.assertEqual((await self.host.mcp.list("p"))["items"], [])
-        self.assertEqual(len((await self.host.mcp.list("p", include_removed=True))["items"]), 1)
-        self.assertEqual((await self.host.mcp.tools("business", "p", revision=1))["tools"], [])
+        self.assertEqual((await self.host.mcp.list())["items"], [])
+        self.assertEqual(len((await self.host.mcp.list(include_removed=True))["items"]), 1)
+        self.assertEqual((await self.host.mcp.tools("business", revision=1))["tools"], [])
         self.assertEqual(self.host.secret(credential["credential_ref"]), secret)
         self.assertEqual(marker.read_text(encoding="utf-8"), "retained")
-        with self.assertRaises(RuntimeFault) as denied:
-            await self.host.mcp.remove("business", "q", removed["revision"])
-        self.assertEqual(denied.exception.code, "PERMISSION_DENIED")
+        self.assertEqual((await self.host.mcp.remove("business", credential["revision"]))["revision"], removed["revision"])
+        with self.assertRaises(RuntimeFault) as conflict:
+            await self.host.mcp.remove("business", 99)
+        self.assertEqual(conflict.exception.code, "REVISION_CONFLICT")
 
     async def test_session_archive_rejects_new_instances_and_preserves_existing_identity(self):
         session = await self.host.sessions.create("p", "Original")
@@ -101,7 +102,7 @@ class ManagementTests(unittest.IsolatedAsyncioTestCase):
         secret = uuid.uuid4().hex
         source = self.root / "config.toml"
         source.write_text('[mcp_servers.reflection]\ncommand = "python"\nargs = [' + json.dumps(secret) + ']\n[mcp_servers.reflection.env]\nAPI_KEY = ' + json.dumps(secret) + '\n[mcp_servers.denied]\ncommand = "python"\ndisabled_tools = ["write"]\n', encoding="utf-8")
-        result = await self.host.mcp.import_codex("p", source, ("reflection", "denied"))
+        result = await self.host.mcp.import_codex(source, ("reflection", "denied"))
         self.assertEqual(result["imported"], [])
         self.assertEqual(len(result["errors"]), 2)
         self.assertNotIn(secret, json.dumps(result))

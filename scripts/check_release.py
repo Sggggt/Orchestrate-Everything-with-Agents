@@ -102,14 +102,15 @@ def local_link_issue(path: Path, target: str, root=ROOT):
     """Validate repository links and the stricter standalone Skill boundary."""
     parsed = urlsplit(target)
     relative = path.relative_to(root)
-    skill = relative.parts[:2] == ("integrations", "codex") and len(relative.parts) > 3
+    skill = relative.parts[:1] == ("integrations",) and len(relative.parts) > 3
     if skill and (parsed.scheme == "file" or target.startswith("/") or re.match(r"^[A-Za-z]:[\\/]", target)):
         return "local Skill link must be relative to its distributable directory"
     if parsed.scheme or not parsed.path or target.startswith("/"):
         return None
     resolved = (path.parent / unquote(parsed.path)).resolve()
     if skill:
-        skill_root = root.joinpath(*relative.parts[:3]).resolve()
+        depth = relative.parts.index("skills") + 2 if "skills" in relative.parts else 3
+        skill_root = root.joinpath(*relative.parts[:depth]).resolve()
         if not resolved.is_relative_to(skill_root):
             return "local Skill link escapes its distributable directory"
     if not resolved.is_relative_to(root) or not resolved.exists():
@@ -180,6 +181,7 @@ def archive_issues(path):
         for required in ("native/sandbox/Cargo.toml", "native/sandbox/Cargo.lock", "scripts/build_native.py", "scripts/hatch_native.py"):
             if required not in contents:
                 errors.append(f"{path.name}: missing source build input: {required}")
+    skill_roots = {str(Path(name).parent).replace("\\", "/") for name in contents if Path(name).name == "SKILL.md"}
     for name, data in contents.items():
         relative = Path(name)
         if relative.name in LOCAL_DOCUMENTS:
@@ -188,7 +190,7 @@ def archive_issues(path):
         if reason and name not in allowed:
             errors.append(f"{path.name}: {name}: {reason}")
         if relative.suffix.lower() in TEXT_SUFFIXES:
-            for issue in content_issues(data.decode("utf-8-sig"), skill="codex_skill/" in name):
+            for issue in content_issues(data.decode("utf-8-sig"), skill=any(name.startswith(directory + "/") for directory in skill_roots)):
                 errors.append(f"{path.name}: {name}: {issue} (value withheld)")
     return errors
 
@@ -220,7 +222,7 @@ def main():
         if path.suffix.lower() not in TEXT_SUFFIXES:
             continue
         value = path.read_text(encoding="utf-8-sig")
-        for label in content_issues(value, skill=relative.parts[:2] == ("integrations", "codex")):
+        for label in content_issues(value, skill=relative.parts[:1] == ("integrations",)):
             errors.append(f"{relative}: {label} (value withheld)")
         if path.suffix == ".md":
             # Exclude fenced code; examples can intentionally contain placeholder links.

@@ -39,7 +39,7 @@ class PluginCatalog:
     async def sources(self):
         return {"items": [{key: value for key, value in source.items() if key != "items"} | {"entry_count": len(source["items"])} for source in self.catalog_sources.values()]}
 
-    def _read_catalog(self, source):
+    def _read_catalog_document(self, source):
         parsed = urlsplit(source)
         remote = parsed.scheme == "https"
         if remote:
@@ -47,11 +47,13 @@ class PluginCatalog:
             with urllib.request.urlopen(source, timeout=30) as response:
                 body = response.read(2 * 1024 * 1024 + 1)
             base = None
+            fallback_name = parsed.hostname or "Remote Catalog"
         else:
             path = Path(source).expanduser().resolve()
             require(path.is_file() and not path.is_relative_to(self.root), "INVALID_PLUGIN_SOURCE", "Choose a catalog JSON file outside private host state")
             body = path.read_bytes()
             base = path.parent
+            fallback_name = path.stem or "Local Catalog"
         require(len(body) <= 2 * 1024 * 1024 and not self.contains_secret(body.decode("utf-8")), "INVALID_PLUGIN_CATALOG", "Catalog is too large or contains configured credentials")
         catalog = json.loads(body)
         entries = catalog.get("plugins") if isinstance(catalog, dict) else None
@@ -74,7 +76,18 @@ class PluginCatalog:
                 target = str(path)
             values.append({"id": str(entry.get("id", entry["name"])), "name": entry["name"], "source": target,
                            "description": str(entry.get("description", "")), "version": str(entry.get("version", ""))})
-        return values
+        suggested = catalog.get("name").strip() if isinstance(catalog.get("name"), str) and catalog.get("name").strip() else fallback_name
+        return values, suggested[:120]
+
+    def _read_catalog(self, source):
+        return self._read_catalog_document(source)[0]
+
+    async def inspect_source(self, source: str):
+        try:
+            items, suggested = await asyncio.to_thread(self._read_catalog_document, source.strip())
+        except (OSError, ValueError) as error:
+            raise RuntimeFault("PLUGIN_CATALOG_UNAVAILABLE", "Could not read the catalog", details={"cause": type(error).__name__}) from error
+        return {"source": source.strip(), "suggested_name": suggested, "entry_count": len(items), "items": items[:50]}
 
     async def _source_write(self, identity, value, expected_revision):
         def write(db):

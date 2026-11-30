@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "oea": {
+      "command": "oea",
+      "args": [
+        "mcp"
+      ],
+      "env": {
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "PYTHONUTF8": "1"
+      }
+    }
+  }
+}

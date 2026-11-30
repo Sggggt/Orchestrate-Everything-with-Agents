@@ -12,7 +12,9 @@ Orchestrate Everything with Agents 是一个轻量化、面向个人的多智能
 可通过 [Agent 架构](docs/agent-architectures.md) 从 ReAct、Plan-and-Execute、Reflexion 模板编辑执行结构，按草稿、候选与生效版本管理。源码、SDK、MCP 和桌面设置页复用同一执行与恢复契约。
 
 
-OEA 4.0.1 在 [API Box](docs/models/README.md#wire-protocols) 中支持选择 Anthropic Messages 或 OpenAI Chat Completions，已有连接默认使用 OpenAI。4.0.0 状态无需转换；早于 4.0 的安装需先按[离线流程升级状态](docs/migration/README.md)。[插件](docs/plugins/README.md)继续复用现有能力与执行契约。
+[API Box](docs/models/README.md#wire-protocols) 支持选择 Anthropic Messages 或 OpenAI Chat Completions，已有连接默认使用 OpenAI。已有安装升级至 4.1.0 前需先按[离线流程升级状态](docs/migration/README.md)。[插件](docs/plugins/README.md)继续复用现有能力与执行契约。
+
+4.1.0 增加 Antigravity 配置包分发，将插件与上游 MCP 登记统一为全局可见（仅独立 Skill 支持按项目私有，状态 Schema 修订版 7），并将通用 MCP 外部访问字段统一为 `expose_to_controller`。使用方法见[客户端集成包导出](integrations/antigravity/README.md)与[离线状态升级](docs/migration/README.md#controller-settings)。
 
 ## 可以用它做什么
 
@@ -29,14 +31,14 @@ OEA 4.0.1 在 [API Box](docs/models/README.md#wire-protocols) 中支持选择 An
 
 ## 本机启动
 
-OEA 需要 Python 3.12+。从 [OEA 4.0.1 发布页](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v4.0.1)下载与你的系统匹配的 wheel。Windows x64 选择 `win_amd64`，Linux x64 选择 `linux_x86_64`。普通安装无需 Rust 编译器。
+OEA 需要 Python 3.12+。从 [OEA 4.1.0 发布页](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v4.1.0)下载与你的系统匹配的 wheel。Windows x64 选择 `win_amd64`，Linux x64 选择 `linux_x86_64`。普通安装无需 Rust 编译器。
 
 MSVC 构建的 Windows wheel 还需要 [Microsoft Visual C++ v14 x64 运行库](docs/getting-started.md#windows-runtime)。请先安装或修复微软官方运行库；OEA 安装器不代为安装此系统依赖。
 
-如果是在已有安装上升级，请在启动 4.0.1 前按[安装更新说明](docs/getting-started.md#update-tool)操作。
+如果是在已有安装上升级，请在启动 4.1.0 前按[安装更新说明](docs/getting-started.md#update-tool)操作。
 
 ```sh
-python -m pip install "./orchestrate_everything_with_agents-4.0.1-py3-none-win_amd64.whl[web,mcp,workbench]"
+python -m pip install "./orchestrate_everything_with_agents-4.1.0-py3-none-win_amd64.whl[web,mcp,workbench]"
 oea serve --allow-commands
 ```
 

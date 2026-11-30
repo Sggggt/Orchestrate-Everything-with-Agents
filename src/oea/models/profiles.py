@@ -3,8 +3,10 @@
 import asyncio
 import json
 
+import httpx
+
 from oea.contracts.configuration import Model, RunConfiguration
-from oea.contracts.errors import require
+from oea.contracts.errors import RuntimeFault, require
 from oea.storage.persistence import encode, event, new_id, now_ms, one, rows
 
 
@@ -109,7 +111,8 @@ class ModelProfiles:
             revision = prior["revision"] + 1 if prior else 1
             if prior:
                 original = Model.model_validate_json(one(db, "SELECT config_json FROM model_profile_versions WHERE profile_id=? AND revision=?", (identity, prior["revision"]))["config_json"])
-                config = model.model_copy(update={"credential_ref": original.credential_ref})
+                same_endpoint = original.base_url == model.base_url and original.protocol == model.protocol
+                config = model.model_copy(update={"credential_ref": original.credential_ref if same_endpoint else None})
                 db.execute("UPDATE model_profiles SET name=?,revision=?,enabled=?,updated_at=? WHERE id=?", (name.strip(), revision, int(enabled), now_ms(), identity))
             else:
                 config = model
@@ -170,3 +173,62 @@ class ModelProfiles:
     async def probe(self, model_ref: str, agent_id: str, session_id: str, idempotency_key: str, *, role: str = "main"):
         reference = self.lookup(model_ref)["id"]
         return await self.host.agents.probe(agent_id, session_id, idempotency_key, role=role, model_ref=reference)
+
+    async def fetch_remote_models(self, protocol: str, base_url: str, *, api_key: str | None = None, model_ref: str | None = None) -> dict:
+        """Query a provider's /models endpoint without mutating stored credentials."""
+        validated = Model(protocol=protocol, base_url=base_url.strip(), model="probe")
+        require(bool(validated.base_url), "INVALID_REQUEST", "Enter a valid HTTP(S) API base URL")
+        secret = (api_key or "").strip()
+        if not secret and model_ref:
+            row = self.lookup(model_ref, available=False)
+            saved_model = Model.model_validate_json(row["config_json"])
+            require(saved_model.base_url == validated.base_url and saved_model.protocol == validated.protocol,
+                    "CREDENTIAL_ENDPOINT_MISMATCH", "服务地址或协议已改变，请重新填写密钥后验证")
+            if saved_model.credential_ref:
+                secret = self.host.secret(saved_model.credential_ref) or ""
+        headers = {"Accept": "application/json"}
+        if protocol == "anthropic":
+            headers["anthropic-version"] = "2023-06-01"
+            if secret:
+                headers["x-api-key"] = secret
+        elif secret:
+            headers["Authorization"] = f"Bearer {secret}"
+        url = validated.base_url + "/models"
+        try:
+            async with self.host.transport.borrow(validated.base_url) as client:
+                async with client.stream("GET", url, headers=headers, timeout=15.0) as response:
+                    if response.status_code in {401, 403}:
+                        raise RuntimeFault("PERMISSION_DENIED", "Provider rejected the API key when listing models")
+                    require(200 <= response.status_code < 300, "MODEL_LIST_UNAVAILABLE", f"Provider returned HTTP {response.status_code} for /models")
+                    data = bytearray()
+                    async for chunk in response.aiter_bytes():
+                        require(len(data) + len(chunk) <= 2 * 1024 * 1024, "MODEL_LIST_TOO_LARGE", "Provider model list exceeds 2 MiB")
+                        data.extend(chunk)
+        except httpx.HTTPError as error:
+            raise RuntimeFault("MODEL_LIST_UNAVAILABLE", "Could not reach the provider's /models endpoint", details={"cause": type(error).__name__}) from None
+        try:
+            payload = json.loads(data)
+        except ValueError:
+            raise RuntimeFault("MODEL_LIST_UNAVAILABLE", "Provider did not return JSON from /models") from None
+        raw_items = (
+            payload.get("data") if isinstance(payload, dict) and isinstance(payload.get("data"), list)
+            else payload.get("models") if isinstance(payload, dict) and isinstance(payload.get("models"), list)
+            else payload if isinstance(payload, list) else []
+        )
+        items, seen = [], set()
+        for entry in raw_items:
+            if isinstance(entry, str):
+                identity, display, owner = entry, entry, ""
+            elif isinstance(entry, dict):
+                identity = str(entry.get("id") or entry.get("name") or "").strip()
+                display = str(entry.get("display_name") or entry.get("name") or identity).strip()
+                owner = str(entry.get("owned_by") or "").strip()
+            else:
+                continue
+            if identity and identity not in seen:
+                seen.add(identity)
+                items.append({"id": identity, "name": display or identity, "owned_by": owner})
+                if len(items) >= 300:
+                    break
+        items.sort(key=lambda item: item["id"].lower())
+        return {"items": items, "endpoint": url}

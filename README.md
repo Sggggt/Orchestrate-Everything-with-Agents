@@ -10,7 +10,9 @@
 Orchestrate Everything with Agents is a lightweight multi-agent development and collaboration platform for individuals. Develop and orchestrate anything within the framework: your own Agents, tools, code, models and workflows, brought together in a workspace on your computer. Start with a conversation, turn repeatable work into a graph, and keep each Agent's context independent while they work toward a shared goal. Of course, if you feel like it, you can let your ChatGPT control it all.
 
 
-OEA 4.0.1 adds native Anthropic Messages alongside OpenAI Chat Completions in [API Box](docs/models/README.md#wire-protocols). Existing connections default to OpenAI, and 4.0.0 state requires no conversion. Installations predating 4.0 require an [offline state upgrade](docs/migration/README.md). [Plugins](docs/plugins/README.md) continue to use the same capability and execution contracts.
+API Box supports native Anthropic Messages and OpenAI Chat Completions through the same [model configuration](docs/models/README.md#wire-protocols). Existing connections default to OpenAI. Before updating an existing installation to 4.1.0, follow the [offline state upgrade](docs/migration/README.md). [Plugins](docs/plugins/README.md) continue to use the same capability and execution contracts.
+
+The 4.1.0 release also bundles the Antigravity configuration package, makes plugins and upstream MCP registrations strictly global (with optional project privacy for standalone Skills, schema revision 7), and uses the client-neutral MCP access setting `expose_to_controller`. See [client integration exports](integrations/antigravity/README.md) and the [offline state upgrade](docs/migration/README.md#controller-settings).
 
 ## What you can build
 
@@ -27,14 +29,14 @@ The frontend is served directly from local assets, with no build step. Saved Age
 
 ## Run locally
 
-Use Python 3.12+ and download the wheel matching your system from the [OEA 4.0.1 release](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v4.0.1). Windows x64 uses `win_amd64`; Linux x64 uses `linux_x86_64`. Normal installation needs no Rust compiler.
+Use Python 3.12+ and download the wheel matching your system from the [OEA 4.1.0 release](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v4.1.0). Windows x64 uses `win_amd64`; Linux x64 uses `linux_x86_64`. Normal installation needs no Rust compiler.
 
 MSVC-built Windows wheels also need the [Microsoft Visual C++ v14 x64 runtime](docs/getting-started.md#windows-runtime).
 
-If you are upgrading an existing installation, follow the [update instructions](docs/getting-started.md#update-tool) before starting 4.0.1.
+If you are upgrading an existing installation, follow the [update instructions](docs/getting-started.md#update-tool) before starting 4.1.0.
 
 ```sh
-python -m pip install "./orchestrate_everything_with_agents-4.0.1-py3-none-win_amd64.whl[web,mcp,workbench]"
+python -m pip install "./orchestrate_everything_with_agents-4.1.0-py3-none-win_amd64.whl[web,mcp,workbench]"
 oea serve --allow-commands
 ```
 

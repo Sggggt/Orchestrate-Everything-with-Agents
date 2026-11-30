@@ -60,9 +60,10 @@ def create_app(state_dir=None, *, host=None, allow_commands=False, client_url=No
     app = FastAPI(title="Orchestrate Everything with Agents", version=__version__, lifespan=lifespan,
                   docs_url=None, redoc_url=None, openapi_url=None)
     assets = Path(__file__).with_name("static")
-    from oea.web import oap
+    from oea.web import local_ui, oap
     from oea.contracts.applications import OAP_PREFIX, OAP_VERSION
     app.include_router(oap.router())
+    app.include_router(local_ui.router())
 
     def envelope(*, result=None, error=None, request_id=None):
         return {"protocol_version": PROTOCOL_VERSION, "request_id": request_id, **({"error": error} if error else {"result": result})}

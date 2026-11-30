@@ -1,4 +1,8 @@
-import { icon } from "./ui.mjs";
+import { icon, notify } from "./ui.mjs";
+import { pickPath } from "./file-picker.mjs";
+
+const FOLDER_FIELDS = new Set(["project", "work", "cwd"]);
+const FOLDER_LIST_FIELDS = new Set(["references", "writable_directories"]);
 
 // Rendering follows the server's configuration schema; labels are presentation.
 export const labels = {
@@ -122,5 +126,16 @@ export function formField({schema,root,get,set,name,path=[],changed=()=>{},basic
   }
   input.id=identity;
   if (spec.description) {const hint=document.createElement("span"); hint.className="hint-icon"; hint.title=spec.description; hint.setAttribute("role","img"); hint.setAttribute("aria-label",spec.description); hint.innerHTML=icon("info"); label.append(hint);}
+  if (FOLDER_FIELDS.has(name) && input.tagName==="INPUT" && input.type==="text") {
+    const wrap=document.createElement("div"); wrap.className="path-picker";
+    const pickBtn=document.createElement("button"); pickBtn.type="button"; pickBtn.className="icon-btn"; pickBtn.title="选择"+title; pickBtn.setAttribute("aria-label","选择"+title); pickBtn.innerHTML=icon("folder");
+    pickBtn.addEventListener("click",async()=>{pickBtn.disabled=true;try{const picked=await pickPath({mode:"folder",category:"workspace_dir",title:"选择"+title,currentValue:input.value});if(!picked.cancelled){input.value=picked.path;input.dispatchEvent(new Event("input",{bubbles:true}));}}catch(error){notify(error.message,true);}finally{pickBtn.disabled=false;}});
+    wrap.append(input,pickBtn); box.append(wrap); return box;
+  }
+  if (FOLDER_LIST_FIELDS.has(name) && input.tagName==="TEXTAREA") {
+    const pickBtn=document.createElement("button"); pickBtn.type="button"; pickBtn.className="icon-btn"; pickBtn.title="选择并添加"+title; pickBtn.setAttribute("aria-label","选择并添加"+title); pickBtn.style.marginTop="4px"; pickBtn.innerHTML=icon("folder");
+    pickBtn.addEventListener("click",async()=>{pickBtn.disabled=true;try{const picked=await pickPath({mode:"folder",category:"workspace_dir",title:"选择"+title});if(!picked.cancelled){const existing=input.value.split("\n").map(v=>v.trim()).filter(Boolean);if(!existing.includes(picked.path)){existing.push(picked.path);input.value=existing.join("\n");input.dispatchEvent(new Event("input",{bubbles:true}));}}}catch(error){notify(error.message,true);}finally{pickBtn.disabled=false;}});
+    box.append(input,pickBtn); return box;
+  }
   box.append(input); return box;
 }

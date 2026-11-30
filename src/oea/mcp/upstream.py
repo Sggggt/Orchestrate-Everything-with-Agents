@@ -17,6 +17,7 @@ from jsonschema.exceptions import SchemaError
 
 from oea.contracts.configuration import Configuration, Model
 from oea.contracts.errors import RuntimeFault, require
+from oea.mcp.clients import forbid_control_bridge, validate_credential_entries
 from oea.storage.persistence import encode, event, new_id, now_ms, one, rows
 from oea.tools.contracts import ToolSpec
 from oea.interfaces.registry import operation_context
@@ -27,12 +28,11 @@ class MCPServer(Configuration):
     id: str = Field(pattern=r"^[a-z][a-z0-9_-]{0,63}$")
     name: str = Field(default="", max_length=80)
     description: str = Field(default="", max_length=640)
-    project_id: str | None = None
     plugin_owner: str | None = Field(default=None, json_schema_extra={"readOnly": True})
     source_directory: Path | None = None
     enabled: bool = True
     removed: bool = False
-    expose_to_codex: bool = True
+    expose_to_controller: bool = True
     session_scope: Literal["consumer", "shared"] = "consumer"
     allowed_tools: tuple[str, ...] | None = None
     transport: Literal["stdio", "streamable_http"] = "stdio"
@@ -194,19 +194,16 @@ class UpstreamMCP:
         return {"definition": definition.model_dump(mode="json"), "revision": revision}
 
     def _save(self, db, definition, expected_revision):
-        if definition.project_id:
-            require(one(db, "SELECT 1 FROM projects WHERE id=?", (definition.project_id,)), "NOT_FOUND", "Project does not exist")
         previous = one(db, "SELECT * FROM mcp_servers WHERE id=?", (definition.id,))
         require(expected_revision is None or expected_revision == (previous["revision"] if previous else 0), "REVISION_CONFLICT", "MCP configuration changed")
-        require(not previous or previous["project_id"] == definition.project_id, "PROJECT_MISMATCH", "MCP service cannot change its project")
         if previous:
             owner = json.loads(previous["config_json"]).get("plugin_owner")
             if owner:
                 definition.plugin_owner = owner
         revision = previous["revision"] + 1 if previous else 1
-        db.execute("INSERT INTO mcp_servers VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET config_json=excluded.config_json,revision=excluded.revision,updated_at=excluded.updated_at",
-            (definition.id, definition.project_id, definition.model_dump_json(), revision, now_ms()))
-        event(db, "mcp.saved", project_id=definition.project_id, data={"server_id": definition.id, "revision": revision, "removed": definition.removed})
+        db.execute("INSERT INTO mcp_servers VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET config_json=excluded.config_json,revision=excluded.revision,updated_at=excluded.updated_at",
+            (definition.id, definition.model_dump_json(), revision, now_ms()))
+        event(db, "mcp.saved", data={"server_id": definition.id, "revision": revision, "removed": definition.removed})
         return revision
 
     async def retire_idle(self):
@@ -245,12 +242,10 @@ class UpstreamMCP:
                 completed.exception()
         task.add_done_callback(finished)
 
-    async def remove(self, server_id: str, project_id: str, expected_revision: int):
+    async def remove(self, server_id: str, expected_revision: int):
         """Disable and hide a service while retaining its source, secrets, and receipts."""
         saved = await self.get(server_id)
         definition = MCPServer.model_validate(saved["definition"])
-        require(definition.project_id in {None, project_id}, "PERMISSION_DENIED", "MCP service belongs to another project")
-        await self.host.projects.get(project_id)
         if definition.removed:
             require(expected_revision in {saved["revision"], saved["revision"] - 1}, "REVISION_CONFLICT", "MCP configuration changed")
             return saved
@@ -258,7 +253,7 @@ class UpstreamMCP:
         return await self.save(definition.model_copy(update={"removed": True, "enabled": False}), expected_revision=expected_revision)
 
     @staticmethod
-    def codex_identity(name):
+    def client_identity(name):
         if re.fullmatch(r"[a-z][a-z0-9_-]{0,63}", name):
             return name
         label = re.sub(r"[^a-z0-9_-]", "-", name.lower()).strip("-")[:44]
@@ -276,7 +271,7 @@ class UpstreamMCP:
         require(isinstance(entries, dict), "MCP_IMPORT_FAILED", "Codex MCP registrations must be a table")
         return entries
 
-    def codex_definition(self, name, source, project_id):
+    def codex_definition(self, name, source):
         """Normalize one selected registration; never connect during import."""
         require(isinstance(source, dict), "MCP_IMPORT_UNSUPPORTED", "MCP registration must be a table")
         require(not any(source.get(key) for key in ("http_headers_helper", "oauth", "executor")),
@@ -284,9 +279,7 @@ class UpstreamMCP:
         command, args = source.get("command"), source.get("args", [])
         require(isinstance(args, list) and all(isinstance(value, str) for value in args), "MCP_IMPORT_UNSUPPORTED", "MCP command arguments must be text")
         require(command is None or isinstance(command, str), "MCP_IMPORT_UNSUPPORTED", "MCP command must be text")
-        require(Path(command or "").stem.lower() not in {"oea", "multi-agent"} and not
-                {"oea", "oea.interfaces.cli", "oea.stdio", "ma_runtime.cli"}.intersection(args),
-                "CONTROL_BRIDGE_FORBIDDEN", "The platform control bridge cannot be imported as a business service")
+        forbid_control_bridge(command, args)
         allowed = source.get("enabled_tools")
         denied = source.get("disabled_tools", [])
         require((allowed is None or isinstance(allowed, list) and all(isinstance(value, str) for value in allowed)) and
@@ -301,7 +294,7 @@ class UpstreamMCP:
         require(bearer is None or isinstance(bearer, str), "MCP_IMPORT_UNSUPPORTED", "Bearer token reference must be an environment variable name")
         require(not (command and (headers or header_env or bearer)) and not (not command and (env or inherited)),
                 "MCP_IMPORT_UNSUPPORTED", "Choose credentials matching the MCP transport")
-        definition = MCPServer(id=self.codex_identity(name), name=name[:80], project_id=project_id,
+        definition = MCPServer(id=self.client_identity(name), name=name[:80],
             description="Imported from local Codex MCP configuration", command=(command, *args) if command else (),
             transport="stdio" if command else "streamable_http", url=source.get("url", ""), cwd=source.get("cwd") or None,
             enabled=source.get("enabled", True), allowed_tools=tuple(value for value in allowed if value not in denied) if allowed is not None else None,
@@ -312,40 +305,34 @@ class UpstreamMCP:
         credentials = {**headers, **{key: os.environ[variable] for key, variable in header_env.items()}}
         if bearer:
             credentials["Authorization"] = "Bearer " + os.environ[bearer]
-        for key, value in environment.items():
-            require(re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key) and len(value) <= 16384, "MCP_IMPORT_UNSUPPORTED", "MCP environment entry is invalid")
-        for key, value in credentials.items():
-            require(re.fullmatch(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+", key) and value and len(value) <= 16384 and "\r" not in value and "\n" not in value,
-                    "MCP_IMPORT_UNSUPPORTED", "MCP header entry is invalid")
+        validate_credential_entries(environment, credentials)
         return definition, environment, credentials
 
-    async def codex_candidates(self, project_id: str, config_path: Path, *, cursor: int = 0, limit: int = 25):
+    async def codex_candidates(self, config_path: Path, *, cursor: int = 0, limit: int = 25):
         """Preview one explicit local TOML file without returning credentials or connecting."""
         require(type(cursor) is int and cursor >= 0 and type(limit) is int and 1 <= limit <= 100, "INVALID_REQUEST", "Use a bounded page")
-        await self.host.projects.get(project_id)
         entries = list((await asyncio.to_thread(self.read_codex, config_path)).items())
         items = []
         for name, source in entries[cursor:cursor + limit]:
-            candidate = {"name": name, "id": self.codex_identity(name), "registered": self.codex_identity(name) in self.configurations}
+            candidate = {"name": name, "id": self.client_identity(name), "registered": self.client_identity(name) in self.configurations}
             try:
-                definition, environment, headers = self.codex_definition(name, source, project_id)
+                definition, environment, headers = self.codex_definition(name, source)
                 candidate.update(transport=definition.transport, enabled=definition.enabled, has_credentials=bool(environment or headers), importable=True)
             except (RuntimeFault, ValueError, TypeError):
                 candidate.update(importable=False, error={"code": "MCP_IMPORT_UNSUPPORTED", "message": "This registration requires explicit platform configuration"})
             items.append(candidate)
         return {"items": items, "cursor": cursor + limit if cursor + limit < len(entries) else None}
 
-    async def import_codex(self, project_id: str, config_path: Path, server_names: tuple[str, ...]):
+    async def import_codex(self, config_path: Path, server_names: tuple[str, ...]):
         """Import selected business registrations into local storage without connecting."""
         self.host.assert_open()
         require(0 < len(server_names) <= 32 and all(isinstance(name, str) and name for name in server_names), "INVALID_REQUEST", "Choose 1 to 32 exact Codex registration names")
-        await self.host.projects.get(project_id)
         entries = await asyncio.to_thread(self.read_codex, config_path)
         imported, skipped, errors = [], [], []
         for name in dict.fromkeys(server_names):
             try:
                 require(name in entries, "NOT_FOUND", "The selected Codex registration no longer exists")
-                definition, environment, headers = self.codex_definition(name, entries[name], project_id)
+                definition, environment, headers = self.codex_definition(name, entries[name])
                 if definition.id in self.configurations:
                     skipped.append({"name": name, "id": definition.id})
                     continue
@@ -365,7 +352,7 @@ class UpstreamMCP:
                 errors.append({"name": name, "error": fault.as_dict()})
         return {"imported": imported, "skipped": skipped, "errors": errors}
 
-    async def register_directory(self, directory: Path, project_id: str):
+    async def register_directory(self, directory: Path):
         """Register explicit public connection configuration without connecting."""
         self.host.assert_open()
         directory = Path(directory).expanduser()
@@ -379,8 +366,7 @@ class UpstreamMCP:
         except (OSError, UnicodeError, ValueError):
             raise RuntimeFault("INVALID_REQUEST", "Cannot read MCP directory configuration") from None
         require(isinstance(config, dict) and not ({"env", "headers", "secret_values"} & config.keys()), "INVALID_REQUEST", "Use public MCPServer fields and named secret references")
-        require(config.get("project_id") in {None, project_id}, "PROJECT_MISMATCH", "MCP directory belongs to another project")
-        definition = MCPServer.model_validate({**config, "project_id": project_id, "source_directory": root})
+        definition = MCPServer.model_validate({**config, "source_directory": root})
         if definition.transport == "stdio":
             command = definition.command
             if command[0].startswith(("./", ".\\")):
@@ -388,16 +374,13 @@ class UpstreamMCP:
             definition = definition.model_copy(update={"cwd": (root / (definition.cwd or Path("."))).resolve(), "command": command})
         return await self.save(definition, expected_revision=0)
 
-    async def inspect(self, server_id: str, project_id: str):
+    async def inspect(self, server_id: str, *, project_id: str | None = None):
         """Observe retained metadata and an existing connection without probing it."""
         saved = await self.get(server_id)
-        definition = MCPServer.model_validate(saved["definition"])
-        require(definition.project_id in {None, project_id}, "PERMISSION_DENIED", "MCP service belongs to another project")
-        await self.host.projects.get(project_id)
         catalog = await self.host.store.call(lambda db: one(db, "SELECT json_array_length(tools_json) AS tool_count FROM mcp_catalogs WHERE server_id=? AND revision=?", (server_id, saved["revision"])))
         state = self.connection_state(server_id, saved["revision"])
         active = sum(isinstance(provider := self.host.tools.providers.get(name), UpstreamTool) and provider.server_id == server_id and not self.host.tools.inflight[identity].done() for identity, name in self.host.tools.names.items())
-        bound = [agent.id for agent in self.host.definitions.values() if agent.project_id in {None, project_id} and any(binding.server_id == server_id for binding in agent.tools.mcp)]
+        bound = [agent.id for agent in self.host.definitions.values() if (project_id is None or agent.project_id in {None, project_id}) and any(binding.server_id == server_id for binding in agent.tools.mcp)]
         return {**saved, "connection_state": state, "tool_count": catalog["tool_count"] if catalog else None, "active_calls": active, "bound_agents": bound}
 
     def connection_state(self, server_id, revision):
@@ -408,26 +391,29 @@ class UpstreamMCP:
             states.append("connecting" if not connection.ready.done() else "connected" if not connection.ready.cancelled() and connection.ready.exception() is None else "disconnected")
         return "connected" if "connected" in states else "connecting" if "connecting" in states else "disconnected"
 
-    async def calls(self, server_id: str, project_id: str, *, cursor: int = 0, limit: int = 25):
+    async def calls(self, server_id: str, project_id: str | None = None, *, cursor: int = 0, limit: int = 25):
         """Read actual business tool receipts, without loading their result bodies."""
         require(0 <= cursor < 2**63 and 1 <= limit <= 100, "INVALID_REQUEST", "Read a bounded call page")
-        saved = await self.get(server_id)
-        require(saved["definition"]["project_id"] in {None, project_id}, "PERMISSION_DENIED", "MCP service belongs to another project")
-        await self.host.projects.get(project_id)
-        values = await self.host.store.call(lambda db: rows(db, "WITH discovered AS (SELECT json_extract(t.value,'$.spec.name') AS alias,json_extract(t.value,'$.upstream_name') AS tool_name FROM mcp_catalogs c,json_each(c.tools_json) t WHERE c.server_id=?) SELECT a.rowid AS position,a.id,a.run_id,a.intent_id,a.name,a.state,a.created_at,a.updated_at,a.error_json,i.agent_id,i.name AS instance_name,t.consumer_id,d.tool_name FROM actions a JOIN discovered d ON d.alias=a.name LEFT JOIN runs r ON r.id=a.run_id LEFT JOIN instances i ON i.id=r.instance_id LEFT JOIN sessions s ON s.id=i.session_id LEFT JOIN tool_intents t ON t.id=a.intent_id WHERE COALESCE(s.source,'platform')='platform' AND COALESCE(i.project_id,t.project_id)=? AND (?=0 OR a.rowid<?) ORDER BY a.rowid DESC LIMIT ?", (server_id, project_id, cursor, cursor, limit + 1)))
+        await self.get(server_id)
+        if project_id is not None:
+            await self.host.projects.get(project_id)
+        if project_id is None:
+            values = await self.host.store.call(lambda db: rows(db, "WITH discovered AS (SELECT json_extract(t.value,'$.spec.name') AS alias,json_extract(t.value,'$.upstream_name') AS tool_name FROM mcp_catalogs c,json_each(c.tools_json) t WHERE c.server_id=?) SELECT a.rowid AS position,a.id,a.run_id,a.intent_id,a.name,a.state,a.created_at,a.updated_at,a.error_json,i.agent_id,i.name AS instance_name,t.consumer_id,d.tool_name FROM actions a JOIN discovered d ON d.alias=a.name LEFT JOIN runs r ON r.id=a.run_id LEFT JOIN instances i ON i.id=r.instance_id LEFT JOIN sessions s ON s.id=i.session_id LEFT JOIN tool_intents t ON t.id=a.intent_id WHERE COALESCE(s.source,'platform')='platform' AND (?=0 OR a.rowid<?) ORDER BY a.rowid DESC LIMIT ?", (server_id, cursor, cursor, limit + 1)))
+        else:
+            values = await self.host.store.call(lambda db: rows(db, "WITH discovered AS (SELECT json_extract(t.value,'$.spec.name') AS alias,json_extract(t.value,'$.upstream_name') AS tool_name FROM mcp_catalogs c,json_each(c.tools_json) t WHERE c.server_id=?) SELECT a.rowid AS position,a.id,a.run_id,a.intent_id,a.name,a.state,a.created_at,a.updated_at,a.error_json,i.agent_id,i.name AS instance_name,t.consumer_id,d.tool_name FROM actions a JOIN discovered d ON d.alias=a.name LEFT JOIN runs r ON r.id=a.run_id LEFT JOIN instances i ON i.id=r.instance_id LEFT JOIN sessions s ON s.id=i.session_id LEFT JOIN tool_intents t ON t.id=a.intent_id WHERE COALESCE(s.source,'platform')='platform' AND COALESCE(i.project_id,t.project_id)=? AND (?=0 OR a.rowid<?) ORDER BY a.rowid DESC LIMIT ?", (server_id, project_id, cursor, cursor, limit + 1)))
         return {"items": [{key: value[key] for key in ("position", "id", "run_id", "intent_id", "name", "tool_name", "state", "created_at", "updated_at", "agent_id", "instance_name", "consumer_id")} | {"error": json.loads(value["error_json"]) if value["error_json"] else None} for value in values[:limit]], "cursor": values[limit - 1]["position"] if len(values) > limit else None}
 
-    async def disconnect(self, server_id: str, project_id: str):
+    async def disconnect(self, server_id: str):
         """Close this idle service's owned connections; future calls may reconnect."""
         self.host.assert_open()
-        observed = await self.inspect(server_id, project_id)
+        observed = await self.inspect(server_id)
         require(observed["active_calls"] == 0, "MCP_IN_USE", "Observe current calls before disconnecting their connection")
         selected = [(key, value) for key, value in self.connections.items() if key[0] == server_id]
         for key, connection in selected:
             await connection.aclose()
             if self.connections.get(key) is connection:
                 self.connections.pop(key)
-        await self.host.store.call(lambda db: event(db, "mcp.disconnected", project_id=project_id, data={"server_id": server_id}), transaction=True)
+        await self.host.store.call(lambda db: event(db, "mcp.disconnected", data={"server_id": server_id}), transaction=True)
         self.host.notify()
         return {"server_id": server_id, "connection_state": "disconnected"}
 
@@ -455,9 +441,9 @@ class UpstreamMCP:
         binding = json.loads(intent["binding_json"])
         saved = await self.get(binding["server_id"])
         definition = MCPServer.model_validate(saved["definition"])
-        require(definition.enabled and saved["revision"] == binding["revision"] and definition.project_id in {None, intent["project_id"]},
-                "PERMISSION_DENIED", "MCP configuration or project grant changed", call_id=intent_id)
-        require(definition.expose_to_codex and (definition.allowed_tools is None or binding["tool_name"] in definition.allowed_tools),
+        require(definition.enabled and saved["revision"] == binding["revision"],
+                "PERMISSION_DENIED", "MCP configuration changed", call_id=intent_id)
+        require(definition.expose_to_controller and (definition.allowed_tools is None or binding["tool_name"] in definition.allowed_tools),
                 "PERMISSION_DENIED", "MCP tool is not granted to controller calls", call_id=intent_id)
         require(alias(binding["server_id"], binding["tool_name"], binding["revision"]) == name,
                 "PERMISSION_DENIED", "Controller intent has a different discovered tool", call_id=intent_id)
@@ -489,11 +475,11 @@ class UpstreamMCP:
             intent = prior
         else:
             saved = await self.get(server_id)
-            require(saved["definition"]["enabled"] and saved["definition"]["project_id"] in {None, project_id}, "PERMISSION_DENIED", "MCP service is not currently granted")
+            require(saved["definition"]["enabled"], "PERMISSION_DENIED", "MCP service is not currently granted")
             definition = MCPServer.model_validate(saved["definition"])
-            require(definition.expose_to_codex and (definition.allowed_tools is None or tool_name in definition.allowed_tools),
+            require(definition.expose_to_controller and (definition.allowed_tools is None or tool_name in definition.allowed_tools),
                     "PERMISSION_DENIED", "MCP tool is not granted to controller calls")
-            catalog = await self.tools(server_id, project_id, revision=saved["revision"])
+            catalog = await self.tools(server_id, revision=saved["revision"])
             tool = next((value for value in catalog["tools"] if value["upstream_name"] == tool_name), None)
             require(tool is not None, "TOOL_UNAVAILABLE", "Select a discovered upstream tool")
             self.register(server_id, saved["revision"], [tool])
@@ -520,7 +506,7 @@ class UpstreamMCP:
         if action is None or action["state"] == "intent" and action["id"] not in self.host.tools.inflight:
             if intent["name"] not in self.host.tools.providers:
                 original = json.loads(intent["binding_json"])
-                catalog = await self.tools(original["server_id"], project_id, revision=original["revision"])
+                catalog = await self.tools(original["server_id"], revision=original["revision"])
                 self.register(original["server_id"], original["revision"], catalog["tools"])
             if prepared.name != intent["name"]:
                 prepared = PreparedTool(intent["name"], prepared.arguments, prepared.encoded, prepared.fingerprint)
@@ -590,16 +576,16 @@ class UpstreamMCP:
         require(record, "NOT_FOUND", "MCP service does not exist")
         return {"definition": json.loads(record["config_json"]), "revision": record["revision"]}
 
-    async def list(self, project_id: str, *, cursor: int = 0, limit: int = 25, include_removed: bool = False):
+    async def list(self, *, cursor: int = 0, limit: int = 25, include_removed: bool = False, project_id: str | None = None):
         require(0 <= cursor < 2**63 and 1 <= limit <= 100, "INVALID_REQUEST", "Use a bounded page")
-        values = await self.host.store.call(lambda db: rows(db, "SELECT s.rowid AS position,s.*,(SELECT json_array_length(tools_json) FROM mcp_catalogs c WHERE c.server_id=s.id AND c.revision=s.revision) AS tool_count FROM mcp_servers s WHERE (s.project_id=? OR s.project_id IS NULL) AND s.rowid>? AND (? OR COALESCE(json_extract(s.config_json,'$.removed'),0)=0) ORDER BY s.rowid LIMIT ?", (project_id, cursor, int(include_removed), limit + 1)))
+        values = await self.host.store.call(lambda db: rows(db, "SELECT s.rowid AS position,s.*,(SELECT json_array_length(tools_json) FROM mcp_catalogs c WHERE c.server_id=s.id AND c.revision=s.revision) AS tool_count FROM mcp_servers s WHERE s.rowid>? AND (? OR COALESCE(json_extract(s.config_json,'$.removed'),0)=0) ORDER BY s.rowid LIMIT ?", (cursor, int(include_removed), limit + 1)))
         active, bound = {}, {}
         for identity, name in self.host.tools.names.items():
             provider = self.host.tools.providers.get(name)
             if isinstance(provider, UpstreamTool) and not self.host.tools.inflight[identity].done():
                 active[provider.server_id] = active.get(provider.server_id, 0) + 1
         for agent in self.host.definitions.values():
-            if agent.project_id in {None, project_id}:
+            if project_id is None or agent.project_id in {None, project_id}:
                 for binding in agent.tools.mcp:
                     bound.setdefault(binding.server_id, []).append(agent.id)
         return {"items": [{"position": value["position"], "definition": json.loads(value["config_json"]), "revision": value["revision"], "connection_state": self.connection_state(value["id"], value["revision"]), "tool_count": value["tool_count"], "active_calls": active.get(value["id"], 0), "bound_agents": bound.get(value["id"], [])} for value in values[:limit]],
@@ -608,18 +594,15 @@ class UpstreamMCP:
     async def schema(self):
         return MCPServer.model_json_schema()
 
-    async def set_credential(self, server_id: str, project_id: str, target: Literal["header", "environment"], name: str,
+    async def set_credential(self, server_id: str, target: Literal["header", "environment"], name: str,
                              value: str, expected_revision: int):
         """Rotate one MCP secret reference without returning its value."""
         self.host.assert_open()
-        import re
         require(0 < len(name) <= 256 and len(value) <= 16384, "INVALID_REQUEST", "Use a bounded secret name and value")
         require(re.fullmatch(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+" if target == "header" else r"[A-Za-z_][A-Za-z0-9_]*", name), "INVALID_REQUEST", "Secret entry name is invalid")
         require(target != "header" or "\r" not in value and "\n" not in value, "INVALID_REQUEST", "HTTP credentials cannot contain line breaks")
         saved = await self.get(server_id)
         definition = MCPServer.model_validate(saved["definition"])
-        require(definition.project_id in {None, project_id}, "PERMISSION_DENIED", "MCP service belongs to another project")
-        await self.host.projects.get(project_id)
         require(saved["revision"] == expected_revision, "REVISION_CONFLICT", "MCP configuration changed")
         require((target == "header") == (definition.transport == "streamable_http"), "INVALID_REQUEST", "Choose a secret entry for this connection transport")
         field = "header_refs" if target == "header" else "environment_refs"
@@ -635,15 +618,13 @@ class UpstreamMCP:
         result = await self.save(updated, expected_revision=expected_revision)
         return {"server_id": server_id, "target": target, "name": name, "configured": bool(value), "credential_ref": reference, "revision": result["revision"]}
 
-    async def tools(self, server_id: str, project_id: str, *, revision: int | None = None):
+    async def tools(self, server_id: str, *, revision: int | None = None):
         """Read retained discovery without contacting or invoking the server."""
         saved = await self.get(server_id)
-        require(saved["definition"]["project_id"] in {None, project_id}, "PERMISSION_DENIED", "MCP service belongs to another project")
-        await self.host.projects.get(project_id)
         revision = saved["revision"] if revision is None else revision
         record = await self.host.store.call(lambda db: one(db, "SELECT tools_json FROM mcp_catalogs WHERE server_id=? AND revision=?", (server_id, revision)))
         require(record, "MCP_NOT_DISCOVERED", "Discover this service revision first")
-        return {"server_id": server_id, "project_id": project_id, "revision": revision, "tools": json.loads(record["tools_json"])}
+        return {"server_id": server_id, "revision": revision, "tools": json.loads(record["tools_json"])}
 
     @staticmethod
     def controller_scope(project_id, consumer_id):
@@ -657,7 +638,7 @@ class UpstreamMCP:
         require(definition.enabled and saved["revision"] == revision, "MCP_CONFIGURATION_CHANGED", "MCP service was disabled or changed; explicitly resume with refreshed capabilities")
         if consumer is None:
             context = operation_context.get() or {}
-            consumer = self.controller_scope(definition.project_id, context.get("consumer_id") or "local")
+            consumer = self.controller_scope(None, context.get("consumer_id") or "local")
         application = json.loads(consumer)[0] == "application"
         key = server_id, revision, "shared" if definition.session_scope == "shared" and not application else consumer
         connection = self.connections.get(key)
@@ -690,25 +671,24 @@ class UpstreamMCP:
                 require(isinstance(existing, UpstreamTool) and existing.server_id == server_id and existing.revision == revision and existing.upstream_name == value["upstream_name"], "TOOL_EXISTS", "A discovered alias belongs to another tool provider")
                 require(existing.describe().model_dump(mode="json") == value["spec"], "MCP_CATALOG_CHANGED", "MCP metadata changed; save a new service revision before using it")
 
-    async def discover(self, server_id: str, project_id: str, *, consumer_id: str | None = None):
+    async def discover(self, server_id: str, *, consumer_id: str | None = None):
         """Initialize only this configured business connection and retain its schema."""
         reader = self.consumer(consumer_id) if consumer_id is not None or (operation_context.get() or {}).get("consumer_id") else "local"
-        return await self._discover(server_id, project_id, self.controller_scope(project_id, reader))
+        return await self._discover(server_id, self.controller_scope(None, reader))
 
-    async def _discover(self, server_id, project_id, consumer):
-        self.host.assert_project_available(project_id)
+    async def _discover(self, server_id, consumer, *, project_id=None):
+        if project_id is not None:
+            self.host.assert_project_available(project_id)
         task = asyncio.current_task()
         self.discovering[task] = project_id
         try:
-            return await self._discover_current(server_id, project_id, consumer)
+            return await self._discover_current(server_id, consumer)
         finally:
             self.discovering.pop(task, None)
 
-    async def _discover_current(self, server_id, project_id, consumer):
+    async def _discover_current(self, server_id, consumer):
         saved = await self.get(server_id)
         definition, revision = MCPServer.model_validate(saved["definition"]), saved["revision"]
-        require(definition.project_id in {None, project_id}, "PERMISSION_DENIED", "MCP service belongs to another project")
-        await self.host.projects.get(project_id)
         try:
             connection = await self.connection(server_id, revision, consumer=consumer)
             catalog, cursor, seen = [], None, set()
@@ -744,7 +724,7 @@ class UpstreamMCP:
                 require(not previous or previous["tools_json"] == encoded, "MCP_CATALOG_CHANGED", "MCP tools changed; save a new service revision before using them")
                 db.execute("INSERT OR IGNORE INTO mcp_catalogs VALUES(?,?,?,?)", (server_id, revision, encoded, now_ms()))
             await self.host.store.call(save, transaction=True)
-            return {"server_id": server_id, "project_id": project_id, "revision": revision, "tools": catalog}
+            return {"server_id": server_id, "revision": revision, "tools": catalog}
         finally:
             self.after_settle()
 
@@ -753,14 +733,14 @@ class UpstreamMCP:
         for binding in context.definition.tools.mcp:
             saved = await self.get(binding.server_id)
             definition = MCPServer.model_validate(saved["definition"])
-            require(definition.enabled and definition.project_id in {None, context.instance["project_id"]}, "PERMISSION_DENIED", "MCP service is not granted to this project")
+            require(definition.enabled, "PERMISSION_DENIED", "MCP service is disabled")
             record = await self.host.store.call(lambda db: one(db, "SELECT * FROM run_mcp_bindings WHERE run_id=? AND server_id=?", (context.run["id"], binding.server_id)))
             revision = record["revision"] if record else saved["revision"]
             require(revision == saved["revision"], "MCP_CONFIGURATION_CHANGED", "Explicitly refresh capabilities after an MCP configuration change")
             catalog = await self.host.store.call(lambda db: one(db, "SELECT tools_json FROM mcp_catalogs WHERE server_id=? AND revision=?", (binding.server_id, revision)))
             if catalog is None:
                 # Discovery uses the same instance-owned upstream session as calls.
-                await self._discover(binding.server_id, context.instance["project_id"], encode(["application" if context.scope.source == "application" else "instance", context.instance["id"]]))
+                await self._discover(binding.server_id, encode(["application" if context.scope.source == "application" else "instance", context.instance["id"]]), project_id=context.instance["project_id"])
                 catalog = await self.host.store.call(lambda db: one(db, "SELECT tools_json FROM mcp_catalogs WHERE server_id=? AND revision=?", (binding.server_id, revision)))
             selected = [value for value in json.loads(catalog["tools_json"]) if (binding.tools is None or value["upstream_name"] in binding.tools)
                         and (definition.allowed_tools is None or value["upstream_name"] in definition.allowed_tools)]
@@ -776,7 +756,7 @@ class UpstreamMCP:
 
     def current_grant(self, context, tool):
         current = self.configurations.get(tool.server_id)
-        return current and self.host.plugins.bindings.available("mcp", tool.server_id) and current[0].enabled and current[1] == tool.revision and current[0].project_id in {None, context.instance["project_id"]} and (
+        return current and self.host.plugins.bindings.available("mcp", tool.server_id) and current[0].enabled and current[1] == tool.revision and (
             current[0].allowed_tools is None or tool.upstream_name in current[0].allowed_tools)
 
     async def authorize(self, context, name):
@@ -787,8 +767,8 @@ class UpstreamMCP:
         tool = context.mcp_tools[name]
         saved = await self.get(tool.server_id)
         definition = MCPServer.model_validate(saved["definition"])
-        require(definition.enabled and saved["revision"] == tool.revision and definition.project_id in {None, context.instance["project_id"]},
-                "PERMISSION_DENIED", "MCP configuration or project grant changed")
+        require(definition.enabled and saved["revision"] == tool.revision,
+                "PERMISSION_DENIED", "MCP configuration changed")
 
     async def aclose(self):
         if self.retirement is not None:

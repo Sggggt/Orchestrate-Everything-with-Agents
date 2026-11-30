@@ -26,16 +26,22 @@ def parser():
     schema = commands.add_parser("schema", help="Export a shared configuration or request schema")
     schema.add_argument("model", choices=("agent", "run", "message"), nargs="?", default="agent")
     schema.add_argument("--output", type=Path)
-    skill = commands.add_parser("export-skill", help="Export the bundled Codex skill to a new directory")
+    skill = commands.add_parser("export-skill", help="Export a bundled client Skill to a new directory")
     skill.add_argument("--output", type=Path, required=True)
+    skill.add_argument("--client", choices=("codex", "antigravity"), default="codex")
+    integration = commands.add_parser("export-integration", help="Export a bundled client configuration package")
+    integration.add_argument("--client", choices=("codex", "antigravity"), required=True)
+    integration.add_argument("--output", type=Path, required=True)
     migrate = commands.add_parser("migrate", help="Inspect or convert legacy state offline into a new directory")
     migrate.add_argument("--source", type=Path, required=True)
     migrate.add_argument("--target", type=Path)
     migrate.add_argument("--apply", action="store_true", help="Write a separate new target; the default is a read-only dry run")
-    upgrade = commands.add_parser("upgrade-state", help="Convert recognized earlier state into a new directory while its host is stopped")
+    upgrade = commands.add_parser("upgrade-state", help="Inspect or migrate stored state and settings while its host is stopped")
     upgrade.add_argument("--data-dir", type=Path)
     upgrade.add_argument("--target", type=Path)
-    upgrade.add_argument("--apply", action="store_true", help="Write the new target after verifying the unchanged source")
+    upgrade.add_argument("--in-place", action="store_true", help="Rename current MCP settings atomically while the host is stopped")
+    upgrade.add_argument("--backup-dir", type=Path, help="New database backup directory for in-place settings migration")
+    upgrade.add_argument("--apply", action="store_true", help="Apply the selected offline state or settings conversion")
     request = commands.add_parser("request", help="Call one operation on an existing protocol-4 host")
     request.add_argument("operation")
     request.add_argument("--params-file", type=Path)
@@ -88,7 +94,10 @@ def main(argv=None):
                 print(encoded)
         elif args.command == "export-skill":
             from oea.interfaces.skill import export_skill
-            print(json.dumps(export_skill(args.output), ensure_ascii=False))
+            print(json.dumps(export_skill(args.output, client=args.client), ensure_ascii=False))
+        elif args.command == "export-integration":
+            from oea.interfaces.skill import export_integration
+            print(json.dumps(export_integration(args.output, client=args.client), ensure_ascii=False))
         elif args.command == "migrate":
             from oea.migration.offline import migrate_legacy
             from oea.migration.upgrade import upgrade_state
@@ -96,7 +105,8 @@ def main(argv=None):
             print(json.dumps(conversion(args.source, target=args.target, apply=args.apply), ensure_ascii=False, indent=2))
         elif args.command == "upgrade-state":
             from oea.migration.upgrade import upgrade_state
-            print(json.dumps(upgrade_state(args.data_dir, target=args.target, apply=args.apply), ensure_ascii=False, indent=2))
+            print(json.dumps(upgrade_state(args.data_dir, target=args.target, apply=args.apply,
+                                          in_place=args.in_place, backup_dir=args.backup_dir), ensure_ascii=False, indent=2))
         elif args.command == "request":
             print(json.dumps(asyncio.run(request(args)), ensure_ascii=False))
         elif args.command == "mcp":

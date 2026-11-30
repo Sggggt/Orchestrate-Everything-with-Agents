@@ -5,22 +5,22 @@ OEA uses the `oea` entry point and Python 3.12+. Native local execution is avail
 <a id="quick-install"></a>
 ## Install a platform wheel
 
-Download the wheel matching your operating system from the [OEA 4.0.1 release](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v4.0.1).
+Download the wheel matching your operating system from the [OEA 4.1.0 release](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v4.1.0).
 
 | System | Download |
 | --- | --- |
-| Windows x64 | [Windows wheel](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.0.1/orchestrate_everything_with_agents-4.0.1-py3-none-win_amd64.whl) |
-| Linux x64 | [Linux wheel](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.0.1/orchestrate_everything_with_agents-4.0.1-py3-none-linux_x86_64.whl) |
-| Integrity check | [SHA256SUMS](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.0.1/SHA256SUMS) |
+| Windows x64 | [Windows wheel](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.1.0/orchestrate_everything_with_agents-4.1.0-py3-none-win_amd64.whl) |
+| Linux x64 | [Linux wheel](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.1.0/orchestrate_everything_with_agents-4.1.0-py3-none-linux_x86_64.whl) |
+| Integrity check | [SHA256SUMS](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.1.0/SHA256SUMS) |
 
 Run the installation command from the directory containing the downloaded file. Windows uses `win_amd64`; Linux uses `linux_x86_64`. The Linux wheel is built on Ubuntu 22.04, requires a compatible C runtime, and is not a manylinux wheel. Native Linux tools also require host policy to permit unprivileged user and network namespaces.
 
 Windows users should complete the [Visual C++ runtime prerequisite](#windows-runtime) before starting native tools.
 
-If you already have an OEA state directory, follow the [update instructions](#update-tool) before starting 4.0.1.
+If you already have an OEA state directory, follow the [update instructions](#update-tool) before starting 4.1.0.
 
 ```sh
-python -m pip install "./orchestrate_everything_with_agents-4.0.1-py3-none-win_amd64.whl[web,mcp,workbench]"
+python -m pip install "./orchestrate_everything_with_agents-4.1.0-py3-none-win_amd64.whl[web,mcp,workbench]"
 oea --version
 oea serve --allow-commands
 ```
@@ -68,7 +68,7 @@ Keep the environment outside the checkout, and use its Python for SDK scripts.
 
 ```powershell
 python -m venv "$env:USERPROFILE\.venvs\oea"
-& "$env:USERPROFILE\.venvs\oea\Scripts\python.exe" -m pip install "./orchestrate_everything_with_agents-4.0.1-py3-none-win_amd64.whl[web,mcp,workbench]"
+& "$env:USERPROFILE\.venvs\oea\Scripts\python.exe" -m pip install "./orchestrate_everything_with_agents-4.1.0-py3-none-win_amd64.whl[web,mcp,workbench]"
 & "$env:USERPROFILE\.venvs\oea\Scripts\oea.exe" serve --allow-commands
 ```
 
@@ -77,7 +77,7 @@ python -m venv "$env:USERPROFILE\.venvs\oea"
 
 ```bat
 python -m venv "%USERPROFILE%\.venvs\oea"
-"%USERPROFILE%\.venvs\oea\Scripts\python.exe" -m pip install "./orchestrate_everything_with_agents-4.0.1-py3-none-win_amd64.whl[web,mcp,workbench]"
+"%USERPROFILE%\.venvs\oea\Scripts\python.exe" -m pip install "./orchestrate_everything_with_agents-4.1.0-py3-none-win_amd64.whl[web,mcp,workbench]"
 "%USERPROFILE%\.venvs\oea\Scripts\oea.exe" serve --allow-commands
 ```
 
@@ -86,7 +86,7 @@ python -m venv "%USERPROFILE%\.venvs\oea"
 
 ```sh
 python3 -m venv "$HOME/.venvs/oea"
-"$HOME/.venvs/oea/bin/python" -m pip install "./orchestrate_everything_with_agents-4.0.1-py3-none-linux_x86_64.whl[web,mcp,workbench]"
+"$HOME/.venvs/oea/bin/python" -m pip install "./orchestrate_everything_with_agents-4.1.0-py3-none-linux_x86_64.whl[web,mcp,workbench]"
 "$HOME/.venvs/oea/bin/oea" serve --allow-commands
 ```
 
@@ -123,7 +123,7 @@ Refresh the browser after static frontend changes and restart an idle host after
 ## Windows convenience scripts
 
 ```powershell
-.\Install-OEA.ps1 -Wheel .\orchestrate_everything_with_agents-4.0.1-py3-none-win_amd64.whl
+.\Install-OEA.ps1 -Wheel .\orchestrate_everything_with_agents-4.1.0-py3-none-win_amd64.whl
 .\Start-Workspace.ps1
 ```
 
@@ -134,6 +134,6 @@ The launcher starts or reuses the host and opens the browser. New hosts enable c
 <a id="update-tool"></a>
 ## Update existing data and installations
 
-OEA 4.0.1 uses control protocol 4.0 and state schema revision 6. When upgrading from 4.0.0, wait for active work to finish, stop the host, back up its state and install the matching 4.0.1 wheel. Keep the original data directory; no state conversion is needed. For installations predating 4.0, use `oea upgrade-state` to inspect the supported earlier state and convert it to a new directory before starting the new host. The converter imports Agent model connections into API Box, retains model references and accepted Run snapshots, and removes only unreferenced old credentials from the target. Verify the target before pointing launchers and clients at it. See [offline migration](migration/README.md) for commands and other supported source formats.
+OEA 4.1.0 uses control protocol 4.0 and state schema revision 7. Stop the existing host and back up its state before replacing the runtime. For protocol-four revision-6 state, keep the original data directory and use `oea upgrade-state --in-place` to inspect the changes, then supply a new `--backup-dir` and `--apply`. The migration globalizes plugin/MCP registrations, normalizes controller access settings and preserves IDs, revisions, receipts, workspaces and graph checkpoints. Earlier formats still use the separate-target conversion. See [offline migration](migration/README.md) for the matching procedure.
 
 Continue with the [User Guide](user-guide.md), [中文指南](user-guide.zh-CN.md), [SDK](sdk.md) and [workflows](workflows.md).

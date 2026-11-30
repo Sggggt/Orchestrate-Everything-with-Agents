@@ -7,7 +7,7 @@ from pathlib import Path
 
 import yaml
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from oea.contracts.configuration import Configuration
 from oea.contracts.errors import RuntimeFault, require
@@ -22,6 +22,12 @@ class SkillSource(Configuration):
     name: str = Field(default="", max_length=80)
     description: str = Field(default="", max_length=640)
     enabled: bool = True
+
+    @model_validator(mode="after")
+    def global_when_plugin_bound(self):
+        if self.plugin_owner is not None and self.project_id is not None:
+            raise ValueError("Plugin-bound Skills must be global")
+        return self
 
 
 class Skills:
@@ -67,7 +73,7 @@ class Skills:
             require(bool(value.get("name")) and bool(value.get("description", "").strip()), "INVALID_SKILL", "Skill frontmatter needs a name and description")
         return {key: value[key] for key in fields if key in value}
 
-    async def register_directory(self, directory: Path, project_id: str, *, enabled: bool = True):
+    async def register_directory(self, directory: Path, project_id: str | None = None, *, enabled: bool = True):
         """Register an explicit standard Skill directory without copying references."""
         self.host.assert_open()
         directory = Path(directory).expanduser()
@@ -78,11 +84,14 @@ class Skills:
         definition = SkillSource(id=metadata["name"], name=metadata["name"], description=metadata["description"], path=source.path, project_id=project_id, enabled=enabled)
         return await self._register(definition, body, sha, expected_revision=0)
 
-    async def describe(self, skill_id: str, project_id: str):
+    async def describe(self, skill_id: str, project_id: str | None = None):
         saved = await self.get(skill_id, project_id)
         version = await self.body(skill_id, saved["revision"])
-        bound = [definition.id for definition in self.host.definitions.values() if definition.project_id in {None, project_id} and any(binding.id == skill_id for binding in definition.skills)]
-        return {**saved, "metadata": self.metadata(version["body"]), "bound_agents": bound}
+        plugin_bound = bool(saved["definition"].get("plugin_owner")) or await self.host.store.call(
+            lambda db: bool(one(db, "SELECT 1 FROM plugin_components WHERE kind='skill' AND target_id=?", (skill_id,)))
+        )
+        bound = [definition.id for definition in self.host.definitions.values() if (project_id is None or definition.project_id in {None, project_id}) and any(binding.id == skill_id for binding in definition.skills)]
+        return {**saved, "metadata": self.metadata(version["body"]), "bound_agents": bound, "plugin_bound": plugin_bound}
 
     async def register(self, definition: SkillSource, *, expected_revision: int | None = None):
         """Read one Skill body and register its source without copying a directory."""
@@ -113,6 +122,8 @@ class Skills:
             owner = json.loads(previous["config_json"]).get("plugin_owner")
             if owner:
                 definition.plugin_owner = owner
+        plugin_bound = bool(definition.plugin_owner) or bool(one(db, "SELECT 1 FROM plugin_components WHERE kind='skill' AND target_id=?", (definition.id,)))
+        require(not plugin_bound or definition.project_id is None, "PERMISSION_DENIED", "Plugin-bound Skills must be global")
         revision = previous["revision"] + 1 if previous else 1
         db.execute("INSERT INTO skills VALUES(?,?,?,?,0,?) ON CONFLICT(id) DO UPDATE SET config_json=excluded.config_json,revision=excluded.revision,removed=0,updated_at=excluded.updated_at",
             (definition.id, definition.project_id, definition.model_dump_json(), revision, now_ms()))
@@ -123,12 +134,15 @@ class Skills:
 
     @staticmethod
     def scoped(db, skill_id, project_id, *, include_removed=False):
-        require(one(db, "SELECT 1 FROM projects WHERE id=?", (project_id,)), "NOT_FOUND", "Project does not exist")
-        record = one(db, "SELECT * FROM skills WHERE id=? AND (? OR removed=0) AND (project_id=? OR project_id IS NULL)", (skill_id, int(include_removed), project_id))
+        if project_id is None:
+            record = one(db, "SELECT * FROM skills WHERE id=? AND (? OR removed=0) AND project_id IS NULL", (skill_id, int(include_removed)))
+        else:
+            require(one(db, "SELECT 1 FROM projects WHERE id=?", (project_id,)), "NOT_FOUND", "Project does not exist")
+            record = one(db, "SELECT * FROM skills WHERE id=? AND (? OR removed=0) AND (project_id=? OR project_id IS NULL)", (skill_id, int(include_removed), project_id))
         require(record, "PERMISSION_DENIED", "Skill is unavailable or belongs to another project")
         return record
 
-    async def get(self, skill_id: str, project_id: str):
+    async def get(self, skill_id: str, project_id: str | None = None):
         def read(db):
             record = self.scoped(db, skill_id, project_id)
             definition = SkillSource.model_validate_json(record["config_json"])
@@ -136,18 +150,92 @@ class Skills:
             return {"definition": definition.model_dump(mode="json"), "revision": record["revision"], "sha256": version["sha256"]}
         return await self.host.store.call(read)
 
-    async def list(self, project_id: str, *, cursor: int = 0, limit: int = 25):
+    async def list(self, project_id: str | None = None, *, cursor: int = 0, limit: int = 25):
         require(0 <= cursor < 2**63 and 1 <= limit <= 100, "INVALID_REQUEST", "Use a bounded page")
-        values = await self.host.store.call(lambda db: rows(db, "SELECT rowid AS position,* FROM skills WHERE removed=0 AND (project_id=? OR project_id IS NULL) AND rowid>? ORDER BY rowid LIMIT ?", (project_id, cursor, limit + 1)))
+        def read(db):
+            if project_id is None:
+                values = rows(db, "SELECT rowid AS position,* FROM skills WHERE removed=0 AND project_id IS NULL AND rowid>? ORDER BY rowid LIMIT ?", (cursor, limit + 1))
+            else:
+                values = rows(db, "SELECT rowid AS position,* FROM skills WHERE removed=0 AND (project_id=? OR project_id IS NULL) AND rowid>? ORDER BY rowid LIMIT ?", (project_id, cursor, limit + 1))
+            bound_by_plugins = {row["target_id"] for row in rows(db, "SELECT DISTINCT target_id FROM plugin_components WHERE kind='skill'")}
+            return values, bound_by_plugins
+        values, bound_by_plugins = await self.host.store.call(read)
         bindings = {}
         for definition in self.host.definitions.values():
-            if definition.project_id in {None, project_id}:
+            if project_id is None or definition.project_id in {None, project_id}:
                 for binding in definition.skills:
                     bindings.setdefault(binding.id, []).append(definition.id)
-        return {"items": [{"position": value["position"], "definition": SkillSource.model_validate_json(value["config_json"]).model_dump(mode="json"), "revision": value["revision"], "bound_agents": bindings.get(value["id"], [])} for value in values[:limit]],
-                "cursor": values[limit - 1]["position"] if len(values) > limit else None}
+        items = []
+        for value in values[:limit]:
+            parsed = SkillSource.model_validate_json(value["config_json"]).model_dump(mode="json")
+            items.append({
+                "position": value["position"],
+                "definition": parsed,
+                "revision": value["revision"],
+                "bound_agents": bindings.get(value["id"], []),
+                "plugin_bound": bool(parsed.get("plugin_owner") or value["id"] in bound_by_plugins),
+            })
+        return {"items": items, "cursor": values[limit - 1]["position"] if len(values) > limit else None}
 
-    async def refresh(self, skill_id: str, project_id: str, expected_revision: int):
+    async def set_scope(self, skill_id: str, project_id: str | None, expected_revision: int):
+        """Switch a standalone Skill between global visibility and one private project."""
+        self.host.assert_open()
+        def write(db):
+            saved = one(db, "SELECT * FROM skills WHERE id=? AND removed=0", (skill_id,))
+            require(saved is not None, "NOT_FOUND", "Skill does not exist")
+            require(saved["revision"] == expected_revision, "REVISION_CONFLICT", "Skill configuration changed")
+            definition = SkillSource.model_validate_json(saved["config_json"])
+            plugin_bound = bool(definition.plugin_owner) or bool(one(db, "SELECT 1 FROM plugin_components WHERE kind='skill' AND target_id=?", (skill_id,)))
+            require(not plugin_bound or project_id is None, "PERMISSION_DENIED", "Plugin-bound Skills must be global")
+            if project_id is not None:
+                require(one(db, "SELECT 1 FROM projects WHERE id=?", (project_id,)), "NOT_FOUND", "Project does not exist")
+            updated = definition.model_copy(update={"project_id": project_id})
+            revision = saved["revision"] + 1
+            db.execute("UPDATE skills SET project_id=?,config_json=?,revision=?,updated_at=? WHERE id=?",
+                       (project_id, updated.model_dump_json(), revision, now_ms(), skill_id))
+            db.execute("INSERT INTO skill_versions SELECT skill_id,?,path,sha256,name,description,? FROM skill_versions WHERE skill_id=? AND revision=?",
+                       (revision, now_ms(), skill_id, saved["revision"]))
+            event(db, "skill.saved", project_id=project_id, data={"skill_id": skill_id, "revision": revision})
+            if saved["project_id"] and saved["project_id"] != project_id:
+                event(db, "skill.saved", project_id=saved["project_id"], data={"skill_id": skill_id, "revision": revision})
+            return updated, revision
+        updated, revision = await self.host.store.call(write, transaction=True)
+        self.definitions[skill_id] = (updated, revision)
+        self.host.notify()
+        return {"definition": updated.model_dump(mode="json"), "revision": revision}
+
+    async def inspect_local(self, path: Path) -> dict:
+        """Preview a local SKILL.md or skill folder without persisting a registration."""
+        raw_path = Path(path).expanduser()
+        require(raw_path.is_absolute() and raw_path.exists(), "INVALID_REQUEST", "Choose an existing SKILL.md file or skill folder")
+        directory = raw_path.parent if raw_path.is_file() else raw_path
+        require(directory.is_dir(), "INVALID_REQUEST", "Choose an existing Skill folder")
+        root = directory.resolve()
+        source = SkillSource(id="preview", path=root)
+        body, _ = await asyncio.to_thread(self.main_body, source)
+        metadata = self.metadata(body, required=True)
+        def list_refs():
+            ref_files = []
+            for entry in sorted(root.rglob("*")):
+                if entry.is_file():
+                    rel = entry.relative_to(root).as_posix()
+                    if rel != "SKILL.md":
+                        ref_files.append(rel)
+                        if len(ref_files) >= 50:
+                            break
+            return ref_files
+        ref_files = await asyncio.to_thread(list_refs)
+        return {
+            "directory": str(root),
+            "name": metadata["name"],
+            "description": metadata["description"],
+            "license": metadata.get("license", ""),
+            "compatibility": metadata.get("compatibility", ""),
+            "files": ref_files,
+            "registered": metadata["name"] in self.definitions,
+        }
+
+    async def refresh(self, skill_id: str, project_id: str | None, expected_revision: int):
         """Explicitly read and retain a new source version."""
         saved = await self.get(skill_id, project_id)
         require(saved["revision"] == expected_revision, "REVISION_CONFLICT", "Skill configuration changed")
@@ -180,10 +268,10 @@ class Skills:
             self.host.notify()
         return {"skill_id": skill_id, "revision": revision, "enabled": definition.enabled, "removed": remove, **({"reused": reused} if remove else {})}
 
-    async def set_enabled(self, skill_id: str, project_id: str, enabled: bool, expected_revision: int):
+    async def set_enabled(self, skill_id: str, project_id: str | None, enabled: bool, expected_revision: int):
         return await self._manage(skill_id, project_id, expected_revision, enabled=enabled)
 
-    async def remove(self, skill_id: str, project_id: str, expected_revision: int):
+    async def remove(self, skill_id: str, project_id: str | None, expected_revision: int):
         """Detach the shared registration, retaining original files and old evidence."""
         return await self._manage(skill_id, project_id, expected_revision, remove=True)
 
@@ -214,7 +302,7 @@ class Skills:
         require(record, "SKILL_VERSION_UNAVAILABLE", "The accepted Skill body version is unavailable")
         return record
 
-    async def read(self, skill_id: str, project_id: str, *, path: str = "SKILL.md", revision: int | None = None, offset: int = 0, limit: int = 8192):
+    async def read(self, skill_id: str, project_id: str | None = None, *, path: str = "SKILL.md", revision: int | None = None, offset: int = 0, limit: int = 8192):
         require(0 <= offset < 2**63 and 1 <= limit <= 16384, "INVALID_REQUEST", "Use a bounded Skill text page")
         saved = await self.get(skill_id, project_id)
         definition = SkillSource.model_validate(saved["definition"])
@@ -231,7 +319,7 @@ class Skills:
         return {"skill_id": skill_id, "project_id": project_id, "path": path, "revision": revision, "sha256": sha, "text": body[offset:offset + limit],
                 "next_offset": offset + limit if offset + limit < len(body) else None}
 
-    async def files(self, skill_id: str, project_id: str, *, path: str = "", after: str = "", limit: int = 25):
+    async def files(self, skill_id: str, project_id: str | None = None, *, path: str = "", after: str = "", limit: int = 25):
         require(1 <= limit <= 100, "INVALID_REQUEST", "Use a bounded directory page")
         saved = await self.get(skill_id, project_id)
         root = Path(saved["definition"]["path"])

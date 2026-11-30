@@ -57,15 +57,13 @@ class ProjectRuntimeTests(unittest.IsolatedAsyncioTestCase):
         await self.host.agents.save(AgentDefinition(id="shared", name="Shared"))
         session = await self.host.sessions.create("p")
         instance = await self.host.instances.create(session["id"], "local")
-        local = MCPServer(id="local-tools", project_id="p", command=(sys.executable,))
         shared = MCPServer(id="shared-tools", command=(sys.executable,))
-        await self.host.mcp.save(local)
         await self.host.mcp.save(shared)
-        spec = ToolSpec(name="local_alias", input_schema={"type": "object"}, output_schema={"type": "object"})
-        self.host.mcp.register(local.id, 1, [{"upstream_name": "echo", "spec": spec.model_dump(mode="json")}])
-        connections = {"local": IdleConnection(local), "controller": IdleConnection(shared), "instance": IdleConnection(shared),
+        spec = ToolSpec(name="shared_alias", input_schema={"type": "object"}, output_schema={"type": "object"})
+        self.host.mcp.register(shared.id, 1, [{"upstream_name": "echo", "spec": spec.model_dump(mode="json")}])
+        connections = {"controller": IdleConnection(shared), "instance": IdleConnection(shared),
                        "other": IdleConnection(shared), "shared": IdleConnection(shared)}
-        keys = {"local": (local.id, 1, "shared"), "controller": (shared.id, 1, self.host.mcp.controller_scope("p", "controller")),
+        keys = {"controller": (shared.id, 1, self.host.mcp.controller_scope("p", "controller")),
                 "instance": (shared.id, 1, encode(["instance", instance["id"]])),
                 "other": (shared.id, 1, self.host.mcp.controller_scope("q", "controller")), "shared": (shared.id, 1, "shared")}
         self.host.mcp.connections.update({keys[name]: connection for name, connection in connections.items()})
@@ -73,15 +71,15 @@ class ProjectRuntimeTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(result["deleted"])
         self.assertNotIn("local", self.host.definitions)
         self.assertIn("shared", self.host.definitions)
-        self.assertNotIn(local.id, self.host.mcp.configurations)
-        for name in ("local", "controller", "instance"):
+        self.assertIn(shared.id, self.host.mcp.configurations)
+        for name in ("controller", "instance"):
             self.assertTrue(connections[name].closed)
             self.assertNotIn(keys[name], self.host.mcp.connections)
         for name in ("other", "shared"):
             self.assertFalse(connections[name].closed)
             self.assertIn(keys[name], self.host.mcp.connections)
         for cache in (self.host.tools.providers, self.host.tools.validators, self.host.tools.contracts):
-            self.assertNotIn("local_alias", cache)
+            self.assertIn("shared_alias", cache)
 
     async def test_project_deletion_fact_can_finish_a_live_event_stream(self):
         stream = self.host.events_service.stream("p")
