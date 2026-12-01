@@ -110,6 +110,32 @@ class MCPTests(unittest.IsolatedAsyncioTestCase):
         async with self.connected():
             await self.check_discovery()
 
+    async def test_both_native_plugin_manifests_connect_to_the_existing_host(self):
+        from oea import __version__
+        from oea.interfaces.clients import install_integration
+        home = self.root / "plugin-home"
+        data = home / "data"
+        data.mkdir(parents=True)
+        for name in ("client.json", "client-token"):
+            (data / name).write_bytes((self.host.root / name).read_bytes())
+        for client in ("codex", "antigravity"):
+            with self.subTest(client=client):
+                from unittest.mock import patch
+                profile = self.root / "client-profile"
+                with patch("pathlib.Path.home", return_value=profile), patch.dict(os.environ, {"OEA_HOME": str(home), "CODEX_HOME": str(profile / ".codex")}):
+                    package = install_integration(client, data_dir=self.host.root)
+                config_name = "mcp.json" if client == "codex" else "mcp_config.json"
+                server = json.loads((Path(package["plugin_path"]) / config_name).read_text(encoding="utf-8"))["mcpServers"]["oea"]
+                self.parameters.command = server["command"]
+                self.parameters.args = server["args"]
+                self.parameters.env.update(server.get("env", {}), OEA_HOME=str(home))
+                async with self.connected():
+                    tools = await self.client.list_tools()
+                    self.assertEqual({item.name for item in tools.tools}, {"platform_guide", "platform_call"})
+                    status = value(await self.call("host.status", {}))
+                    self.assertEqual(status["version"], __version__)
+                    self.assertEqual(status["active_executions"], 0)
+
     async def test_invalid_fields_match_local_registry_through_stdio_and_http(self):
         cases = [("results.read", {"result_ref": "missing", "limit": 0}),
                  ("results.read", {"result_ref": "missing", "json_pointer": "/" * 513}),

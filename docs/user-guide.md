@@ -2,7 +2,7 @@
 
 English · [简体中文](user-guide.zh-CN.md) · [Documentation](README.md)
 
-This guide covers local conversations, tools, collaboration, and reusable workflows in Orchestrate Everything with Agents (OEA). Start with the browser sections to configure and supervise work, or use the SDK and MCP sections for integrations. Chinese browser labels appear alongside their English descriptions below. This guide describes OEA 4.1.0; the control protocol is 4.0, OAP is 1.0 and the state schema is revision 7.
+This guide covers local conversations, tools, collaboration, and reusable workflows in Orchestrate Everything with Agents (OEA). Start with the browser sections to configure and supervise work, or use the SDK and MCP sections for integrations. Chinese browser labels appear alongside their English descriptions below. This guide describes OEA 4.1.2; the control protocol is 4.0, OAP is 1.0 and the state schema is revision 8.
 
 ## Contents
 
@@ -146,13 +146,13 @@ Open an Agent's gear control to edit its settings. Save changes before starting 
 | **概览与画布** — Overview and canvas | Configuration availability, active version, candidate selection and the clickable canvas preview |
 | **基本信息与职责** — Basic information and responsibility | Name and instructions; main model selection belongs to creation and conversation |
 | **常用能力** — Common capabilities | Plugins, local/MCP tools, Skills, environment and working input size |
-| **通信与协调** — Communication and coordination | Partner Agents, delegation and optional manager settings |
+| **通信与协调** — Communication and coordination | Partner Agents, manager enablement, model linking and instructions |
 
 The desktop settings page preserves advanced fields it does not display. Edit full configuration through source/SDK or explicit configuration export/import. Click the canvas preview to edit nodes, state, mappings and subgraphs in the full-screen workbench. Save a candidate without changing execution, then confirm **切换版本** to publish and apply it. Select another candidate to preview it; confirm deletion to remove a draft while retaining published versions. Trials use independent instances. Switching applies only to subsequently accepted tasks; existing tasks and resumptions keep their original graph. Historical attention or usage does not block the change. See [Agent architectures](agent-architectures.md).
 
 The built-in model transport supports OpenAI-compatible Chat Completions and native Anthropic Messages. Enter the provider's API base prefix; OEA appends `/chat/completions` or `/messages` according to the selected protocol. Choose options supported by that provider. The model's context-window setting and reserved output must fit its actual limits. Increase input capacity only when the model supports it. Model output, recent history, tools and images all consume context.
 
-Manage model connections and write-only credentials in API Box. Box names are unique; upstream model identifiers may repeat. Main conversations select subsequent-task models, while managers select their independent Box reference only in settings. Accepted Runs keep their resolved model.
+Manage model connections and write-only credentials in API Box. Box names are unique; upstream model identifiers may repeat. Main conversations select subsequent-task models, while managers follow the Agent default or select an independent Box reference in settings. Accepted Runs keep their resolved model.
 
 Choose **连接模型 API** in API Box to open the connection form. A provider template fills initial settings; review its API address and protocol. **读取可用模型列表** optionally reads the provider catalog, or enter the exact model ID yourself. Saving a connection or reading its model list does not prove generation works. When adding or editing a model, choose OpenAI Chat Completions or Anthropic Messages in the protocol selector. Existing configurations default to OpenAI. Enter the API base URL, including its version prefix; the adapter appends the protocol endpoint.
 
@@ -231,9 +231,9 @@ In **协作消息**, you can notify an Agent or select an exact instance. The ho
 
 Use **通信与协调** in Agent settings to configure platform partners and an optional manager. Authenticated control MCP clients use their host access for messages. To use a manager, add a manager instance in a session with collaborative mode enabled.
 
-Plain messages create no Run or budget and do not wake models. Submit new work explicitly in a conversation, resume the original Run for an existing wait, or use an authorized assign_work. Directed messages enter existing model boundaries; child waits use persistent interrupts.
+Group chat has one natural-language input. Select an Agent or exact instance, or type `@`. Sending requests handling by default: idle instances accept a new Run, and busy instances receive incremental context at existing model boundaries. Select “仅通知” for a notice that must not start idle work. Untargeted broadcasts start no models. Resume persistent waits through their original Run; child waits retain persistent interrupts.
 
-Managers are optional and have independent models and credentials. Tools, Skills, workspace and execution inherit the definition unless explicitly narrowed. A role name removes no business capability and grants no administrator authority. Assignment and cancellation still check current communication scope and root ownership.
+New definitions enable an optional manager with an editable generic prompt. It follows the Agent default model until you unlink it and select an independent reference in settings. You can disable the manager there. Tools, Skills, workspace and execution inherit the definition unless explicitly narrowed. A role name removes no business capability and grants no administrator authority. Assignment and cancellation still check current communication scope and root ownership.
 
 Saved content, directed delivery, read state and business completion are separate facts. Hand over complete results and artifact references. A manager turn ending does not cancel child work; root cancellation follows actual ownership. See [collaboration](collaboration.md).
 
@@ -406,22 +406,16 @@ calls; use a new conversation to select another binding. See
 
 ## 13. Connect an Agent client through MCP
 
-1. Start the OEA host and confirm its data directory.
-2. Open **插件 → MCP → 连接 AI 客户端**. Choose Codex or Antigravity, review the target configuration and optionally select **同时安装 OEA Skill**.
-3. Choose **一键生成并合并配置**. OEA writes this Host's absolute command and data-directory arguments, preserves unrelated client settings and backs up a changed configuration. An existing Skill directory is preserved.
-4. Reload the client to apply its configuration. Check its MCP connection and read `host.status` to verify the actual Host version.
-
-For another client, use the generated snippet or save its configuration file. Manual stdio configuration remains available: command `oea`, arguments `["mcp"]`, plus `--data-dir` for a nondefault Host. If the client cannot find the command, use the absolute executable path from the [command lookup instructions](getting-started.md#mcp-client).
-
-For manual Skill installation, export to a new absolute external directory and install it through the client's Skill mechanism:
+Install OEA first, then install the plugin for your client:
 
 ```sh
-oea export-skill --output EXTERNAL_NEW_SKILL_DIRECTORY
-oea export-skill --client antigravity --output EXTERNAL_NEW_ANTIGRAVITY_SKILL_DIRECTORY
-oea export-integration --client antigravity --output EXTERNAL_NEW_PACKAGE_DIRECTORY
+oea install-integration --client codex
+oea install-integration --client antigravity
 ```
 
-The default Skill export is Codex; the complete Antigravity package also contains its manifest, MCP configuration and assets. Exports refuse existing destinations so locally edited instructions are preserved. The bundled [OEA control Skill](../integrations/codex/orchestrate-everything-with-agents/SKILL.md) routes configuration, execution, collaboration and maintenance to focused instructions.
+Run the command for the client you use. It installs MCP and the full Skill together without scripts, manual copying or an additional client CLI. Reload the client, start the OEA Host and ask the plugin to read host.status. Installation itself starts no Host or model; use --data-dir for custom state.
+
+Existing differing OEA plugins or old MCP/standalone Skill registrations produce a conflict. Add --replace only when replacing those files intentionally; originals are backed up and other client settings and explicit activation preferences are retained. See [installation details](mcp.md).
 
 The control bridge provides two tools:
 
@@ -453,7 +447,7 @@ With the host stopped, activate its Python environment and install the new match
 
 ### State upgrades and migration
 
-OEA 4.1.0 uses schema revision 7. Stop the Host and inspect `oea upgrade-state --data-dir STATE_DIRECTORY --in-place`; apply with a new `--backup-dir NEW_BACKUP_DIRECTORY --apply` when changes are reported. This preserves the state directory, IDs, revisions, history, graph checkpoints, credentials and budgets while upgrading revision-6 settings or repairing known execution-table drift. The refreshed converter checks physical columns and defaults even when metadata already says revision 7. A matching physical structure is a no-op. See [same-version package updates](getting-started.md#update-tool) when 4.1.0 is already installed.
+OEA 4.1.2 uses schema revision 8. Stop the Host and inspect `oea upgrade-state --data-dir STATE_DIRECTORY --in-place`; apply with a new `--backup-dir NEW_BACKUP_DIRECTORY --apply`. Existing messages become notification-only and are never replayed as work. The migration preserves IDs, history, configuration revisions, graph checkpoints, credentials and budgets; older revision-6 global-capability changes and known execution-table repairs remain included. See [offline migration](migration/README.md#directed-messages).
 
 Inspect protocol-2 state with `oea upgrade-state --data-dir SOURCE`, then convert with `--target NEW_TARGET --apply`. Old graphs and unknown effects remain for review and are not replayed. Other supported legacy formats use `oea migrate`, also into a separate new target.
 

@@ -91,6 +91,21 @@ class APIBoxPluginTests(unittest.IsolatedAsyncioTestCase):
         await self.host.runs.result(following.id, timeout=10)
         self.assertEqual(self.model.requests, ["first", "second"])
 
+    async def test_linked_manager_follows_default_only_for_future_runs(self):
+        await self.host.sessions.set_mode(self.session["id"], "collaborative", 0)
+        manager = await self.host.instances.create(self.session["id"], "worker", role="manager")
+        first = await self.host.runs.submit(RunSpec(instance_id=manager["id"], input="Coordinate", idempotency_key="linked-first"))
+        await asyncio.wait_for(self.model.started.wait(), 10)
+        await self.host.agents.set_model("worker", "p", self.second["id"], self.saved["revision"])
+        self.assertEqual((await self.host.runs.get(first.id))["model_summary"]["id"], self.first["id"])
+        self.assertEqual((await self.host.instances.get(manager["id"]))["model_summary"]["id"], self.second["id"])
+        self.assertEqual((await self.host.agents.check("worker", project_id="p"))["manager"]["model"]["state"], "configured")
+        self.model.release.set()
+        await self.host.runs.result(first.id, timeout=10)
+        second = await self.host.runs.submit(RunSpec(instance_id=manager["id"], input="Next", idempotency_key="linked-second"))
+        await self.host.runs.result(second.id, timeout=10)
+        self.assertEqual(self.model.requests, ["first", "second"])
+
     async def test_manager_rejects_instance_override(self):
         await self.host.agents.save(self.definition.model_copy(update={"manager": Manager(model_ref=self.first["id"])}), expected_revision=1)
         await self.host.sessions.set_mode(self.session["id"], "collaborative", 0)
@@ -295,6 +310,26 @@ class APIBoxPluginTests(unittest.IsolatedAsyncioTestCase):
             await self.host.plugins.set_enabled(identity, True, row["revision"])
         self.assertNotIn("create_agent", self.host.active[run.id].tool_names())
         self.assertNotIn("build_plugin", self.host.active[run.id].tool_names())
+
+    async def test_build_plugin_tool_uses_global_service_and_replays_original_package(self):
+        directory = self.root / "review-skill"
+        directory.mkdir()
+        (directory / "SKILL.md").write_text("---\nname: review\ndescription: Review a document.\n---\nRead the assigned material.", encoding="utf-8")
+        await self.host.skills.register(SkillSource(id="review", path=directory, name="Review", description="Review a document."))
+        parent = self.definition.model_copy(update={"plugins": ("plugin-creator",), "skills": (SkillBinding(id="review"),)})
+        await self.host.agents.save(parent, expected_revision=1)
+        run = await self.active()
+        arguments = {"name": "review-package", "server_ids": [], "skill_ids": ["review"], "idempotency_key": "build-review"}
+        result = await self.host.tools.invoke(run.id, "build_plugin", arguments, "build-review")
+        self.assertFalse(result.get("isError"), result)
+        self.assertFalse(result["portable"])
+        manifest = json.loads((Path(result["path"]) / "plugin.json").read_text(encoding="utf-8"))
+        self.assertEqual(manifest["extensions"][NAMESPACE]["skill_refs"], ["review"])
+        self.assertFalse((Path(result["path"]) / "skills").exists())
+        replay = await self.host.tools.invoke(run.id, "build_plugin", arguments, "build-review")
+        self.assertEqual(replay, result)
+        actions = await self.host.store.call(lambda db: one(db, "SELECT COUNT(*) AS n FROM actions WHERE run_id=? AND name='build_plugin'", (run.id,)))
+        self.assertEqual(actions["n"], 1)
 
     async def test_plugin_bound_skills_must_remain_global(self):
         private_dir = self.root / "private-skill"

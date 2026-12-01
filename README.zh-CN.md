@@ -12,9 +12,11 @@ Orchestrate Everything with Agents 是一个轻量化、面向个人的多智能
 可通过 [Agent 架构](docs/agent-architectures.md) 从 ReAct、Plan-and-Execute、Reflexion 模板编辑执行结构，按草稿、候选与生效版本管理。源码、SDK、MCP 和桌面设置页复用同一执行与恢复契约。
 
 
-[API Box](docs/models/README.md#wire-protocols) 支持选择 Anthropic Messages 或 OpenAI Chat Completions，已有连接默认使用 OpenAI。已有安装升级至 4.1.0 前需先按[离线流程升级状态](docs/migration/README.md)。[插件](docs/plugins/README.md)继续复用现有能力与执行契约。
+[API Box](docs/models/README.md#wire-protocols) 支持选择 Anthropic Messages 或 OpenAI Chat Completions，已有连接默认使用 OpenAI。已有安装升级至 4.1.2 前需先按[离线流程升级状态](docs/migration/README.md)。[插件](docs/plugins/README.md)继续复用现有能力与执行契约。
 
-4.1.0 增加 Antigravity 配置包分发，将插件与上游 MCP 登记统一为全局可见（仅独立 Skill 支持按项目私有，状态 Schema 修订版 7），并将通用 MCP 外部访问字段统一为 `expose_to_controller`。使用方法见[客户端集成包导出](integrations/antigravity/README.md)与[离线状态升级](docs/migration/README.md#controller-settings)。
+插件与上游 MCP 登记统一为全局可见，独立 Skill 可按项目私有；通用 MCP 外部访问字段为 `expose_to_controller`。使用方法见[客户端插件安装](docs/mcp.md)与[离线状态升级](docs/migration/README.md#directed-messages)。
+
+**OEA 4.1.2** 更新定向群聊处理，并通过 OEA CLI 安装 Codex、Antigravity 原生 MCP 与 Skill 插件，见[变更说明](docs/releases/4.1.2.md)。控制协议 4.0、OAP 1.0 不变，状态 Schema 为修订版 8。
 
 ## 可以用它做什么
 
@@ -31,14 +33,14 @@ Orchestrate Everything with Agents 是一个轻量化、面向个人的多智能
 
 ## 本机启动
 
-OEA 需要 Python 3.12+。从 [OEA 4.1.0 发布页](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v4.1.0)下载与你的系统匹配的 wheel。Windows x64 选择 `win_amd64`，Linux x64 选择 `linux_x86_64`。普通安装无需 Rust 编译器。
+OEA 需要 Python 3.12+。从 [OEA 4.1.2 发布页](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v4.1.2)下载与你的系统匹配的 wheel。Windows x64 选择 `win_amd64`，Linux x64 选择 `linux_x86_64`。普通安装无需 Rust 编译器。
 
 MSVC 构建的 Windows wheel 还需要 [Microsoft Visual C++ v14 x64 运行库](docs/getting-started.md#windows-runtime)。请先安装或修复微软官方运行库；OEA 安装器不代为安装此系统依赖。
 
-如果是在已有安装上升级，请在启动 4.1.0 前按[安装更新说明](docs/getting-started.md#update-tool)操作。
+如果是在已有安装上升级，请在启动 4.1.2 前按[安装更新说明](docs/getting-started.md#update-tool)操作。
 
 ```sh
-python -m pip install "./orchestrate_everything_with_agents-4.1.0-py3-none-win_amd64.whl[web,mcp,workbench]"
+python -m pip install "./orchestrate_everything_with_agents-4.1.2-py3-none-win_amd64.whl[web,mcp,workbench]"
 oea serve --allow-commands
 ```
 
@@ -81,11 +83,15 @@ async def run(data_dir, project_id):
 
 ## 让客户端操作这一切
 
+新用户可安装完整的 [Codex 插件](integrations/codex/README.md)或 [Antigravity 插件](integrations/antigravity/README.md)，一次加载 MCP 和 Skill。OEA 本体沿用原有的独立安装与启动流程。
+
+
 ```sh
-oea mcp
+oea install-integration --client codex
+oea install-integration --client antigravity
 ```
 
-桥接进程连接已有宿主，提供 `platform_guide` 与 `platform_call`。从前端复制生成的配置，再安装仓库提供的 [Codex 技能](integrations/codex/orchestrate-everything-with-agents/SKILL.md)。安装、按需发现接口和权限说明见 [MCP 与技能指南](docs/mcp.md)。连接 ChatGPT 时，所用客户端环境需能够访问选定的 MCP 传输。
+安装 OEA 后，执行 `oea install-integration --client codex` 或 `--client antigravity`，一次安装 MCP 与完整 Skill，再重新加载客户端。无需单独脚本或复制配置；详细流程见 [MCP 与插件指南](docs/mcp.md)。核心传输仍提供 `platform_guide` 与 `platform_call`，复用已有宿主。
 
 ## 文档
 
@@ -103,4 +109,4 @@ oea mcp
 
 环境和验证方式见 [CONTRIBUTING.md](CONTRIBUTING.md)，敏感问题报告方式见 [SECURITY.md](SECURITY.md)。仓库保留通用自动化契约测试及源码 fixture，不包含已填充的工作空间或生成的测试结果。
 
-采用 [MIT 许可证](LICENSE)。`oea` 包和命令使用控制协议 4.0。OEA 4.1.0 使用状态 Schema 修订版 7。旧状态按[离线流程](docs/migration/README.md)升级：协议四修订版 6 支持先备份再原地迁移，早期格式转换到独立新目录。Schema 不变的更新可沿用原数据目录。
+采用 [MIT 许可证](LICENSE)。`oea` 包和命令使用控制协议 4.0。OEA 4.1.2 使用状态 Schema 修订版 8。旧状态按[离线流程](docs/migration/README.md)升级：协议四修订版 6、7 支持先备份再原地迁移，早期格式转换到独立新目录。Schema 不变的更新可沿用原数据目录。

@@ -96,8 +96,6 @@ class AgentFactory:
                 require(set(workspace.writable_project_paths) <= set(limit.writable_project_paths) and (workspace.network == "deny" or limit.network == "allow"), "PERMISSION_DENIED", "Child workspace exceeds the current grant")
             partners = set(parent.communication.departments) & set(context.definition.communication.departments)
             require(set(owner.communication.departments) <= partners | {context.instance["agent_id"]}, "PERMISSION_DENIED", "Child partners exceed the creation scope")
-            require(not owner.communication.can_request or context.definition.communication.can_request and parent.communication.can_request or definition.creation.enabled,
-                    "PERMISSION_DENIED", "Child delegation is outside the current grant")
             execution = owner.execution or definition.execution
             require(execution.program == parent.execution.program and execution.graph == parent.execution.graph and execution.graph_version == parent.execution.graph_version
                     and execution.architecture == parent.execution.architecture, "PERMISSION_DENIED", "Child execution extensions must retain the authorized architecture")
@@ -194,4 +192,4 @@ class FactoryTool:
         current = context.current_definition()
         require(set(args["server_ids"]) <= {item.server_id for item in context.definition.tools.mcp} & {item.server_id for item in current.tools.mcp}
                 and set(args["skill_ids"]) <= {item.id for item in context.definition.skills} & {item.id for item in current.skills}, "PERMISSION_DENIED", "Package only currently granted components")
-        return await self.host.plugins.build(project_id=context.instance["project_id"], **args)
+        return await self.host.plugins.build(**args)

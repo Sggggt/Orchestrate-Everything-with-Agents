@@ -1,8 +1,8 @@
-import { $,escape,icon,rpc,element,modal,notify,empty,date } from "./ui.mjs";
+import { $,escape,icon,iconButton,rpc,element,modal,notify,empty,date } from "./ui.mjs";
 import { markdown } from "./markdown.mjs";
 
 const drafts=new Map();let active=null;
-function draft(session){if(!drafts.has(session))drafts.set(session,{content:"",board_id:null,recipients:[],reply:null,key:crypto.randomUUID()});return drafts.get(session);}
+function draft(session){if(!drafts.has(session))drafts.set(session,{content:"",board_id:null,recipients:[],notifyOnly:false,reply:null,key:crypto.randomUUID()});return drafts.get(session);}
 const nearBottom=feed=>feed.scrollHeight-feed.scrollTop-feed.clientHeight<90;
 export function disposeChat(){if(active?.onVisible){document.removeEventListener("visibilitychange",active.onVisible);document.removeEventListener("oea-modal-close",active.onVisible);}active=null;}
 export async function renderChat(app,root){
@@ -15,54 +15,176 @@ export async function renderChat(app,root){
   if(s.session?.id!==sessionId||s.project?.id!==projectId||s.page!=="chat")return;
   d.board_id=d.reply?.board_id||general?.id;
   root.className="panel-page collaboration-page";
-  root.innerHTML=`<div class="page-heading"><div><h1>协作群聊</h1></div><div class="v2-actions"><label class="v2-muted" for="collaboration-mode">协作模式</label><select id="collaboration-mode"><option value="direct">直接管理</option><option value="collaborative">manager 协作</option></select><button class="icon-btn" id="add-instance" title="添加实例" aria-label="添加实例">${icon("plus")}</button></div></div><section class="v2-chat"><div id="message-feed" class="conversation group-conversation v2-feed" role="log" aria-label="群聊消息"></div><button id="new-messages" class="v2-new-messages" hidden></button><form id="group-composer" class="composer v2-composer"><div class="v2-compose-tools"><label class="sr-only" for="message-target">添加接收对象</label><select id="message-target"></select><div id="recipient-chips" class="v2-actions"></div></div><div id="reply-strip"></div><label class="sr-only" for="message-content">消息正文</label><textarea id="message-content" maxlength="65536" placeholder="写留言…" required></textarea><div class="v2-compose-bottom"><small id="purpose-hint"></small><button class="icon-btn" type="submit" title="发送消息" aria-label="发送消息">${icon("send")}</button></div></form></section>`;
+  root.innerHTML=`<div class="page-heading"><div><h1>协作群聊</h1></div><div class="v2-actions"><label class="sr-only" for="collaboration-mode">协作模式</label><select id="collaboration-mode"><option value="direct">直接管理</option><option value="collaborative">manager 协作</option></select><button class="icon-btn" id="add-instance" title="添加实例" aria-label="添加实例">${icon("plus")}</button></div></div><section class="v2-chat"><div id="message-feed" class="conversation group-conversation v2-feed" role="log" aria-label="群聊消息"></div><button id="new-messages" class="v2-new-messages" hidden></button><form id="group-composer" class="composer v2-composer"><div id="reply-strip"></div>
+    <div id="recipient-chips" aria-label="收件人"></div>
+    <label class="sr-only" for="message-content">消息正文</label>
+    <textarea id="message-content" maxlength="65536" placeholder="写消息，输入 @ 选择收件人…" required></textarea>
+    <div class="v2-compose-bottom"><div class="recipient-picker">
+      <button type="button" class="icon-btn mention-button" id="message-target" aria-expanded="false" aria-controls="recipient-menu" title="选择收件人" aria-label="选择收件人">@</button>
+      <div id="recipient-menu" aria-label="收件人" hidden></div>
+    </div><div class="compose-actions"><label class="notify-option"><input type="checkbox" id="notify-only">仅通知</label>
+      ${iconButton("send","发送消息",{type:"submit",className:"primary"})}</div></div></form></section>`;
   active={app,session:s.session.id,project:s.project.id,records:[],history:false,lastMarked:0,readPositions:{}};
   active.onVisible=()=>{if(document.visibilityState==="visible"&&app.state.page==="chat"&&nearBottom($("#message-feed")))markRead(app);};
   document.addEventListener("visibilitychange",active.onVisible);document.addEventListener("oea-modal-close",active.onVisible);
   $("#collaboration-mode").value=s.session.mode;
   $("#collaboration-mode").onchange=async event=>{try{s.session=await rpc("sessions.set_mode",{session_id:s.session.id,mode:event.target.value,expected_epoch:s.session.epoch});updateTargets();notify("协作模式已更新，已接受的实例工作保留。");}catch(error){event.target.value=s.session.mode;notify(error.message,true);}};
   $("#add-instance").onclick=()=>addInstance(app,{onCreated:()=>renderChat(app,$("#page"))});
-  $("#message-content").value=d.content;
-  $("#message-content").oninput=event=>{d.content=event.target.value;d.key=crypto.randomUUID();};
-  $("#message-content").onkeydown=event=>{if(event.key==="Enter"&&(event.ctrlKey||event.metaKey)){event.preventDefault();$(".v2-composer").requestSubmit();}};
-  $("#message-target").onchange=event=>{const value=event.target.value;if(!value)return;if(value==="all")d.recipients=s.instances.map(item=>item.id);else d.recipients=[...new Set([...d.recipients,value])];d.key=crypto.randomUUID();event.target.value="";updateChips();};
+  const composer=$("#group-composer"), input=$("#message-content"), picker=$("#message-target"), menu=$("#recipient-menu");
+  const notifyOnly=$("#notify-only");
+  let choices=[], token=null;
+  const mentionNames=new Map();
+  function closePicker(){
+    menu.hidden=true;
+    picker.setAttribute("aria-expanded","false");
+    token=null;
+  }
+  function selectRecipient(value){
+    const ids=value==="all"?s.instances.map(item=>item.id):[value];
+    d.recipients=[...new Set([...d.recipients,...ids])];
+    if(token){
+      input.setRangeText("",token.start,token.end,"start");
+      d.content=input.value;
+    }
+    d.key=crypto.randomUUID();
+    closePicker();updateChips();input.focus();
+  }
+  function showPicker(query=""){
+    const term=query.toLocaleLowerCase();
+    const matches=choices.filter(item=>(item.label+" "+item.value).toLocaleLowerCase().includes(term));
+    let group="";
+    const options=matches.map(item=>{
+      const category=item.kind==="agents"?"Agent":item.kind==="terminal"?"实例":"";
+      const heading=category&&category!==group?`<h3>${category}</h3>`:"";
+      group=category;
+      return `${heading}<button type="button" value="${escape(item.value)}" title="${escape(item.title)}">${icon(item.kind)}<span>${escape(item.label)}</span></button>`;
+    });
+    menu.innerHTML=options.join("")||'<div class="no-recipients">没有匹配的成员</div>';
+    menu.hidden=false;
+    picker.setAttribute("aria-expanded","true");
+  }
+  function detectMention(){
+    const end=input.selectionStart;
+    const match=input.value.slice(0,end).match(/(?:^|[^\p{L}\p{N}_.+-]|[\p{Script=Han}])[@＠]([^\s@＠]*)$/u);
+    if(!match||end!==input.selectionEnd){closePicker();return;}
+    token={start:end-match[1].length-1,end};
+    showPicker(match[1]);
+  }
+  menu.onclick=event=>{const button=event.target.closest("button");if(button)selectRecipient(button.value);};
+  picker.onclick=()=>{if(menu.hidden){token=null;showPicker();menu.querySelector("button")?.focus();}else closePicker();};
+  composer.addEventListener("focusout",event=>{if(!composer.contains(event.relatedTarget))closePicker();});
+  composer.addEventListener("keydown",event=>{
+    if(event.isComposing||menu.hidden)return;
+    if(event.key==="Escape"){event.preventDefault();closePicker();input.focus();return;}
+    const buttons=[...menu.querySelectorAll("button")];
+    if(buttons.length&&["ArrowDown","ArrowUp"].includes(event.key)){
+      event.preventDefault();
+      const i=buttons.indexOf(document.activeElement);
+      const next=event.key==="ArrowDown"?i+1:i<0?buttons.length-1:i-1;
+      buttons[(next+buttons.length)%buttons.length].focus();
+    }else if(token&&event.target===input&&event.key==="Enter"&&!event.ctrlKey&&!event.metaKey&&!event.shiftKey&&buttons.length&&token.end>token.start+1){
+      event.preventDefault();selectRecipient(buttons[0].value);
+    }
+  });
+  input.value=d.content;
+  input.oninput=event=>{d.content=input.value;d.key=crypto.randomUUID();if(!event.isComposing)detectMention();};
+  input.oncompositionend=detectMention;
+  input.onclick=detectMention;
+  input.onkeyup=event=>{if(["ArrowLeft","ArrowRight","Home","End"].includes(event.key))detectMention();};
+  input.onkeydown=event=>{if(!event.isComposing&&event.key==="Enter"&&(event.ctrlKey||event.metaKey)){event.preventDefault();composer.requestSubmit();}};
+  notifyOnly.checked=d.notifyOnly;
+  notifyOnly.onchange=()=>{d.notifyOnly=notifyOnly.checked;d.key=crypto.randomUUID();};
   $("#new-messages").onclick=()=>loadLatest(app);
   $("#message-feed").addEventListener("scroll",()=>{if(active&&!active.history&&nearBottom($("#message-feed")))markRead(app);},{passive:true});
   $(".v2-composer").onsubmit=async event=>{
     event.preventDefault();
-    const button=$(".v2-composer button[type=submit]");button.disabled=true;
-    try{const spec={board_id:d.board_id,mentions:d.recipients.filter(id=>!id.startsWith("agent:")),content:d.content,idempotency_key:d.key};
-      const agents=d.recipients.filter(id=>id.startsWith("agent:")).map(id=>id.slice(6));if(agents.length)spec.agent_mentions=agents;if(d.reply)spec.reply_to=d.reply.id;
-      const receipt=await rpc("messages.send",{spec});d.content="";d.reply=null;d.board_id=general?.id;d.key=crypto.randomUUID();$("#message-content").value="";updateReply();await loadLatest(app);if(receipt.issues.length)notify("留言已保存，部分提及或附件未送达，请查看回执。");
+    const button=composer.querySelector("button[type=submit]");
+    if(button.disabled||!d.content.trim())return;
+    const sentKey=d.key;
+    closePicker();button.disabled=true;
+    try{
+      const recipients=new Set(d.recipients);
+      for(const match of d.content.matchAll(/(?<![\p{Script=Latin}\p{N}_.+-])[@＠]([^\s@＠，。！？、：；,!?;:（）()]+)/gu)){
+        const targets=mentionNames.get(match[1]);
+        if(!targets||targets.some(value=>recipients.has(value)))continue;
+        if(targets.length>1)throw new Error("存在同名成员，请从收件人列表中选择 "+match[1]+"。");
+        recipients.add(targets[0]);
+      }
+      const spec={board_id:d.board_id,mentions:[...recipients].filter(id=>!id.startsWith("agent:")),content:d.content,idempotency_key:d.key};
+      if(d.notifyOnly)spec.notify_only=true;
+      const agents=[...recipients].filter(id=>id.startsWith("agent:")).map(id=>id.slice(6));if(agents.length)spec.agent_mentions=agents;if(d.reply)spec.reply_to=d.reply.id;
+      const receipt=await rpc("messages.send",{spec});
+      if(d.key===sentKey){
+        d.content="";d.reply=null;d.board_id=general?.id;d.notifyOnly=false;d.key=crypto.randomUUID();
+        if(composer.isConnected){input.value="";notifyOnly.checked=false;updateChips();updateReply();}
+      }
+      if(composer.isConnected){
+        if(receipt.issues?.some(issue=>issue.reason==="WORK_NOT_ACCEPTED"))notify("消息已保存，部分收件人的工作未接受。请查看消息回执。");
+        else if(receipt.issues?.length)notify("消息已保存，请查看回执中的处理结果。");
+        await loadLatest(app);
+      }
     }catch(error){notify(error.message,true);}finally{button.disabled=false;}
   };
   updateTargets();updateReply();await loadLatest(app);
-  function updateHint(){$("#purpose-hint").textContent=d.reply?.private?"私聊回复":"";}
   function updateTargets(){
     const activeAgents=new Set(s.instances.map(instance=>instance.agent_id));
-    const options=(items,id,label)=>items.map(item=>`<option value="${escape(id(item))}">${escape(label(item))}</option>`).join("");
-    const byAgent=options(s.agents.map(row=>row.definition).filter(agent=>agent.enabled&&activeAgents.has(agent.id)),agent=>"agent:"+agent.id,agent=>agent.name);
-    const byInstance=options(s.instances,instance=>instance.id,instance=>instance.name);
-    $("#message-target").innerHTML='<option value="">@ 提及成员（可选）</option><option value="all">@ 当前会话的所有实例</option>'+`<optgroup label="按 Agent 通知">${byAgent}</optgroup><optgroup label="按实例通知">${byInstance}</optgroup>`;
+    const agents=s.agents.map(row=>row.definition).filter(agent=>agent.enabled&&activeAgents.has(agent.id));
+    const targets=[
+      ...agents.map(agent=>({value:"agent:"+agent.id,label:agent.name,title:"Agent · "+agent.id,kind:"agents"})),
+      ...s.instances.map(instance=>({value:instance.id,label:instance.name,title:"实例 · "+instance.id,kind:"terminal"}))
+    ];
+    const counts=new Map();
+    mentionNames.clear();
+    for(const item of targets){
+      counts.set(item.label,(counts.get(item.label)||0)+1);
+      const id=item.value.startsWith("agent:")?item.value.slice(6):item.value;
+      for(const name of new Set([item.label,id])){
+        if(!mentionNames.has(name))mentionNames.set(name,[]);
+        mentionNames.get(name).push(item.value);
+      }
+    }
+    for(const item of targets)if(counts.get(item.label)>1)item.label+=" · "+item.title;
+    choices=s.instances.length?[{value:"all",label:"所有实例",title:"当前会话的所有实例",kind:"grid"},...targets]:targets;
     updateChips();renderMembers(app);
   }
-  function updateChips(){const label=value=>value.startsWith("agent:")?"@"+(s.agents.find(row=>row.definition.id===value.slice(6))?.definition.name||value.slice(6))+"（按 Agent）":"@"+(s.instances.find(item=>item.id===value)?.name||value);
-    $("#recipient-chips").innerHTML=d.recipients.map((value,index)=>`<button type="button" class="v2-purpose" data-remove-target="${index}">${escape(label(value))} ×</button>`).join("");for(const button of document.querySelectorAll("[data-remove-target]"))button.onclick=()=>{d.recipients.splice(Number(button.dataset.removeTarget),1);d.key=crypto.randomUUID();updateChips();};}
-  function updateReply(){$("#reply-strip").innerHTML=d.reply?`<div class="v2-reply-strip"><span>${d.reply.private?"回复私聊":"回复"}：${escape(d.reply.excerpt)}</span><button type="button" id="cancel-reply" aria-label="取消回复">${icon("close")}</button></div>`:"";if(d.reply)$("#cancel-reply").onclick=()=>{d.reply=null;d.board_id=general?.id;d.key=crypto.randomUUID();updateReply();};updateHint();}
+  function updateChips(){
+    const chips=$("#recipient-chips");
+    chips.innerHTML=d.recipients.map((value,index)=>{
+      const name=choices.find(item=>item.value===value)?.label||value;
+      return `<button type="button" data-remove-target="${index}" title="移除 ${escape(name)}" aria-label="移除 ${escape(name)}"><span>@${escape(name)}</span>${icon("close")}</button>`;
+    }).join("");
+    chips.onclick=event=>{
+      const button=event.target.closest("[data-remove-target]");if(!button)return;
+      d.recipients.splice(Number(button.dataset.removeTarget),1);d.key=crypto.randomUUID();updateChips();
+    };
+  }
+  function updateReply(){$("#reply-strip").innerHTML=d.reply?`<div class="v2-reply-strip"><span>${d.reply.private?"回复私聊":"回复"}：${escape(d.reply.excerpt)}</span><button type="button" id="cancel-reply" aria-label="取消回复">${icon("close")}</button></div>`:"";if(d.reply)$("#cancel-reply").onclick=()=>{d.reply=null;d.board_id=general?.id;d.key=crypto.randomUUID();updateReply();};}
   active.updateTargets=updateTargets;
   active.reply=async message=>{d.reply={id:message.id,board_id:message.board_id,private:message.board?.scope==="inbox",excerpt:message.content.slice(0,90)};d.board_id=message.board_id;d.key=crypto.randomUUID();updateReply();$("#message-content").focus();};
 }
 
+const workIssueLabels = new Map([
+  ["SESSION_ARCHIVED","会话已归档"],
+  ["MANAGER_UNAVAILABLE","Manager 不可用"],
+  ["PERMISSION_DENIED","缺少权限"],
+]);
+
 export function recipientLabels(message,state){
   const recipients=new Map((message.deliveries||[]).map(item=>[item.instance_id,{name:item.instance_name,failed:false}]));
-  for(const issue of message.issues||[])if(issue.field==="mentions"&&!recipients.has(issue.target))recipients.set(issue.target,{failed:true});
+  for(const issue of message.issues||[]){
+    if(issue.field!=="mentions")continue;
+    const recipient=recipients.get(issue.target)||{};
+    if(issue.reason==="WORK_NOT_ACCEPTED")recipient.workIssue=workIssueLabels.get(issue.code)||issue.code||"工作未接受";
+    else if(!recipients.has(issue.target))recipient.failed=true;
+    recipients.set(issue.target,recipient);
+  }
   if(message.board?.scope==="inbox"&&!recipients.has(message.board.owner_instance_id))recipients.set(message.board.owner_instance_id,{name:message.board.owner_name,failed:true});
   if(message.board?.scope==="inbox"&&!recipients.get(message.board.owner_instance_id).name)recipients.get(message.board.owner_instance_id).name=message.board.owner_name;
   const unresolved=(message.issues||[]).filter(issue=>issue.field==="agent_mentions").map(({target,reason})=>{
     const name=state.agents?.find(row=>row.definition.id===target)?.definition.name||target;
     return `@${name}（${reason==="RECIPIENT_AMBIGUOUS"?"请指定实例":reason==="SESSION_REQUIRED"?"需指定会话实例":"未送达"}）`;
   });
-  return [message.board?.scope==="inbox"?"私聊":"群聊",...[...recipients].map(([id,value])=>"@"+(state.instances.find(item=>item.id===id)?.name||value.name||id)+(value.failed?"（未送达）":"")),...unresolved];
+  return [message.board?.scope==="inbox"?"私聊":"群聊",...[...recipients].map(([id,value])=>"@"+(state.instances.find(item=>item.id===id)?.name||value.name||id)+(value.workIssue?`（未启动 · ${value.workIssue}）`:value.failed?"（未送达）":"")),...unresolved];
 }
 export function messageSource(message,state){
   const source=message.source,instance=state.instances.find(value=>value.id===source.instance_id);
@@ -76,7 +198,7 @@ function sourceAvatar(message,state){
 function renderMembers(app){const s=app.state,root=$("#members");if(!root)return;root.innerHTML=s.instances.map(value=>`<div class="v2-member"><span class="v2-avatar">${escape(value.name.slice(0,1))}</span><strong>${escape(value.name)}</strong></div>`).join("");}
 async function loadLatest(app){if(!active||app.state.page!=="chat"||!$("#message-feed"))return;const view=active;const page=await rpc("messages.list",{session_id:view.session,project_id:view.project,order:"desc",limit:100});if(active!==view||app.state.page!=="chat")return;view.latestPosition=page.items[0]?.position||0;view.records=page.items.reverse();view.hasOlder=page.cursor!=null;view.history=false;renderFeed(app,true);await markRead(app);}
 function renderFeed(app,bottom=false){const feed=$("#message-feed");if(!feed||!active)return;const scroll=feed.scrollTop;const s=app.state;
-  feed.innerHTML=`${active.records.length?'<p><button class="btn" id="older-messages">查看更早消息</button></p>':empty("暂无留言","")}${active.records.map(message=>{const source=message.source,{name}=messageSource(message,s);const deliveries=message.deliveries||[],issues=message.issues||[];return `<article class="v2-message ${escape(source.kind)}">${sourceAvatar(message,s)}<div class="v2-message-main"><div class="v2-message-meta"><strong>${escape(name)}</strong><time>${date(message.created_at)}</time></div><div class="message-recipients">${recipientLabels(message,s).map(label=>`<span>${escape(label)}</span>`).join("")}</div>${message.reply_to?'<div class="v2-muted">↳ 关联原讨论</div>':""}<div class="v2-bubble markdown">${markdown(message.content)}</div><div class="v2-message-foot"><span>通知 ${deliveries.length} · 已读 ${deliveries.filter(item=>item.read_at).length}${issues.length?" · 未送达或无效引用 "+issues.length:""}</span><button data-reply="${escape(message.id)}" title="答复" aria-label="答复">${icon("reply")}</button><button data-receipt="${escape(message.id)}" title="消息回执" aria-label="消息回执">${icon("list")}</button></div></div></article>`;}).join("")}`;
+  feed.innerHTML=`${active.records.length?'<p><button class="btn" id="older-messages">查看更早消息</button></p>':empty("暂无留言","")}${active.records.map(message=>{const source=message.source,{name}=messageSource(message,s);const deliveries=message.deliveries||[],issues=message.issues||[];return `<article class="v2-message ${escape(source.kind)}">${sourceAvatar(message,s)}<div class="v2-message-main"><div class="v2-message-meta"><strong>${escape(name)}</strong><time>${date(message.created_at)}</time></div><div class="message-recipients">${recipientLabels(message,s).map(label=>`<span>${escape(label)}</span>`).join("")}</div>${message.reply_to?'<div class="v2-muted">↳ 关联原讨论</div>':""}<div class="v2-bubble markdown">${markdown(message.content)}</div><div class="v2-message-foot"><span>通知 ${deliveries.length} · 已读 ${deliveries.filter(item=>item.read_at).length}${issues.length?" · 回执问题 "+issues.length:""}</span><button data-reply="${escape(message.id)}" title="答复" aria-label="答复">${icon("reply")}</button><button data-receipt="${escape(message.id)}" title="消息回执" aria-label="消息回执">${icon("list")}</button></div></div></article>`;}).join("")}`;
   for(const button of feed.querySelectorAll("[data-message-agent]"))button.onclick=()=>app.openAgent(button.dataset.messageAgent,{choose:true});
   for(const button of feed.querySelectorAll("[data-message-instance]"))button.onclick=()=>app.openInstance(button.dataset.messageInstance).catch(error=>notify(error.message,true));
   if(!active.hasOlder)$("#older-messages",feed)?.parentElement.remove();

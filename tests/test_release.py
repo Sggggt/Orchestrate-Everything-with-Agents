@@ -51,19 +51,3 @@ class ReleaseTests(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()) as output:
             self.assertEqual(main(["schema", "agent"]), 0)
         self.assertIn("properties", json.loads(output.getvalue()))
-
-    def test_bundled_skill_exports_complete_tree_without_overwriting_local_edits(self):
-        from oea.contracts.errors import RuntimeFault
-        from oea.interfaces.skill import export_skill
-        with tempfile.TemporaryDirectory(prefix="oea-skill-export-") as temporary:
-            target = Path(temporary) / "skill"
-            exported = export_skill(target)
-            self.assertEqual(exported["protocol_version"], "4.0")
-            self.assertTrue((target / "SKILL.md").is_file())
-            self.assertTrue((target / "workflows/develop.md").is_file())
-            self.assertTrue((target / "assets/mark.svg").is_file())
-            (target / "SKILL.md").write_text("Local instructions", encoding="utf-8")
-            with self.assertRaises(RuntimeFault) as exists:
-                export_skill(target)
-            self.assertEqual(exists.exception.code, "TARGET_EXISTS")
-            self.assertEqual((target / "SKILL.md").read_text(encoding="utf-8"), "Local instructions")

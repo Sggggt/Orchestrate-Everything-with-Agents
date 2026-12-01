@@ -5,22 +5,22 @@ OEA uses the `oea` entry point and Python 3.12+. Native local execution is avail
 <a id="quick-install"></a>
 ## Install a platform wheel
 
-Download the wheel matching your operating system from the [OEA 4.1.0 release](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v4.1.0).
+Download the wheel matching your operating system from the [OEA 4.1.2 release](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v4.1.2).
 
 | System | Download |
 | --- | --- |
-| Windows x64 | [Windows wheel](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.1.0/orchestrate_everything_with_agents-4.1.0-py3-none-win_amd64.whl) |
-| Linux x64 | [Linux wheel](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.1.0/orchestrate_everything_with_agents-4.1.0-py3-none-linux_x86_64.whl) |
-| Integrity check | [SHA256SUMS](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.1.0/SHA256SUMS) |
+| Windows x64 | [Windows wheel](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.1.2/orchestrate_everything_with_agents-4.1.2-py3-none-win_amd64.whl) |
+| Linux x64 | [Linux wheel](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.1.2/orchestrate_everything_with_agents-4.1.2-py3-none-linux_x86_64.whl) |
+| Integrity check | [SHA256SUMS](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.1.2/SHA256SUMS) |
 
 Run the installation command from the directory containing the downloaded file. Windows uses `win_amd64`; Linux uses `linux_x86_64`. The Linux wheel is built on Ubuntu 22.04, requires a compatible C runtime, and is not a manylinux wheel. Native Linux tools also require host policy to permit unprivileged user and network namespaces.
 
 Windows users should complete the [Visual C++ runtime prerequisite](#windows-runtime) before starting native tools.
 
-If you already have an OEA state directory, follow the [update instructions](#update-tool) before starting 4.1.0.
+If you already have an OEA state directory, follow the [update instructions](#update-tool) before starting 4.1.2.
 
 ```sh
-python -m pip install "./orchestrate_everything_with_agents-4.1.0-py3-none-win_amd64.whl[web,mcp,workbench]"
+python -m pip install "./orchestrate_everything_with_agents-4.1.2-py3-none-win_amd64.whl[web,mcp,workbench]"
 oea --version
 oea serve --allow-commands
 ```
@@ -68,7 +68,7 @@ Keep the environment outside the checkout, and use its Python for SDK scripts.
 
 ```powershell
 python -m venv "$env:USERPROFILE\.venvs\oea"
-& "$env:USERPROFILE\.venvs\oea\Scripts\python.exe" -m pip install "./orchestrate_everything_with_agents-4.1.0-py3-none-win_amd64.whl[web,mcp,workbench]"
+& "$env:USERPROFILE\.venvs\oea\Scripts\python.exe" -m pip install "./orchestrate_everything_with_agents-4.1.2-py3-none-win_amd64.whl[web,mcp,workbench]"
 & "$env:USERPROFILE\.venvs\oea\Scripts\oea.exe" serve --allow-commands
 ```
 
@@ -77,7 +77,7 @@ python -m venv "$env:USERPROFILE\.venvs\oea"
 
 ```bat
 python -m venv "%USERPROFILE%\.venvs\oea"
-"%USERPROFILE%\.venvs\oea\Scripts\python.exe" -m pip install "./orchestrate_everything_with_agents-4.1.0-py3-none-win_amd64.whl[web,mcp,workbench]"
+"%USERPROFILE%\.venvs\oea\Scripts\python.exe" -m pip install "./orchestrate_everything_with_agents-4.1.2-py3-none-win_amd64.whl[web,mcp,workbench]"
 "%USERPROFILE%\.venvs\oea\Scripts\oea.exe" serve --allow-commands
 ```
 
@@ -86,7 +86,7 @@ python -m venv "%USERPROFILE%\.venvs\oea"
 
 ```sh
 python3 -m venv "$HOME/.venvs/oea"
-"$HOME/.venvs/oea/bin/python" -m pip install "./orchestrate_everything_with_agents-4.1.0-py3-none-linux_x86_64.whl[web,mcp,workbench]"
+"$HOME/.venvs/oea/bin/python" -m pip install "./orchestrate_everything_with_agents-4.1.2-py3-none-linux_x86_64.whl[web,mcp,workbench]"
 "$HOME/.venvs/oea/bin/oea" serve --allow-commands
 ```
 
@@ -102,11 +102,7 @@ State must be on local disk outside source, Git and synchronized folders. `OEA_H
 <a id="mcp-client"></a>
 ## Connect an MCP client
 
-In the workbench, open **插件 → MCP → 连接 AI 客户端**, choose Codex or Antigravity, review the target and select **一键生成并合并配置**. The generated entry points to this Host; unrelated settings are preserved and changed configuration is backed up. The optional Skill install preserves existing Skill directories. Reload the client and verify `host.status`. For manual setup, follow the command lookup below.
-
-Use command `oea` and arguments `["mcp"]`, with the host already running. The bridge connects to that same state rather than creating another host. Use a stable consumer identity per conversation.
-
-Find the actual executable with `(Get-Command oea).Source` in PowerShell, `where oea` in Command Prompt, or `command -v oea` on Linux. A graphical client may need the absolute executable path. Restart it after PATH or installation changes. See [MCP](mcp.md).
+After installing OEA, run `oea install-integration --client codex` or `oea install-integration --client antigravity`. This installs the complete MCP + Skill plugin without an additional client CLI or script. Reload the client, start the OEA Host and verify host.status. For a custom Host pass --data-dir. Existing conflicting OEA integration files require an explicit --replace and are backed up; unrelated configuration is preserved. See [client plugin installation](mcp.md).
 
 <a id="development"></a>
 ## Source development
@@ -125,7 +121,7 @@ Refresh the browser after static frontend changes and restart an idle host after
 ## Windows convenience scripts
 
 ```powershell
-.\Install-OEA.ps1 -Wheel .\orchestrate_everything_with_agents-4.1.0-py3-none-win_amd64.whl
+.\Install-OEA.ps1 -Wheel .\orchestrate_everything_with_agents-4.1.2-py3-none-win_amd64.whl
 .\Start-Workspace.ps1
 ```
 
@@ -136,8 +132,8 @@ The launcher starts or reuses the host and opens the browser. New hosts enable c
 <a id="update-tool"></a>
 ## Update existing data and installations
 
-OEA 4.1.0 uses control protocol 4.0 and state schema revision 7. Stop the existing host and back up its state before replacing the runtime. For protocol-four revision-6 state, keep the original data directory and use `oea upgrade-state --in-place` to inspect the changes, then supply a new `--backup-dir` and `--apply`. The migration globalizes plugin/MCP registrations, normalizes controller access settings and preserves IDs, revisions, receipts, workspaces and graph checkpoints. Earlier formats still use the separate-target conversion. See [offline migration](migration/README.md) for the matching procedure.
+OEA 4.1.2 uses control protocol 4.0 and state schema revision 8. Updating from 4.1.0 requires the backed-up offline schema upgrade; 4.1.1-to-4.1.2 keeps the same schema and requires no conversion. See the [directed-message upgrade](migration/README.md#directed-messages). Stop the existing host and back up its state before replacing the runtime. For protocol-four revision-6 or revision-7 state, keep the original data directory and use `oea upgrade-state --in-place` to inspect the changes, then supply a new `--backup-dir` and `--apply`. The migration globalizes plugin/MCP registrations, normalizes controller access settings and preserves IDs, revisions, receipts, workspaces and graph checkpoints. Earlier formats still use the separate-target conversion. See [offline migration](migration/README.md) for the matching procedure.
 
 Continue with the [User Guide](user-guide.md), [中文指南](user-guide.zh-CN.md), [SDK](sdk.md) and [workflows](workflows.md).
 
-For an existing 4.1.0 installation, verify the refreshed wheel against its current `SHA256SUMS` and reinstall that exact wheel in the existing runtime with `python -m pip install --force-reinstall --no-deps PLATFORM_WHEEL.whl`. Dependencies are unchanged. Before restarting, inspect `oea upgrade-state --data-dir STATE_DIRECTORY --in-place` even if metadata already reports schema revision 7. The corrected converter detects known execution-table drift and requires a new `--backup-dir` with `--apply` when repair is needed. See the [repair details](migration/README.md#controller-settings).
+For an existing installation, verify the new wheel against its release `SHA256SUMS` and install it in the stopped runtime with `python -m pip install --upgrade "PLATFORM_WHEEL.whl[web,mcp,workbench]"`. Before restarting, inspect `oea upgrade-state --data-dir STATE_DIRECTORY --in-place`. The converter also detects known execution-table drift and requires a new `--backup-dir` with `--apply` when migration or repair is needed. See the [repair details](migration/README.md#controller-settings). After updating OEA, refresh each client plugin with `oea install-integration --client codex --replace` or `--client antigravity --replace`; the installer backs up the previous integration.

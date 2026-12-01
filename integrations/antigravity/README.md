@@ -1,13 +1,13 @@
-# Antigravity integration
+# OEA plugin for Antigravity
 
-OEA 4.1.0 and later include this configuration package alongside the Codex Skill. Export it into a new directory outside the source checkout:
+Install OEA first, then run:
 
 ```sh
-oea export-integration --client antigravity --output EXTERNAL_PACKAGE_DIRECTORY
+oea install-integration --client antigravity
 ```
 
-The exported directory contains `plugin.json`, `mcp_config.json`, `assets/` and `skills/orchestrate-everything-with-agents/`, preserving the source package layout. Register the exported package using the client's integration configuration. The included MCP command is `oea mcp`, which connects to the existing OEA host. No state, credentials or registered business services are embedded in the package.
+The OEA command installs the native plugin under ~/.gemini/config/plugins/oea, including MCP, complete Skill, logo and license. It requires neither a separate agy CLI nor a batch script. Reload Antigravity to load it. Plugin installation works offline and creates no OEA Host or model Run; start the OEA Host before checking the connection through host.status.
 
-For only the Skill, use `oea export-skill --client antigravity --output EXTERNAL_SKILL_DIRECTORY`. The original `export-skill` command without a client selector continues to export the Codex Skill. Exports preserve existing directories and local instructions by refusing an occupied destination.
+Use --data-dir for a custom Host. The installed MCP pins the OEA runtime and selected data directory. Existing native enable/disable preferences and unrelated client configuration remain intact. An unchanged repeat is a no-op. A different plugin or older manual OEA MCP/Skill causes an explicit conflict; --replace backs up those files before replacement and leaves unrelated services alone. A failed write rolls back the installer-owned changes.
 
-The workbench can merge the OEA server into the current Antigravity configuration at `~/.gemini/config/mcp_config.json` and install the Skill at `~/.gemini/config/skills/orchestrate-everything-with-agents/`. These are the current [customization discovery locations](https://antigravity.google/docs/customization-discovery/). Select another destination when your installation uses a custom configuration root. Existing client services and local Skill files are preserved; reload Antigravity after updating its configuration.
+The plugin follows Antigravity's [documented manual plugin discovery location](https://antigravity.google/docs/plugins#manual-plugin-installation). The old split setup, standalone exports and batch-script installation entry are removed. No public marketplace listing is implied.

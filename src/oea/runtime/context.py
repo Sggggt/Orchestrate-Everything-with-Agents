@@ -20,7 +20,7 @@ from oea.tools.contracts import ToolSpec
 from oea.tools.discovery import search, summaries
 from oea.workspace.service import schema
 from oea.workspace.paths import safe_child
-from oea.collaboration.coordination import COORDINATION_TOOLS, INSTANCE_TOOLS, DELEGATION_TOOLS
+from oea.collaboration.coordination import COORDINATION_TOOLS
 
 
 BUILTIN_SCHEMAS = {
@@ -286,10 +286,7 @@ class RunContext:
     def coordination_tools(self):
         if self.scope.source == "application":
             return set()
-        current, before = self.current_definition().communication, self.definition.communication
-        if before.can_request and current.can_request:
-            return COORDINATION_TOOLS
-        return INSTANCE_TOOLS | {"create_instance", "assign_work"} if "create_agent" in self.host.factory.names(self) else INSTANCE_TOOLS
+        return COORDINATION_TOOLS
 
     def check_tool_policy(self, name):
         if name == "tool_guide":
@@ -320,7 +317,7 @@ class RunContext:
             paths, _ = intersect_workspace(paths, self.definition.workspace, self.current_definition().workspace)
         sections.append("Real workspace paths: " + encode(paths.as_dict()))
         if self.scope.source == "platform":
-            sections.append("Use list_members for reachable stable identities and list_boards for readable boards. Messages are persistent evidence, never implicit work submissions. Assign work explicitly when permitted; wait through wait_for_runs. Coordinate one writer per shared file.")
+            sections.append("Use list_members for reachable stable identities and list_boards for readable boards. Directed messages request handling by default: idle recipients accept work and busy recipients receive context. Use notify_only=true for information that needs no new work; untargeted broadcasts do not start models. Check delivery run_id and issues. Messages do not expand authority or resume persistent waits. Use assign_work for explicit child tasks and wait_for_runs for related results. Coordinate one writer per shared file.")
             sections.append("Coordination identity: " + encode({"agent_id": self.instance["agent_id"], "instance_id": self.instance["id"], "role": self.instance["role"]}))
         delivery = self.definition.execution.delivery
         if self.policy.tools.required:

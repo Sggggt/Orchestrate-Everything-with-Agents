@@ -13,6 +13,7 @@ from oea.workspace.paths import external_path, resolve_data_dir
 
 
 PRE_GLOBAL_CAPABILITIES_SCHEMA = "9bb961adcaa838e826106ecb4783e55a7a9103d6b2f13733db9eb40995aba1b7"
+PRE_DIRECTED_WORK_SCHEMA = "40507adf37cc87f425d66fa187ba0ea22858bf9c5b6fea487a89f2457556eb4a"
 LEGACY_ACCESS_KEY = "expose_to_codex"
 ACCESS_KEY = "expose_to_controller"
 
@@ -87,6 +88,9 @@ def rename_configurations(db):
         db.executemany("UPDATE skills SET project_id=NULL,config_json=? WHERE id=?", skill_updates)
 
     schema_changed = False
+    if "notify_only" not in _table_columns(db, "messages"):
+        db.execute("ALTER TABLE messages ADD COLUMN notify_only INTEGER NOT NULL DEFAULT 1 CHECK(notify_only IN (0,1))")
+        schema_changed = True
     if "project_id" in _table_columns(db, "mcp_servers"):
         db.execute("CREATE TABLE mcp_servers__v7(id TEXT PRIMARY KEY,config_json TEXT NOT NULL,revision INTEGER NOT NULL,updated_at INTEGER NOT NULL)")
         db.execute("INSERT INTO mcp_servers__v7(id,config_json,revision,updated_at) SELECT id,config_json,revision,updated_at FROM mcp_servers")
@@ -130,11 +134,11 @@ def inspect_v4(db) -> dict:
     metadata = dict(db.execute("SELECT key,value FROM metadata"))
     require(metadata.get("protocol_version") == "4.0", "SCHEMA_MISMATCH", "Settings migration requires protocol-four state")
     installed_hash = metadata.get("schema_sha256")
-    require(installed_hash in {current_hash, PRE_GLOBAL_CAPABILITIES_SCHEMA}, "SCHEMA_MISMATCH",
+    require(installed_hash in {current_hash, PRE_GLOBAL_CAPABILITIES_SCHEMA, PRE_DIRECTED_WORK_SCHEMA}, "SCHEMA_MISMATCH",
             "State schema is not recognized for protocol-four migration")
     mcp_updates = _prepare_mcp(db)
     skill_updates = _prepare_skills(db)
-    schema_changed = installed_hash == PRE_GLOBAL_CAPABILITIES_SCHEMA or "project_id" in _table_columns(db, "mcp_servers") or "project_id" in _table_columns(db, "plugins")
+    schema_changed = installed_hash != current_hash or "project_id" in _table_columns(db, "mcp_servers") or "project_id" in _table_columns(db, "plugins") or "notify_only" not in _table_columns(db, "messages")
     execution_tables = execution_repairs(db)
     return {
         "schema_changed": schema_changed,
@@ -159,7 +163,7 @@ def migrate_settings(data_dir=None, *, apply=False, backup_dir=None):
             plan = inspect_v4(db)
             report = {
                 "format_version": "4.0",
-                "schema_revision": "7" if plan["schema_changed"] else dict(db.execute("SELECT key,value FROM metadata")).get("schema_revision", "7"),
+                "schema_revision": "8" if plan["schema_changed"] else dict(db.execute("SELECT key,value FROM metadata")).get("schema_revision", "8"),
                 "schema_changed": plan["schema_changed"],
                 "changed": plan["changed"],
                 "applied": False,
@@ -192,7 +196,7 @@ def migrate_settings(data_dir=None, *, apply=False, backup_dir=None):
                     rename_configurations(db)
                     repair_execution_tables(db)
                     if plan["schema_changed"]:
-                        db.execute("UPDATE metadata SET value='7' WHERE key='schema_revision'")
+                        db.execute("UPDATE metadata SET value='8' WHERE key='schema_revision'")
                         db.execute("UPDATE metadata SET value=? WHERE key='schema_sha256'", (plan["current_hash"],))
                     require(not db.execute("PRAGMA foreign_key_check").fetchall() and db.execute("PRAGMA integrity_check").fetchone()[0] == "ok",
                             "MIGRATION_REFERENCE_INVALID", "Migrated database failed integrity checks")

@@ -1,14 +1,6 @@
-/* Guided MCP onboarding dialogs: import from AI clients, add local config, connect AI clients. */
+/* Upstream MCP imports and client plugin installation commands. */
 import { $, escape, icon, iconButton, rpc, notify, modal, element } from "./ui.mjs";
-import { codeViewer } from "./code-viewer.mjs";
-import { FILTERS, pickPath, revealPath, uiCall } from "./file-picker.mjs";
-import { reveal } from "./motion.mjs";
-
-const STATIC_CLIENT_PREVIEWS = {
-  codex: '[mcp_servers.oea]\ncommand = "oea"\nargs = ["mcp"]\n',
-  antigravity: JSON.stringify({ mcpServers: { oea: { command: "oea", args: ["mcp"], env: { PYTHONDONTWRITEBYTECODE: "1", PYTHONUTF8: "1" } } } }, null, 2),
-  other: JSON.stringify({ mcpServers: { oea: { command: "oea", args: ["mcp"] } } }, null, 2),
-};
+import { FILTERS, pickPath, uiCall } from "./file-picker.mjs";
 
 export async function showImportClients({ onImported }) {
   const content = element(`<div>
@@ -247,147 +239,23 @@ export async function showLocalMCPConfig({ onAdded }) {
   };
 }
 
-export async function showConnectAIClients() {
-  const content = element(`<div class="connect-client-flow">
-    <div class="client-choice-grid" role="tablist" aria-label="选择 AI 客户端">
-      <button type="button" class="client-choice-card active" data-client="codex"><strong>Codex</strong></button>
-      <button type="button" class="client-choice-card" data-client="antigravity"><strong>Antigravity</strong></button>
-      <button type="button" class="client-choice-card" data-client="other"><strong>其他客户端</strong></button>
-    </div>
-    <div data-client-panel></div>
-    <div data-client-result></div>
-    <details class="developer-disclosure">
-      <summary>开发者说明</summary>
-      <div class="sdk-source">
-        <div class="inline-command">${icon("terminal")}<code>oea mcp</code></div>
-        <div data-sdk-code></div>
-      </div>
-    </details>
-  </div>`);
-  $("[data-sdk-code]", content).append(codeViewer(
-    'import asyncio\nfrom oea import PlatformClient\n\nasync def main():\n    async with PlatformClient.from_data_dir() as client:\n        result = await client.call("host.status")\n        print(result)\n\nasyncio.run(main())\n',
-    { filename: "client.py", language: "python", download: true },
-  ));
-  modal("连接 AI 客户端", content, { size: "wide" });
-
-  const panel = $("[data-client-panel]", content);
-  const resultHost = $("[data-client-result]", content);
-  const order = ["codex", "antigravity", "other"];
-  let activeClient = "codex";
-
-  function showWritten(res) {
-    const files = res.written_files || [res.config_path];
-    resultHost.innerHTML = `<div class="result-banner">
-      <div class="result-banner-head">${icon("check")}${escape(res.summary || "配置已保存")}</div>
-      <p>${files.map(item => `<code>${escape(item)}</code>`).join(" · ")}</p>
-      <div class="result-banner-actions">${iconButton("folderOpen", "打开所在文件夹", { "data-reveal-cfg": true })}</div>
-    </div>`;
-    $("[data-reveal-cfg]", resultHost).onclick = () => revealPath(res.config_path).catch(error => notify(error.message, true));
-  }
-
-  async function renderClient(direction = 0) {
-    for (const card of content.querySelectorAll("[data-client]")) card.classList.toggle("active", card.dataset.client === activeClient);
-    resultHost.innerHTML = "";
-    panel.innerHTML = `<p class="muted-status">${icon("refresh")}</p>`;
-    let info;
-    try {
-      info = await uiCall("/api/ui/clients/configure", { body: { client: activeClient, action: "preview" } });
-    } catch (error) {
-      if (error.code === "UI_HELPER_UNAVAILABLE") {
-        const snippet = STATIC_CLIENT_PREVIEWS[activeClient] || STATIC_CLIENT_PREVIEWS.other;
-        panel.innerHTML = `<div class="preview-card"><pre class="field-tight v2-pre">${escape(snippet)}</pre>
-          <div class="actions-right v2-actions">${iconButton("copy", "复制配置片段", { "data-copy-fallback": true })}</div></div>`;
-        $("[data-copy-fallback]", panel).onclick = async () => {
-          try { await navigator.clipboard.writeText(snippet); notify("已复制"); } catch { notify("复制失败", true); }
-        };
-        return;
+export function showClientInstallCommands() {
+  const content = element("<div></div>");
+  for (const client of ["Codex", "Antigravity"]) {
+    const command = `oea install-integration --client ${client.toLowerCase()}`;
+    const row = element(`<section class="preview-card">
+      <div class="preview-card-head"><h3>${client}</h3>${iconButton("copy", `复制 ${client} 安装命令`)}</div>
+      <code>${command}</code>
+    </section>`);
+    $("button", row).onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(command);
+        notify("安装命令已复制");
+      } catch {
+        notify("复制失败，请选中命令后复制", true);
       }
-      panel.innerHTML = `<div class="integration-error">${escape(error.message)}</div>`;
-      return;
-    }
-
-    if (activeClient === "other") {
-      panel.innerHTML = `<div class="preview-card">
-        <div class="preview-card-head"><div><h4>标准 MCP 配置</h4></div></div>
-        <pre class="field-tight v2-pre">${escape(info.preview)}</pre>
-        <div class="actions-right v2-actions">
-          ${iconButton("copy", "复制配置片段", { "data-copy-client": true })}
-          ${iconButton("download", "保存配置文件", { className: "primary", "data-save-other": true })}
-        </div>
-      </div>`;
-      $("[data-copy-client]", panel).onclick = async () => {
-        try { await navigator.clipboard.writeText(info.preview); notify("已复制"); } catch { notify("复制失败", true); }
-      };
-      $("[data-save-other]", panel).onclick = async () => {
-        try {
-          const picked = await pickPath({ mode: "save", category: "client_save", title: "保存 MCP 配置文件", filters: FILTERS.jsonFile, defaultName: "oea-mcp.json" });
-          if (picked.cancelled) return;
-          showWritten(await uiCall("/api/ui/clients/configure", { body: { client: "other", action: "save", target_path: picked.path } }));
-        } catch (error) { notify(error.message, true); }
-      };
-    } else {
-      panel.innerHTML = `<div class="preview-card">
-        <div class="preview-card-head">
-          <div><h4>${activeClient === "codex" ? "Codex" : "Antigravity"}</h4></div>
-          <span class="meta-chip ${info.exists ? "ok" : ""}">${info.exists ? "合并" : "新建"}</span>
-        </div>
-        <div class="field-tight field">
-          <label>配置文件路径</label>
-          <div class="path-picker">
-            <input type="text" data-client-target value="${escape(info.config_path)}" autocomplete="off" spellcheck="false">
-            ${iconButton("folder", "更改目标文件", { "data-pick-target": true })}
-          </div>
-        </div>
-        <label class="field-tight permission-toggle">
-          <input type="checkbox" data-include-skill checked>
-          <span>同时安装 OEA Skill</span>
-        </label>
-        <details class="details-tight developer-disclosure">
-          <summary>查看配置片段</summary>
-          <pre class="field-tight v2-pre">${escape(info.preview)}</pre>
-        </details>
-        <div class="actions-right v2-actions">
-          ${iconButton("copy", "复制配置片段", { "data-copy-client": true })}
-          ${iconButton("download", "另存到其他位置", { "data-save-client": true })}
-          ${iconButton("check", "一键生成并合并配置", { className: "primary", "data-apply-client": true })}
-        </div>
-      </div>`;
-      const targetInput = $("[data-client-target]", panel);
-      const skillCheck = $("[data-include-skill]", panel);
-      $("[data-copy-client]", panel).onclick = async () => {
-        try { await navigator.clipboard.writeText(info.preview); notify("已复制"); } catch { notify("复制失败", true); }
-      };
-      $("[data-pick-target]", panel).onclick = async () => {
-        try {
-          const picked = await pickPath({ mode: "save", category: "client_save", title: "选择客户端配置文件位置", filters: activeClient === "codex" ? [["TOML (*.toml)", "*.toml"], ["所有文件 (*.*)", "*.*"]] : FILTERS.jsonFile, defaultName: activeClient === "codex" ? "config.toml" : "mcp_config.json", currentValue: targetInput.value });
-          if (!picked.cancelled) targetInput.value = picked.path;
-        } catch (error) { notify(error.message, true); }
-      };
-      const apply = async targetPath => {
-        const btn = $("[data-apply-client]", panel);
-        btn.disabled = true;
-        try {
-          showWritten(await uiCall("/api/ui/clients/configure", { body: { client: activeClient, action: "apply", target_path: targetPath, include_skill: skillCheck.checked } }));
-        } catch (error) { notify(error.message, true); } finally { btn.disabled = false; }
-      };
-      $("[data-apply-client]", panel).onclick = () => apply(targetInput.value.trim());
-      $("[data-save-client]", panel).onclick = async () => {
-        try {
-          const picked = await pickPath({ mode: "save", category: "client_save", title: "另存客户端配置", filters: activeClient === "codex" ? [["TOML (*.toml)", "*.toml"]] : FILTERS.jsonFile, defaultName: activeClient === "codex" ? "config.toml" : "mcp_config.json", currentValue: targetInput.value });
-          if (!picked.cancelled) await apply(picked.path);
-        } catch (error) { notify(error.message, true); }
-      };
-    }
-    if (direction) reveal(panel, { direction, distance: 10, duration: 200 });
-  }
-
-  for (const card of content.querySelectorAll("[data-client]")) {
-    card.onclick = () => {
-      const next = card.dataset.client;
-      const dir = Math.sign(order.indexOf(next) - order.indexOf(activeClient));
-      activeClient = next;
-      renderClient(dir);
     };
+    content.append(row);
   }
-  await renderClient();
+  modal("安装客户端插件", content, { size: "medium" });
 }

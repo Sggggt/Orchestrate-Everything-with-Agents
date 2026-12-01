@@ -12,7 +12,6 @@ export const FILTERS = {
   skillFile: [["技能说明 (SKILL.md)", "SKILL.md"], ["Markdown (*.md)", "*.md"], ["所有文件 (*.*)", "*.*"]],
   script: [["脚本与程序", "*.py;*.pyw;*.js;*.mjs;*.cjs;*.ts;*.exe;*.cmd;*.bat;*.ps1;*.sh"], ["Python (*.py)", "*.py;*.pyw"], ["Node.js (*.js;*.mjs;*.ts)", "*.js;*.mjs;*.cjs;*.ts"], ["所有文件 (*.*)", "*.*"]],
   program: [["可执行程序", "*.exe;*.cmd;*.bat;*.com;*.sh"], ["所有文件 (*.*)", "*.*"]],
-  jsonFile: [["JSON 配置 (*.json)", "*.json"], ["所有文件 (*.*)", "*.*"]],
 };
 
 export function rememberDirectory(category, dir) {

@@ -39,3 +39,8 @@ test("private messages retain their scope and inbox recipient label",()=>{
  assert.deepEqual(recipientLabels({board,deliveries:[{instance_id:"off-page",instance_name:"Private reviewer"}]},state),["私聊","@Private reviewer"]);
  assert.deepEqual(recipientLabels({board,deliveries:[],issues:[{field:"mentions",target:"off-page",reason:"NOT_DELIVERED"}]},state),["私聊","@Private reviewer（未送达）"]);
 });
+
+test("delivered work that was declined retains its recipient and acceptance reason",()=>{
+ const message={deliveries:[{instance_id:"i"}],issues:[{field:"mentions",target:"i",reason:"WORK_NOT_ACCEPTED",code:"SESSION_ARCHIVED"}]};
+ assert.deepEqual(recipientLabels(message,state),["群聊","@One（未启动 · 会话已归档）"]);
+});

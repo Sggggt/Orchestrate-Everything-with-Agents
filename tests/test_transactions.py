@@ -141,7 +141,7 @@ class TransactionTests(unittest.IsolatedAsyncioTestCase):
         board = (await self.host.boards.list("p", session_id=self.session["id"]))["items"][0]["id"]
         with patch.object(self.host.runs, "_submit", side_effect=AssertionError("Messages must not accept work")):
             results = await self.simultaneous([lambda index=index: self.host.messages.send(MessageSpec(board_id=board,
-                mentions=(first["id"], "missing" if index % 2 == 0 else second["id"]), content="Original body", idempotency_key="message-" + str(index))) for index in range(16)])
+                mentions=(first["id"], "missing" if index % 2 == 0 else second["id"]), notify_only=True, content="Original body", idempotency_key="message-" + str(index))) for index in range(16)])
         self.assertFalse(any(isinstance(value, Exception) for value in results))
         self.assertEqual(sum(bool(value["issues"]) for value in results), 8)
         counts = await self.host.store.call(lambda db: {table: one(db, "SELECT COUNT(*) AS count FROM " + table)["count"] for table in ("messages", "deliveries", "runs", "budgets")})

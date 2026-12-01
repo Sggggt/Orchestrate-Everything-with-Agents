@@ -29,7 +29,7 @@ SQLite 状态、事实/事件事务、结果引用和数据库 Schema。
 
 ## 依赖与边界
 
-OEA 4.1.0 的状态 Schema 为修订版 7，控制协议为 4.0。插件与 MCP 登记表不再保存项目归属；独立 Skill 仍可按项目私有，插件所属或引用的 Skill 保持全局。普通启动只接受当前 Schema；旧状态由[离线升级](../migration/README.md#controller-settings)转换，不在打开数据库时隐式迁移。
+OEA 4.1.2 的状态 Schema 为修订版 8，控制协议为 4.0。插件与 MCP 登记表不再保存项目归属；独立 Skill 仍可按项目私有，插件所属或引用的 Skill 保持全局。普通启动只接受当前 Schema；旧状态由[离线升级](../migration/README.md#controller-settings)转换，不在打开数据库时隐式迁移。
 
 依赖模块：catalog、contracts、interfaces。
 

@@ -119,3 +119,4 @@ CREATE TABLE plugin_versions(plugin_id TEXT NOT NULL REFERENCES plugins(id),revi
 CREATE TABLE plugin_components(plugin_id TEXT NOT NULL REFERENCES plugins(id),component_id TEXT NOT NULL,kind TEXT NOT NULL,target_id TEXT NOT NULL,ownership TEXT NOT NULL CHECK(ownership IN ('reference','owned')),PRIMARY KEY(plugin_id,component_id));
 CREATE TABLE plugin_intents(project_id TEXT NOT NULL,consumer_id TEXT NOT NULL,idempotency_key TEXT NOT NULL,input_hash TEXT NOT NULL,result_json TEXT NOT NULL,created_at INTEGER NOT NULL,PRIMARY KEY(project_id,consumer_id,idempotency_key));
 CREATE TABLE agent_creations(run_id TEXT NOT NULL REFERENCES runs(id),operation_key TEXT NOT NULL,input_hash TEXT NOT NULL,agent_id TEXT NOT NULL REFERENCES agent_definitions(id),created_at INTEGER NOT NULL,PRIMARY KEY(run_id,operation_key));
+ALTER TABLE messages ADD COLUMN notify_only INTEGER NOT NULL DEFAULT 1 CHECK(notify_only IN (0,1));

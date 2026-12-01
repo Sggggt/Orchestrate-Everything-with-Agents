@@ -50,7 +50,7 @@ class ModelProfiles:
     def summaries(self, definition):
         manager = definition.manager
         return {"main": self.summary(definition.model_ref), "summary": self.summary(definition.summary_model_ref),
-                "manager": self.summary(manager.model_ref) if manager else None,
+                "manager": self.summary(manager.model_ref or definition.model_ref) if manager else None,
                 "manager_summary": self.summary(manager.summary_model_ref) if manager else None}
 
     def validate(self, definition):

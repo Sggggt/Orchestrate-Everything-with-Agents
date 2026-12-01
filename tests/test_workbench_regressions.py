@@ -14,7 +14,6 @@ import httpx
 
 from oea import Model
 from oea.contracts.errors import RuntimeFault
-from oea.interfaces.clients import configure_client, merge_codex_toml, merge_antigravity_json
 from oea.migration.settings import migrate_settings
 from oea.plugins.packages import extract_archive
 from oea.runtime.host import Host
@@ -22,39 +21,6 @@ import test_client_integrations as fixtures
 from test_model_api import Stream
 
 
-class ConfigurationMergeTests(unittest.TestCase):
-    def test_quoted_and_inline_toml_keep_custom_settings_and_other_services(self):
-        samples = ['# keep this comment\n[mcp_servers."oea"]\ncommand="old"\nargs=[]\ntool_timeout_sec=321\n[mcp_servers.oea.env]\nCUSTOM="keep"\n[mcp_servers.other]\ncommand="other"\n',
-                   'mcp_servers = {oea={command="old",args=[],tool_timeout_sec=321,env={CUSTOM="keep"}},other={command="other"}}\n']
-        entry = {"command": "/runtime/oea", "args": ["mcp", "--data-dir", "/state"]}
-        for sample in samples:
-            with self.subTest(sample=sample):
-                merged, _ = merge_codex_toml(sample, entry)
-                settings = tomllib.loads(merged)["mcp_servers"]
-                self.assertEqual(settings["oea"]["tool_timeout_sec"], 321)
-                self.assertEqual(settings["oea"]["env"]["CUSTOM"], "keep")
-                self.assertEqual(settings["oea"]["args"], entry["args"])
-                self.assertEqual(settings["other"]["command"], "other")
-                if sample.startswith("#"):
-                    self.assertIn("# keep this comment", merged)
-
-    def test_json_merge_preserves_environment_and_replaces_connection_only(self):
-        original = {"mcpServers": {"oea": {"url": "https://example.invalid/mcp", "env": {"CUSTOM": "keep"}, "timeout": 100}, "other": {"command": "other"}}}
-        merged, _ = merge_antigravity_json(json.dumps(original), {"command": "oea", "args": ["mcp"]})
-        value = json.loads(merged)["mcpServers"]
-        self.assertEqual(value["oea"]["env"], {"CUSTOM": "keep"})
-        self.assertEqual(value["oea"]["timeout"], 100)
-        self.assertNotIn("url", value["oea"])
-        self.assertEqual(value["other"], original["mcpServers"]["other"])
-
-    def test_archive_expansion_is_rejected_before_extracting(self):
-        entry = ZipInfo("large.bin")
-        entry.file_size = 201 * 1024 * 1024
-        class Archive:
-            def infolist(self): return [entry]
-            def extractall(self, target): raise AssertionError("Oversized archives must not be extracted")
-        with self.assertRaises(RuntimeFault):
-            extract_archive(Archive(), Path("package"))
 
 
 class WorkbenchBoundaryTests(unittest.IsolatedAsyncioTestCase):
@@ -93,19 +59,6 @@ class WorkbenchBoundaryTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(changed["has_credential"])
         self.assertIsNotNone(json.loads(reference)["credential_ref"])
 
-    async def test_client_config_targets_this_host_and_keeps_verified_backup(self):
-        target = self.root / "client" / "config.toml"
-        target.parent.mkdir()
-        original = '[mcp_servers.oea]\ncommand="old"\nargs=[]\ntool_timeout_sec=321\n'
-        target.write_text(original, encoding="utf-8")
-        result = await configure_client(self.host, "codex", "apply", target_path=target)
-        entry = tomllib.loads(target.read_text())["mcp_servers"]["oea"]
-        self.assertEqual(entry["args"], ["mcp", "--data-dir", str(self.host.root)])
-        self.assertTrue(Path(entry["command"]).is_absolute())
-        self.assertEqual(entry["tool_timeout_sec"], 321)
-        self.assertEqual(Path(result["backup_path"]).read_text(), original)
-        repeated = await configure_client(self.host, "codex", "apply", target_path=target)
-        self.assertIsNone(repeated["backup_path"])
 
     async def test_failed_integrity_check_rolls_back_migration(self):
         await self.host.aclose()

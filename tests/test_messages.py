@@ -49,7 +49,7 @@ class MessageTests(unittest.IsolatedAsyncioTestCase):
         self.temporary.cleanup()
 
     def spec(self, key, content="Information", **options):
-        return MessageSpec(board_id=options.pop("board_id", self.board), content=content, idempotency_key=key, **options)
+        return MessageSpec(board_id=options.pop("board_id", self.board), content=content, idempotency_key=key, notify_only=options.pop("notify_only", True), **options)
 
     async def active(self, instance=None, key="work"):
         self.model.started.clear()
@@ -71,6 +71,74 @@ class MessageTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len((await self.host.messages.list(self.board, project_id="p"))["items"]), 1)
         with self.assertRaises(RuntimeFault):
             await self.host.messages.send(self.spec("notice", "changed"))
+
+    async def test_directed_work_starts_once_and_busy_delivery_uses_original_context(self):
+        spec = self.spec("directed", "Review this request", mentions=(self.instance["id"],), notify_only=False)
+        sent = await self.host.registry.call("messages.send", {"spec": spec.model_dump(mode="json")}, agent_name="external-agent")
+        identity = sent["deliveries"][0]["run_id"]
+        self.assertIsNotNone(identity)
+        self.assertFalse(sent["notify_only"])
+        await asyncio.wait_for(self.model.started.wait(), 10)
+        self.assertTrue(any(message.get("content") == spec.content for message in self.model.requests[0]["messages"]))
+        busy = await self.host.messages.send(self.spec("busy", "Apply this correction", mentions=(self.instance["id"],), notify_only=False))
+        self.assertIsNone(busy["deliveries"][0]["run_id"])
+        context = self.host.active[identity]
+        self.assertEqual(await self.host.contexts.inbox(context.run, context.instance), 1)
+        replay = await self.host.messages.send(spec)
+        self.assertTrue(replay["reused"])
+        self.assertEqual(replay["deliveries"][0]["run_id"], identity)
+        self.model.release.set()
+        await self.host.runs.result(identity, timeout=10)
+        await self.host.messages.send(spec)
+        self.assertEqual(await self.host.store.call(lambda db: one(db, "SELECT COUNT(*) AS n FROM runs")["n"]), 1)
+        with self.assertRaises(RuntimeFault):
+            await self.host.messages.send(spec.model_copy(update={"notify_only": True}))
+
+    async def test_parallel_directed_acceptance_and_restart_keep_one_original_run(self):
+        specs = [self.spec("parallel-" + str(i), mentions=(self.instance["id"],), notify_only=False) for i in range(2)]
+        sent = await asyncio.gather(*(self.host.messages.send(spec) for spec in specs))
+        ids = [item["deliveries"][0]["run_id"] for item in sent]
+        self.assertEqual(sum(identity is not None for identity in ids), 1)
+        identity = next(identity for identity in ids if identity)
+        self.model.release.set()
+        await self.host.runs.result(identity, timeout=10)
+        await self.host.aclose()
+        self.host = await Host(self.root / "state", model_api=self.model).__aenter__()
+        for spec in specs:
+            self.assertTrue((await self.host.messages.send(spec))["reused"])
+        self.assertEqual(await self.host.store.call(lambda db: one(db, "SELECT COUNT(*) AS n FROM runs")["n"]), 1)
+        self.assertEqual(len(self.model.requests), 1)
+
+    async def test_main_and_manager_can_start_peers_without_assignment_toggle(self):
+        saved = await self.host.agents.get("worker")
+        definition = AgentDefinition.model_validate(saved["definition"])
+        definition.communication.can_request = False
+        definition.manager.communication.can_request = False
+        await self.host.agents.save(definition, expected_revision=saved["revision"])
+        await self.host.sessions.set_mode(self.session["id"], "collaborative", self.session["epoch"])
+        manager = await self.host.instances.create(self.session["id"], "worker", name="manager", role="manager")
+        parent = await self.active(manager)
+        result = await self.host.tools.invoke(parent.id, "send_message", {"board_id": self.board,
+            "mentions": [self.second["id"]], "content": "Perform the review", "idempotency_key": "manager-work"}, "manager-work")
+        child_id = result["deliveries"][0]["run_id"]
+        self.assertIsNotNone(child_id)
+        child = await self.host.runs.get(child_id)
+        self.assertEqual(child["parent_run_id"], parent.id)
+        self.assertEqual(child["budget_id"], parent.budget_id)
+        self.assertIn("assign_work", self.host.active[parent.id].coordination_tools())
+
+    async def test_invalid_work_keeps_message_and_does_not_leave_a_partial_budget(self):
+        await self.host.sessions.set_archived(self.session["id"], "p", True)
+        sent = await self.host.messages.send(self.spec("archived-work", mentions=(self.second["id"],), notify_only=False))
+        self.assertEqual(sent["content"], "Information")
+        self.assertEqual(sent["issues"][0]["code"], "SESSION_ARCHIVED")
+        self.assertIsNone(sent["deliveries"][0]["run_id"])
+        self.assertEqual(await self.host.store.call(lambda db: one(db, "SELECT COUNT(*) AS n FROM budgets")["n"]), 0)
+
+    async def test_notify_only_and_broadcast_do_not_start_idle_instances(self):
+        await self.host.messages.send(self.spec("plain", mentions=(self.instance["id"],)))
+        await self.host.messages.send(self.spec("broadcast", notify_only=False))
+        self.assertEqual(await self.host.store.call(lambda db: one(db, "SELECT COUNT(*) AS n FROM runs")["n"]), 0)
 
     async def test_agent_mentions_select_one_instance_or_the_only_manager(self):
         await self.host.sessions.set_mode(self.session["id"], "collaborative", self.session["epoch"])
@@ -100,7 +168,7 @@ class MessageTests(unittest.IsolatedAsyncioTestCase):
         await self.host.agents.save(AgentDefinition(id="reviewer", name="Reviewer", project_id="p"))
         reviewer = await self.host.instances.create(self.session["id"], "reviewer", name="review")
         run = await self.active()
-        spec = {"board_id": self.board, "content": "A note", "agent_mentions": ["reviewer"]}
+        spec = {"board_id": self.board, "content": "A note", "agent_mentions": ["reviewer"], "notify_only": True}
         denied = await self.host.tools.invoke(run.id, "send_message", spec | {"idempotency_key": "denied"}, "denied")
         self.assertEqual(denied["deliveries"], [])
         self.assertEqual(denied["issues"][0]["reason"], "NOT_DELIVERED")
@@ -177,7 +245,7 @@ class MessageTests(unittest.IsolatedAsyncioTestCase):
         run = await self.active()
         members = await self.host.tools.invoke(run.id, "list_members", {}, "members")
         self.assertEqual({value["id"] for value in members["items"]}, {self.instance["id"], self.second["id"]})
-        self.assertTrue(all(not value["can_assign"] for value in members["items"]))
+        self.assertEqual({value["id"] for value in members["items"] if value["can_assign"]}, {self.second["id"]})
         self.assertEqual(next(value for value in members["items"] if value["id"] == self.second["id"])["inbox_board_id"], self.inbox)
         boards = await self.host.tools.invoke(run.id, "list_boards", {}, "boards")
         self.assertNotIn(self.inbox, {value["id"] for value in boards["items"]})

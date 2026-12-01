@@ -1,0 +1,38 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "oea",
+  "version": "4.1.2",
+  "description": "Configure and coordinate local OEA Agents with the control MCP and reusable Skills.",
+  "author": {
+    "name": "OEA contributors",
+    "url": "https://github.com/Sggggt/Orchestrate-Everything-with-Agents"
+  },
+  "homepage": "https://github.com/Sggggt/Orchestrate-Everything-with-Agents",
+  "repository": "https://github.com/Sggggt/Orchestrate-Everything-with-Agents",
+  "license": "MIT",
+  "keywords": [
+    "oea",
+    "agents",
+    "mcp",
+    "workflows"
+  ],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "OEA",
+        "shortDescription": "Configure and coordinate local Agents",
+        "longDescription": "Configure and coordinate local OEA Agents with the control MCP and reusable Skills.",
+        "developerName": "OEA contributors",
+        "category": "Developer Tools",
+        "websiteURL": "https://github.com/Sggggt/Orchestrate-Everything-with-Agents",
+        "defaultPrompt": [
+          "Check OEA host status",
+          "Create an Agent and choose its manager model",
+          "Inspect recent OEA tasks and group messages"
+        ],
+        "brandColor": "#6750D8",
+        "logo": "./assets/logo.svg"
+      }
+    }
+  }
+}

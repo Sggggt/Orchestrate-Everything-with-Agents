@@ -1,6 +1,6 @@
 # Offline migration to protocol 4
 
-Offline conversion of older protocol formats reads an idle source and creates a separate new target. Protocol-four revision-6 state can instead use the explicit, backed-up [in-place upgrade to revision 7](#controller-settings). Normal startup accepts only the current schema; it never migrates a database or selects an old execution path.
+Offline conversion of older protocol formats reads an idle source and creates a separate new target. Protocol-four revision-6 or revision-7 state can instead use the explicit, backed-up [in-place upgrade to revision 8](#directed-messages). Normal startup accepts only the current schema; it never migrates a database or selects an old execution path.
 
 ```console
 oea migrate --source /path/to/old-state
@@ -38,7 +38,7 @@ OEA 3.4.7 uses state schema revision 5 to record instance removal while retainin
 
 ## OEA 4.0 API Box upgrade
 
-OEA 4.0 introduced control protocol 4.0 and schema revision 6; the current converter produces revision 7. The offline converter imports all main, summary and manager model connections into the user API Box, preserving distinct settings and credentials. Definitions and instance configurations retain only model references. Immutable Run snapshots retain their accepted model settings and original receipts. Compatible protocol-3 graph positions remain recoverable; archived older execution versions stay unsupported and are never replayed.
+OEA 4.0 introduced control protocol 4.0 and schema revision 6; the current converter produces revision 8. The offline converter imports all main, summary and manager model connections into the user API Box, preserving distinct settings and credentials. Definitions and instance configurations retain only model references. Immutable Run snapshots retain their accepted model settings and original receipts. Compatible protocol-3 graph positions remain recoverable; archived older execution versions stay unsupported and are never replayed.
 
 Conversion verifies record counts, references, artifact hashes, credentials and source stability before marking the new target usable. Only credentials without retained references are removed from the new vault; MCP credentials, pending actions and source backups remain. Budgets and usage are unchanged. After verifying the target, update the matching runtime, switch the data entry explicitly and reconnect control MCP clients. A source checkout is not a published installation package.
 
@@ -56,6 +56,15 @@ oea upgrade-state --data-dir STATE_DIRECTORY --in-place
 oea upgrade-state --data-dir STATE_DIRECTORY --in-place --backup-dir NEW_BACKUP_DIRECTORY --apply
 ```
 
-Use absolute local paths outside source and synchronized directories. The backup directory must not exist and must be separate from the state. The converter acquires the exclusive host lock, validates affected settings, backs up SQLite, rebuilds the affected tables in one transaction and verifies foreign-key and integrity checks before committing. Conflicting old/new values are rejected. False grants stay false; configuration revisions and historical bodies are unchanged. Repeating a completed migration is a no-op. Earlier protocol-three conversions produce revision 7 directly while creating their new target.
+Use absolute local paths outside source and synchronized directories. The backup directory must not exist and must be separate from the state. The converter acquires the exclusive host lock, validates affected settings, backs up SQLite, rebuilds the affected tables in one transaction and verifies foreign-key and integrity checks before committing. Conflicting old/new values are rejected. False grants stay false; configuration revisions and historical bodies are unchanged. Repeating a completed migration is a no-op. OEA 4.1.2 converts earlier protocol-three state directly to the current revision 8 in a separate target, including the directed-message field described below.
 
 The refreshed 4.1.0 converter also inspects the actual `runs` and `workflow_runs` columns and defaults, including when metadata already reports revision 7. Earlier upgrade paths could retain a protocol-three `execution_version` default or omit `workflow_runs.handled_at`. Run the same offline inspection after installing the refreshed wheel; `execution_tables_repaired` identifies planned repairs. Apply with a new backup directory when `changed` is true. Known legacy tables are rebuilt from the declared schema with rowids, IDs, existing values, indexes and triggers preserved. Unknown columns or incompatible definitions are rejected instead of discarded. Stored historical execution versions and pending outcomes are not rewritten by this repair. New workflows explicitly record the current execution protocol.
+
+<a id="directed-messages"></a>
+## Directed messages in 4.1.1
+
+The directed-message changes introduced in 4.1.1 are included in OEA 4.1.2 and use state schema revision 8. Control protocol 4.0, OAP 1.0, graph format 1 and native SDK 1.0.1 remain unchanged.
+
+Stop the Host and use the same backed-up in-place procedure above for revision 7 or 6. Revision 8 adds `messages.notify_only` with a historical default of true. Existing bodies, senders, audiences, hashes, read positions and execution facts remain unchanged, and no historical message starts work. New directed sends default to false at the API boundary. Repeating the migration is a no-op; normal startup never performs it automatically. Separate-target conversion remains available.
+
+Manager enablement, custom prompts and independent model selections already saved by the user remain intact. New definitions enable the manager with an editable generic prompt and a null model reference that follows the Agent default. The retired `can_request` field stays readable without rewriting accepted snapshots and no longer gates assignment; partner, board, project and root-ownership boundaries remain enforced. OAP platform communication remains disabled.

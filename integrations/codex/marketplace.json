@@ -1,0 +1,20 @@
+{
+  "name": "oea",
+  "interface": {
+    "displayName": "OEA"
+  },
+  "plugins": [
+    {
+      "name": "oea",
+      "source": {
+        "source": "local",
+        "path": "./oea"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    }
+  ]
+}

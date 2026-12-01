@@ -19,6 +19,20 @@ class ConfigurationTests(unittest.TestCase):
         self.assertEqual(value.manager.model_ref, "coordinator")
         self.assertEqual(value.tools.local, ())
 
+    def test_manager_defaults_follow_model_and_keep_explicit_disable(self):
+        from oea.contracts.configuration import manager_snapshot
+        value = AgentDefinition(id="reviewer", name="Reviewer", model_ref="main")
+        self.assertIsNotNone(value.manager)
+        self.assertTrue(value.manager.instructions.system)
+        self.assertEqual(manager_snapshot(value).model_ref, "main")
+        value.model_ref = "updated"
+        self.assertEqual(manager_snapshot(value).model_ref, "updated")
+        value.manager.model_ref = "independent"
+        self.assertEqual(manager_snapshot(value).model_ref, "independent")
+        self.assertIsNone(AgentDefinition(id="disabled", name="Disabled", manager=None).manager)
+        schema = AgentDefinition.model_json_schema()
+        self.assertEqual(schema["$defs"]["Manager"]["properties"]["instructions"]["default"]["system"], value.manager.instructions.system)
+
     def test_removed_capacity_and_flat_model_fields_are_rejected(self):
         for fields in ({"max_concurrency": 4}, {"reserved_external_slots": 1}, {"base_url": "https://example.invalid/v1"}):
             with self.subTest(fields=fields), self.assertRaises(ValidationError):

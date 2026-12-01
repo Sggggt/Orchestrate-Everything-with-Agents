@@ -5,7 +5,7 @@ import { editorInteraction } from "./presentation.mjs";
 import { createMCPDirectory } from "./mcp-directory.mjs";
 import { showMCPTrial } from "./mcp-trial.mjs";
 import { FILTERS, pickPath } from "./file-picker.mjs";
-import { showConnectAIClients, showImportClients, showLocalMCPConfig } from "./mcp-onboarding.mjs";
+import { showClientInstallCommands, showImportClients, showLocalMCPConfig } from "./mcp-onboarding.mjs";
 
 const controllers = new WeakMap();
 
@@ -120,7 +120,7 @@ export async function manageMCP(app, root) {
       render: draw,
       loadBootstrap: load,
       showCredential,
-      showSDK: () => showConnectAIClients(),
+      showClientInstallCommands,
       showImport: () => showImportClients({ onImported: async () => { await load(); draw(); } }),
       showLocalConfig: () => showLocalMCPConfig({
         onAdded: async id => {

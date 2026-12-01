@@ -9,7 +9,7 @@ import tempfile
 import unittest
 
 from oea.contracts.errors import RuntimeFault
-from oea.interfaces.skill import export_integration, export_skill
+from oea.interfaces.integration import stage_integration
 from oea.mcp.upstream import MCPServer
 from oea.migration.upgrade import upgrade_state
 from oea.security.lock import WorkspaceLock
@@ -21,7 +21,7 @@ class ClientIntegrationTests(unittest.TestCase):
         schema = Path(__file__).parents[1].joinpath("src/oea/storage/schema-v4.sql").read_text(encoding="utf-8")
         with closing(sqlite3.connect(root / "oea.sqlite")) as db, db:
             db.executescript(schema)
-            db.executemany("INSERT INTO metadata VALUES(?,?)", [("protocol_version", "4.0"), ("schema_revision", "7"),
+            db.executemany("INSERT INTO metadata VALUES(?,?)", [("protocol_version", "4.0"), ("schema_revision", "8"),
                 ("schema_sha256", hashlib.sha256(schema.encode()).hexdigest())])
             for identity, allowed in (("allowed", True), ("denied", False)):
                 value = MCPServer(id=identity, command=("example",)).model_dump(mode="json")
@@ -34,7 +34,7 @@ class ClientIntegrationTests(unittest.TestCase):
     def test_full_package_and_client_skill_exports_keep_their_native_layout(self):
         with tempfile.TemporaryDirectory(prefix="oea-integrations-") as directory:
             root = Path(directory)
-            result = export_integration(root / "package", client="antigravity")
+            result = stage_integration(root / "package", client="antigravity")
             self.assertEqual(result["client"], "antigravity")
             package = root / "package"
             self.assertEqual(json.loads((package / "plugin.json").read_text())["name"], "oea")
@@ -42,13 +42,30 @@ class ClientIntegrationTests(unittest.TestCase):
             self.assertEqual(config["mcpServers"]["oea"]["args"], ["mcp"])
             self.assertTrue((package / "assets/logo.svg").is_file())
             self.assertTrue((package / "skills/orchestrate-everything-with-agents/workflows/mcp.md").is_file())
-            export_skill(root / "skill", client="antigravity")
-            self.assertTrue((root / "skill/SKILL.md").is_file())
-            self.assertFalse((root / "skill/plugin.json").exists())
             with self.assertRaises(RuntimeFault):
-                export_integration(package, client="antigravity")
-            export_skill(root / "default")
-            self.assertTrue((root / "default/workflows/mcp.md").is_file())
+                stage_integration(package, client="antigravity")
+
+
+    def test_codex_export_is_an_installable_marketplace_with_one_mcp_and_skill(self):
+        from oea import __version__
+        with tempfile.TemporaryDirectory(prefix="oea-codex-plugin-") as directory:
+            target = Path(directory) / "distribution"
+            result = stage_integration(target, client="codex")
+            catalog = json.loads((target / ".agents/plugins/marketplace.json").read_text(encoding="utf-8"))
+            plugin = target / catalog["plugins"][0]["source"]["path"]
+            self.assertEqual(Path(result["plugin_path"]), plugin)
+            self.assertFalse((target / "marketplace.json").exists())
+            manifest = json.loads((plugin / "plugin.json").read_text(encoding="utf-8"))
+            self.assertEqual(manifest["version"], __version__)
+            servers = json.loads((plugin / "mcp.json").read_text(encoding="utf-8"))["mcpServers"]
+            self.assertEqual(list(servers), ["oea"])
+            self.assertEqual(servers["oea"]["type"], "stdio")
+            self.assertEqual(servers["oea"]["args"], ["mcp"])
+            self.assertTrue((plugin / "skills/orchestrate-everything-with-agents/SKILL.md").is_file())
+            self.assertTrue((plugin / "LICENSE").is_file())
+            self.assertEqual((plugin / "assets/logo.svg").read_bytes(), Path(__file__).parents[1].joinpath("src/oea/web/static/mark.svg").read_bytes())
+            with self.assertRaises(RuntimeFault):
+                stage_integration(target, client="codex")
 
     def test_rename_preserves_false_grants_revisions_and_other_records(self):
         with tempfile.TemporaryDirectory(prefix="oea-settings-") as directory:
@@ -110,7 +127,7 @@ class ClientIntegrationTests(unittest.TestCase):
             skill_dir.mkdir()
             (skill_dir / "SKILL.md").write_text("---\nname: s\ndescription: d\n---\nBody", encoding="utf-8")
             rev7_schema = Path(__file__).parents[1].joinpath("src/oea/storage/schema-v4.sql").read_text(encoding="utf-8")
-            rev6_schema = rev7_schema.replace(
+            rev6_schema = rev7_schema[:rev7_schema.index("ALTER TABLE messages ADD COLUMN notify_only")].replace(
                 "CREATE TABLE mcp_servers(id TEXT PRIMARY KEY,config_json TEXT NOT NULL,",
                 "CREATE TABLE mcp_servers(id TEXT PRIMARY KEY,project_id TEXT REFERENCES projects(id),config_json TEXT NOT NULL,",
             ).replace(
@@ -142,7 +159,7 @@ class ClientIntegrationTests(unittest.TestCase):
             self.assertTrue(applied["applied"])
             with closing(sqlite3.connect(source / "oea.sqlite")) as db:
                 meta = dict(db.execute("SELECT key,value FROM metadata"))
-                self.assertEqual(meta["schema_revision"], "7")
+                self.assertEqual(meta["schema_revision"], "8")
                 self.assertEqual(meta["schema_sha256"], hashlib.sha256(rev7_schema.encode()).hexdigest())
                 self.assertNotIn("project_id", {row[1] for row in db.execute("PRAGMA table_info(mcp_servers)")})
                 self.assertNotIn("project_id", {row[1] for row in db.execute("PRAGMA table_info(plugins)")})

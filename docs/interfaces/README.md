@@ -19,8 +19,8 @@ CLI、已有宿主客户端、控制 MCP 和类型化操作注册。
   - `async aclose(self)`
 - `interfaces/mcp.py`：`create_server(data_dir=None, *, client_factory=None)`
 - `interfaces/mcp.py`：`run_server(data_dir=None)`
-- `interfaces/skill.py`：`export_skill(output: Path, *, client="codex")`、`export_integration(output: Path, *, client: str)`；将内置资源原子导出到新的外部目录，已有目录保持。
-- `interfaces/clients.py`：`configure_client`、`merge_codex_toml`、`merge_antigravity_json`；生成当前宿主的控制 MCP 连接，保留客户端其他设置并备份变更前的配置。
+- `interfaces/integration.py`：内置原生插件资源及安装暂存，不提供拆分 Skill 的安装路径。
+- `interfaces/clients.py`：`install_integration(client, data_dir=None, replace=False)`，安装完整客户端插件，保护原设置，提供冲突、备份、幂等及写失败回滚。
 - `interfaces/registry.py`：`OperationRegistry`
   - `register(self, name, handler, *, read_only=False)`
   - `async call(self, name, params=None, *, correlation_id=None, causation_id=None, consumer_id=None, agent_name=None, user_initiated=False)`
@@ -33,7 +33,7 @@ CLI、已有宿主客户端、控制 MCP 和类型化操作注册。
 
 `oea open` 使用已有宿主和本机控制凭据打开授权工作台；`--print-url` 返回短时、单次使用的登录链接。普通首页访问不创建管理会话。
 
-`oea export-skill` 默认导出 Codex Skill，`--client antigravity` 选择 Antigravity Skill。`oea export-integration --client antigravity` 导出完整配置包。工作台的「连接 AI 客户端」复用这些模块，为 Codex 或 Antigravity 合并当前宿主的绝对命令路径与 `--data-dir`；安装 Skill 时保留已有目标目录，并报告客户端需要重新加载。命令行导出本身不修改客户端登记或启动宿主。
+`oea install-integration --client codex|antigravity` 是唯一客户端插件安装入口：先安装 OEA，再由其 CLI 写入原生插件目录/缓存与专属设置。默认不覆盖不同原件，--replace 明确备份替换；不需要额外客户端 CLI。旧导出安装命令、插件批处理脚本和 Web 配置写入接口已删除。
 
 依赖模块：artifacts、contracts、migration、models、storage、web、workspace。
 

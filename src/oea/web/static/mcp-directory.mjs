@@ -1,7 +1,7 @@
 import { createLaunchEditor } from "./launch.mjs";
 import { content, schemaView, valueEditor, readEditor } from "./presentation.mjs";
 
-export function createMCPDirectory({ state, escape, icon, badge, markdown, rpc, toast, render, loadBootstrap, showCredential, showSDK, showImport, showLocalConfig, showRemove, showToolTrial, pickFile = null, pickFolder = null, time }) {
+export function createMCPDirectory({ state, escape, icon, badge, markdown, rpc, toast, render, loadBootstrap, showCredential, showClientInstallCommands, showImport, showLocalConfig, showRemove, showToolTrial, pickFile = null, pickFolder = null, time }) {
   const projectId = () => state.project?.id || null;
   const call = (name, params = {}) => rpc("mcp." + name, params);
   const json = value => JSON.stringify(value, null, 2);
@@ -66,7 +66,7 @@ export function createMCPDirectory({ state, escape, icon, badge, markdown, rpc, 
       <label class="library-search">${icon("search")}<input type="search" id="mcp-search" data-focus="mcp-search" aria-label="搜索 MCP 服务" placeholder="搜索工具" value="${escape(state.mcpQuery)}"></label>
       <button type="button" class="icon-btn" data-action="mcp-import" title="从其他客户端导入工具" aria-label="从其他客户端导入工具">${icon("upload")}</button>
       <button type="button" class="icon-btn" data-action="mcp-local-config" title="从本地配置添加工具" aria-label="从本地配置添加工具">${icon("folder")}</button>
-      <button type="button" class="icon-btn" data-action="mcp-sdk" title="连接 AI 客户端" aria-label="连接 AI 客户端">${icon("link")}</button>
+      <button type="button" class="icon-btn" data-action="mcp-install-integration" title="安装客户端插件" aria-label="安装客户端插件">${icon("link")}</button>
       <button type="button" class="icon-btn primary" data-action="mcp-new" title="手动添加工具" aria-label="手动添加工具">${icon("plus")}</button>
       </div></header>
       <div id="mcp-cards">${mcpCards()}</div>${state.mcpCursor != null ? '<button class="text-link" data-action="mcp-load-more">加载更多</button>' : ""}</section>`;
@@ -240,7 +240,7 @@ export function createMCPDirectory({ state, escape, icon, badge, markdown, rpc, 
       await showToolTrial(state.mcpId, tool);
     }
     if (name === "mcp-credential") await showCredential(state.mcpDetail, async () => { await select(id); await loadBootstrap(); });
-    if (name === "mcp-sdk") await showSDK();
+    if (name === "mcp-install-integration") showClientInstallCommands();
   }
 
   function onInput(e) {

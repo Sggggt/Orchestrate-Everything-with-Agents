@@ -2,7 +2,7 @@
 
 [English](user-guide.md) · 简体中文 · [文档目录](README.md)
 
-本指南介绍 Orchestrate Everything with Agents（OEA）的本机对话、工具、协作和可复用工作流。配置和监督任务可查看浏览器操作章节，开发或接入 Agent 客户端可查看 SDK 和 MCP 章节。本文对应 OEA 4.1.0，控制协议为 4.0，OAP 为 1.0，状态 Schema 为修订版 7。
+本指南介绍 Orchestrate Everything with Agents（OEA）的本机对话、工具、协作和可复用工作流。配置和监督任务可查看浏览器操作章节，开发或接入 Agent 客户端可查看 SDK 和 MCP 章节。本文对应 OEA 4.1.2，控制协议为 4.0，OAP 为 1.0，状态 Schema 为修订版 8。
 
 ## 目录
 
@@ -146,13 +146,13 @@ Agent 只有一个实例时直接打开对话，有多个实例时先显示选�
 | **概览与画布** | 配置可用性、当前生效版本、候选草稿选择及可点击的画布预览 |
 | **基本信息与职责** | 名称与职责指令；普通模型选择位于创建入口和实例对话 |
 | **常用能力** | 插件、本地/MCP 工具、Skills、工作环境和工作输入大小 |
-| **通信与协调** | 伙伴 Agent、委派权限和可选 manager |
+| **通信与协调** | 伙伴 Agent、manager 启用、模型绑定和提示词 |
 
 设置页面向桌面使用，未展示的高级字段会保留；完整参数通过源码、SDK 或明确导出/导入配置管理。点击整个画布预览进入全屏工作台，编辑节点、状态、映射和子图。保存只更新候选草稿；回到设置页确认“切换版本”后才发布并生效。选择草稿只切换预览；删除需确认，并保留已发布版本。试运行使用独立实例。版本切换默认允许，只影响之后新接受的任务；旧任务及其恢复沿用原图，历史待核对工作或用量不阻止切换。详见 [Agent 架构](agent-architectures.md)。
 
 内置模型传输支持 OpenAI 兼容的 Chat Completions 与 Anthropic 原生 Messages。API 地址填写供应商的 API 前缀，平台会按所选协议追加 `/chat/completions` 或 `/messages`；参数应符合所选供应商的实际接口。上下文窗口与预留输出需要符合模型限制，增加输入容量前先确认模型支持。正文、近期历史、工具和图片都会占用上下文。
 
-模型接入与密钥在 API Box 集中管理，已保存的秘密值不会回显。Box 名称唯一，上游模型 ID 可以相同。普通实例在对话页选择下次任务模型；manager 仅在设置页选择独立 Box 引用。切换不替换已接受任务，恢复默认保留原模型。
+模型接入与密钥在 API Box 集中管理，已保存的秘密值不会回显。Box 名称唯一，上游模型 ID 可以相同。普通实例在对话页选择下次任务模型；manager 默认跟随 Agent 模型，可在设置页解除绑定并选择独立 Box 引用。切换不替换已接受任务，恢复默认保留原模型。
 
 在 API Box 选择**连接模型 API**，可先选服务商模板，再核对地址和协议。**读取可用模型列表**可选，也可直接填写准确的模型 ID。保存连接或读取列表成功不代表模型生成已经验证。添加或编辑模型时可选择 **API 协议**：OpenAI Chat Completions 或 Anthropic Messages，已有配置默认 OpenAI。地址填写到 `/v1` 等 API 基础路径，系统追加对应协议的请求路径。Anthropic 原生连接自动使用已有的 Anthropic 用量统计。
 
@@ -231,9 +231,9 @@ Skill、导入文档和工具输出都不能授予权限或改变用户目标。
 
 在「Agent 设置 → 通信与协调」配置平台内的伙伴和可选 manager。已认证的外部控制 MCP 通过宿主权限收发留言，无需加入伙伴名单。需要 manager 协调时，在协作模式下添加 manager 实例。
 
-普通留言不会创建 Run、预算或自动唤醒模型。新工作在独立对话明确提交，原等待通过原 Run 恢复；执行 Agent 可在当前通信授权内使用 assign_work。消息在既有模型步骤边界合并，子工作等待使用持久中断。
+群聊只保留一个自然语言输入框，选择收件 Agent 或具体实例，也可键入 `@`。发送默认请对方处理：空闲实例接受新 Run，忙碌实例在原模型步骤边界合并上下文。勾选“仅通知”只发送本次留言，不启动空闲实例；未指定收件人时也不启动模型。原等待仍通过原 Run 恢复，子工作等待使用持久中断。
 
-manager 可选，具有独立模型和秘密。工具、Skills、环境与执行继承定义或显式收窄；角色名称不剥夺业务能力，也不授予管理员权限。创建、派发和取消仍核验 can_request、伙伴范围和根归属。
+新建 Agent 默认开启 manager，跟随 Agent 默认模型并填入可编辑的通用提示词；可在设置页关闭 manager，或取消模型绑定后独立选择。工具、Skills、环境与执行继承定义或显式收窄；角色名称不剥夺业务能力，也不授予管理员权限。派发不再需要单独开关，伙伴范围、板块读权和根归属继续核验。
 
 保存、定向投递、已读与业务完成分别核验。交接使用完整结果和产物引用。manager 回合结束不取消子工作，根取消沿实际归属传播。见[协作指南](collaboration.md)。
 
@@ -401,22 +401,16 @@ Agent 拥有这份隔离 SDK 状态，退出上下文时关闭自己创建的资
 
 ## 13. 通过 MCP 接入 Agent 客户端
 
-1. 启动 OEA 宿主并确认数据目录。
-2. 打开 **插件 → MCP → 连接 AI 客户端**，选择 Codex 或 Antigravity，核对配置目标，并按需勾选**同时安装 OEA Skill**。
-3. 选择**一键生成并合并配置**。OEA 写入当前宿主的绝对命令路径和数据目录参数，保留其他客户端设置，并在配置变更前备份。已有 Skill 目录保留。
-4. 重新加载客户端，检查 MCP 连接，再读取 `host.status` 验证实际宿主版本。
-
-其他客户端可以复制生成的片段或保存配置文件。手动 stdio 配置仍可使用命令 `oea` 和参数 `["mcp"]`；非默认宿主还需指定 `--data-dir`。客户端找不到命令时，按[命令定位说明](getting-started.md#mcp-client)填写可执行文件绝对路径。
-
-需要手动安装 Skill 时，导出到新的外部绝对目录，再按客户端的 Skill 安装方式接入：
+先安装 OEA，再运行对应客户端的插件安装命令：
 
 ```sh
-oea export-skill --output EXTERNAL_NEW_SKILL_DIRECTORY
-oea export-skill --client antigravity --output EXTERNAL_NEW_ANTIGRAVITY_SKILL_DIRECTORY
-oea export-integration --client antigravity --output EXTERNAL_NEW_PACKAGE_DIRECTORY
+oea install-integration --client codex
+oea install-integration --client antigravity
 ```
 
-默认导出 Codex Skill；Antigravity 完整配置包还包含清单、MCP 配置和资源。导出拒绝已有目标，保留本地修改。[内置 OEA 控制 Skill](../integrations/codex/orchestrate-everything-with-agents/SKILL.md)把配置、执行、协作和维护路由到对应工作流。
+选择你使用的客户端执行，MCP 和完整 Skill 一次安装。无需单独脚本、手工复制或另外运行客户端 CLI。重新加载客户端、启动 OEA Host 后，请插件读取 host.status 核对连接。安装本身不创建宿主或调用模型；自定义状态目录使用 --data-dir。
+
+已有不同 OEA 插件或旧的 MCP/独立 Skill 登记时，命令会返回冲突。确定替换可加 --replace，原文件会备份，其他客户端配置和已有插件启停选择保留。详细说明见[插件连接](mcp.md)。
 
 控制桥提供两个工具：
 
@@ -448,7 +442,7 @@ oea export-integration --client antigravity --output EXTERNAL_NEW_PACKAGE_DIRECT
 
 ### 状态升级与迁移
 
-OEA 4.1.0 使用 Schema 修订版 7。应停止宿主，先执行 `oea upgrade-state --data-dir STATE_DIRECTORY --in-place` 检查；报告存在变更时，指定新的 `--backup-dir NEW_BACKUP_DIRECTORY --apply` 应用。迁移保留原目录、ID、修订、历史、图检查点、秘密和预算，升级修订版 6 设置或修复已知执行表结构遗漏。更新后的迁移器即使看到修订版 7 标记，也会核对实际列和默认值；实表匹配时不做变更。已安装 4.1.0 时按[同版本安装包更新说明](getting-started.md#update-tool)重新安装已核验 wheel。
+OEA 4.1.2 使用 Schema 修订版 8。停止宿主，先运行 `oea upgrade-state --data-dir STATE_DIRECTORY --in-place` 检查，再指定新的 `--backup-dir NEW_BACKUP_DIRECTORY --apply` 应用。历史消息统一保留“仅通知”，不会重新派工；ID、历史、配置修订、图检查点、秘密与预算保留，旧修订版 6 的全局能力迁移和已知执行表修复仍包含在内。见[离线升级](migration/README.md#directed-messages)。
 
 协议 2 状态先用 `oea upgrade-state --data-dir SOURCE` 离线检查，再以 `--target NEW_TARGET --apply` 转换；旧图与未知效果保留供核对，不重放。其他受支持旧格式使用 `oea migrate`，同样写入独立新目标。
 

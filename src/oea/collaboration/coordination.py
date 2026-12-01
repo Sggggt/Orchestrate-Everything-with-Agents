@@ -23,6 +23,7 @@ SCHEMAS = {
     "list_boards": schema({"cursor": {"type": "integer", "minimum": 0}, "limit": {"type": "integer", "minimum": 1, "maximum": 100}}, []),
     "read_messages": schema({"board_id": STRING, "after": {"type": "integer", "minimum": 0}, "limit": {"type": "integer", "minimum": 1, "maximum": 100}}, ["board_id"]),
     "send_message": schema({"board_id": STRING, "mentions": {"type": "array", "items": STRING, "maxItems": 256, "description": "Exact recipient instance IDs."},
+        "notify_only": {"type": "boolean", "default": False, "description": "Only notify; do not start idle recipients."},
         "agent_mentions": {"type": "array", "items": STRING, "maxItems": 256, "description": "Recipient Agent IDs. The host selects the sole reachable instance or, among several, the sole reachable manager."}, "content": {**STRING, "maxLength": 65536},
         "reply_to": STRING, "topic_id": STRING, "context_refs": {"type": "array", "items": STRING, "maxItems": 128},
         "artifact_ids": {"type": "array", "items": STRING, "maxItems": 32},
@@ -40,7 +41,7 @@ DESCRIPTIONS = {
     "list_members": "List stable identities, names, reachable inboxes and communication scope. This does not create managers or other instances.",
     "list_boards": "List shared boards and private inboxes with current explicit read access.",
     "read_messages": "Read original board entries incrementally using a durable instance cursor. Explicit after can reread history. Reading never starts work.",
-    "send_message": "Save a board message. Use agent_mentions to notify an Agent, or mentions for an exact instance. Check issues for undelivered notifications. New work requires assign_work.",
+    "send_message": "Send natural-language work to an Agent with agent_mentions or an exact instance with mentions. Busy recipients receive context; idle recipients start work. Use notify_only=true for a plain notice. Check delivery run_id and issues.",
     "request_cancel": "Request cancellation of a related instance in this Agent group; returns actual stop observations.",
     "report_issue": "Record a problem or evidence for the controller without triggering another model discussion.",
 }

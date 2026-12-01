@@ -10,7 +10,15 @@ Authenticated external controllers manage plugins through the same typed operati
 
 Models, probes, plugins and created Agents use the existing Run budget and child-work inheritance. Plugins introduce no budget, quota or scheduling mechanism.
 
-The workbench imports a plugin from a folder, ZIP upload or pinned Git source and previews its contents before installation. Catalog sources accept a selected JSON file or HTTPS address. Exported packages can be saved through the browser's system dialog. MCP onboarding can import selected registrations from an existing client configuration or a local `mcp.json`; it excludes the OEA control bridge. **Connect AI client** writes the current Host's MCP connection and optionally installs the bundled Skill, preserving unrelated settings and backing up changed configuration files. Existing Skill directories are preserved. Reload the client to apply its configuration.
+The workbench imports a plugin from a folder, ZIP upload or pinned Git source and previews its contents before installation. Catalog sources accept a selected JSON file or HTTPS address. Exported packages can be saved through the browser's system dialog. MCP onboarding can import selected registrations from an existing client configuration or a local `mcp.json`; it excludes the OEA control bridge. **安装客户端插件** supplies the OEA CLI commands. After installing OEA, run `oea install-integration --client codex` or `--client antigravity` to install MCP and Skill together, then reload the client. The installer preserves unrelated settings and backs up an existing OEA integration when replacement is explicitly requested with `--replace`.
+
+## Official creation guidance
+
+Agent Factory first reads its current creation grant and asks which model the manager should use: follow the Agent default or use a named authorized API Box connection. A choice already explicit in the task, including disabling the manager, is retained. An unanswered choice leaves only a draft; an executing Agent uses `wait_for_input` before saving a new definition. A generic manager prompt is refined for the actual responsibility, delegation, communication and verification needs.
+
+The factory distinguishes definition creation, optional instance creation, assignment and verified delivery. Its `create_instance` tool creates main instances; manager instances are created by an authorized controller in a collaborative session. Configuration-only requests start no work. Plugin Creator uses `build_plugin` for a local reference package; portable export is a separate controller operation and never copies credentials or machine-specific configuration.
+
+Bundled Skill source updates are adopted by the registered Skill's `skills.refresh` and expected revision, preserving existing bindings, enablement and older accepted versions. The official plugin identities, operation contracts and package format are unchanged by these instruction updates.
 
 ## Module boundaries
 

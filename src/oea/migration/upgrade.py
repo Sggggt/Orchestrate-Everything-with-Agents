@@ -331,11 +331,11 @@ def upgrade_state(data_dir=None, *, target=None, apply=False, in_place=False, ba
             from oea.migration.settings import inspect_v4, rename_configurations
             plan = inspect_v4(original)
             if not plan["changed"]:
-                return {"format_version": "4.0", "schema_revision": "7", "schema_changed": False, "changed": False,
+                return {"format_version": "4.0", "schema_revision": "8", "schema_changed": False, "changed": False,
                         "applied": False, "ready_for_apply": True, "mcp_settings_renamed": 0, "plugin_skills_globalized": 0}
             if not plan["schema_changed"]:
                 require(not apply, "MIGRATION_SETTINGS_REQUIRED", "Use --in-place --backup-dir for stored settings or execution-table repair")
-                return {"format_version": "4.0", "schema_revision": "7", "schema_changed": False, "changed": True,
+                return {"format_version": "4.0", "schema_revision": "8", "schema_changed": False, "changed": True,
                         "applied": False, "ready_for_apply": False, "mcp_settings_renamed": plan["mcp_settings_renamed"],
                         "plugin_skills_globalized": plan["plugin_skills_globalized"],
                         "execution_tables_repaired": plan["execution_tables_repaired"],
@@ -343,7 +343,7 @@ def upgrade_state(data_dir=None, *, target=None, apply=False, in_place=False, ba
             files = inventory_files(source)
             require(original.execute("PRAGMA integrity_check").fetchone()[0] == "ok" and not original.execute("PRAGMA foreign_key_check").fetchall(),
                     "STATE_INTEGRITY", "Source state needs integrity review")
-            report = {"format_version": "4.0", "source_protocol": "4.0", "schema_revision": "7", "schema_changed": True,
+            report = {"format_version": "4.0", "source_protocol": "4.0", "schema_revision": "8", "schema_changed": True,
                       "changed": True, "applied": False, "ready_for_apply": True,
                       "mcp_settings_renamed": plan["mcp_settings_renamed"], "plugin_skills_globalized": plan["plugin_skills_globalized"],
                       "continuation": "upgrade-state --in-place --backup-dir BACKUP --apply"}
@@ -359,7 +359,7 @@ def upgrade_state(data_dir=None, *, target=None, apply=False, in_place=False, ba
                     rename_configurations(output)
                     from oea.migration.structure import repair_execution_tables
                     report["execution_tables_repaired"] = repair_execution_tables(output)
-                    output.execute("UPDATE metadata SET value='7' WHERE key='schema_revision'")
+                    output.execute("UPDATE metadata SET value='8' WHERE key='schema_revision'")
                     # Keep a copied target unstartable until its files are verified.
                     output.execute("UPDATE metadata SET value=? WHERE key='schema_sha256'", ("migration-incomplete" if apply else plan["current_hash"],))
                     require(not output.execute("PRAGMA foreign_key_check").fetchall() and output.execute("PRAGMA integrity_check").fetchone()[0] == "ok",

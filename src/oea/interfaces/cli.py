@@ -26,12 +26,10 @@ def parser():
     schema = commands.add_parser("schema", help="Export a shared configuration or request schema")
     schema.add_argument("model", choices=("agent", "run", "message"), nargs="?", default="agent")
     schema.add_argument("--output", type=Path)
-    skill = commands.add_parser("export-skill", help="Export a bundled client Skill to a new directory")
-    skill.add_argument("--output", type=Path, required=True)
-    skill.add_argument("--client", choices=("codex", "antigravity"), default="codex")
-    integration = commands.add_parser("export-integration", help="Export a bundled client configuration package")
+    integration = commands.add_parser("install-integration", help="Install the OEA MCP and Skill plugin in a client profile")
     integration.add_argument("--client", choices=("codex", "antigravity"), required=True)
-    integration.add_argument("--output", type=Path, required=True)
+    integration.add_argument("--data-dir", type=Path, help="Existing OEA Host state; defaults to the standard OEA data directory")
+    integration.add_argument("--replace", action="store_true", help="Back up and replace an existing OEA plugin or legacy integration")
     migrate = commands.add_parser("migrate", help="Inspect or convert legacy state offline into a new directory")
     migrate.add_argument("--source", type=Path, required=True)
     migrate.add_argument("--target", type=Path)
@@ -92,12 +90,9 @@ def main(argv=None):
                 output.write_text(encoded + "\n", encoding="utf-8")
             else:
                 print(encoded)
-        elif args.command == "export-skill":
-            from oea.interfaces.skill import export_skill
-            print(json.dumps(export_skill(args.output, client=args.client), ensure_ascii=False))
-        elif args.command == "export-integration":
-            from oea.interfaces.skill import export_integration
-            print(json.dumps(export_integration(args.output, client=args.client), ensure_ascii=False))
+        elif args.command == "install-integration":
+            from oea.interfaces.clients import install_integration
+            print(json.dumps(install_integration(args.client, data_dir=args.data_dir, replace=args.replace), ensure_ascii=False))
         elif args.command == "migrate":
             from oea.migration.offline import migrate_legacy
             from oea.migration.upgrade import upgrade_state

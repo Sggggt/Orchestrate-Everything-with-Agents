@@ -448,3 +448,61 @@ details.register-directory>summary::before,details.entry-menu>summary::before { 
 .actions-right { justify-content:flex-end; }
 .details-tight { margin:0;padding-top:8px; }
 .full-width { width:100%; }
+
+/* Group composer */
+.collaboration-page #group-composer {
+  position:relative; flex:none; margin:0 clamp(12px,3vw,32px) 18px;
+  padding:12px 18px 14px; border-radius:18px; background:var(--panel);
+}
+#group-composer textarea, #group-composer textarea:focus-visible {
+  min-height:clamp(108px,14vh,142px); padding:12px 14px 14px;
+  resize:vertical; border:0; outline:none; box-shadow:none; font:inherit; line-height:1.7;
+  background:
+    linear-gradient(to right,var(--panel),transparent 16px,transparent calc(100% - 16px),var(--panel)),
+    linear-gradient(to bottom,var(--panel),#f6f5f8 16px,#f6f5f8 calc(100% - 16px),var(--panel));
+  background-clip:padding-box;
+}
+#group-composer .v2-compose-bottom { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+#group-composer .compose-actions { display:flex; align-items:center; gap:14px; }
+.notify-option { display:inline-flex; align-items:center; gap:7px; font-size:13px; cursor:pointer; }
+.notify-option input { width:15px; height:15px; accent-color:var(--accent); }
+.recipient-picker .mention-button { font:600 19px/1 system-ui,sans-serif; width:34px; height:34px; background:var(--soft); color:var(--ink); }
+.recipient-picker .mention-button[aria-expanded=true] { color:var(--accent-dark); background:var(--accent-soft); }
+#recipient-menu { position:absolute; bottom:calc(100% + 6px); left:0; z-index:3; width:min(315px,100%); max-height:min(34vh,300px); overflow:auto; overscroll-behavior:contain; background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:6px; box-shadow:0 8px 32px #252a241a; }
+#recipient-menu h3 { margin:8px 10px 4px; color:var(--muted); font-size:13px; }
+#recipient-menu button { display:flex; align-items:center; gap:10px; width:100%; min-height:36px; border-radius:8px; padding:7px 10px; text-align:left; color:var(--ink); overflow-wrap:anywhere; }
+#recipient-menu button:is(:hover,:focus-visible) { background:var(--soft); }
+#recipient-menu .icon { flex:none; width:16px; height:16px; color:var(--muted); }
+#recipient-menu .no-recipients { padding:12px; }
+#recipient-chips { display:flex; gap:6px; flex-wrap:wrap; max-height:96px; overflow:auto; }
+#recipient-chips:not(:empty) { margin-bottom:8px; }
+#recipient-chips button { display:inline-flex; align-items:center; gap:5px; max-width:100%; padding:4px 9px; border-radius:999px; font-size:13px; color:var(--accent-dark); background:var(--accent-soft); }
+#recipient-chips button span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#recipient-chips .icon { width:12px; height:12px; flex:none; }
+#group-composer .v2-reply-strip { margin:0 0 8px; }
+
+/* Communication settings */
+.communication-settings { width:100%; max-width:680px; gap:26px; }
+.communication-settings fieldset + fieldset { border-top:1px solid var(--line); padding-top:6px; }
+.communication-settings legend { margin-bottom:12px; font-size:16px; }
+.communication-settings .partner-list:empty { display:none; }
+.communication-settings [data-manager-fields]:not(:empty) { display:grid; gap:18px; margin-top:16px; }
+.communication-settings [data-manager-fields]>.field { margin:0; }
+.communication-switch { display:flex; align-items:center; justify-content:space-between; gap:16px; min-height:36px; font-size:14px; font-weight:500; cursor:pointer; }
+.communication-switch input { appearance:none; position:relative; width:34px; height:20px; margin:0; border:0; border-radius:999px; background:#c5c8c0; cursor:pointer; }
+.communication-switch input:checked { background:var(--accent); }
+.communication-switch input::after { content:""; position:absolute; inset:3px auto auto 3px; width:14px; height:14px; border-radius:50%; background:white; }
+.communication-switch input:checked::after { left:17px; }
+.manager-model { display:grid; gap:10px; padding:12px 16px 16px; border-radius:12px; background:var(--soft); }
+.manager-model select:disabled { opacity:.8; color:var(--ink); }
+.collaboration-page #collaboration-mode { min-height:34px; padding:5px 30px 5px 12px; background-color:var(--panel); border:1px solid var(--line); border-radius:999px; font-size:13px; color:var(--ink); }
+.v2-config-form:has(.communication-settings) .settings-capabilities { display:none; }
+.v2-config-form:has(.communication-settings) .settings-profile { margin-bottom:8px; }
+
+.v2-config-form .settings-profile h2 { margin:0; }
+.v2-config-form .settings-management { display:flex; justify-content:flex-end; align-items:center; gap:8px; margin:24px 0 4px; padding-top:12px; }
+#save-agent.has-changes { position:relative; }
+#save-agent.has-changes::after { content:""; position:absolute; top:0; right:0; width:7px; height:7px; border:2px solid var(--panel); border-radius:50%; background:#c48b32; }
+.v2-drawer:has(.configuration-report) { width:min(480px,calc(100vw - 32px)); }
+.configuration-report .v2-kv { margin:0; grid-template-columns:90px minmax(0,1fr); gap:14px 20px; font-size:14px; }
+.configuration-report details { margin-top:22px; }

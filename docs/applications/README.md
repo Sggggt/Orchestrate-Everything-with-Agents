@@ -189,9 +189,9 @@ bindings and graph checkpoints. Earlier protocol transitions retain their own
 documented recovery restrictions. The source is never rewritten in place.
 This transition rotates the local control credential in the upgraded target;
 model credentials remain unchanged. Connect clients to that target and reopen
-the browser through `oea open` or the Windows launcher. Current 4.1.0 upgrades
-follow the [schema revision 7 procedure](../migration/README.md#controller-settings)
-when the source is protocol-four revision 6.
+the browser through `oea open` or the Windows launcher. OEA 4.1.2 upgrades
+follow the [schema revision 8 procedure](../migration/README.md#directed-messages)
+when the source is protocol-four revision 6 or 7.
 
 Normal platform SDK, control MCP, workbench lists, search, unread counts, events,
 downloads, candidates and result references exclude application business

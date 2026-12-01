@@ -187,7 +187,7 @@ def transition(original, source, destination, apply, check):
                     "MIGRATION_ARTIFACT_INVALID", "Artifact bytes differ from the original receipt")
             output.execute("UPDATE artifacts SET path=? WHERE id=?", (str((destination or source) / relative), row["id"]))
         output.execute("UPDATE metadata SET value='4.0' WHERE key='protocol_version'")
-        output.execute("UPDATE metadata SET value='7' WHERE key='schema_revision'")
+        output.execute("UPDATE metadata SET value='8' WHERE key='schema_revision'")
         output.execute("UPDATE metadata SET value=? WHERE key='schema_sha256'", (hashlib.sha256(script.encode()).hexdigest(),))
         output.execute("INSERT OR REPLACE INTO metadata VALUES('migration_complete','true')")
         require(not output.execute("PRAGMA foreign_key_check").fetchall() and output.execute("PRAGMA integrity_check").fetchone()[0] == "ok", "MIGRATION_REFERENCE_INVALID", "Converted references are invalid")

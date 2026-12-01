@@ -1,4 +1,4 @@
-"""Durable free-form board entries; notifications never create work or read grants."""
+"""Durable free-form messages with directed work using ordinary Run acceptance."""
 
 import hashlib
 import json
@@ -8,7 +8,7 @@ from oea.catalog.service import need
 from oea.catalog import reading
 from oea.collaboration.boards import Boards
 from oea.contracts.configuration import AgentDefinition, RunConfiguration, manager_snapshot
-from oea.contracts.domain import MessageSpec
+from oea.contracts.domain import MessageSpec, RunSpec
 from oea.contracts.errors import RuntimeFault, require
 from oea.context.store import ContextStore
 from oea.interfaces.registry import operation_context
@@ -42,7 +42,7 @@ class Messages:
         creator = one(db, "SELECT i.agent_id FROM agent_creations c JOIN runs r ON r.id=c.run_id JOIN instances i ON i.id=r.instance_id WHERE c.agent_id=? AND i.session_id=? AND r.root_run_id IS ? AND r.root_workflow_run_id IS ?", (instance["agent_id"], instance["session_id"], run["root_run_id"], run["root_workflow_run_id"]))
         if creator:
             departments.add(creator["agent_id"])
-        return run, instance, departments, before.communication.can_request and current.communication.can_request
+        return run, instance, departments, True
 
     @staticmethod
     def visible(db, board, source=None):
@@ -90,9 +90,9 @@ class Messages:
         origin = ({"kind": "user", "name": "user"} if context.get("user_initiated") else {
             "kind": "leader", "name": self.host.redact(context.get("agent_name") or "leader")}) if not source else {
             "kind": "instance", "instance_id": source[1]["id"], "name": source[1]["name"], "agent_id": source[1]["agent_id"], "run_id": source[0]["id"]}
-        db.execute("INSERT INTO messages(id,project_id,session_id,board_id,source_json,body,root_run_id,root_workflow_run_id,idempotency_key,input_hash,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+        db.execute("INSERT INTO messages(id,project_id,session_id,board_id,source_json,body,root_run_id,root_workflow_run_id,idempotency_key,input_hash,created_at,notify_only) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
             (identity, board["project_id"], board["session_id"], board["id"], encode(origin), self.host.redact(spec.content),
-             source[0]["root_run_id"] if source else None, source[0]["root_workflow_run_id"] if source else None, spec.idempotency_key, fingerprint, now_ms()))
+             source[0]["root_run_id"] if source else None, source[0]["root_workflow_run_id"] if source else None, spec.idempotency_key, fingerprint, now_ms(), int(spec.notify_only)))
         # The outer envelope has been accepted. Optional references and mentions
         # report their own failures without losing the original body.
         issues, accepted_refs, accepted_artifacts = [], [], []
@@ -149,14 +149,43 @@ class Messages:
             db.execute("INSERT INTO deliveries(message_id,instance_id,delivered_at) VALUES(?,?,?)", (identity, target, now_ms()))
             for reference in accepted_refs:
                 db.execute("INSERT OR IGNORE INTO context_grants VALUES(?,?,?)", (reference, target, identity))
+            if not spec.notify_only:
+                self._start_recipient(db, identity, target, source, accepted_artifacts, issues)
         db.execute("UPDATE messages SET issues_json=? WHERE id=?", (encode(issues), identity))
         event(db, "message.accepted", project_id=board["project_id"], session_id=board["session_id"], data={"message_id": identity, "board_id": board["id"], "notification_count": len(targets)})
         return need(db, "messages", identity), False
 
+    def _start_recipient(self, db, message_id, instance_id, source, artifact_ids, issues):
+        # Accepted work and persistent waits already own this instance's context.
+        # Leave their delivery unread for the existing incremental inbox path.
+        if one(db, "SELECT 1 FROM runs WHERE instance_id=? AND (state IN ('accepted','running','waiting') OR stopped_at IS NULL) LIMIT 1", (instance_id,)):
+            return
+        recipient = need(db, "instances", instance_id)
+        if source:
+            definition = AgentDefinition.model_validate_json(need(db, "agent_definitions", recipient["agent_id"])["config_json"])
+            if recipient["role"] == "manager":
+                definition = manager_snapshot(definition) if definition.manager else definition
+            if source[1]["agent_id"] not in {recipient["agent_id"], *definition.communication.departments}:
+                issues.append({"field": "mentions", "target": instance_id, "reason": "WORK_NOT_ACCEPTED", "code": "PERMISSION_DENIED"})
+                return
+        # Preserve the message even when its requested work cannot be accepted.
+        # Each recipient's acceptance (including budget/artifact allocation) is atomic.
+        db.execute("SAVEPOINT message_work")
+        try:
+            run, _ = self.host.runs._submit(db, RunSpec(instance_id=instance_id, input="",
+                artifact_ids=artifact_ids, parent_run_id=source[0]["id"] if source else None,
+                idempotency_key="message:" + message_id), source_message_id=message_id)
+            db.execute("UPDATE deliveries SET run_id=? WHERE message_id=? AND instance_id=?", (run["id"], message_id, instance_id))
+        except RuntimeFault as error:
+            db.execute("ROLLBACK TO message_work")
+            issues.append({"field": "mentions", "target": instance_id, "reason": "WORK_NOT_ACCEPTED", "code": error.code})
+        finally:
+            db.execute("RELEASE message_work")
+
     @staticmethod
     def _view(row):
         return {key: row[key] for key in ("id", "position", "project_id", "session_id", "board_id", "root_run_id", "root_workflow_run_id", "reply_to", "topic_id", "created_at")} | {
-            "content": row["body"], "source": json.loads(row["source_json"]), "issues": json.loads(row["issues_json"])}
+            "content": row["body"], "notify_only": bool(row["notify_only"]), "source": json.loads(row["source_json"]), "issues": json.loads(row["issues_json"])}
 
     def receipt(self, db, row):
         identity = row["id"]
@@ -187,6 +216,9 @@ class Messages:
                 receipt = self.host.tools.commit_owned(db, action_id, source_run_id, receipt)
             return receipt
         receipt = await self.host.store.call(accept, transaction=True)
+        for delivery in receipt["deliveries"]:
+            if delivery["run_id"]:
+                self.host.launch(delivery["run_id"])
         self.host.notify()
         return receipt
 

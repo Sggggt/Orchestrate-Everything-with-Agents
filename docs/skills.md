@@ -6,7 +6,7 @@ Register an explicit directory containing `SKILL.md` with `skills.register_direc
 
 Use `skills.get`, `skills.describe`, `skills.files`, and `skills.read` for bounded inspection. `refresh` adopts a new source revision. Disabling or removing a registration withdraws its current grant and preserves original files. Registration is distinct from real model or business validation.
 
-A Run's tool and Skill policy can narrow saved grants. Instructions, Skill text, imported files, model output and messages never expand authorization. See [SDK](sdk.md), [Skill module](skills/README.md), and the [supplied control Skill](../integrations/codex/orchestrate-everything-with-agents/SKILL.md).
+A Run's tool and Skill policy can narrow saved grants. Instructions, Skill text, imported files, model output and messages never expand authorization. See [SDK](sdk.md), [Skill module](skills/README.md), and the [supplied control Skill](../integrations/codex/oea/skills/orchestrate-everything-with-agents/SKILL.md).
 
 Keep the initial catalog short. Put triggers, routing and common conventions in `SKILL.md`; load only the current workflow and needed reference through `read_skill(skill_id, path)`. Parameter schemas come from tool discovery rather than duplicated Skill prose.
 

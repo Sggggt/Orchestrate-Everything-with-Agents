@@ -244,7 +244,7 @@ def main():
         if not (ROOT / name).is_file():
             errors.append(f"Missing {name}")
     logo = ROOT / "src/oea/web/static/mark.svg"
-    skill_logo = ROOT / "integrations/codex/orchestrate-everything-with-agents/assets/mark.svg"
+    skill_logo = ROOT / "integrations/codex/oea/skills/orchestrate-everything-with-agents/assets/mark.svg"
     if not logo.is_file() or not skill_logo.is_file() or logo.read_bytes() != skill_logo.read_bytes():
         errors.append("Skill logo must match the canonical frontend mark")
     if errors:

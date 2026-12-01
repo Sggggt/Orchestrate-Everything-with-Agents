@@ -154,24 +154,9 @@ class LocalUIHelperTests(unittest.IsolatedAsyncioTestCase):
         })).json()["result"]
         self.assertEqual(local_preview["mode"], "mcp_servers_json")
 
-        codex_toml = self.external / "config.toml"
-        codex_toml.write_text('model = "default"\n\n[mcp_servers.other]\ncommand = "demo"\n', encoding="utf-8")
-        applied = (await self.client.post("/api/ui/clients/configure", json={
-            "client": "codex", "action": "apply", "target_path": str(codex_toml),
-        })).json()["result"]
-        self.assertEqual(applied["config_path"], str(codex_toml.resolve()))
-        merged_text = codex_toml.read_text(encoding="utf-8")
-        self.assertIn('[mcp_servers.other]', merged_text)
-        self.assertIn('[mcp_servers.oea]', merged_text)
-
-        ag_json = self.external / "mcp_config.json"
-        ag_json.write_text(json.dumps({"mcpServers": {"keep": {"command": "echo"}}}), encoding="utf-8")
-        await self.client.post("/api/ui/clients/configure", json={
-            "client": "antigravity", "action": "apply", "target_path": str(ag_json),
-        })
-        merged_json = json.loads(ag_json.read_text(encoding="utf-8"))
-        self.assertIn("keep", merged_json["mcpServers"])
-        self.assertEqual(merged_json["mcpServers"]["oea"]["args"], ["mcp", "--data-dir", str(self.host.root)])
+    async def test_removed_client_configuration_install_route_is_unavailable(self):
+        response = await self.client.post("/api/ui/clients/configure", json={"client": "codex", "action": "apply"})
+        self.assertEqual(response.status_code, 404)
 
     async def test_skill_inspect_local_accepts_file_or_folder(self):
         skill_dir = self.external / "my-skill"

@@ -12,7 +12,6 @@ from pydantic_core import from_json
 
 from oea.contracts.configuration import Configuration, PROTOCOL_VERSION
 from oea.contracts.errors import RuntimeFault, require
-from oea.interfaces.clients import configure_client
 from oea.mcp import clients as mcp_clients
 from oea.web.desktop import pick_local_path, reveal_local_path
 
@@ -71,14 +70,6 @@ class ImportClientRequest(Configuration):
     config_path: str = Field(min_length=1, max_length=2048)
     format: str = Field(default="auto", pattern=r"^(auto|codex_toml|mcp_servers_json)$")
     server_names: list[str] = Field(min_length=1, max_length=32)
-
-
-class ClientConfigureRequest(Configuration):
-    client: str = Field(pattern=r"^(codex|antigravity|other)$")
-    action: str = Field(default="preview", pattern=r"^(preview|apply|save)$")
-    target_path: str | None = Field(default=None, max_length=2048)
-    skill_path: str | None = Field(default=None, max_length=2048)
-    include_skill: bool = False
 
 
 class FetchModelsRequest(Configuration):
@@ -182,18 +173,6 @@ def router():
     async def inspect_local_mcp(request: Request):
         params = await _json_body(request, PathRequest)
         return _envelope(await mcp_clients.inspect_local(request.app.state.host, Path(params.path)))
-
-    @api.post("/clients/configure")
-    async def configure_ai_client(request: Request):
-        params = await _json_body(request, ClientConfigureRequest)
-        return _envelope(await configure_client(
-            request.app.state.host,
-            params.client,
-            params.action,
-            target_path=params.target_path,
-            skill_path=params.skill_path,
-            include_skill=params.include_skill,
-        ))
 
     @api.post("/skills/inspect-local")
     async def inspect_local_skill(request: Request):

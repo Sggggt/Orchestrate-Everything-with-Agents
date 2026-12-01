@@ -1,6 +1,6 @@
 import { pluginName } from "./library.mjs";
 import { listChoices, modelOptions } from "./api-box.mjs";
-import { $, escape, icon, iconButton, signal, rpc, element, modal, notify, empty, confirmRemoval } from "./ui.mjs";
+import { $, escape, icon, iconButton, rpc, element, modal, notify, empty, confirmRemoval } from "./ui.mjs";
 import { defaults, formField, getAt, setAt, schemaAt } from "./configuration-form.mjs";
 import { renderArchitecture } from "./architecture-settings.mjs";
 import { reveal } from "./motion.mjs";
@@ -31,8 +31,8 @@ const basic = {
 
 function partnerFields(owner, agents, role, changed) {
   const prefix = `partners-${role}`;
-  const section = element(`<div class="partner-fields"><div class="field"><label for="${prefix}">允许联系的伙伴</label><div class="input-actions"><input id="${prefix}" list="${prefix}-options" placeholder="选择伙伴或输入 Agent ID"><datalist id="${prefix}-options"></datalist>${iconButton("plus", "添加伙伴")}</div><div class="partner-list"></div></div><label class="permission-toggle"><input type="checkbox">允许向伙伴派发工作</label></div>`);
-  const input = $("input[list]", section), list = $(".partner-list", section), toggle = $("input[type=checkbox]", section);
+  const section = element(`<div class="partner-fields"><div class="field"><label for="${prefix}">允许联系的伙伴</label><div class="input-actions"><input id="${prefix}" list="${prefix}-options" placeholder="选择伙伴或输入 Agent ID"><datalist id="${prefix}-options"></datalist>${iconButton("plus", "添加伙伴")}</div><div class="partner-list"></div></div></div>`);
+  const input = $("input[list]", section), list = $(".partner-list", section);
   const partners = agents.map(row => row.definition).filter(agent => agent.id !== owner.id);
   const names = new Map(partners.map(agent => [agent.id, agent.name]));
   $("datalist", section).innerHTML = partners.map(agent => `<option value="${escape(agent.id)}" label="${escape(agent.name)}"></option>`).join("");
@@ -54,14 +54,12 @@ function partnerFields(owner, agents, role, changed) {
   };
   $(".input-actions button", section).onclick = add;
   input.onkeydown = event => { if (event.key === "Enter") { event.preventDefault(); add(); } };
-  toggle.checked = !!owner.communication?.can_request;
-  toggle.onchange = () => { (owner.communication ??= {}).can_request = toggle.checked; changed(); };
   render();
   return section;
 }
 
 export function configurationCheck(check) {
-  return `<section class="v2-panel"><h3>已保存配置的检查 · 修订 ${escape(check.revision)}</h3><dl class="v2-kv"><dt>工具配置</dt><dd>${check.tools.unavailable.length ? escape(check.tools.unavailable.join("、")) : "配置可用"}</dd><dt>目录检查</dt><dd>${check.workspace_check.state === "resolved" ? "目录已解析" : escape(check.workspace_check.issues.map(value => value.code).join("、"))}</dd><dt>程序查找</dt><dd>${check.executables.length ? check.executables.map(value => `${escape(value.kind)}：${value.available ? "已找到" : "未找到"}`).join("；") : "未配置外部程序"}</dd></dl><details><summary>查看能力与目录</summary><pre class="v2-pre">${escape(JSON.stringify({ tools: check.tools, workspace: check.workspace_check, executables: check.executables }, null, 2))}</pre></details></section>`;
+  return `<section class="configuration-report"><dl class="v2-kv"><dt>模型配置</dt><dd>${check.model.state === "configured" ? "已配置" : "需要配置"}</dd><dt>工具配置</dt><dd>${check.tools.unavailable.length ? escape(check.tools.unavailable.join("、")) : "配置可用"}</dd><dt>目录检查</dt><dd>${check.workspace_check.state === "resolved" ? "目录已解析" : escape(check.workspace_check.issues.map(value => value.code).join("、"))}</dd><dt>程序查找</dt><dd>${check.executables.length ? check.executables.map(value => `${escape(value.kind)}：${value.available ? "已找到" : "未找到"}`).join("；") : "未配置外部程序"}</dd></dl><details><summary>查看能力与目录</summary><pre class="v2-pre">${escape(JSON.stringify({ tools: check.tools, workspace: check.workspace_check, executables: check.executables }, null, 2))}</pre></details></section>`;
 }
 
 function draftFor(app, identity) {
@@ -124,13 +122,21 @@ export async function renderSettings(app, root) {
     const draft = draftFor(app, selected), [, , paths] = groups[tab];
     const definition = draft.definition, tools = definition.tools || {}, toolCount = (tools.local?.length || 0) + (tools.functions?.length || 0);
     const form = element(`<form class="v2-config-form">
-      <header class="settings-profile"><span class="settings-profile-avatar" title="${escape(definition.id)}">${icon("agents")}</span><div><h2>${escape(definition.name || selected)}</h2><div class="settings-signals"><span data-availability>${signal(definition.enabled ? "pending" : "muted", definition.enabled ? "配置待检查" : "已停用")}<span class="signal-label">${definition.enabled ? "配置待检查" : "已停用"}</span></span></div></div>${iconButton("check", "保存设置", { type: "submit", className: "primary" })}</header>
+      <header class="settings-profile"><span class="settings-profile-avatar" title="${escape(definition.id)}">${icon("agents")}</span><div><h2>${escape(definition.name || selected)}</h2></div>${iconButton("check", "保存设置", { type: "submit", className: "primary", id: "save-agent" })}</header>
       <div class="settings-capabilities"><span title="本地工具" aria-label="${toolCount} 个本地工具">${icon("terminal")}${toolCount}</span>${tools.mcp?.length ? `<span title="MCP 服务" aria-label="${tools.mcp.length} 个 MCP 服务">${icon("plug")}${tools.mcp.length}</span>` : ""}<span title="Skills" aria-label="${definition.skills?.length || 0} 个 Skill">${icon("book")}${definition.skills?.length || 0}</span><span title="${definition.workspace?.inherit_project !== false ? "继承项目环境" : "独立工作环境"}" aria-label="${definition.workspace?.inherit_project !== false ? "继承项目环境" : "独立工作环境"}">${icon("folder")}</span></div>
-      <div id="architecture-settings" ${tab !== 0 ? "hidden" : ""}></div><div id="config-fields" class="settings-fields"></div><div id="config-check" role="status"></div>
-      <div class="settings-extra settings-management"><span class="v2-muted">${escape(definition.id)}</span></div>
-      <footer class="v2-savebar"><span id="save-status" class="v2-muted"></span><div class="v2-actions">${iconButton("shield", "检查配置", { id: "check-agent" })}</div></footer></form>`);
+      <div id="architecture-settings" ${tab !== 0 ? "hidden" : ""}></div><div id="config-fields" class="settings-fields"></div>
+      <footer class="settings-management" role="group" aria-label="Agent 管理">
+        ${iconButton("shield", "检查配置", { id: "check-agent", disabled: !draft.revision })}
+        ${iconButton("trash", "删除 Agent", { id: "remove-agent", className: "danger-text", disabled: !draft.revision })}
+      </footer></form>`);
     body.replaceChildren(form);
-    const changed = () => { draft.dirty = true; $("#save-status", form).innerHTML = signal("pending", "有未保存的修改"); };
+    const save = $("#save-agent", form);
+    const changed = () => {
+      draft.dirty = true;
+      save.classList.add("has-changes");
+      save.title = "保存设置（有未保存的修改）";
+    };
+    if (draft.dirty) changed();
     const fields = $("#config-fields", form);
     const add = (path, schema, target = fields) => {
       const name = path.at(-1);
@@ -149,7 +155,7 @@ export async function renderSettings(app, root) {
     }
     for (const path of paths) add(path);
     if (tab === 3) {
-      const section = element(`<section class="communication-settings"><fieldset><legend>主 Agent</legend><div data-main-partners></div></fieldset><fieldset><legend>manager</legend><label class="permission-toggle"><input type="checkbox" id="enable-manager">配置协调角色</label><div data-manager-fields></div></fieldset></section>`);
+      const section = element(`<section class="communication-settings"><fieldset><legend>主 Agent</legend><div data-main-partners></div></fieldset><fieldset><legend>Manager</legend><label class="communication-switch"><span>启用协调角色</span><input type="checkbox" role="switch" id="enable-manager"></label><div data-manager-fields></div></fieldset></section>`);
       fields.append(section);
       $("[data-main-partners]", section).append(partnerFields(definition, s.agents, "main", changed));
       const managerFields = $("[data-manager-fields]", section), toggle = $("#enable-manager", section);
@@ -158,8 +164,25 @@ export async function renderSettings(app, root) {
       const renderManager = () => {
         managerFields.replaceChildren();
         if (!definition.manager) return;
-        const model = element(`<label class="field">manager 模型<select>${modelOptions(models, definition.manager.model_ref)}</select></label>`);
-        $("select", model).onchange = event => { definition.manager.model_ref = event.target.value || null; changed(); };
+        const manager = definition.manager;
+        const linked = manager.model_ref == null;
+        const model = element(`<div class="manager-model"><label class="communication-switch"><span>跟随 Agent 模型</span><input type="checkbox" role="switch" data-link-model></label><label class="field">模型<select required>${modelOptions(models, linked ? definition.model_ref : manager.model_ref)}</select></label></div>`);
+        const link = $("[data-link-model]", model), select = $("select", model);
+        link.checked = linked;
+        link.disabled = linked && !models.length;
+        select.disabled = linked;
+        select.onchange = () => { manager.model_ref = select.value; changed(); };
+        link.onchange = () => {
+          select.disabled = link.checked;
+          if (link.checked) {
+            manager.model_ref = null;
+            select.value = definition.model_ref || "";
+          } else {
+            select.value = models.find(item => item.id === definition.model_ref)?.id || models[0]?.id || "";
+            manager.model_ref = select.value;
+          }
+          changed();
+        };
         managerFields.append(model);
         add(["manager", "instructions", "system"], null, managerFields);
         managerFields.append(partnerFields(definition.manager, s.agents.filter(row => row.definition.id !== definition.id), "manager", changed));
@@ -172,20 +195,19 @@ export async function renderSettings(app, root) {
       };
       renderManager();
     }
-    $("#save-status", form).innerHTML = draft.dirty ? signal("pending", "有未保存的修改") : `${signal("online", "配置已保存")}<span>配置 r${draft.revision}</span>`;
-    const availability = check => {
-      if (!form.isConnected) return;
-      const enabled = definition.enabled;
-      const ready = (!!definition.execution.program?.length && !definition.execution.program_uses_model || check.model.state === "configured") && !check.tools.unavailable.length && check.workspace_check.state === "resolved";
-      const label = !enabled ? "已停用" : ready ? "配置可用" : "需要配置";
-      $("[data-availability]", form).innerHTML = signal(!enabled ? "muted" : ready ? "online" : "pending", label) + `<span class="signal-label" title="配置检查不代表模型连接已验证">${label}</span>`;
+    const checkButton = $("#check-agent", form);
+    checkButton.onclick = async () => {
+      checkButton.disabled = true;
+      try {
+        const result = await rpc("agents.check", { agent_id: definition.id, project_id: s.project.id });
+        if (form.isConnected) modal("已保存配置检查", element(configurationCheck(result)));
+      } catch (error) {
+        if (form.isConnected) notify(error.message, true);
+      } finally {
+        checkButton.disabled = false;
+      }
     };
-    if (draft.revision) rpc("agents.check", { agent_id: definition.id, project_id: s.project.id }).then(availability).catch(error => { if (form.isConnected) $("[data-availability]", form).textContent = "检查失败：" + error.message; });
-    $("#check-agent", form).disabled = draft.revision === 0;
-    $("#check-agent", form).onclick = async () => { try { const check = await rpc("agents.check", { agent_id: selected, project_id: s.project.id }); $("#config-check", form).innerHTML = configurationCheck(check); availability(check); } catch (error) { notify(error.message, true); } };
-    const remove = element(iconButton("trash", "删除 Agent", { className: "danger-text" }));
-    remove.disabled = draft.revision === 0; $(".settings-extra", form).append(remove);
-    remove.onclick = () => {
+    $("#remove-agent", form).onclick = () => {
       const id = draft.definition.id;
       confirmRemoval("删除 Agent", `删除 ${draft.definition.name} 后将停止接受新工作。历史任务、回执、产物和源文件保留；未结束或待核对的工作会阻止删除。`, async () => {
         await removeAgent(app, id, draft.revision);
@@ -216,8 +238,7 @@ export async function renderSettings(app, root) {
     if (s.page !== "agent-settings" || !root.isConnected) return;
     const current = selected && draftFor(app, selected);
     if (current?.dirty) {
-      const status = $("#save-status", root);
-      if (status) status.textContent = "服务端已更新，请核对当前草稿";
+      if (fact?.data?.agent_id === selected) notify("服务端已更新，请核对当前草稿");
     } else renderSettings(app, root);
   };
   app.onArchitectureEvent = fact => {
@@ -242,6 +263,7 @@ async function newAgent(app, root) {
     const fields = form.elements, id = fields.identity.value;
     if (app.state.agents.some(row => row.definition.id === id)) { notify("此标识已存在。", true); return; }
     const definition = defaults(app.state.schema, app.state.schema);
+    definition.manager ??= defaults(app.state.schema.$defs.Manager, app.state.schema);
     Object.assign(definition, { id, name: fields.agentName.value, model_ref: fields.modelRef.value, project_id: projectId });
     drafts.set(projectId + ":" + id, { definition, revision: 0, dirty: true });
     selected = id; tab = 0; close(); renderSettings(app, root);

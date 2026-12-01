@@ -80,4 +80,4 @@ Agent 的 `removed` 是只读生命周期元数据，通过 `agents.remove` 修�
 
 HTTP 与 MCP 的 consumer_id 由当前连接传入；显式参数不能代替另一个阅读身份。响应 revision 来自同一会话的事件位置，界面丢弃较旧的异步计数响应。
 
-Models are user-owned API Box references. Declarations contain no inline endpoint or credential configuration. Main instance overrides are saved through `instances.set_model`; managers select only their role default. See [API Box](../models/README.md) and [plugins](../plugins/README.md).
+Models are user-owned API Box references. Declarations contain no inline endpoint or credential configuration. Main instance overrides are saved through `instances.set_model`; managers follow the Agent default unless an independent role reference is selected in settings. See [API Box](../models/README.md) and [plugins](../plugins/README.md).

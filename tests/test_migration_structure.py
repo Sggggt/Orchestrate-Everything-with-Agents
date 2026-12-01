@@ -26,7 +26,7 @@ class StructureMigrationTests(unittest.IsolatedAsyncioTestCase):
         graph = WorkflowBuilder().node("start", "start").node("end", "end", outputs={}).connect("start", "end").build().model_dump_json()
         with closing(sqlite3.connect(root / "oea.sqlite")) as db, db:
             db.executescript(legacy)
-            db.executemany("INSERT INTO metadata VALUES(?,?)", [("protocol_version", "4.0"), ("schema_revision", "7"),
+            db.executemany("INSERT INTO metadata VALUES(?,?)", [("protocol_version", "4.0"), ("schema_revision", "8"),
                 ("schema_sha256", hashlib.sha256(script.encode()).hexdigest())])
             db.execute("INSERT INTO projects(id,name,created_at) VALUES('p','Example',1)")
             db.execute("INSERT INTO agent_definitions VALUES('worker','p',?,1,1)", (definition,))

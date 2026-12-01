@@ -345,7 +345,7 @@ class Agents:
                     unavailable.append(kind + ":program_unavailable")
         return {"agent_id": agent_id, "enabled": definition.enabled, "revision": value["revision"],
                 "model": model_status(definition.model_ref),
-                "manager": {"model": model_status(definition.manager.model_ref), "tools": (definition.manager.tools or definition.tools).model_dump(mode="json")} if definition.manager else None,
+                "manager": {"model": model_status(definition.manager.model_ref or definition.model_ref), "tools": (definition.manager.tools or definition.tools).model_dump(mode="json")} if definition.manager else None,
                 "tools": {"local": list(definition.tools.local), "functions": list(definition.tools.functions), "unavailable": unavailable,
                           "details": [{"name": name, "side_effects": self.host.tools.providers[name].describe().side_effects,
                                        "cancellation": self.host.tools.providers[name].describe().cancellation}
@@ -515,7 +515,7 @@ class Instances:
         definition = self.host.definitions.get(row["agent_id"])
         reference = row.get("model_ref")
         if definition:
-            reference = (definition.manager.model_ref if definition.manager else None) if row["role"] == "manager" else reference or definition.model_ref
+            reference = (definition.manager.model_ref or definition.model_ref if definition.manager else None) if row["role"] == "manager" else reference or definition.model_ref
         return value | {"model_ref": row.get("model_ref"), "model_revision": row.get("model_revision", 0), "model_summary": self.host.model_profiles.summary(reference)}
 
     async def set_model(self, instance_id: str, project_id: str, model_ref: str | None, expected_revision: int):

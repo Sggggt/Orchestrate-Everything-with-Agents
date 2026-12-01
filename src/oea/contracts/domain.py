@@ -94,6 +94,7 @@ class RunSpec(Configuration):
 class MessageSpec(Configuration):
     board_id: str
     content: str = Field(min_length=1, max_length=65536)
+    notify_only: bool = Field(default=False, description="Only notify recipients without starting idle instances. Busy recipients receive messages at existing context boundaries.")
     mentions: tuple[str, ...] = Field(default=(), max_length=256, description="Exact recipient instance IDs.")
     agent_mentions: tuple[str, ...] = Field(default=(), max_length=256, description="Recipient Agent IDs in this session. Route to the only reachable instance or, when several are reachable, the only reachable manager.")
     reply_to: str | None = None

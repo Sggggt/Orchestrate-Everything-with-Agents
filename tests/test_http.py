@@ -69,6 +69,23 @@ class HTTPTests(unittest.IsolatedAsyncioTestCase):
         instance = await self.client.call("instances.create", {"session_id": session["id"], "agent_id": "review"})
         return session, instance
 
+    async def test_directed_message_defaults_and_original_receipt_share_http_service(self):
+        session, instance = await self.seed()
+        board = next(item for item in (await self.client.call("boards.list", {"project_id": "p", "session_id": session["id"]}))["items"] if item["scope"] == "session")
+        base = {"board_id": board["id"], "content": "Review the request", "mentions": [instance["id"]]}
+        notice = await self.client.call("messages.send", {"spec": base | {"notify_only": True, "idempotency_key": "notice"}})
+        self.assertIsNone(notice["deliveries"][0]["run_id"])
+        params = {"spec": base | {"idempotency_key": "work"}}
+        sent = await self.client.call("messages.send", params)
+        run_id = sent["deliveries"][0]["run_id"]
+        self.assertIsNotNone(run_id)
+        self.assertFalse(sent["notify_only"])
+        self.assertEqual((await self.client.call("runs.result", {"run_id": run_id, "timeout": 10}))["text"], "Verified delivery")
+        replay = await self.client.call("messages.send", params)
+        self.assertTrue(replay["reused"])
+        self.assertEqual(replay["deliveries"][0]["run_id"], run_id)
+        self.assertEqual(self.model.calls, 1)
+
     async def test_streamed_upload_exceeds_rpc_body_limit_and_keeps_original_source(self):
         await self.client.call("projects.create", {"name": "Project", "project_id": "p"})
         session = await self.client.call("sessions.create", {"project_id": "p"})

@@ -10,9 +10,11 @@
 Orchestrate Everything with Agents is a lightweight multi-agent development and collaboration platform for individuals. Develop and orchestrate anything within the framework: your own Agents, tools, code, models and workflows, brought together in a workspace on your computer. Start with a conversation, turn repeatable work into a graph, and keep each Agent's context independent while they work toward a shared goal. Of course, if you feel like it, you can let your ChatGPT control it all.
 
 
-API Box supports native Anthropic Messages and OpenAI Chat Completions through the same [model configuration](docs/models/README.md#wire-protocols). Existing connections default to OpenAI. Before updating an existing installation to 4.1.0, follow the [offline state upgrade](docs/migration/README.md). [Plugins](docs/plugins/README.md) continue to use the same capability and execution contracts.
+API Box supports native Anthropic Messages and OpenAI Chat Completions through the same [model configuration](docs/models/README.md#wire-protocols). Existing connections default to OpenAI. Before updating an existing installation to 4.1.2, follow the [offline state upgrade](docs/migration/README.md). [Plugins](docs/plugins/README.md) continue to use the same capability and execution contracts.
 
-The 4.1.0 release also bundles the Antigravity configuration package, makes plugins and upstream MCP registrations strictly global (with optional project privacy for standalone Skills, schema revision 7), and uses the client-neutral MCP access setting `expose_to_controller`. See [client integration exports](integrations/antigravity/README.md) and the [offline state upgrade](docs/migration/README.md#controller-settings).
+Plugins and upstream MCP registrations are global, while standalone Skills can be private to a project. The client-neutral MCP access setting is `expose_to_controller`. See [client plugin installation](docs/mcp.md) and the [offline state upgrade](docs/migration/README.md#directed-messages).
+
+**OEA 4.1.2** adds directed chat handling and native Codex and Antigravity plugins installed through the OEA CLI; see [change notes](docs/releases/4.1.2.md). It uses state schema revision 8, control protocol 4.0 and OAP 1.0.
 
 ## What you can build
 
@@ -25,18 +27,18 @@ The 4.1.0 release also bundles the Antigravity configuration package, makes plug
 - **Durable local execution.** Keep task receipts, checkpoints, run history and backups outside the source tree, with explicit cancellation and uncertain-outcome handling.
 - **MCP control.** Connect a compatible client through two compact tools and a focused Codex skill. The browser remains available for configuration and observation.
 
-The frontend is served directly from local assets, with no build step. Saved Agent settings, group messages, durable receipts, complete results and artifacts share the same services as the SDK. An optional manager has an independent model and credentials; all roles use the same capability types.
+The frontend is served directly from local assets, with no build step. Saved Agent settings, group messages, durable receipts, complete results and artifacts share the same services as the SDK. New definitions enable an optional manager that follows the Agent model or uses an independently selected model and credentials; all roles use the same capability types.
 
 ## Run locally
 
-Use Python 3.12+ and download the wheel matching your system from the [OEA 4.1.0 release](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v4.1.0). Windows x64 uses `win_amd64`; Linux x64 uses `linux_x86_64`. Normal installation needs no Rust compiler.
+Use Python 3.12+ and download the wheel matching your system from the [OEA 4.1.2 release](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v4.1.2). Windows x64 uses `win_amd64`; Linux x64 uses `linux_x86_64`. Normal installation needs no Rust compiler.
 
 MSVC-built Windows wheels also need the [Microsoft Visual C++ v14 x64 runtime](docs/getting-started.md#windows-runtime).
 
-If you are upgrading an existing installation, follow the [update instructions](docs/getting-started.md#update-tool) before starting 4.1.0.
+If you are upgrading an existing installation, follow the [update instructions](docs/getting-started.md#update-tool) before starting 4.1.2.
 
 ```sh
-python -m pip install "./orchestrate_everything_with_agents-4.1.0-py3-none-win_amd64.whl[web,mcp,workbench]"
+python -m pip install "./orchestrate_everything_with_agents-4.1.2-py3-none-win_amd64.whl[web,mcp,workbench]"
 oea serve --allow-commands
 ```
 
@@ -80,11 +82,15 @@ Use an existing project's ID and the host's external data directory. Keep a key 
 
 ## Let a client operate the workspace
 
+Install the complete [Codex plugin](integrations/codex/README.md) or [Antigravity plugin](integrations/antigravity/README.md) to load MCP and Skill together. OEA itself remains a separate local installation.
+
+
 ```sh
-oea mcp
+oea install-integration --client codex
+oea install-integration --client antigravity
 ```
 
-The stdio bridge connects to the running host and exposes `platform_guide` and `platform_call`. Use one stable conversation consumer ID. The supplied [Codex skill](integrations/codex/orchestrate-everything-with-agents/SKILL.md) routes discovery, configuration, execution and receipt reading. See [MCP and skills](docs/mcp.md).
+After installing OEA, run `oea install-integration --client codex` or `--client antigravity` to install MCP and the full Skill together, then reload the client. No script or configuration copying is needed. See [MCP and client plugins](docs/mcp.md). The bridge continues to expose platform_guide and platform_call on the existing Host.
 
 ## Documentation
 
@@ -104,4 +110,4 @@ Runtime state belongs on a local disk outside Git repositories and synchronized 
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for setup and checks, and [SECURITY.md](SECURITY.md) for sensitive reports. The repository includes generic automated contract tests and source fixtures, with no populated workspace or generated test output.
 
-Licensed under [MIT](LICENSE). The `oea` package and CLI use control protocol 4.0. OEA 4.1.0 uses state schema revision 7. Follow the [offline upgrade procedure](docs/migration/README.md) for older state: protocol-four revision 6 supports a backed-up in-place migration, while earlier formats use a separate target. Updates with the same state schema can reuse the existing data directory.
+Licensed under [MIT](LICENSE). The `oea` package and CLI use control protocol 4.0. OEA 4.1.2 uses state schema revision 8. Follow the [offline upgrade procedure](docs/migration/README.md) for older state: protocol-four revisions 6 and 7 support a backed-up in-place migration, while earlier formats use a separate target. Updates with the same state schema can reuse the existing data directory.

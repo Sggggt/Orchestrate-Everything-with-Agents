@@ -36,7 +36,7 @@ test("launch editor uses single-submit updates under advanced settings without i
   assert.deepEqual(editor.commit(), ["python", "-B", "/workspace/updated.py", "--port", "8080"]);
 });
 
-test("MCP and Skills directories expose clear unified Chinese UX labels", () => {
+test("MCP and Skills directories expose import, client installation and connection actions", async () => {
   const mcpState = {
     project: { id: "p" },
     mcpServers: [{ id: "svc", name: "Docs", description: "", enabled: true, status: "DISCONNECTED", revision: 1, transport: "streamable_http", tool_count: 2 }],
@@ -44,14 +44,18 @@ test("MCP and Skills directories expose clear unified Chinese UX labels", () => 
     mcpDraft: null,
     mcpCursor: null,
   };
+  let installDialogOpened = false;
   const mcp = createMCPDirectory({
+    showClientInstallCommands: () => { installDialogOpened = true; },
     state: mcpState, escape: String, icon: () => "", badge: String, markdown: String,
     rpc: async () => ({}), toast: () => {}, render: () => {}, loadBootstrap: async () => {}, time: String,
   });
   const listHtml = mcp.page();
   assert.match(listHtml, /从其他客户端导入工具/);
   assert.match(listHtml, /从本地配置添加工具/);
-  assert.match(listHtml, /连接 AI 客户端/);
+  const installAction = listHtml.match(/data-action="([^"]+)" title="安装客户端插件"/)[1];
+  await mcp.action(installAction, { dataset: {} });
+  assert.equal(installDialogOpened, true);
   assert.match(listHtml, /检查连接/);
 
   mcpState.mcpId = "svc";
