@@ -9,7 +9,7 @@ For editable ReAct, Plan-and-Execute and Reflexion graphs, versioned drafts and 
 
 OEA combines an Agent capability kernel with LangGraph. Configure the model, instructions, tools and Skills, context, workspace, execution and communication once, then reuse a persistent instance. The public package is `oea`; protocol 4 rejects old runtime contracts.
 
-Saved files can remain unpublished. Use `client.call("artifacts.candidates", {"run_id": run_id, "project_id": project_id})` to inspect patch receipts, or explicitly select `source="outputs"` to observe a run's output directory. `artifacts.candidate` can compare a saved candidate with its current source using `check_source=True`. These operations retain provenance and report changes without invoking a model or declaring acceptance; see [file candidates](artifacts/README.md#未发布文件候选).
+Saved files can remain unpublished. Use `client.call("artifacts.candidates", {"run_id": run_id, "project_id": project_id})` to inspect patch receipts, or explicitly select `source="outputs"` to observe a run's output directory. `artifacts.candidate` can compare a saved candidate with its current source using `check_source=True`. These operations retain provenance and report changes without invoking a model or declaring acceptance; see [file candidates](artifacts/README.md#unpublished-file-candidates).
 
 Install OEA in the Python environment that runs your application using the [SDK installation steps](getting-started.md#sdk-installation). Installing the CLI in one environment does not make the package importable in another interpreter.
 
@@ -56,7 +56,7 @@ Lookup is lazy. Each new Run uses the service's accepted configuration snapshot;
 
 Use `agent.probe(idempotency_key="connection-1")` or `await agent.aprobe(...)` for a connection-only check. It creates isolated work with short instructions, no business tools or Skills, at most 128 output tokens and one model attempt. The result retains the normal usage and action receipts. `role="manager"` selects the manager's independent model in a collaborative session. Reuse the original key to inspect an interrupted submission. A successful response establishes model connectivity, not business correctness.
 
-Function and MCP parameter schemas load on demand by default. The model uses `tool_guide` to search short descriptions and select an exact tool; the following request includes its complete native schema. Configure `Tools(loading="eager", ...)` for a small fixed toolset that needs all schemas immediately. Discovery does not change permissions, SDK tool invocation, or action identities. See [tool discovery](tools/README.md#模型按需发现).
+Function and MCP parameter schemas load on demand by default. The model uses `tool_guide` to search short descriptions and select an exact tool; the following request includes its complete native schema. Configure `Tools(loading="eager", ...)` for a small fixed toolset that needs all schemas immediately. Discovery does not change permissions, SDK tool invocation, or action identities. See [tool discovery](tools/README.md#on-demand-model-discovery).
 
 ## Typed function tools
 

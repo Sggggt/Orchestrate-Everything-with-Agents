@@ -1,6 +1,6 @@
 # Documentation
 
-These guides describe OEA 4.1.2: control protocol 4.0, OAP 1.0, state schema revision 8 and native SDK 1.0.1. Product, protocol and schema versions are independent. Earlier release notes and historical migration sections retain the versions they describe. Start an existing installation's update with the [state upgrade instructions](getting-started.md#update-tool).
+These guides describe OEA 4.1.3: control protocol 4.0, OAP 1.0, state schema revision 8 and native SDK 1.0.1. Product, protocol and schema versions are independent. Earlier release notes and historical migration sections retain the versions they describe. Start an existing installation's update with the [state upgrade instructions](getting-started.md#update-tool).
 
 Start with the **[User Guide](user-guide.md)** or **[中文用户指南](user-guide.zh-CN.md)** for a complete path from installation and a first task to tools, collaboration, workflows and troubleshooting. Use the focused guides below for more detail.
 
@@ -28,4 +28,4 @@ Project introductions: [English](../README.md) · [简体中文](../README.zh-CN
 
 For changes, see [contributing](../CONTRIBUTING.md). For sensitive reports, see [security](../SECURITY.md).
 
-[Code modules and interfaces](modules.md) · [Offline migration](migration/README.md)
+[Code modules and interfaces](modules.md) · [Offline migration](migration/README.md) · [Release notes](releases/README.md)

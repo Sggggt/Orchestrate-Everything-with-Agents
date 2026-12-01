@@ -141,6 +141,19 @@ class InstallIntegrationTests(unittest.TestCase):
                 install_integration("codex")
         self.assertEqual(error.exception.code, "INVALID_CLIENT_CONFIG")
 
+    def test_locked_profile_returns_actionable_error_and_rolls_back_owned_changes(self):
+        self.codex.mkdir()
+        config = self.codex / "config.toml"
+        original = b'model="chosen"\n'
+        config.write_bytes(original)
+        with patch("oea.interfaces.clients.atomic_write", side_effect=PermissionError("Profile is in use")):
+            with self.assertRaises(RuntimeFault) as error:
+                install_integration("codex")
+        self.assertEqual(error.exception.code, "CLIENT_PROFILE_UNAVAILABLE")
+        self.assertEqual(config.read_bytes(), original)
+        self.assertFalse((self.codex / "plugins/cache/oea/oea/local").exists())
+        self.assertFalse((self.oea / "client-plugins/codex").exists())
+
     def test_cli_rejects_removed_split_installation_commands(self):
         with contextlib.redirect_stderr(io.StringIO()):
             for command in ("export-skill", "export-integration"):

@@ -1,30 +1,30 @@
-# workspace 模块接口
+# workspace module interface
 
-目录授权、原生执行、命令会话、补丁与媒体读取复用同一个工具网关。源码：[src/oea/workspace/](../../src/oea/workspace/)。
+Directory authorization, native execution, command sessions, patches and media reads share one tool gateway. Source: [src/oea/workspace/](../../src/oea/workspace/).
 
-| 文件 | 责任 |
+| File | Responsibility |
 | --- | --- |
-| `paths.py` | 本机状态目录、安装目录及安全子路径 |
-| `environment.py` | `WorkspacePaths`、有效环境、工具链发现和统一启动 |
-| `native.py` | 组件位置、版本检查、独立控制通道与实际终结回执 |
-| `commands.py` | 持久命令会话、增量输出、输入、超时、终止和原日志读取 |
-| `patches.py` | 同文件比较写入、唯一上下文补丁与修订冲突 |
-| `worker.py` | 在同一原生边界内执行文件操作，将捕获结果交回宿主 |
-| `media.py` | 对已捕获图片核验类型、尺寸和哈希 |
-| `service.py` | 五个本地工具的薄适配 |
+| paths.py | Local state/installation layout and safe child paths |
+| environment.py | WorkspacePaths, effective environments, toolchain discovery and unified launch |
+| native.py | Component location/version, separate control channel and observed termination receipts |
+| commands.py | Durable command sessions, incremental output, input, timeouts, termination and original logs |
+| patches.py | Same-file compare-and-write, unique-context patches and revision conflicts |
+| worker.py | File operations inside the same native boundary, returning captured results to the Host |
+| media.py | Type, dimensions and hash checks for captured images |
+| service.py | Thin adapters for the five local tools |
 
-`ProjectWorkspace` 提供项目默认目录、Shell、环境变量和网络策略。`Workspace.resolved` 产生 Run 快照；执行时与当前授权取交集。配置撤权终止相关活命令，不能继续使用旧 stdin 扩权。等待中的 Run 仍保留命令归属和实例单写者边界。
+ProjectWorkspace supplies project directory, shell, environment and network defaults. Workspace.resolved builds a Run snapshot, intersected with current grants at execution. Revocation stops affected live commands; old stdin cannot expand authority. Waiting Runs retain command ownership and the instance's single-writer boundary.
 
-每个命令按需建立原生进程树，不建立驻留容器或第二个 Host。意图先落盘，yield 不终止进程。`runs.command` 可在完成后读取原日志；宿主重启失去所有权时保留未知结果，不重启命令。
+Each command creates a native process tree on demand, without a resident container or second Host. Intent is persisted first; yielding does not terminate the process. runs.command reads original logs after completion. Ownership loss on restart preserves unknown outcomes without restarting commands.
 
-命令已退出但动作回执未写入时，宿主可补写原回执。遇到数据库打开错误时只补写一次；宿主重启后按原动作、Run 归属和已保存的退出事实核对命令会话及输出。退出码、日志和截断标记沿用原会话。已经提交的动作回执沿用原值。
+If a command exits before its action receipt commits, the Host can complete the original receipt. Database-open failure permits one such completion attempt. After restart, reconcile the command session/output against original action, Run ownership and saved exit facts. Exit code, logs and truncation retain original session values; an already committed receipt remains authoritative.
 
-命令会话是当前进程生命周期元数据的所有者。宿主可向上下文模块提供只读的精简状态投影，核验原 Run 与命令归属，保留会话身份、所属运行、代际、状态、退出码、停止事实和终止原因；该读取不消费输出、不等待命令，也不探测进程来推断结果。历史工具回执保留当时的状态，后续终结事实不通过重写旧回执表达。
+Command sessions own current process lifecycle metadata. The Host can inject compact read-only facts into Context after verifying original Run/command ownership, retaining session identity, Run, generation, state, exit code, stop facts and termination reason. Reads neither consume output, wait for commands nor probe processes to infer results. Historical tool receipts retain their original observation rather than being rewritten with terminal facts.
 
-`command.settled` 继续沿原会话保存终结事件。会话失去所有权时保持未知结果，取消请求或外部动作确认不能替代原生停止观察；已退出、非零退出和输出截断分别保留其实际含义。上下文精简命令记录不会启动、输入、取消或重放该命令。
+command.settled records termination on the original session. Ownership loss remains unknown; cancellation requests and external-action confirmation cannot replace native stop observation. Exit, nonzero exit and capture truncation retain distinct meanings. Compacting context records does not launch, input to, cancel or replay a command.
 
-同文件锁只覆盖该文件。命令和外部编辑器仍须协调共享文件；显式共享和预先存在的硬链接不构成独立文件对象。补丁拒绝通过链接写入，实际文件与网络边界由原生后端执行。
+Same-file locking covers only that file. Commands and external editors must coordinate shared files. Explicit shares/pre-existing hard links are not independent file objects. Patches reject linked-file writes; the native backend enforces actual file/network boundaries.
 
-默认用户根为 `~/.oea`，状态在 `data/`。`OEA_HOME` 可显式选择绝对本机目录；`oea paths` 只报告位置。已有宿主用 `PlatformClient` 连接。状态、构建输出和可变缓存位于源码与同步目录之外。
+The default user root is ~/.oea with state under data/. OEA_HOME can select an absolute local root; oea paths only reports locations. PlatformClient connects to an existing Host. State, builds and mutable caches remain outside source and synchronized directories.
 
-精确参数以共享注册表为准。依赖 contracts、security、stdio、tools 和[原生组件](../native/README.md)。
+Exact parameters come from the shared registry. Dependencies are contracts, security, stdio, tools and the [native component](../native/README.md).

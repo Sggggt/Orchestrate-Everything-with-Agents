@@ -107,7 +107,7 @@ class CommandOwnershipTests(unittest.IsolatedAsyncioTestCase):
 from pathlib import Path
 from unittest.mock import patch
 from oea.runtime.host import Host
-from test_command_recovery_v3 import WaitingCommandModel,start_waiting
+from test_command_recovery import WaitingCommandModel,start_waiting
 async def main():
     command=\"import pathlib,time; p=pathlib.Path('starts.txt'); p.write_text(str(int(p.read_text())+1) if p.exists() else '1'); print('retained',flush=True); time.sleep(2); pathlib.Path('late.txt').write_text('late'); time.sleep(60)\"
     with patch('oea.workspace.native.executable',return_value=Path(os.environ['OEA_TEST_NATIVE_COMPONENT'])):

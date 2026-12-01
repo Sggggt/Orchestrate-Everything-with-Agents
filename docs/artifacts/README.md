@@ -1,13 +1,13 @@
-# artifacts 模块接口
+# artifacts module interface
 
-运行发布、用户上传、导入来源及显式文件读取授权。
+Run publications, user uploads, imported sources and explicit file-read grants.
 
-源码：[src/oea/artifacts/](../../src/oea/artifacts/)
+Source: [src/oea/artifacts/](../../src/oea/artifacts/)
 
-## Python 接口
+## Python interface
 
-- `artifacts/service.py`：`async file_io(function, *args)`
-- `artifacts/service.py`：`Artifacts`
+- `artifacts/service.py`: `async file_io(function, *args)`
+- `artifacts/service.py`: `Artifacts`
   - `async publish(self, run_id, source, name, *, media_type=None, expected_sha256=None, validate_image=False)`
   - `consumer(consumer_id)`
   - `async begin_upload(self, project_id: str, name: str, bytes: int, sha256: str, idempotency_key: str, *, session_id: str | None=None, consumer_id: str | None=None)`
@@ -28,18 +28,18 @@
   - `async candidates(self, run_id: str, project_id: str, *, source='patches', directory='', cursor=0, limit=25, version=None)`
   - `async candidate(self, reference: str, project_id: str, *, check_source=False)`
 
-## 未发布文件候选
+## Unpublished file candidates
 
-成功的补丁回执保留文件路径、内容哈希和大小。`artifacts.candidates` 默认分页读取这些版本；`source='outputs'` 按需观察本次 Run 的 `output_dir`，`directory` 只能选择其中的相对目录。命令创建的文件写到此范围后可从候选视图发现。其他工作文件仍可由实例中的程序读取，不因未登记为 Artifact 而被认定不存在。
+Successful patch receipts retain path, content hash and size. `artifacts.candidates` pages these versions by default. `source='outputs'` observes the Run's `output_dir` on demand, with `directory` restricted to a relative directory inside it. Command-created files in this scope are discoverable as candidates. Other work files remain readable by instance programs; absence from the artifact registry does not mean a file is missing.
 
-输出目录按层读取，不遍历整个项目。每页最多 100 项，每次最多观察当前目录 1000 项；超过范围明确返回 `truncated`。后续页面传回 `version`，目录条目变化时重新读取第一页；这个版本不固定文件内容。链接目录不会展开。目录观察只记录大小和修改时间，内容哈希在选中文件后首次校验。有内容哈希时，视图另行标明本次 Run 是否已发布同内容副本。
+Output browsing reads one directory level rather than traversing the project. Pages contain at most 100 entries, and one observation examines at most 1000 entries in the current directory, explicitly returning `truncated` beyond that bound. Later pages carry `version`; changed directory entries require restarting at the first page. This version does not pin file content. Linked directories are not expanded. Directory observations save size and modification time; content hashing starts when a file is selected. When a hash exists, the view separately reports whether this Run published the same content.
 
-候选元数据使用已有的持久来源引用保存，原观察不会被覆盖。`artifacts.candidate(..., check_source=True)` 在原快照与当前目录授权的交集内核验内容，文件变化返回 `changed` 和新的观察引用，文件缺失返回 `missing`。首次内容校验与“内容未变”分别报告；单文件内容校验上限为 50 MiB。原生环境中的枚举和校验使用与本地工具相同的 OS 隔离工作进程。
+Candidate metadata uses durable source references without overwriting the original observation. `artifacts.candidate(..., check_source=True)` checks content within the intersection of original and current directory grants. Changed files return `changed` with a new observation reference; missing files return `missing`. First verification and unchanged content are distinct results. Content verification is limited to 50 MiB per file. Native enumeration and verification use the same OS-isolated worker as local tools.
 
-这些操作不隐式发布文件、不创建 Run、不进行业务验收。需要交付时，由明确的实例工作使用 `publish_artifact` 发布选定版本。变化提示仅要求复核引用该版本的结论，不引入逐条正文审批状态机。
+These operations neither publish files implicitly nor create Runs or judge business acceptance. Explicit instance work uses `publish_artifact` to publish a selected version. Change notices request review of conclusions using that version, without introducing a per-statement approval state machine.
 
-## 依赖与边界
+## Dependencies and boundaries
 
-依赖模块：contracts、interfaces、storage、workspace。
+Dependencies: contracts, interfaces, storage, workspace.
 
-跨模块调用使用明确的 Python 对象和注入的服务；HTTP、MCP 可调用操作以共享操作注册表为准。执行权限由实际服务边界校验。
+Cross-module calls use explicit Python objects and injected services. The shared operation registry defines callable HTTP and MCP operations; the implementing service enforces execution authorization.

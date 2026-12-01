@@ -83,6 +83,12 @@ button:focus-visible,summary:focus-visible,select:focus-visible,input:focus-visi
 .choice-check .icon { width:16px;height:16px; }
 .v2-drawer:has(.model-choices),.v2-drawer:has(.library-actions) { width:min(440px,calc(100vw - 32px)); }
 .v2-drawer:has(.library-actions) .dialog-body,.v2-drawer:has(.model-choices) .dialog-body { padding:8px 12px 14px; }
+.v2-drawer:has(.client-installer) { width:min(440px,calc(100vw - 32px)); }
+.v2-drawer:has(.client-installer) .dialog-body { padding:4px 20px 20px; }
+.client-installer { display:grid; gap:8px; }
+.client-install-row { display:flex; align-items:center; gap:14px; min-width:0; padding:12px; background:var(--soft); border-radius:14px; }
+.client-install-row h3 { flex:1; margin:0; font-size:16px; font-weight:600; }
+.client-install-row .icon-btn { width:36px; height:36px; background:var(--panel); }
 .v2-drawer,.modal { border-radius:18px; border:0; box-shadow:0 24px 90px #282c2330; }
 .v2-drawer header,.modal header { border:0; }
 .dialog-body .field,.modal-content .field { margin-bottom:16px; }

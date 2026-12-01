@@ -1,17 +1,17 @@
 # MCP and client Skills
 
-Install OEA with the MCP extra first. Then install the complete client plugin through OEA's CLI:
+Install OEA with the MCP extra first. OEA 4.1.3 provides **Install client plugin** on the workbench MCP page: select the client's install icon. The CLI remains available:
 
 ```sh
 oea install-integration --client codex
 oea install-integration --client antigravity
 ```
 
-Run the command for the client you use, then reload that client. MCP and the full Skill are installed together; no separate client CLI, script, manual source registration or configuration-file copying is required. Installation itself works with the Host stopped and makes no model call. Start the OEA Host before asking the installed plugin to read host.status.
+Install through the dialog or run the command for your client, then reload that client. MCP and the full Skill are installed together; no separate client CLI, script, manual source registration or configuration-file copying is required. Installation itself works with the Host stopped and makes no model call. Start the OEA Host before asking the installed plugin to read host.status.
 
 The installer pins the current OEA executable and chosen Host directory. Use --data-dir for a custom state directory; it does not move state or create another Host. An unchanged repeat is a no-op. Existing differing plugin files or legacy OEA MCP/Skill installations cause a conflict; --replace explicitly backs up and replaces those OEA files. Other client services, configuration and explicit plugin enable/disable choices are preserved.
 
-Codex uses its configured local marketplace and installed cache; Antigravity uses its standard plugin directory. See the [Codex](../integrations/codex/README.md) and [Antigravity](../integrations/antigravity/README.md) installation details. The old export commands, plugin batch scripts and Web configuration writer have been removed. The core stdio transport remains `oea mcp` for the installed plugin and custom developer clients.
+Codex uses its configured local marketplace and installed cache; Antigravity uses its standard plugin directory. See the [Codex](../integrations/codex/README.md) and [Antigravity](../integrations/antigravity/README.md) installation details. The old export commands, plugin batch scripts and independent Web configuration writer remain removed. The authenticated Web adapter calls the shared installer with the current Host directory; it accepts only a supported client and explicit replacement flag. The core stdio transport remains `oea mcp` for the installed plugin and custom developer clients.
 
 It exposes `platform_guide(consumer_id, area, action)` and `platform_call(consumer_id, operation, params)`. Discover the current action, then execute the exact shared operation. SDK, HTTP and MCP use the same registry, authorization and receipts. Read the [interface module](interfaces/README.md) for the maintained transport contract.
 

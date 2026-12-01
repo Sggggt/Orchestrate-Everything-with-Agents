@@ -158,6 +158,42 @@ class LocalUIHelperTests(unittest.IsolatedAsyncioTestCase):
         response = await self.client.post("/api/ui/clients/configure", json={"client": "codex", "action": "apply"})
         self.assertEqual(response.status_code, 404)
 
+    async def test_client_install_requires_management_auth_and_rejects_arbitrary_paths(self):
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=self.app), base_url="http://127.0.0.1:8890") as raw:
+            denied = await raw.post("/api/ui/clients/install", json={"client": "codex"})
+            self.assertEqual(denied.status_code, 401)
+        with patch("oea.web.local_ui.install_integration") as install:
+            for body in ({"client": "other"}, {"client": "codex", "data_dir": str(self.external)}):
+                response = await self.client.post("/api/ui/clients/install", json=body)
+                self.assertEqual(response.status_code, 400)
+            install.assert_not_called()
+
+    async def test_client_install_uses_shared_installer_and_current_host_with_backed_up_replacement(self):
+        profile = self.external / "profile"
+        with patch("pathlib.Path.home", return_value=profile), patch.dict("os.environ", {
+            "OEA_HOME": str(self.external / "oea-home"), "CODEX_HOME": str(profile / ".codex")
+        }):
+            for client in ("codex", "antigravity"):
+                first = await self.client.post("/api/ui/clients/install", json={"client": client})
+                self.assertEqual(first.status_code, 200)
+                receipt = first.json()["result"]
+                self.assertTrue(receipt["installed"])
+                plugin = Path(receipt["plugin_path"])
+                config = plugin / ("mcp.json" if client == "codex" else "mcp_config.json")
+                server = json.loads(config.read_text(encoding="utf-8"))["mcpServers"]["oea"]
+                self.assertEqual(server["args"], ["mcp", "--data-dir", str(self.host.root)])
+                repeated = await self.client.post("/api/ui/clients/install", json={"client": client})
+                self.assertTrue(repeated.json()["result"]["reused"])
+                custom = plugin / "skills/orchestrate-everything-with-agents/SKILL.md"
+                custom.write_text("Local customization", encoding="utf-8")
+                conflict = await self.client.post("/api/ui/clients/install", json={"client": client})
+                self.assertEqual(conflict.json()["error"]["code"], "INTEGRATION_CONFLICT")
+                self.assertEqual(custom.read_text(encoding="utf-8"), "Local customization")
+                replaced = await self.client.post("/api/ui/clients/install", json={"client": client, "replace": True})
+                self.assertEqual(replaced.status_code, 200)
+                backups = [Path(p) for p in replaced.json()["result"]["backup_paths"]]
+                self.assertTrue(any((p / "skills/orchestrate-everything-with-agents/SKILL.md").read_text(encoding="utf-8") == "Local customization" for p in backups if p.is_dir()))
+
     async def test_skill_inspect_local_accepts_file_or_folder(self):
         skill_dir = self.external / "my-skill"
         (skill_dir / "references").mkdir(parents=True)

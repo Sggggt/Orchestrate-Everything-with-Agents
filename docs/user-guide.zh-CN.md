@@ -2,7 +2,7 @@
 
 [English](user-guide.md) · 简体中文 · [文档目录](README.md)
 
-本指南介绍 Orchestrate Everything with Agents（OEA）的本机对话、工具、协作和可复用工作流。配置和监督任务可查看浏览器操作章节，开发或接入 Agent 客户端可查看 SDK 和 MCP 章节。本文对应 OEA 4.1.2，控制协议为 4.0，OAP 为 1.0，状态 Schema 为修订版 8。
+本指南介绍 Orchestrate Everything with Agents（OEA）的本机对话、工具、协作和可复用工作流。配置和监督任务可查看浏览器操作章节，开发或接入 Agent 客户端可查看 SDK 和 MCP 章节。本文对应 OEA 4.1.3，控制协议为 4.0，OAP 为 1.0，状态 Schema 为修订版 8。
 
 ## 目录
 
@@ -401,7 +401,7 @@ Agent 拥有这份隔离 SDK 状态，退出上下文时关闭自己创建的资
 
 ## 13. 通过 MCP 接入 Agent 客户端
 
-先安装 OEA，再运行对应客户端的插件安装命令：
+先安装 OEA。在 MCP 页打开**安装客户端插件**，点击 Codex 或 Antigravity 的安装图标即可；安装中按钮禁用，冲突时可确认备份替换，成功后提示重新加载客户端。CLI 安装命令继续保留：
 
 ```sh
 oea install-integration --client codex
@@ -442,7 +442,7 @@ oea install-integration --client antigravity
 
 ### 状态升级与迁移
 
-OEA 4.1.2 使用 Schema 修订版 8。停止宿主，先运行 `oea upgrade-state --data-dir STATE_DIRECTORY --in-place` 检查，再指定新的 `--backup-dir NEW_BACKUP_DIRECTORY --apply` 应用。历史消息统一保留“仅通知”，不会重新派工；ID、历史、配置修订、图检查点、秘密与预算保留，旧修订版 6 的全局能力迁移和已知执行表修复仍包含在内。见[离线升级](migration/README.md#directed-messages)。
+OEA 4.1.3 使用 Schema 修订版 8。停止宿主，先运行 `oea upgrade-state --data-dir STATE_DIRECTORY --in-place` 检查，再指定新的 `--backup-dir NEW_BACKUP_DIRECTORY --apply` 应用。历史消息统一保留“仅通知”，不会重新派工；ID、历史、配置修订、图检查点、秘密与预算保留，旧修订版 6 的全局能力迁移和已知执行表修复仍包含在内。见[离线升级](migration/README.md#directed-messages)。
 
 协议 2 状态先用 `oea upgrade-state --data-dir SOURCE` 离线检查，再以 `--target NEW_TARGET --apply` 转换；旧图与未知效果保留供核对，不重放。其他受支持旧格式使用 `oea migrate`，同样写入独立新目标。
 

@@ -1,22 +1,22 @@
-# mcp 模块接口
+# mcp module interface
 
-上游业务 MCP 的全局配置、客户端导入、发现、会话、授权和调用。
+Global configuration, client import, discovery, sessions, authorization and calls for upstream business MCP services.
 
-源码：[src/oea/mcp/](../../src/oea/mcp/)
+Source: [src/oea/mcp/](../../src/oea/mcp/)
 
-## Python 接口
+## Python interface
 
-- `mcp/clients.py`：受支持客户端配置检测、候选读取、选择导入与本地目录解析（`detect_clients`、`client_candidates`、`import_client`、`inspect_local`）
-- `mcp/upstream.py`：`MCPServer`（全局配置，不包含 `project_id`）
+- `mcp/clients.py`: supported-client detection, candidate reading, selected import and local directory inspection (`detect_clients`, `client_candidates`, `import_client`, `inspect_local`).
+- `mcp/upstream.py`: `MCPServer`, a global configuration without `project_id`.
   - `target(self)`
-- `mcp/upstream.py`：`alias(server_id, name, revision)`
-- `mcp/upstream.py`：`Connection`
+- `mcp/upstream.py`: `alias(server_id, name, revision)`
+- `mcp/upstream.py`: `Connection`
   - `async serve(self)`
   - `async aclose(self)`
-- `mcp/upstream.py`：`UpstreamTool`
+- `mcp/upstream.py`: `UpstreamTool`
   - `describe(self)`
   - `async invoke(self, request)`
-- `mcp/upstream.py`：`UpstreamMCP`
+- `mcp/upstream.py`: `UpstreamMCP`
   - `async open(self)`
   - `secret(self, reference)`
   - `async save(self, definition: MCPServer, *, expected_revision: int | None=None)`
@@ -55,16 +55,16 @@
   - `async authorize(self, context, name)`
   - `async aclose(self)`
 
-## 依赖与边界
+## Dependencies and boundaries
 
-依赖模块：contracts、interfaces、storage、tools。
+Dependencies: contracts, interfaces, storage, tools.
 
-跨模块调用使用明确的 Python 对象和注入的服务；HTTP、MCP 可调用操作以共享操作注册表为准。上游 MCP 注册项全局可见，不归属单个项目；具体调用回执与授权检查仍按调用所属项目和 Run 边界校验。
+Cross-module calls use explicit Python objects and injected services; callable HTTP/MCP operations come from the shared registry. Upstream registrations are global rather than project-owned, while receipts and authorization retain each call's project and Run boundaries.
 
-## 管理操作
+## Management operations
 
-`mcp.codex_candidates(config_path, cursor=0, limit=25)` 只读取显式选择的本机 TOML，分页返回服务元数据，不返回凭据，也不建立连接。`mcp.import_codex(config_path, server_names)` 只保存选定全局注册项；环境与请求头的非空秘密值写入 vault，已有 ID 返回 skipped，不覆盖原配置。控制 MCP、动态认证、远程执行器和仅有工具拒绝列表的注册项需要手动配置；结果分别列出 imported、skipped 与 errors。
+`mcp.codex_candidates(config_path, cursor=0, limit=25)` reads an explicitly selected local TOML file and pages server metadata without returning credentials or connecting. `mcp.import_codex(config_path, server_names)` saves only selected global registrations; nonempty environment/header secrets enter the vault. Existing IDs return skipped without overwriting settings. Control MCP, dynamic authentication, remote executors and denylist-only tool configurations require manual setup. Results distinguish imported, skipped and errors.
 
-`mcp.remove(server_id, expected_revision)` 保存 removed=true、enabled=false；源目录、秘密、旧目录快照和动作回执保留。`mcp.list` 默认隐藏已移除项，显式 include_removed=true 可读取；get、tools 的显式旧版本和调用历史仍可读取。移除不伪造在途动作的取消事实。
+`mcp.remove(server_id, expected_revision)` saves removed=true and enabled=false while preserving source directories, secrets, old discovery snapshots and action receipts. `mcp.list` hides removed entries unless include_removed=true; explicit old versions through get/tools and call history remain readable. Removal does not fabricate cancellation of in-flight actions.
 
-前端服务卡片与详情提供删除，无需连接或读取源目录。外部 MCP 通过同一 remove 操作删除；mcp.saved 事件携带 removed，前端据此关闭已删除项的编辑状态并刷新目录。重复删除可使用原修订或删除后修订；关联 Agent 配置引用保留，由用户显式调整。
+Frontend server cards and details allow removal without connecting or reading the source directory. External MCP uses the same remove operation. The mcp.saved event carries removed, allowing the frontend to close the removed editor and refresh discovery. Repeated removal accepts the original or resulting revision. Referencing Agent configurations remain for explicit user adjustment.

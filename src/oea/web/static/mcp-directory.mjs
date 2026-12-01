@@ -1,7 +1,7 @@
 import { createLaunchEditor } from "./launch.mjs";
 import { content, schemaView, valueEditor, readEditor } from "./presentation.mjs";
 
-export function createMCPDirectory({ state, escape, icon, badge, markdown, rpc, toast, render, loadBootstrap, showCredential, showClientInstallCommands, showImport, showLocalConfig, showRemove, showToolTrial, pickFile = null, pickFolder = null, time }) {
+export function createMCPDirectory({ state, escape, icon, badge, markdown, rpc, toast, render, loadBootstrap, showCredential, showClientInstaller, showImport, showLocalConfig, showRemove, showToolTrial, pickFile = null, pickFolder = null, time }) {
   const projectId = () => state.project?.id || null;
   const call = (name, params = {}) => rpc("mcp." + name, params);
   const json = value => JSON.stringify(value, null, 2);
@@ -240,7 +240,7 @@ export function createMCPDirectory({ state, escape, icon, badge, markdown, rpc, 
       await showToolTrial(state.mcpId, tool);
     }
     if (name === "mcp-credential") await showCredential(state.mcpDetail, async () => { await select(id); await loadBootstrap(); });
-    if (name === "mcp-install-integration") showClientInstallCommands();
+    if (name === "mcp-install-integration") showClientInstaller();
   }
 
   function onInput(e) {

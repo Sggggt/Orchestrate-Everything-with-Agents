@@ -1,29 +1,29 @@
-# context 模块接口
+# context module interface
 
-同一 Run 的继续说明如果写在未收齐的工具回执之间，模型输入会先补齐工具调用组，再呈现继续说明。原历史顺序、已保存的回执及分页位置保留。成对的工具调用与这部分继续说明一起参与历史选取和摘要。
+Continuation instructions arriving between incomplete tool receipts are projected after completing the tool-call group. Original history order, durable receipts and page positions remain intact. Selection and summarization keep the paired tool calls with these continuation instructions.
 
-原文、上下文引用、历史、阶段记忆及有界模型投影。
+Original content, context references, history, phase memory and bounded model projections.
 
-源码：[src/oea/context/](../../src/oea/context/)
+Source: [src/oea/context/](../../src/oea/context/)
 
-## 投影与历史边界
+## Projection and history boundaries
 
-- 原文、阶段记忆和活跃模型投影分别保存。MCP 文本块与结构化结果是同一份 JSON 时，模型只接收一份。较大的工具结果使用短预览和来源引用，完整内容可从原动作回执读取。
-- 工具调用和返回成组保留。记忆更新只处理新增历史，并保留原文的读取入口；摘要失败不覆盖既有记忆，已成功的阶段可继续用于恢复。
-- 当前 Run 的任务输入保持一份，置于已有记忆和前轮历史之后、本轮模型及工具续接之前。新轮开始时补收的旧留言按原发送时间识别，排在新任务之前；本轮新通知仍在执行边界注入。全文、引用选择及摘要失败后的恢复均保留这一顺序，不改写原历史或拆开工具配对。
-- 最新阶段记忆按实例和插入顺序选取；活跃投影从该记忆之后最旧的有界历史页开始读取。超出行窗口时自动通过摘要回调推进阶段记忆，无需先达到 token 压力阈值；每次成功均持久化连续历史位置及来源引用，不扫描全历史。
-- 跨页的 assistant/tool 组保持完整，只有完成配对后才能进入摘要或活跃投影。较大的摘要按完整组拆为符合有效输入预算的连续增量；单组连同已有记忆仍超出预算时返回明确的模型上下文错误，原文保留。
-- `input_tokens` 为显式的 UTF-8 启发式估算，包含当前消息与工具 Schema；有效输入窗口还扣除模型输出和安全余量。该估算与模型供应商回执、实际账单分开记录。
-- 原文读取验证项目、实例或显式共享授权；来源对应的工具或 Skill 在读取时仍须满足当前权限。
+- Original content, phase memory and active projections are stored separately. If MCP text and structured content contain the same JSON, the model receives one copy. Large tool output uses short previews/source references, with full content readable from the original action receipt.
+- Tool calls/results remain grouped. Memory updates process incremental history while retaining original-content reads. Summary failure never overwrites previous memory, and successful earlier phases remain usable for recovery.
+- The current Run's input appears once, after existing memory/previous-turn history and before current model/tool continuations. Older messages collected at turn start are recognized by original send time and appear before the new task. Current notifications enter at execution boundaries. Full-text/reference selection and failed-summary recovery preserve this ordering without rewriting history or separating tool pairs.
+- Latest phase memory follows instance and insertion order. Active projection starts from the oldest bounded history page after that memory. Row-window exhaustion invokes incremental summarization without first requiring token pressure. Each success durably advances contiguous history positions/source references without scanning all history.
+- Assistant/tool groups remain complete across pages and enter summaries or active projections only after pairing. Large summaries split at complete groups into contiguous increments fitting the effective input budget. If one group plus memory still cannot fit, return an explicit model-context error while preserving originals.
+- input_tokens is an explicit UTF-8 heuristic estimate including current messages and tool schemas; the effective window also deducts output and safety reserves. Estimates remain distinct from provider reports and actual bills.
+- Original-content reads verify project, instance or explicit shared grants. Source tools and Skills must still be authorized at read time.
 
-## Python 接口
+## Python interface
 
-- `context/store.py`：`source_permission(origin)`
-- `context/store.py`：`estimated_tokens(value)`
-- `context/store.py`：`message_groups(messages)`
-- `context/store.py`：`prune_text(text, token_budget, notice)`
-- `context/store.py`：`ContextStore`
-  - `ContextStore(store, *, redact=..., command_facts=None)`；命令事实读取由宿主注入，独立使用时按原始证据保守处理。恢复含活动命令引用的记忆时必须提供该读取能力。
+- `context/store.py`: `source_permission(origin)`
+- `context/store.py`: `estimated_tokens(value)`
+- `context/store.py`: `message_groups(messages)`
+- `context/store.py`: `prune_text(text, token_budget, notice)`
+- `context/store.py`: `ContextStore`
+  - `ContextStore(store, *, redact=..., command_facts=None)` receives command-fact access from the Host. Standalone use conservatively follows original evidence. Restoring memory with active command references requires this reader.
   - `check_access(db, instance, source)`
   - `async authorize_reference(self, run, instance, reference, authorize)`
   - `async source(self, run, instance, text, origin, *, action_key=None)`
@@ -38,44 +38,44 @@
   - `async history(self, instance_id, *, after=0, limit=20)`
   - `async project(self, run, instance, definition, instructions, tools, *, summarize, output_tokens=None, summary_reserve=None, prepare_tools=None, input_cap=None)`
 
-## 依赖与边界
+## Dependencies and boundaries
 
-依赖模块：contracts、storage。
+Dependencies: contracts, storage.
 
-跨模块调用使用明确的 Python 对象和注入的服务；HTTP、MCP 可调用操作以共享操作注册表为准。执行权限由实际服务边界校验。
+Cross-module calls use explicit Python objects and injected services. The shared operation registry defines callable HTTP and MCP operations; the implementing service enforces execution authorization.
 
-## 有界内容选择
+## Bounded content selection
 
-投影记录版本、模型和工具集合指纹、历史位置、记忆引用及估算方法。供应商实际输入和估算偏差绑定原请求，缓存命中单独计量。相同契约的重复工具详情仅在投影引用化，原始历史和错误证据保留。压缩按选择指纹复用原摘要回执；只有有效且实际减量的摘要才推进记忆位置，无新增内容不重复摘要。工作输入目标、模型窗口和根累计成本分别核验，估算校准不放宽硬边界。
+Projections record version, model/tool fingerprints, history positions, memory references and estimation method. Actual provider input/deviation links to the original request; cache hits are measured separately. Repeated identical tool contracts are referenced only in projection, preserving original history/errors. Compaction reuses summary receipts by selection fingerprint; only valid, smaller memory advances the cursor, with no repeated summary when nothing changed. Work-input target, model window and root cost remain separate, and calibration never relaxes hard limits.
 
-窗口拒绝恢复沿用本模块的确定性选择与摘要能力，通过更低的 `input_cap` 准备候选；失败保留原记忆与原模型失败。`context.recovered` 记录原 action/attempt、前后输入哈希、估算与投影。模型执行边界验证该证据，不能将它当作用户对未知结果重发的批准。
+Window-rejection recovery uses deterministic selection/summarization at a lower input_cap. Failure retains original memory and model failure. context.recovered records original action/attempt, before/after hashes, estimates and projections. The execution boundary checks this evidence; it does not authorize resending an unknown outcome.
 
-`context/selection.py` 是纯函数。正常输入走快速路径。达到输入压力阈值时，从当前有界历史页为每个完整消息组选取全文或引用。引用视图可卸载 MCP 结构化正文，保留简要状态、截断标记、失败诊断和原文入口。调用 ID、名称、参数与对应结果始终成组保留。
+`context/selection.py` contains pure functions with a fast path for ordinary input. At input pressure, it selects full text or references for each complete group in the current bounded page. Reference views can unload MCP structured text while retaining status, truncation, diagnostics and original-content access. Call IDs, names, arguments and results always remain grouped.
 
-先保留全部组的可行视图，确实放不下最小视图时才允许连续前缀摘要。最新完整组、未配对工具调用及不能形成可信精简事实视图的未决组禁止进入摘要前缀；可精简命令由状态视图保留其身份、生命周期和原证据引用，recent_turns 只影响固定的近期效用。后缀不能跳过消息；摘要按自身本次输出预留重新计算输入空间，并通过原回调分段提交，原记忆及来源链沿用现有恢复语义。
+Keep a feasible view of every group before considering a contiguous summary prefix when even minimum views cannot fit. The latest complete group, unpaired calls and unresolved groups lacking a trustworthy compact view cannot enter that prefix. Compactable commands retain identity, lifecycle and evidence through the status view; recent_turns affects only fixed recent utility. The suffix cannot skip messages. Summary input space accounts for its own output reserve and uses the existing callback in segments, preserving memory/source-chain recovery semantics.
 
-DP 使用 2048 档容量，必要时细化至 4096。成本向上、容量向下量化，空间使用滚动分数和紧凑回溯记录；摘要前缀阶段只需一个无保留状态。量化无解时核对未量化最小视图并确定性回退，不因量化误拒绝而发起摘要。最优性限于当前候选、量化成本和固定效用。最终投影复核估算预算，实际请求另核对编码字节。
+Dynamic programming uses 2048 capacity bins, refined to 4096 when needed. Costs round upward and capacity downward, with rolling scores and compact backtracking; the summary-prefix phase needs only one unretained state. If quantization has no solution, check unquantized minimum views and use a deterministic fallback rather than triggering a false summary. Optimality applies only to current candidates, quantized costs and fixed utility. Recheck projected token estimates, then check actual encoded request bytes separately.
 
-## 命令事实与压缩
+## Command facts and compaction
 
-历史工具结果记录当时的观察。`exec_command` 的短等待返回 `running` 后，工具调用与结果已配对，命令会话仍可继续；压缩资格依据当前可信的执行事实判断。后续终结消息位于另一历史页，或命令仅通过会话查询取得终结事实，都不应让旧的运行中回执永久保护整个前缀。
+Historical tool results retain their original observation. After exec_command yields running, the call/result pair is complete even though its command session continues. Current trusted execution facts determine compaction eligibility. A later terminal message on another page, or terminal facts read only through session inspection, must not make an old running receipt permanently protect the whole prefix.
 
-ContextStore 通过宿主注入的只读命令事实能力取得原会话的精简元数据。原动作、Run、实例和来源作用域共同限制读取；正文中出现命令 ID 或 `state` 字段不授予读权。普通业务结果的状态字段不作为平台进程状态。原始消息和动作回执保持不变，当前状态由确定性投影补充。
+ContextStore reads compact metadata through Host-injected read-only command facts. Original action, Run, instance and source scope constrain access. A command ID or state field in text grants nothing, and a business result's status is not platform process state. Original messages/receipts remain unchanged; deterministic projections add current status.
 
-| 可信事实 | 投影与压缩责任 |
+| Trusted fact | Projection and compaction responsibility |
 | --- | --- |
-| 命令已终结且停止已确认 | 允许压缩旧观察，保留退出码、终止原因和来源引用；非零退出仍保留失败事实 |
-| 命令仍在原宿主内活跃 | 保留命令身份、当前状态、读取入口及输出引用，闭合的旧调用组可精简 |
-| 命令失去所有权或结果未知 | 保留未知状态及核对引用；不能推断成功、重启命令或解除执行层待核对门禁 |
-| 工具调用没有匹配结果 | 继续保护协议边界，不拆开调用与结果 |
-| 输出被截断或尚未读取完整 | 保留输出完整性和范围引用，不能据此反推命令仍在执行 |
+| Command terminal with confirmed stop | Compact the old observation while retaining exit code, termination reason and source references, including nonzero-exit failure facts |
+| Command active in its original Host | Retain command identity, current state, read entry and output references; a closed historical call group may be shortened |
+| Ownership lost or outcome unknown | Retain unknown status and reconciliation references; never infer success, restart the command or remove execution-layer review requirements |
+| Tool call has no matching result | Preserve the protocol boundary without separating calls and results |
+| Output truncated or not fully read | Retain completeness facts and range references without inferring the command is still running |
 
-命令引用随现有记忆来源元数据携带，后续投影据此刷新必要状态；状态身份由内核保留，不依赖摘要模型记住 ID。状态视图同时参与正常选择、有界前缀摘要和摘要失败后的活动恢复，并计入输入预算。未决外部副作用仍遵守原账本和核对契约。
+Command references travel with existing memory-source metadata so later projections can refresh status. The kernel retains identity instead of relying on the summary model to remember IDs. Status views participate in normal selection, bounded prefix summaries and failed-summary recovery, counting toward input budgets. Unresolved external effects retain the original ledger/reconciliation contract.
 
-解析成本随当前有界页和记忆引用涉及的不同命令数量增长；同页重复观察共用一次读取，已归档页的缓存及时释放，活动引用保留。元数据查询复用现有动作关联；命令事实读取不等待进程、不消费输出、不调用模型，也不扫描命令目录或全历史。分页窗口继续限制历史读取，不能将它当作命令生命周期边界。
+Parsing scales with the bounded page and distinct commands referenced by memory. Duplicate observations on a page share one read; archived-page caches are released while active references remain. Queries reuse existing action associations. Fact reads do not wait, consume output, call models or scan command directories/full history. Pagination bounds history reads, not command lifetime.
 
-一次投影使用其准备时的生命周期快照，状态不变时不注入每轮变化的时钟字段。摘要期间命令终结时，已捕获的活动引用仍被保留，下一次投影据原引用读取终结状态；不会为了追赶这一变化重发摘要或命令。
+A projection uses the lifecycle snapshot captured during preparation, omitting changing clock fields when state is unchanged. If a command terminates during summarization, its captured active reference survives and the next projection reads terminal status through it; neither summary nor command is resent to catch up.
 
-状态视图放在最新完整消息组之前，保持已有稳定前缀，并保留最新工具调用、供应商续接字段及对应结果的完整区域。投影不把状态插入调用与结果之间。
+Status views appear before the latest complete message group, preserving the stable prefix and the complete region containing current calls, provider continuation fields and results. They never appear between a call and its result.
 
-摘要只推进实际覆盖的连续历史位置；若引用区间外的终结事实，来源引用随记忆保留而不跳过中间历史。摘要期间新增的历史仍留在尾部，生命周期状态在投影时刷新。失败不推进记忆位置或丢失已有证据，读取和恢复也不重发原命令。
+Summaries advance only the contiguous history actually covered. Terminal evidence outside that interval retains its source reference without skipping intervening history. History added during summarization remains in the tail, and lifecycle facts refresh during projection. Failure never advances memory or loses evidence; reads and recovery never resend commands.

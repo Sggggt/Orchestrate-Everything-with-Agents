@@ -1,58 +1,58 @@
-# web 模块接口
+# web module interface
 
-本机 HTTP 接入和原版 Web 管理界面。
+Local HTTP access and the browser management interface.
 
-源码：[src/oea/web/](../../src/oea/web/)
+Source: [src/oea/web/](../../src/oea/web/)
 
-## Python 接口
+## Python interface
 
-- `web/app.py`：`Call`
-- `web/app.py`：`create_app(state_dir=None, *, host=None, allow_commands=False, client_url=None)`
+- `web/app.py`: `Call`
+- `web/app.py`: `create_app(state_dir=None, *, host=None, allow_commands=False, client_url=None)`
 
-## 依赖与边界
+## Dependencies and boundaries
 
-依赖模块：catalog、contracts、runtime、security、storage、workspace。
+Dependencies: catalog, contracts, runtime, security, storage, workspace.
 
-跨模块调用使用明确的 Python 对象和注入的服务；HTTP、MCP 可调用操作以共享操作注册表为准。执行权限由实际服务边界校验。
+Cross-module calls use explicit Python objects and injected services. The shared operation registry defines callable HTTP and MCP operations; the implementing service enforces execution authorization.
 
-## 管理界面适配
+## Management interface adapters
 
-插件、MCP、Skill、应用接入与 API Box 的配置入口提供分步导入和连接预览。插件 ZIP 上传及连接文件导出优先使用浏览器的系统选择窗，不要求执行示例代码；不支持 File System Access API 的浏览器使用标准文件上传和下载。需要持续引用原目录或执行程序时，使用宿主的原生系统选择窗取得真实路径；Windows 对话框归属于当前浏览器窗口，不创建 Python GUI。远程或无桌面环境仍可显式填写宿主路径。
+Plugin, MCP, Skill, application and API Box setup provide guided import/connection previews. Plugin ZIP upload and connection export use browser system pickers, with standard upload/download when File System Access API is unavailable. Persistent source/program references use the Host's native picker for actual paths. Windows dialogs belong to the browser window without a Python GUI. Remote/headless environments can explicitly enter Host paths.
 
-`local_ui.py` 只适配已认证的本机工作台请求，调用共享 MCP、插件、Skill、模型和应用服务。`desktop.py` 负责原生文件选择，`browser-files.mjs` 负责浏览器文件句柄，`file-picker.mjs` 负责工作台调用与路径引用。配置写入保留未展示字段；导入保存、模型列表读取、连接验证与真实业务完成分别报告。
+local_ui.py adapts authenticated local workbench requests to shared MCP, plugin, Skill, model, application and client-installation services. desktop.py owns native pickers, browser-files.mjs browser file handles, and file-picker.mjs workbench path selection. Writes preserve unshown fields. Import, model discovery, connection verification and business completion are reported separately.
 
-Agent 设置面向桌面使用，分为「概览与画布」「基本信息与职责」「常用能力」「通信与协调」。概览显示配置可用性、当前生效版本和候选草稿。通信与协调使用紧凑表单编辑伙伴和 manager 的启用、模型绑定及提示词。设置页不显示 Agent 标识、配置修订和配置状态小字；检查与删除图标位于同一操作区，点击检查后以弹窗展示已保存配置的结果。配置检查与主动模型连接测试仍为独立操作。
+Desktop Agent settings separate overview/canvas, identity/instructions, common capabilities and communication/coordination. Overview shows readiness, active versions and candidates. Communication forms edit partners and manager enablement, model binding and instructions. Settings omit identifier/revision/status footnotes. Check/delete icons share an action group, with saved-configuration checks in a dialog. Checks and active model-connection probes remain independent.
 
-整个节点预览区域可点击并通过键盘进入全屏工作台。工作台提供节点库、画布、属性/状态面板、子图面包屑和按需展开的试运行区。节点位置保存在声明中，视口移动不产生未保存标记。保存与离开有明确状态，未保存内容离开前可保存、放弃或继续编辑；SSE 更新不覆盖本地修改。
+The whole node preview opens the full-screen workbench by click or keyboard. It provides a node library, canvas, property/state panels, subgraph breadcrumbs and expandable trials. Node positions are saved in the declaration; viewport movement does not dirty it. Save/leave states support saving, discarding or continuing edits, and SSE never overwrites local edits.
 
-候选草稿按 Agent 归属筛选，支持创建、复制、重命名和删除。选择只切换预览，确认“切换版本”后依次调用共享发布和绑定操作。发布成功但绑定失败仍保留原版本，并明确提示。删除草稿保留发布历史、绑定和 Run；删除及切换均需弹窗确认。旧共享架构通过复制继续编辑。版本切换默认允许，仅改变后续新接受任务；历史运行或用量待核对不禁用切换，原运行恢复沿原图。其他未保存表单字段保持。
+Candidate drafts are Agent-scoped and support create/copy/rename/delete. Selection changes only preview; confirmed version switching calls the shared publish and bind operations. If publication succeeds but binding fails, the old active version remains and the UI reports the failure. Draft deletion preserves published history, bindings and Runs. Deletion/switching require confirmation. Shared legacy architectures are edited through copies. Switching is allowed by default for subsequent accepted work; unresolved historical execution/usage does not disable it, and original resumptions retain their graph. Other unsaved fields remain.
 
-设置页读取缓存拓扑，完整声明仅在编辑、复制或重命名时按需加载。13 类原生 Agent 节点、状态/reducer、映射、分支、循环、纯计算并行、子图及中断沿现有 LangGraph 契约执行。已注册代码图只读；浏览器不执行上传的 Python 字符串。试运行使用专用会话和独立实例、原权限和预算，节点结果通过原回执读取，中断继续沿原 Run。
+Settings read cached topology and load full declarations only for edit/copy/rename. Thirteen native Agent node types, state/reducers, mappings, branches, loops, pure-computation parallelism, subgraphs and interrupts retain LangGraph semantics. Registered code graphs are read-only; the browser never executes uploaded Python strings. Trials use dedicated sessions/instances, original grants/budgets and original node receipts; interrupts continue the same Run.
 
-工作台为独立应用内路由，支持刷新及浏览器返回。采用短过渡，尊重减少动态效果，不增加轮询或模型格式修复。节点 Schema 按类型读取并在编辑器会话内复用。未展示的高级配置完整保存。
+The workbench has an independent application route with refresh/back support, short transitions and reduced-motion preferences. It adds no polling or model formatting repair. Node schemas are fetched by type and reused during editing. Unshown advanced configuration remains intact.
 
-工作台“最近任务”和“需要我处理”标题右侧提供箭头按钮，打开紧凑分页表格弹窗；默认当前项目全部会话（含已归档），可切到当前会话。待办独立查询，包含已完成任务的待核对用量。复选框支持跨页多选，批量“标记已处理”持久保存 handling_state，并从待办及计数移除。全部历史保留原执行状态和回执，状态变化产生新待办；通过 SSE 刷新，不定时轮询。
+Recent tasks and attention headings have arrow actions opening compact paginated tables, defaulting to all current-project sessions including archived ones, with a current-session option. Attention is queried separately and includes unresolved usage on completed tasks. Cross-page checkboxes support batch acknowledgement through durable handling_state, removing items/counts without changing original execution/receipts. New state changes can create attention again. SSE refreshes these views without polling.
 
-工作流编辑区限制在当前可用视口内，画布和底部操作保持在同一屏幕；长节点设置及工作流目录使用各自的滚动区域。画布尺寸变化时重新适配节点，同版本定义刷新保留当前视图，视图调整不产生未保存标记。
+Workflow editing stays inside the available viewport, with canvas and bottom actions on one screen and separate scrolling for long settings/catalogs. Canvas resize refits nodes; same-version refresh preserves the view, and view changes never mark configuration unsaved.
 
-保留工作台导航、标签、表单与弹窗结构。MCP 目录通过共享操作注册表读取本机 Codex TOML、选择导入、软移除服务；服务目录和调用历史按返回的游标加载后续页，秘密值不回显。导入保存成功与连接发现是独立操作。
+Workbench navigation, tabs, forms and dialogs retain their roles. MCP discovery uses shared operations to read local Codex TOML, import selected registrations and softly remove services. Discovery/history use returned cursors without exposing secrets. Saved import and connection discovery remain distinct.
 
-项目菜单提供名称修改和需要精确名称确认的永久删除，项目不进入回收站。会话归档后从活动选择、打开分页和快捷搜索中移除，当前会话切换到下一活动会话或空态。回收站独立分页读取当前项目的已归档会话并恢复，不依赖活动列表缓存。项目删除事件可在SSE中读回并结束原流；同ID重建不将旧删除事实当作新项目删除。上传附件与 RunSpec.artifact_ids 继续沿用既有显式分配流程。
+Project menus allow rename and exact-name-confirmed permanent deletion, without a project trash bin. Archived sessions leave active selectors, open-page lists and quick search; selection moves to the next active session or empty state. Trash pages archived sessions independently and supports restore. Project-deletion SSE ends the original stream; recreating an ID never treats an old deletion as new. Attachments and RunSpec.artifact_ids retain explicit assignment.
 
-实例对话按每页最多 100 条可见消息读取历史，折叠的执行活动不占消息名额。长正文自动补读，在原消息中完整显示已保存的内容。执行活动仍按需展开读取回执。当前 Run 使用 SSE 增量更新。进入对话或出现新消息时滚动至最新。向上加载历史或没有新消息时保留阅读位置，保留输入草稿和活动展开状态。输入法组合输入的回车不会发送消息。群聊每次可向前查看最多 250 条完整留言。下拉和折叠控件统一使用线条箭头。
+Instance history pages at most 100 visible messages; folded execution activity does not consume that count. Long saved text is fetched into its original message, while activity receipts expand on demand. SSE updates the current Run. Entering a conversation or receiving new messages scrolls to latest; loading older history or unchanged updates preserves reading position, drafts and expanded activity. IME composition Enter never sends. Group chat reads at most 250 complete older messages per request. Dropdown/fold controls use consistent line arrows.
 
-Agent 没有实例时先打开空对话，首次发送才创建稳定实例；只有一个实例时直接进入，多个实例时先选择。任务弹窗在一个视图展示状态、时间和用量，提供打开原对话入口。设置入口使用齿轮，导航保留功能名称；图标操作提供可访问名称和提示。
+An Agent without instances opens an empty conversation and creates a stable instance on first send. A sole instance opens directly; multiple instances require selection. Task dialogs combine status, time and usage with a link to the original conversation. Settings use a gear; navigation keeps readable names and icon actions have accessible names/tooltips.
 
-群聊使用加高的自然语言输入区，保留整体圆角外框和焦点反馈；内部打字区以浅色渐变柔化边缘，不显示文本框聚焦描边；可选择或键入 `@` 指定 Agent 或实例；发送默认请收件方处理，可勾选“仅通知”。空闲收件方启动 Run，忙碌方沿原上下文收取；无收件人广播不启动模型。回执显示实际投递、已读和工作未接受的原因。通信设置不再配置单独的派发开关；新建配置启用 manager、跟随 Agent 默认模型并填写可编辑模板，解除模型绑定后可独立选择。会话处于协作模式且 Agent 已配置 manager 时，可在「添加实例」中选择 manager 角色。浏览器用户留言显示在右侧，外部 MCP/SDK Agent 和平台实例留言显示在左侧。服务端根据浏览器会话记录 `source.kind=user`；外部控制端保留 `leader` 来源，显示名称不决定气泡方向。旧记录无法证明用户来源时显示在左侧。消息显示 `messages.list` 的 `deliveries` 所记录的实际收件实例，收件问题来自 `issues`。无法唯一寻址时提示指定实例。
+Group chat has a taller natural-language composer with its rounded outer border/focus feedback. Only inner typing edges use a soft gradient, without textarea focus outlines. Select or type @ to address an Agent/instance. Directed sends request handling by default; notification-only is optional. Idle recipients accept Runs, busy recipients receive existing context and untargeted broadcasts start no models. Receipts expose delivery, read and work-acceptance issues. Communication has no assignment toggle. New manager configuration follows the Agent model with editable instructions, or can be unbound for an independent model. Collaborative sessions can explicitly add configured manager instances. Browser-user messages appear on the right with server-recorded source.kind=user; controller/platform messages appear left. Controller names never establish user identity. Unproven historical provenance stays left. messages.list deliveries identify recipients and issues expose ambiguity requiring an exact target.
 
-任务元信息分别展示预算核算、供应商报告、估算、在途预留与待核对用量。未知报告显示“未知”；调用尝试与收到响应、生成完成及失败分开。错误提示直接使用共享 diagnostic 的根因、发送事实和完整性，提供带 attempt_id 的原回执入口。历史折叠只影响展示，生成不完整及原始捕获截断另行标记；产物预览的 1 MB 显示上限与原始捕获上限也分别说明。
+Task metadata separates local accounting, provider reports, estimates, in-flight reservations and unresolved usage. Unknown reports stay unknown; send attempts, response receipt, complete generation and failure remain distinct. Shared diagnostics expose original cause, send facts, integrity and attempt-specific receipts. History folding changes only presentation. Unfinished generation, truncated capture and the 1 MB artifact preview limit are separate facts.
 
-未读徽标位于独立对话的 Agent 右侧、总览 Agent 右上角和协作消息标签右侧。状态标签紧跟 Agent 名称。只有可见窗口中显示到最新位置的对话或群聊才推进对应已读游标；刷新后沿用服务端保存的位置。群聊中 manager 头像打开该 Agent 的实例选择，实例头像进入对应对话，选择弹窗按服务端游标加载更多实例。
+Unread badges sit beside conversation Agents, above overview Agents and beside collaboration tabs; status follows the Agent name. Read cursors advance only when a visible conversation/group chat reaches latest, preserving server positions after refresh. Manager avatars open that Agent's instance selection; instance avatars open their conversation. Selection dialogs use server cursors for further pages.
 
-模型流按 action/attempt 和顺序号累积。模型或进度连接恢复时，对话显示「正在重连」。进度连接连续失败最多重连五次，沿原事件游标补读，并通过 `runs.response` 读取原响应。补读分页固定内容版本，同连接代次的更新先缓存，旧连接或旧 attempt 的尾块不会覆盖新响应。已闭合的 Markdown 块保留原 DOM，仅重绘活动末段。
+Model streams accumulate by action/attempt and sequence. Reconnecting model/progress streams show reconnecting state. Progress connections retry at most five times from the original event cursor and reread runs.response. Reread pages pin content version; same-generation updates are buffered and old connections/attempts cannot overwrite newer text. Completed Markdown blocks keep their DOM; only the active tail is redrawn.
 
-任务详情展示当前输入估算、Schema 成本、加载数量、缩减前后值、供应商偏差与缓存命中，并显示最近阻断及实际停止事实。恢复表单可设置本次图执行步数上限，沿用原检查点和累计预算。图节点标题及 map 标签作为确定性展示元信息，原 ID 保留在详情中。
+Task details show input estimates, schema cost, loaded counts, before/after reduction, provider deviation, cache hits, latest blockers and actual stop facts. Resume may adjust the current graph step limit while retaining checkpoint and cumulative budget. Node titles/map labels are deterministic display metadata, preserving original IDs in details.
 
-插件页使用已安装、MCP 和 Skills 三个标签。模型名称和插件名称可直接打开详情，次要操作由条目末端的菜单进入。常用能力先展示插件，再展示 MCP 与 Skills。普通实例对话点击模型名即保存下一任务的选择，设为 Agent 默认使用独立操作。窄屏下，设置对象可横向选择，画布节点库与属性面板按需展开。
+Plugins has installed/MCP/Skills tabs. Model/plugin names open details; secondary actions use row menus. Common capabilities lists plugins before MCP/Skills. Clicking a conversation's model name saves the next task's choice; changing the Agent default is separate. Narrow screens allow horizontal settings navigation and collapsible canvas libraries/properties.
 
-MCP 页的“安装客户端插件”只展示并复制两条 oea install-integration 命令。用户先安装 OEA，再在终端通过 CLI 安装；Web 不再选择、合并或写入客户端配置，也不单独安装 Skill。上游业务 MCP 导入、连接与试调不变。
+The MCP page's client-plugin dialog installs Codex or Antigravity directly through POST /api/ui/clients/install, reusing the CLI installer and binding the current Host. Ordinary installation needs one click. Existing differing files require confirmation for backed-up replacement; occupied profiles return an actionable error. Progress disables repeated submission, success shows a check and a reload notification, and failures remain retryable. The dialog shows no commands or copy buttons. CLI installation and upstream business-MCP import/discovery/testing remain available.

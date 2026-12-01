@@ -1,13 +1,13 @@
-# skills 模块接口
+# skills module interface
 
-Skill 注册、版本、发现、按需加载和撤权。
+Skill registration, versions, discovery, on-demand loading and revocation.
 
-源码：[src/oea/skills/](../../src/oea/skills/)
+Source: [src/oea/skills/](../../src/oea/skills/)
 
-## Python 接口
+## Python interface
 
-- `skills/service.py`：`SkillSource`
-- `skills/service.py`：`Skills`
+- `skills/service.py`: `SkillSource`
+- `skills/service.py`: `Skills`
   - `async open(self)`
   - `source_path(self, directory, relative)`
   - `main_body(self, definition)`
@@ -30,10 +30,10 @@ Skill 注册、版本、发现、按需加载和撤权。
   - `async read(self, skill_id: str, project_id: str | None=None, *, path: str='SKILL.md', revision: int | None=None, offset: int=0, limit: int=8192)`
   - `async files(self, skill_id: str, project_id: str | None=None, *, path: str='', after: str='', limit: int=25)`
 
-## 可见范围与依赖边界
+## Visibility and dependency boundaries
 
-- Skill 默认为全局可见（`project_id=None`），独立 Skill 可通过 `skills.set_scope` 切换为单项目私有或恢复全局。
-- 被插件拥有或引用的 Skill（`plugin_bound=True`）强制保持全局，不允许绑定到特定项目。
-- 依赖模块：contracts、storage。
+- Skills default to global visibility (`project_id=None`). `skills.set_scope` can make a standalone Skill private to one project or restore global visibility.
+- A Skill owned or referenced by a plugin (`plugin_bound=True`) remains global and cannot be assigned to a project.
+- Dependencies: contracts, storage.
 
-跨模块调用使用明确的 Python 对象和注入的服务；HTTP、MCP 可调用操作以共享操作注册表为准。执行权限由实际服务边界校验。
+Cross-module calls use explicit Python objects and injected services. The shared operation registry defines callable HTTP and MCP operations; the implementing service enforces execution authorization.

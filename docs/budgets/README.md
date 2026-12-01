@@ -1,25 +1,25 @@
-# budgets 模块接口
+# budgets module interface
 
-工作成本账本、事务化预留、供应商用量归一化和可追溯更正；不承担执行槽位或并发准入。源码：[src/oea/budgets/](../../src/oea/budgets/)。
+Work-cost ledgers, transactional reservations, normalized provider usage and traceable corrections; no execution slots or concurrency admission. Source: [src/oea/budgets/](../../src/oea/budgets/).
 
-`Budgets.create` 创建项目/会话预算；子 Run、子图、摘要与恢复沿用原根账本。`model` 发送前预留，`settle` 结算原 attempt；重复回执不重复扣费，迟到报告更正原项。`headroom`、`tails` 提供收尾和恢复余量，`get`、`for_run` 读取事实。
+`Budgets.create` creates project/session budgets. Child Runs, subgraphs, summaries and recovery share the original root ledger. `model` reserves before sending and `settle` settles the original attempt; replayed receipts never charge twice, and late reports correct the original item. `headroom` and `tails` expose finalization/recovery allowance; `get` and `for_run` read facts.
 
-工作台的 token 预算使用 `max_uncached_input_tokens` 和 `max_output_tokens`。输入预算扣除供应商已确认的缓存命中，生成缓存的新输入仍计入。发送前按本轮完整估算预留，结算时按回执释放已确认命中部分。未知用量保留估算。上下文窗口与完整输入统计继续包含缓存。
+Workbench token budgets use `max_uncached_input_tokens` and `max_output_tokens`. Confirmed provider cache hits are deducted from the input budget; new input that writes a cache still counts. Before sending, reserve the full current estimate, then release confirmed hits during settlement. Unknown usage retains its estimate. Context windows and full-input statistics continue counting cached input.
 
-`max_total_input_tokens` 是可选的累计总输入硬上限，含缓存。已有总输入上限继续按原口径执行。为后续工作改用非缓存输入上限时，在 Agent 的「常用能力 → 运行预算」中设置输入预算，并按需在高级参数中清空总输入上限。
+`max_total_input_tokens` optionally caps cumulative total input, including cache. Existing limits retain that meaning. To use an uncached-input limit for subsequent work, set the input budget under the Agent's capabilities and run-budget settings, clearing the total-input cap in advanced settings if appropriate.
 
-`ModelPricing` 固定币种、修订及每百万 token 的输入、输出和缓存读写价格。缓存计入完整输入与上下文，费用按价折算。输出已包含推理时不重复相加。缺少缓存价格需要明确上界；缺少可靠价格不能伪称费用已知。热路径不自动查价或换汇。
+`ModelPricing` pins currency, revision and per-million-token input/output/cache-read/cache-write rates. Cached tokens remain part of full input/context while cost uses configured rates. Reasoning already included in output is not added again. Missing cache prices require an explicit upper bound; unreliable prices cannot be reported as known cost. The hot path does not fetch prices or exchange rates.
 
-`max_cost` 限制基于请求估算和生成上限的本地费用承诺。供应商实际统计可更正原预留，本地输入估算不是供应商账单的绝对保证。
+`max_cost` bounds local cost commitments based on request estimates and generation allowances. Actual provider usage can correct reservations; a local input estimate cannot guarantee the exact provider bill.
 
-探索阶段保留 `finalization_fraction` 与 `recovery_fraction`。大请求将使用收尾预留时，先在本地加入收尾指引并重新准备输入，不新增供应商请求。收尾与恢复使用各自原预留；硬边界不阻止宿主保存已产生的文件、日志和部分结果。
+Exploration retains `finalization_fraction` and `recovery_fraction`. Before a large request would consume finalization reserve, prepare it again locally with finalization guidance, without an extra provider request. Finalization and recovery use their existing reserves. Hard limits never prevent saving files, logs and partial results already produced.
 
-| 统计范围 | 内容 |
+| Usage scope | Contents |
 | --- | --- |
-| `run_direct` | 本 Run 自身动作 |
-| `root_work` | 本根工作及所属子工作 |
-| `shared_budget` | 完整共享预算总账 |
+| `run_direct` | Actions of this Run |
+| `root_work` | This root work and its children |
+| `shared_budget` | The complete shared ledger |
 
-直接用量不会随兄弟工作增长。报告包含范围、子工作标记、统计时间与价格修订。`provider_reported` 只含供应商报告，缺失为 null；`estimated`、`reserved`、`needs_review` 区分估算、在途和待核对。`cost.currencies` 按币种保留已结算、估算、在途与未决费用，不能机械相加。`reserves` 仅在共享预算范围显示，包含在原预算内。
+Direct usage does not grow with sibling work. Reports include scope, child-work marker, measurement time and price revision. `provider_reported` contains only provider reports and is null when absent; `estimated`, `reserved` and `needs_review` distinguish estimates, in-flight reservations and unresolved usage. `cost.currencies` retains settled, estimated, in-flight and unresolved amounts by currency, without blindly adding them. `reserves` appears only in shared-budget scope and remains inside the original budget.
 
-原始 usage、规范化修订和价格快照保存在原调用的 `usage_measurements`。发送前拒绝的零值属于本地核算，不能伪装成供应商报告。尝试分别记录发送、响应、生成完成和失败；历史未知事实不从终态推断。
+Raw usage, normalization revision and price snapshots remain in the original call's `usage_measurements`. A zero from local pre-send rejection is local accounting, not a provider report. Attempts record send, response, completed generation and failure separately; terminal state does not establish unknown historical facts.

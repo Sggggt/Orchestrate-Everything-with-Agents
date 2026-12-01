@@ -269,7 +269,7 @@ class CommandContextTests(unittest.IsolatedAsyncioTestCase):
         from oea import Completion
         from oea.runtime.host import Host
         from oea.contracts.configuration import RunConfiguration
-        from test_command_recovery_v3 import WaitingCommandModel, start_waiting
+        from test_command_recovery import WaitingCommandModel, start_waiting
         class ResumableCommandModel(WaitingCommandModel):
             async def complete(inner, model, messages, **options):
                 if any("Guidance for this run:" in str(message.get("content", "")) for message in messages):

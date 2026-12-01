@@ -2,7 +2,7 @@
 
 English · [简体中文](user-guide.zh-CN.md) · [Documentation](README.md)
 
-This guide covers local conversations, tools, collaboration, and reusable workflows in Orchestrate Everything with Agents (OEA). Start with the browser sections to configure and supervise work, or use the SDK and MCP sections for integrations. Chinese browser labels appear alongside their English descriptions below. This guide describes OEA 4.1.2; the control protocol is 4.0, OAP is 1.0 and the state schema is revision 8.
+This guide covers local conversations, tools, collaboration, and reusable workflows in Orchestrate Everything with Agents (OEA). Start with the browser sections to configure and supervise work, or use the SDK and MCP sections for integrations. Chinese browser labels appear alongside their English descriptions below. This guide describes OEA 4.1.3; the control protocol is 4.0, OAP is 1.0 and the state schema is revision 8.
 
 ## Contents
 
@@ -406,7 +406,7 @@ calls; use a new conversation to select another binding. See
 
 ## 13. Connect an Agent client through MCP
 
-Install OEA first, then install the plugin for your client:
+Install OEA first. On the MCP page, open **安装客户端插件** (Install client plugin) and click the Codex or Antigravity install icon. The dialog shows progress, confirmation before backed-up replacement when needed, and a reload notification on success. CLI installation remains available:
 
 ```sh
 oea install-integration --client codex
@@ -447,7 +447,7 @@ With the host stopped, activate its Python environment and install the new match
 
 ### State upgrades and migration
 
-OEA 4.1.2 uses schema revision 8. Stop the Host and inspect `oea upgrade-state --data-dir STATE_DIRECTORY --in-place`; apply with a new `--backup-dir NEW_BACKUP_DIRECTORY --apply`. Existing messages become notification-only and are never replayed as work. The migration preserves IDs, history, configuration revisions, graph checkpoints, credentials and budgets; older revision-6 global-capability changes and known execution-table repairs remain included. See [offline migration](migration/README.md#directed-messages).
+OEA 4.1.3 uses schema revision 8. Stop the Host and inspect `oea upgrade-state --data-dir STATE_DIRECTORY --in-place`; apply with a new `--backup-dir NEW_BACKUP_DIRECTORY --apply`. Existing messages become notification-only and are never replayed as work. The migration preserves IDs, history, configuration revisions, graph checkpoints, credentials and budgets; older revision-6 global-capability changes and known execution-table repairs remain included. See [offline migration](migration/README.md#directed-messages).
 
 Inspect protocol-2 state with `oea upgrade-state --data-dir SOURCE`, then convert with `--target NEW_TARGET --apply`. Old graphs and unknown effects remain for review and are not replayed. Other supported legacy formats use `oea migrate`, also into a separate new target.
 

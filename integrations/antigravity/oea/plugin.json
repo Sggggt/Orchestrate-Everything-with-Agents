@@ -1,7 +1,7 @@
 {
   "name": "oea",
   "displayName": "Orchestrate Everything with Agents",
-  "version": "4.1.2",
+  "version": "4.1.3",
   "description": "Develop Agents, configure capabilities, and orchestrate work in Orchestrate Everything with Agents (OEA) via the compact OEA control MCP.",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [

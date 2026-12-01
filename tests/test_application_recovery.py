@@ -15,7 +15,7 @@ from oea import AgentDefinition, ApplicationBinding, ApplicationGrant, Model, To
 from oea.contracts.applications import ApplicationRun, ApplicationResume, ApplicationResolution, ConversationCreate
 from oea.contracts.errors import RuntimeFault
 from oea.runtime.host import Host
-from test_command_recovery_v3 import WaitingCommandModel
+from test_command_recovery import WaitingCommandModel
 from test_host import WaitModel
 
 
@@ -149,7 +149,7 @@ from unittest.mock import patch
 from oea import Tools
 from oea.runtime.host import Host
 from test_application_recovery import command_process_ids,setup_application
-from test_command_recovery_v3 import WaitingCommandModel
+from test_command_recovery import WaitingCommandModel
 async def main():
     code="from pathlib import Path; import os,time; p=Path('starts.txt'); p.write_text(str(int(p.read_text())+1) if p.exists() else '1'); print('started',os.getpid(),flush=True); time.sleep(2); Path('late.txt').write_text('late'); time.sleep(30)"
     with patch('oea.workspace.native.executable',return_value=Path(os.environ['OEA_TEST_NATIVE_COMPONENT'])):

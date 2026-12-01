@@ -31,17 +31,17 @@ intersection with the source Agent's current permissions. Application grants
 cannot inherit a project workspace or choose a managed instance's directory.
 Trusted in-process extensions require separate explicit authorization.
 
-The browser's **Application access / 应用接入** page manages registrations,
+The browser's **Application access** page manages registrations,
 credential rotation and Agent grants. It shows configuration, without loading
 application conversations. A binding's application, project and Agent are
 immutable; create another binding to change them. Narrowing a grant applies to
 subsequent capability calls and stops affected live command environments.
 
-**接入应用** guides naming, Agent selection, capability grants and OAP connection
-export. Choose **配置到应用（写入配置文件）** to save through the browser's system
+**Connect application** guides naming, Agent selection, capability grants and OAP connection
+export. Choose **Write application configuration** to save through the browser's system
 dialog, or download the JSON for import in a compatible application. A file
 contains the one-time returned credential and belongs in private application
-configuration. Saving it does not authenticate the application. **验证接入** reads
+configuration. Saving it does not authenticate the application. **Verify access** reads
 configuration and observed connection facts, not application business content.
 An application without an enabled Agent binding remains pending authorization.
 
@@ -189,7 +189,7 @@ bindings and graph checkpoints. Earlier protocol transitions retain their own
 documented recovery restrictions. The source is never rewritten in place.
 This transition rotates the local control credential in the upgraded target;
 model credentials remain unchanged. Connect clients to that target and reopen
-the browser through `oea open` or the Windows launcher. OEA 4.1.2 upgrades
+the browser through `oea open` or the Windows launcher. OEA 4.1.3 upgrades
 follow the [schema revision 8 procedure](../migration/README.md#directed-messages)
 when the source is protocol-four revision 6 or 7.
 

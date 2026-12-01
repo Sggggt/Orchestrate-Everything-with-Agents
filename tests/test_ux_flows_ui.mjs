@@ -46,7 +46,7 @@ test("MCP and Skills directories expose import, client installation and connecti
   };
   let installDialogOpened = false;
   const mcp = createMCPDirectory({
-    showClientInstallCommands: () => { installDialogOpened = true; },
+    showClientInstaller: () => { installDialogOpened = true; },
     state: mcpState, escape: String, icon: () => "", badge: String, markdown: String,
     rpc: async () => ({}), toast: () => {}, render: () => {}, loadBootstrap: async () => {}, time: String,
   });

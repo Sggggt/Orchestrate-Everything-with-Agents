@@ -8,7 +8,7 @@ Independent summary-model references are preserved. API Box is available without
 
 Model execution, usage normalization, cached-token accounting, request limits and root-budget inheritance retain their existing contracts. No new budget mechanism is introduced.
 
-For installations predating 4.0, upgrade stopped earlier state into a separate target with the offline converter. It imports all model roles, verifies references, removes legacy inline API fields from active definitions and instance configurations, and removes only unreferenced legacy credentials. Source backups and recoverable historical receipts remain intact. The historical 4.0.0-to-4.0.1 update required no conversion. Updating revision-6 or revision-7 state to 4.1.2 requires the backed-up [offline schema revision 8 upgrade](../migration/README.md#directed-messages).
+For installations predating 4.0, upgrade stopped earlier state into a separate target with the offline converter. It imports all model roles, verifies references, removes legacy inline API fields from active definitions and instance configurations, and removes only unreferenced legacy credentials. Source backups and recoverable historical receipts remain intact. The historical 4.0.0-to-4.0.1 update required no conversion. Updating revision-6 or revision-7 state to 4.1.3 requires the backed-up [offline schema revision 8 upgrade](../migration/README.md#directed-messages).
 
 Exact `models`, `agents`, `instances` and `runs` parameters are maintained by the shared typed registry.
 
@@ -16,7 +16,7 @@ The connection form offers provider presets, an explicit protocol selector and o
 
 ## Wire protocols
 
-API Box's **API 协议** selector saves `Model.protocol`: `openai` (the default for existing connections) or `anthropic`. SDK, HTTP and control MCP use the same model configuration. Set a versioned API base URL, such as `https://api.openai.com/v1` or `https://api.anthropic.com/v1`; the adapter appends `/chat/completions` or `/messages`.
+API Box's **API protocol** selector saves `Model.protocol`: `openai` (the default for existing connections) or `anthropic`. SDK, HTTP and control MCP use the same configuration. Set a versioned API base URL such as `https://api.openai.com/v1` or `https://api.anthropic.com/v1`; the adapter appends `/chat/completions` or `/messages`.
 
 OpenAI retains its Bearer authentication, generation parameters and stream format. Anthropic uses `x-api-key` and the pinned `anthropic-version: 2023-06-01`, converts system messages, assigned images, function declarations and tool results to Messages blocks, and waits for `message_stop`. Native block order, thinking signatures and redacted thinking are preserved for subsequent tool turns and host restarts. Switching the endpoint, model, credential, thinking mode or protocol removes incompatible continuation fields from the working projection while keeping original history.
 
@@ -26,38 +26,38 @@ Native Anthropic selects the existing Anthropic usage normalization for input, c
 
 Protocol references: [Messages](https://platform.claude.com/docs/en/api/messages), [streaming](https://platform.claude.com/docs/en/build-with-claude/streaming), [API versions](https://platform.claude.com/docs/en/api/versioning).
 
-## 请求编码边界
+## Request encoding boundaries
 
-完整请求只进行一次紧凑 UTF-8 JSON 编码，按编码后的实际字节检查 40 MiB 上限，并将同一份字节作为 HTTP 请求正文发送，声明 `Content-Type: application/json`。Context 的编码图片总量边界为 32 MiB，请求另外留出 8 MiB 正文、工具定义及 JSON 封装空间；两者使用 contracts 中的共享常量。单图仍最多 5 MiB，原件哈希、当前授权和路径校验继续生效。图片在 Context 投影中按图像成本估算，不把 base64 字符量当作正文 token，因此传输上限需覆盖编码膨胀。
+The complete request is encoded once as compact UTF-8 JSON, checked against the 40 MiB limit using actual encoded bytes, and sent unchanged with `Content-Type: application/json`. Context permits 32 MiB of encoded images, leaving 8 MiB for text, tools and JSON framing; both use shared contracts constants. Each image remains limited to 5 MiB, with original hashes, current grants and path checks. Context estimates image cost rather than treating base64 characters as text tokens, so transport limits account for encoding expansion.
 
-超过边界或不能编码为有效 JSON 时，在借用连接和发送请求前拒绝，错误包含 `request_sent: false`。该传输边界不修改 Context、图片授权或模型输出额度，不裁剪输入、不重置历史，也不自动重发请求。
+Oversized or invalid JSON is rejected before acquiring a connection or sending, with `request_sent: false`. This boundary does not alter Context, image grants or model output allowance, trim input, reset history or automatically resend.
 
-## 流式输出边界
+## Streaming output boundaries
 
-SSE 的行与单事件继续限制为 1 MiB。累计输出按实际保留的正文、拒绝说明、工具调用 ID、名称和参数的 UTF-8 字节计量；保留的 reasoning_content、reasoning_details 及工具签名也按字节计量；重复协议封装和未保留元数据不计入。
+SSE lines and individual events remain limited to 1 MiB. Retained output is measured in UTF-8 bytes of text, refusals and tool-call IDs, names and arguments, including retained reasoning_content, reasoning_details and tool signatures. Repeated protocol framing and discarded metadata do not count.
 
-累计留存上限为 `max(2 MiB, 请求输出 token 上限 × 128 字节)`，随实际发出的请求额度变化；131072 token 对应 16 MiB。该上限用于有界传输和内存留存，不替代供应商的 token 计量，也不降低模型请求中的输出额度。工具参数按片段累积，在完成或失败时合并。
+Retention is bounded by `max(2 MiB, requested output tokens * 128 bytes)` and follows the actual outgoing allowance; 131072 tokens yields 16 MiB. This bounds transport and memory, without replacing provider token measurement or reducing the requested output allowance. Tool argument fragments are accumulated and joined on completion or failure.
 
-超限、断流、超时与协议失败保留已接受的正文、工具片段和已收到的用量。未完成工具调用保存在 `ModelFailure.partial.tool_calls` 中，由模型动作回执记录为 `discarded_tool_calls`，供核对原尝试。
+Limit failures, broken streams, timeouts and protocol errors preserve accepted text, tool fragments and received usage. Unfinished calls remain in `ModelFailure.partial.tool_calls` and are saved as `discarded_tool_calls` on the model action receipt for reconciliation.
 
-普通生成在连接建立失败或响应流发生可重试的中断时，由 `ModelExecutor` 在原 Run 和预算内最多自动重连五次。收到响应头前且发送结果不明的请求进入原回执核对流程。探测和摘要各自沿用原有尝试限制。`model.reconnecting` 记录重连序号、上限和原尝试 ID。
+For ordinary generation, `ModelExecutor` reconnects at most five times after connection-establishment failure or a retryable interruption of a response stream, within the original Run and budget. A send with unknown outcome before response headers requires original-receipt reconciliation. Probes and summaries retain their own attempt limits. `model.reconnecting` records reconnect number, limit and original attempt ID.
 
-## 准备与尝试事实
+## Preparation and attempt facts
 
-`models/request.py` 的 `prepare_request` 返回 PreparedRequest，持有唯一编码正文、输出额度与实际字节测量。请求、图片、SSE 和输出留存的数值集中在 contracts/configuration.py，维持原默认限制。
+`prepare_request` in `models/request.py` returns a PreparedRequest containing the uniquely encoded body, output allowance and actual byte measurement. Request, image, SSE and output-retention limits are shared in contracts/configuration.py with their existing defaults.
 
-Context 的分项估算直接用于根预算核算；输入窗口按本次计划的实际输出额度扣除安全余量。事务内再核对根预算，额度缩小时更新受影响的输入边界；需要进入收尾阶段时，在发送前以收尾指引重新准备一次，不新增外部尝试。
+Context's itemized estimates feed root-budget accounting. The effective input window deducts the actual planned output allowance and safety reserve. The transaction rechecks the root budget and updates affected input limits if the allowance shrinks. Entering finalization prepares the request once with finalization guidance before sending, without adding an external attempt.
 
-准备、进入发送、收到 HTTP 响应和终结记录到原 action 的 JSON 元数据及同事务事件。自动重连和显式重试沿用 `action_id`，每次请求有独立的 `attempt_id` 和用量记录，上一尝试进入 `model_failures`。每个流只写阶段事实，正文增量不逐片段写数据库。自定义模型适配器未报告发送阶段时，相关事实保持未知。
+Preparation, entering send, HTTP response receipt and termination are stored on the original action's JSON metadata and same-transaction events. Reconnects and explicit retries retain `action_id`; each request has a separate `attempt_id` and usage record, and previous attempts enter `model_failures`. Streams write phase facts without persisting every text fragment. Missing send-stage reports from custom adapters remain unknown.
 
-captured_output_bytes 表示传输边界保留的有效内容；saved_output_bytes 表示秘密处理后实际保存的正文和工具字段。协议封装不计入这两个值。达到生成上限保留 finish_reason 并标记 incomplete；未完成工具片段只进入 discarded_tool_calls。供应商明确的结构化配额代码可分类为 quota，HTTP 403 本身不能作此判断。
+captured_output_bytes measures valid content retained by transport; saved_output_bytes measures text and tool fields actually saved after secret processing. Neither includes protocol framing. Reaching the generation allowance preserves finish_reason and marks incomplete; unfinished tool fragments enter only discarded_tool_calls. Explicit structured provider quota codes may classify quota; HTTP 403 alone cannot.
 
-HTTP 400/413 且结构化代码为 `context_length_exceeded` 或 `max_context_length_exceeded` 时，适配层记录明确拒绝并返回 `MODEL_CONTEXT_REJECTED`。默认图可凭已保存且实际减量的投影沿原 action 自动恢复一次。此恢复由图处理，传输中断由模型执行器处理。
+For HTTP 400/413 with structured `context_length_exceeded` or `max_context_length_exceeded`, the adapter records confirmed rejection and returns `MODEL_CONTEXT_REJECTED`. The default graph can recover once on the original action using a persisted, smaller projection. The graph owns this recovery; the model executor owns transport reconnection.
 
-成功及失败响应的 `input_comparison` 关联原投影版本、模型/工具指纹、预测输入、供应商实际输入与偏差；未知报告保持空值。取消仍传播取消信号，并在原回执保留已接受的正文、工具片段和用量。实时流携带 action/attempt、顺序号和 block ID；`models/stream.py` 只维护进程内活动投影及最多 16 个、合计 16 MiB 的补读快照，不能替代持久回执。
+On success and failure, `input_comparison` links projection version, model/tool fingerprints, predicted input, provider input and deviation; unknown reports remain null. Cancellation propagates while preserving accepted text, tool fragments and usage on the original receipt. Live streams carry action/attempt, sequence and block ID. `models/stream.py` maintains only an active in-process projection and at most 16 reread snapshots totaling 16 MiB, never replacing durable receipts.
 
-## 摘要和协议保真
+## Summaries and protocol fidelity
 
-`Model.thinking`、`reasoning_effort` 和生成参数只按明确模型配置发送。工具续接保留供应商需要的推理字段与不透明签名；逻辑工具组不能被摘要拆断。确定性配置错误不自动重复请求。
+`Model.thinking`, `reasoning_effort` and generation parameters are sent only as explicitly configured. Tool continuations retain required provider reasoning fields and opaque signatures. Summaries never split logical tool groups. Deterministic configuration errors do not automatically repeat requests.
 
-`summary_model_ref` 和 `ContextPolicy.summary` 分别控制摘要模型与策略；正文目标 `memory_tokens` 不充当总生成上限。最多三个有依据的 attempt，共用原预算和回执。空正文且 length 可调整额度；未知发送先核对，不换键重发。全部失败保留上一记忆与之后的持久事实/引用，硬窗口仍不足时挂起原图。
+`summary_model_ref` selects the summary model and `ContextPolicy.summary` its policy. The `memory_tokens` text target is not a total generation limit. At most three justified attempts share the original budget and receipts. Empty text with length termination may adjust the allowance; unknown sends require reconciliation without a new key. If all attempts fail, preserve previous memory and subsequent durable facts/references; suspend the original graph if its hard window still cannot fit.

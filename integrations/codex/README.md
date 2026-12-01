@@ -12,4 +12,6 @@ The installed MCP pins this OEA runtime and data directory. Use `--data-dir EXIS
 
 Repeating an unchanged installation is a no-op. If a different OEA plugin or an older manual OEA MCP/Skill already exists, the command reports the conflict. Run with `--replace` only when you want to back up and replace those OEA integration files. Backups remain outside active plugin discovery; unrelated MCP services and client settings are preserved. Installing files is distinct from client reload, connection and business execution.
 
-This plugin uses the [documented Codex plugin format, cache layout and plugin activation settings](https://developers.openai.com/plugins/build/plugins). The old standalone export, batch-script installation and Web configuration writer are removed.
+This plugin uses the [documented Codex plugin format, cache layout and plugin activation settings](https://developers.openai.com/plugins/build/plugins). The old standalone export, batch-script installation and independent Web configuration writer are removed; the workbench now invokes the shared installer directly.
+
+The workbench MCP page also offers **Install client plugin**. Its install icon calls the same installer; confirmed replacement creates backups. Close the client before replacing an occupied plugin, then reload it after installation.

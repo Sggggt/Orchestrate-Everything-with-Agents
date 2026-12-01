@@ -5,3 +5,5 @@ After installing OEA, run `oea install-integration --client codex` to install th
 The package contains the portable manifest, OEA MCP template, complete orchestration Skill, logo and license. The CLI installs and activates the local plugin through documented Codex profile settings, preserving explicit enable/disable and tool policies. Local installation binds the user's current OEA runtime and selected data directory; the distributed package contains no paths, credentials or Host state.
 
 New Agent creation follows the Skill and first asks which model the manager should use. Configuration checks, accepted work and real business correctness are separate results.
+
+The workbench MCP page also offers **Install client plugin**. Its install icon calls the same installer; confirmed replacement creates backups. Close the client before replacing an occupied plugin, then reload it after installation.

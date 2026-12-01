@@ -1,0 +1,19 @@
+# Release notes
+
+Product versions are independent of control protocol, OAP, state schema, graph format and native SDK versions. Each note records the contracts affected by that version. Installation packages are available from the [OEA 4.1.3 release](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v4.1.3). The 4.1.1 changes were first packaged in 4.1.2.
+
+| Version | Notes |
+| --- | --- |
+| 4.1.3 | [One-click client installation and documentation consistency](4.1.3.md) |
+| 4.1.2 | [Native client plugins and CLI installation](4.1.2.md) |
+| 4.1.1 | [Directed messages and manager configuration](4.1.1.md) |
+| 4.1.0 | [Workbench setup and global capabilities](4.1.0.md) |
+| 4.0.1 | [Model protocols and state upgrades](4.0.1.md) |
+| 4.0.0 | [API Box, plugins and Agent creation](4.0.0.md) |
+| 3.4.6 | [Changes](3.4.6.md) |
+| 3.4.5 | [Changes](3.4.5.md) |
+| 3.4.4 | [Changes](3.4.4.md) |
+| 3.4.3 | [Changes](3.4.3.md) |
+| 3.4.2 | [Changes](3.4.2.md) |
+
+See [installation and offline upgrades](../getting-started.md#update-tool) before changing an existing installation.

@@ -192,7 +192,7 @@ def install_integration(client: str, *, data_dir: Path | None = None, replace: b
                     backups.append(str(backup))
                 committed.append((config, backup))
                 atomic_write(config, content)
-        except BaseException:
+        except BaseException as error:
             for path, backup in reversed(committed):
                 if path.is_dir():
                     shutil.rmtree(path)
@@ -200,6 +200,10 @@ def install_integration(client: str, *, data_dir: Path | None = None, replace: b
                     path.unlink()
                 if backup is not None:
                     backup.rename(path)
+            if isinstance(error, PermissionError):
+                raise RuntimeFault("CLIENT_PROFILE_UNAVAILABLE",
+                                   "Client profile is not writable or is in use; close the client and retry",
+                                   details={"client": client}) from error
             raise
 
     return {"client": client, "installed": True, "plugin_path": str(target),

@@ -1,17 +1,17 @@
-# runtime 模块接口
+# runtime module interface
 
-宿主装配、Run 接受、权限、取消、恢复和运行期能力注入。
+Host composition, Run acceptance, authorization, cancellation, resume and runtime capability injection.
 
-源码：[src/oea/runtime/](../../src/oea/runtime/)
+Source: [src/oea/runtime/](../../src/oea/runtime/)
 
-## Python 接口
+## Python interface
 
-- `runtime/context.py`：`BuiltinTool`
+- `runtime/context.py`: `BuiltinTool`
   - `describe(self)`
   - `async check_action(self, context, action_id)`
   - `async authorize_replay(self, run_id, args)`
   - `async invoke(self, request)`
-- `runtime/context.py`：`RunContext`
+- `runtime/context.py`: `RunContext`
   - `async prepare(self, state, *, uses_model=True)`
   - `tool_names(self)`
   - `deferred_tools(self, names=None)`
@@ -27,7 +27,7 @@
   - `async summarize(self, messages, output_tokens)`
   - `async call_model(self, state)`
   - `async model_input(self, output_tokens=None, *, input_cap=None)`
-    - 上下文选择复用宿主注入的只读命令事实能力；当前生命周期元数据与历史回执分别投影，原动作、命令和实例作用域保持一致。压缩和恢复不发起命令观察工具、模型探测或重复执行。
+    - Context selection reuses Host-injected read-only command facts. Current lifecycle metadata and historical receipts have separate projections while retaining original action, command and instance scope. Compaction/resume performs no command-observation tool call, model probe or re-execution.
   - `async response(self, identity)`
   - `async execute_tools(self, state)`
   - `async model_messages(self, messages)`
@@ -35,7 +35,7 @@
   - `async apply_reply(self, state, value)`
   - `async deliver(self, state)`
   - `async complete_result(self, response_id, text, reason, *, data=None, origin='model', attempt_id=None)`
-- `runtime/host.py`：`Host`
+- `runtime/host.py`: `Host`
   - `assert_open(self)`
   - `async status(self)`
   - `async describe(self, operation: str)`
@@ -58,12 +58,12 @@
   - `launch(self, run_id)`
   - `async finish(self, run_id, state, *, error=None, wait=None, expected_state=None)`
   - `async aclose(self)`
-- `runtime/runs.py`：`Runs`
+- `runtime/runs.py`: `Runs`
   - `async submit(self, spec: RunSpec, *, workflow_run_id: str | None=None)`
   - `async get(self, run_id: str)`
   - `view(row)`
-  - `async list(self, session_id: str | None=None, *, project_id: str, view='all', cursor: int=0, limit: int=25, instance_id: str | None=None)`：项目历史或 `attention` 待办分页，排除应用业务记录。
-  - `async mark_handled(self, project_id: str, items: list[RunHandlingSelection])`：按原观察时间批量标记用户待办，保留执行状态、停止事实及用量；返回已处理项和冲突项。
+  - `async list(self, session_id: str | None=None, *, project_id: str, view='all', cursor: int=0, limit: int=25, instance_id: str | None=None)` pages project history or attention items, excluding application business records.
+  - `async mark_handled(self, project_id: str, items: list[RunHandlingSelection])` batch-acknowledges user attention items against original observation times without changing execution state, stop facts or usage; returns acknowledged items and conflicts.
   - `async inspect(self, run_id: str)`
   - `async action(self, action_id: str, *, offset: int=0, limit: int=8192, attempt_id: str | None=None)`
   - `async attempts(self, action_id: str, project_id: str, *, cursor: int=0, limit: int=25)`
@@ -72,38 +72,38 @@
   - `async cancel(self, run_id: str)`
   - `async confirm_action(self, action_id: str, project_id: str, idempotency_key: str, evidence: str, outcome: Literal['completed', 'not_applied'], *, result: dict | None=None)`
 
-## 依赖与边界
+## Dependencies and boundaries
 
-依赖模块：artifacts、budgets、catalog、collaboration、context、contracts、interfaces、mcp、models、orchestration、security、skills、stdio、storage、tools、workspace。
+Dependencies: artifacts, budgets, catalog, collaboration, context, contracts, interfaces, mcp, models, orchestration, security, skills, stdio, storage, tools, workspace.
 
-跨模块调用使用明确的 Python 对象和注入的服务；HTTP、MCP 可调用操作以共享操作注册表为准。执行权限由实际服务边界校验。
+Cross-module calls use explicit Python objects and injected services. The shared operation registry defines callable HTTP and MCP operations; the implementing service enforces execution authorization.
 
-`runs.cancel` 持久化取消意图后，对仍在清理的运行协程最多等待三秒即返回当前事实；重复请求不再次打断正在进行的取消清理。等待结束不代表执行已经停止，调用方继续以 `in_flight`、`stopped_at`、`stop_confirmed` 和原动作回执判断终态。
+`runs.cancel` persists cancellation intent, then waits at most three seconds for execution-coroutine cleanup before returning current facts. Repeated requests do not interrupt cleanup again. Returning does not prove execution stopped; inspect in_flight, stopped_at, stop_confirmed and original action receipts.
 
-`runs.list` 与 `runs.get` 使用相同的所属运行树取消投影；列表只对当前页已请求取消的运行批量核对，详情、列表与前端的 `stop_confirmed` 保持一致。子工作仍在执行或待核对时，不提前确认根运行已完全停止。
+`runs.list` and `runs.get` share the same owned-run-tree cancellation projection. Lists batch-check only cancellation-requested Runs on the current page, keeping list/detail/frontend stop_confirmed consistent. A root cannot be confirmed fully stopped while children are executing or unresolved.
 
-## 共享入口与归档
+## Shared entry points and archive
 
-项目和会话改名、会话归档/恢复通过 `projects.update`、`sessions.update`、`sessions.set_archived` 调用同一目录服务。归档拒绝新的工作意图，已经接受的工作与原幂等回执保留。
+`projects.update`, `sessions.update` and `sessions.set_archived` rename projects/sessions and archive/restore sessions through the same catalog service. Archive rejects new work intents while preserving accepted work and original idempotency receipts.
 
-`Host.history` 提供 `history.summary/list/get/conversation/usage` 只读操作，读取离线迁移保存的事实；历史不会进入新模型上下文，也不会重放旧动作。MCP 服务导入与软移除通过 `mcp.codex_candidates`、`mcp.import_codex`、`mcp.remove` 复用业务服务。
+`Host.history` exposes read-only history.summary/list/get/conversation/usage for facts preserved by offline migration. History never enters new model context or replays actions. mcp.codex_candidates, mcp.import_codex and mcp.remove reuse the business service for import and soft removal.
 
-## 项目生命周期
+## Project lifecycle
 
-`projects.delete` 在确认名称后撤销项目的新工作与能力调用，取消所属本地任务、发现、控制调用和上传，再在领域事务中注销全部所属记录；未决状态和待核对用量不阻挡删除。宿主回收项目配置、工具校验器和隔离 MCP 连接，并清理 Agent/Workflow 的图检查点；原键支持跨库清理恢复。不能撤销的外部工作不被伪造为已停止，其迟到结果以 `OWNER_DELETED` 丢弃。其它项目及共享配置继续使用。注销范围是生命周期边界，不提供容量准入；物理工作目录及离线备份保留。
+After exact-name confirmation, `projects.delete` withdraws new work/capability calls, cancels owned local tasks, discovery, control calls and uploads, then deregisters owned records in a domain transaction. Unresolved state/usage does not block deletion. The Host clears project configuration, tool validators, isolated MCP connections and Agent/workflow checkpoints, with cross-database cleanup resumable under the original key. External work is never falsely reported stopped; late results return OWNER_DELETED. Other projects and shared configuration remain usable. Deregistration is a lifecycle boundary, not capacity admission; physical work directories and offline backups remain.
 
-## 原回执与诊断
+## Original receipts and diagnostics
 
-`runs.resume` 接受可选 `execution_limits={"max_steps": ...}`（1..100000）；省略沿用最近接受的值。该值限制每次 LangGraph 调用的 super-step，不重置原根预算。恢复键同时绑定限额变化、原失败与检查点。`EXECUTION_STEP_LIMIT` 提供实际限额、图版本及检查点；`NO_PROGRESS` 等停止原因并列保留最近阻断 `cause` 和 `evidence_ref`。
+`runs.resume` optionally accepts execution_limits={"max_steps": ...} (1..100000), retaining the most recently accepted value when omitted. This limits super-steps per LangGraph invocation without resetting root budget. The resume key binds the limit change, original failure and checkpoint. EXECUTION_STEP_LIMIT reports actual limit, graph version and checkpoint; NO_PROGRESS and other stop reasons retain the latest blocking cause and evidence_ref separately.
 
-取消请求、仍在途和已确认停止分别以 `in_flight`、`stop_confirmed`、`stopped_at` 展示。旧 attempt 的迟到结果只结算其原回执，不能改写新 attempt 或复活已注销项目。
+Cancellation intent, in-flight work and observed stop remain distinct in in_flight, stop_confirmed and stopped_at. A late result settles only its original attempt and cannot rewrite a newer attempt or revive a deleted project.
 
-runs.action 在同一 attempt_id 上续读，返回 offset_unit、content_view 和 attempt_facts；runs.attempts 的当前与归档项使用同一事实口径。结果与错误保留稳定 action_id 和独立 attempt_id，摘要包装错误的 diagnostic 指向原始原因及回执。读取不会重发动作，恢复仍复核当前授权与状态。
+`runs.action` continues reading the same attempt_id and returns offset_unit, content_view and attempt_facts. Current and archived runs.attempts use the same fact definitions. Results/errors retain stable action_id and independent attempt_id; summary-wrapper diagnostics point to the original cause/receipt. Reads never resend actions, and resume rechecks current authorization and state.
 
-`runs.response` 按原 action/attempt 读取正文，续页带首个响应的 `version`。运行中可读取进程内有界快照，终结后读取已保存事实；宿主重启后未保存部分明确标为 `unsaved_gap`。旧连接更新不能改写新 attempt。`runs.inspect.model_input` 给出最近业务模型投影的输入估算、工具 Schema 成本、加载数量、缩减前后值及供应商输入偏差。
+`runs.response` reads original action/attempt text, with subsequent pages carrying the first response's version. Active reads can use bounded in-process snapshots; terminal reads use saved facts. Unsaved content after restart is explicitly unsaved_gap. An old connection cannot overwrite a new attempt. runs.inspect.model_input reports the latest business-model projection's input estimate, tool-schema cost, loaded count, before/after reduction and provider-input deviation.
 
-默认图只对已确认的 `MODEL_CONTEXT_REJECTED` 进入 `recover_context`。原尝试须终结且没有正文和工具调用，实际减量并持久记录后沿原模型动作自动恢复一次。自定义图可显式使用该恢复能力。
+The default graph enters recover_context only for confirmed MODEL_CONTEXT_REJECTED. The original attempt must be terminal with no text/tool calls. After a smaller projection is persisted, it recovers once on the original model action. Custom graphs may explicitly use this capability.
 
-普通生成的传输恢复由共享模型执行器处理。连接建立失败或已收到响应的流出现可重试中断时，最多重连五次，沿用原 Run 和动作键。每次尝试独立保存正文、错误与用量，并检查取消、当前授权、未决工具动作和预算。收到响应前且发送结果不明的请求保留核对边界。详见 [models 模块](../models/README.md#流式输出边界)。
+The shared model executor owns ordinary-generation transport recovery. Connection establishment failure or retryable interruption after response receipt permits at most five reconnects on the original Run/action key. Each attempt retains its own text, errors and usage, checking cancellation, current grants, unresolved tools and budget. Unknown sends before response preserve the reconciliation boundary. See [model streaming boundaries](../models/README.md#streaming-output-boundaries).
 
-产物页以字节续读。命令日志的完整性根据同一 Run 的原动作回执和精确 artifact ID 核对；原始捕获已截断时，即使下载了整个保存文件，也不能宣称原始输出完整。未知历史来源保留 unknown。
+Artifact pages use byte offsets. Command-log completeness is checked against the same Run's original action receipt and exact artifact ID. Downloading the whole saved file cannot establish complete original output when capture was truncated. Unknown historical origin remains unknown.

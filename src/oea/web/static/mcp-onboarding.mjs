@@ -1,4 +1,4 @@
-/* Upstream MCP imports and client plugin installation commands. */
+/* Upstream MCP imports and client plugin installation. */
 import { $, escape, icon, iconButton, rpc, notify, modal, element } from "./ui.mjs";
 import { FILTERS, pickPath, uiCall } from "./file-picker.mjs";
 
@@ -239,23 +239,66 @@ export async function showLocalMCPConfig({ onAdded }) {
   };
 }
 
-export function showClientInstallCommands() {
-  const content = element("<div></div>");
-  for (const client of ["Codex", "Antigravity"]) {
-    const command = `oea install-integration --client ${client.toLowerCase()}`;
-    const row = element(`<section class="preview-card">
-      <div class="preview-card-head"><h3>${client}</h3>${iconButton("copy", `复制 ${client} 安装命令`)}</div>
-      <code>${command}</code>
-    </section>`);
-    $("button", row).onclick = async () => {
+function confirmClientReplacement(name) {
+  const content = element(`<div><p>现有 OEA 插件或客户端配置与待安装版本不同。继续安装会先备份冲突文件。</p>
+    <footer class="dialog-footer">
+      <button type="button" class="btn" data-cancel>取消</button>
+      <button type="button" class="btn primary" data-replace>备份并替换</button>
+    </footer></div>`);
+  return new Promise(resolve => {
+    let replace = false;
+    const close = modal(`替换 ${name} 中的 OEA 插件？`, content, { size: "medium" });
+    close.onclose = () => resolve(replace);
+    $("[data-cancel]", content).onclick = close;
+    $("[data-replace]", content).onclick = () => { replace = true; close(); };
+  });
+}
+
+export function showClientInstaller() {
+  const content = element('<div class="client-installer"></div>');
+  let dismissed = false;
+  for (const [name, client, glyph, color] of [
+    ["Codex", "codex", "terminal", "iris"],
+    ["Antigravity", "antigravity", "layers", "ocean"],
+  ]) {
+    const label = `安装 ${name} 插件`;
+    const row = element(`<section class="client-install-row">
+      <span class="library-glyph pigment-${color}">${icon(glyph)}</span><h3>${name}</h3>
+      ${iconButton("download", label)}</section>`);
+    const button = $("button", row);
+    function setButton(symbol, title, disabled) {
+      button.innerHTML = icon(symbol);
+      button.title = title;
+      button.setAttribute("aria-label", title);
+      button.disabled = disabled;
+    }
+    button.onclick = async () => {
+      setButton("clock", `正在安装 ${name} 插件`, true);
+      button.setAttribute("aria-busy", "true");
+      let installed = false;
       try {
-        await navigator.clipboard.writeText(command);
-        notify("安装命令已复制");
-      } catch {
-        notify("复制失败，请选中命令后复制", true);
+        let receipt;
+        try {
+          receipt = await uiCall("/api/ui/clients/install", { body: { client } });
+        } catch (error) {
+          if (error.code !== "INTEGRATION_CONFLICT") throw error;
+          if (dismissed || !await confirmClientReplacement(name)) return;
+          receipt = await uiCall("/api/ui/clients/install", { body: { client, replace: true } });
+        }
+        if (!receipt?.installed) throw new Error("宿主未确认插件安装成功。");
+        installed = true;
+        const result = receipt.reused ? `${name} 已装有此版本插件` : `${name} 插件已安装`;
+        setButton("check", result, true);
+        notify(result + (receipt.requires_client_reload ? `，请重新加载 ${name}。` : "。"));
+      } catch (error) {
+        notify(error.code === "CLIENT_PROFILE_UNAVAILABLE" ? `请关闭 ${name} 后重试安装。` : error.message, true);
+      } finally {
+        button.removeAttribute("aria-busy");
+        if (!installed) setButton("download", label, false);
       }
     };
     content.append(row);
   }
-  modal("安装客户端插件", content, { size: "medium" });
+  const close = modal("安装客户端插件", content);
+  close.onclose = () => { dismissed = true; };
 }
