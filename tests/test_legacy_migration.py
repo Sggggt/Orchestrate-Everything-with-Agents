@@ -104,7 +104,7 @@ class MigrationTests(unittest.TestCase):
         self.assertEqual(SecretVault(self.target).get("manager:example"), "manager-example-secret")
         archived = json.loads(db.execute("SELECT row_json FROM imported_history WHERE table_name='opaque'").fetchone()[0])
         self.assertEqual(archived["value"], {"$sqlite_blob": "AP8B"})
-        self.assertEqual(db.execute("SELECT COUNT(*) FROM imported_history").fetchone()[0], sum(report["table_counts"].values()))
+        self.assertEqual(db.execute("SELECT COUNT(*) FROM imported_history WHERE migration_id IN (SELECT id FROM imported_migrations WHERE source_sha256=?)", (report["source_sha256"],)).fetchone()[0], sum(report["table_counts"].values()))
         self.assertEqual(hashlib.sha256((self.target / "imported/legacy.sqlite").read_bytes()).hexdigest(), report["source_sha256"])
         self.assertEqual(list(db.execute("PRAGMA foreign_key_check")), [])
 

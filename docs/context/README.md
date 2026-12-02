@@ -36,7 +36,7 @@ Source: [src/oea/context/](../../src/oea/context/)
   - `async reply(self, run, instance, request_id)`
   - `async tool_result(self, run, instance, policy, call, result, *, action_key=None, error=None, on_insert=None, identity=None)`
   - `async history(self, instance_id, *, after=0, limit=20)`
-  - `async project(self, run, instance, definition, instructions, tools, *, summarize, output_tokens=None, summary_reserve=None, prepare_tools=None, input_cap=None)`
+  - `async project(self, run, instance, definition, instructions, tools, *, summarize, output_tokens=None, summary_reserve=None, prepare_tools=None, input_cap=None, observations=())`
 
 ## Dependencies and boundaries
 
@@ -79,3 +79,13 @@ A projection uses the lifecycle snapshot captured during preparation, omitting c
 Status views appear before the latest complete message group, preserving the stable prefix and the complete region containing current calls, provider continuation fields and results. They never appear between a call and its result.
 
 Summaries advance only the contiguous history actually covered. Terminal evidence outside that interval retains its source reference without skipping intervening history. History added during summarization remains in the tail, and lifecycle facts refresh during projection. Failure never advances memory or loses evidence; reads and recovery never resend commands.
+
+Host-owned system rules are assembled separately from editable role duties. Directed replies combine reply_to and actual recipient fields; textual mentions alone do not deliver. Managers may read evidence belonging to ordinary instances of the same Agent/session without receiving the source tool’s execution authority.
+
+Each manager decision receives a bounded current roster with ordinary-instance IDs, latest Run states and goal previews. Further pages and complete results/artifacts are read on demand; worker transcripts are not automatically copied. This factual view is rebuilt from durable state after recovery, counts toward input selection and failed-summary recovery, and is not appended to conversation history. Working memory retains the plan, acceptance checks, decisions and evidence references.
+
+The same window-recovery attempt retains its prepared factual snapshot in the original projection receipt, including after restart. New decisions refresh it. Current authorization, reservations and finalization guidance still apply at dispatch; a changed budget phase invalidates automatic recovery instead of silently changing the verified reduced request.
+
+Managers see the existing shared root budget during normal decisions, including remaining output tokens, configured input/call limits and cost headroom when available. Cost headroom includes open reservations; unknown cost remains unknown. Delegated descendants, summaries and recovery share the original budget; separately accepted roots keep their own budget unless explicitly bound to a shared one. The existing finalization and recovery reserves apply, without per-instance quotas or resource admission.
+
+Host-owned instructions have two parts: common rules shared across roles, and capability/permission/tool guidance selected from the effective run/node configuration and current grants. Tool-free nodes receive no tool usage rules. Business capabilities, Skill catalogs and workspace policy are described only when applicable. Deferred tool contracts still load on demand. Settings and external MCP edit duties or authorized configuration; they cannot supply or replace the generated system-rule text.

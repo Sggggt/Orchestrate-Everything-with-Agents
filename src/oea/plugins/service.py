@@ -32,10 +32,10 @@ class Plugins:
     async def open(self):
         def seed(db):
             for identity, spec in OFFICIAL.items():
-                manifest = {"$schema": PLUGIN_SCHEMA, "name": identity, "version": "1.0.0", "description": spec["description"],
+                manifest = {"$schema": PLUGIN_SCHEMA, "name": identity, "version": spec["version"], "description": spec["description"],
                             "extensions": {NAMESPACE: {"operations": spec["operations"]}}}
                 if not one(db, "SELECT 1 FROM plugins WHERE id=?", (identity,)):
-                    db.execute("INSERT INTO plugins VALUES(?,?,?,1,1,0,1,?,?,NULL,?)", (identity, spec["name"], "1.0.0", "official:" + identity, encode(manifest), now_ms()))
+                    db.execute("INSERT INTO plugins VALUES(?,?,?,1,1,0,1,?,?,NULL,?)", (identity, spec["name"], spec["version"], "official:" + identity, encode(manifest), now_ms()))
                     db.execute("INSERT INTO plugin_versions VALUES(?,1,?,NULL)", (identity, encode(manifest)))
             return rows(db, "SELECT * FROM plugins")
         self.current = {row["id"]: row for row in await self.host.store.call(seed, transaction=True)}

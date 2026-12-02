@@ -19,14 +19,14 @@ from oea.runtime.host import Host
 class StructureMigrationTests(unittest.IsolatedAsyncioTestCase):
     def source(self, root):
         root.mkdir()
-        script = Path(__file__).parents[1].joinpath("src/oea/storage/schema-v4.sql").read_text(encoding="utf-8")
-        legacy = script.replace("execution_version TEXT NOT NULL DEFAULT '4.0'", "execution_version TEXT NOT NULL DEFAULT '3.0'")
+        script = Path(__file__).parents[1].joinpath("src/oea/storage/schema-v5.sql").read_text(encoding="utf-8")
+        legacy = script.replace("execution_version TEXT NOT NULL DEFAULT '5.0'", "execution_version TEXT NOT NULL DEFAULT '3.0'")
         legacy = legacy.replace("handled_at INTEGER,UNIQUE(workflow_id", "UNIQUE(workflow_id")
         definition = AgentDefinition(id="worker", name="Worker", project_id="p").model_dump_json()
         graph = WorkflowBuilder().node("start", "start").node("end", "end", outputs={}).connect("start", "end").build().model_dump_json()
         with closing(sqlite3.connect(root / "oea.sqlite")) as db, db:
             db.executescript(legacy)
-            db.executemany("INSERT INTO metadata VALUES(?,?)", [("protocol_version", "4.0"), ("schema_revision", "8"),
+            db.executemany("INSERT INTO metadata VALUES(?,?)", [("protocol_version", "5.0"), ("schema_revision", "9"),
                 ("schema_sha256", hashlib.sha256(script.encode()).hexdigest())])
             db.execute("INSERT INTO projects(id,name,created_at) VALUES('p','Example',1)")
             db.execute("INSERT INTO agent_definitions VALUES('worker','p',?,1,1)", (definition,))
@@ -62,7 +62,7 @@ class StructureMigrationTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(db.execute("SELECT name,sql FROM sqlite_master WHERE name LIKE 'retained_%' ORDER BY name").fetchall(), old.execute("SELECT name,sql FROM sqlite_master WHERE name LIKE 'retained_%' ORDER BY name").fetchall())
                 self.assertFalse(db.execute("PRAGMA foreign_key_check").fetchall())
                 for table in ("runs", "workflow_runs"):
-                    self.assertEqual(next(row[4] for row in db.execute(f"PRAGMA table_info({table})") if row[1] == "execution_version"), "'4.0'")
+                    self.assertEqual(next(row[4] for row in db.execute(f"PRAGMA table_info({table})") if row[1] == "execution_version"), "'5.0'")
                 self.assertIn("handled_at", {row[1] for row in db.execute("PRAGMA table_info(workflow_runs)")})
             self.assertFalse(upgrade_state(source, in_place=True, apply=True, backup_dir=root / "backup")["changed"])
 
@@ -70,10 +70,10 @@ class StructureMigrationTests(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory(prefix="oea-structure-") as temporary:
             root = Path(temporary)
             source = self.source(root / "source")
-            def fail(db):
-                repair_execution_tables(db)
+            def fail(db, **options):
+                repair_execution_tables(db, **options)
                 raise RuntimeError("Synthetic failure after DDL")
-            with patch("oea.migration.settings.repair_execution_tables", fail):
+            with patch("oea.migration.managers.repair_execution_tables", fail):
                 with self.assertRaises(RuntimeError):
                     upgrade_state(source, in_place=True, apply=True, backup_dir=root / "backup")
             with closing(sqlite3.connect(source / "oea.sqlite")) as db, closing(sqlite3.connect(root / "backup/oea.sqlite")) as old:
@@ -110,7 +110,7 @@ class StructureMigrationTests(unittest.IsolatedAsyncioTestCase):
                         self.assertNotIn(current["state"], {"failed", "needs_review", "cancelled"})
                         await changed.wait()
                 version = await host.store.call(lambda db: db.execute("SELECT execution_version FROM workflow_runs WHERE id=?", (run["id"],)).fetchone()["execution_version"])
-                self.assertEqual(version, "4.0")
+                self.assertEqual(version, "5.0")
                 await host.workflows.resume(run["id"], "reply", project_id="p", input={"confirm": True})
                 result = await host.workflows.result(run["id"], project_id="p", timeout=15)
                 self.assertIn("reply", result)

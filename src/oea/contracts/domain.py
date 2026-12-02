@@ -1,4 +1,4 @@
-"""Public identities and receipts for the single v3 execution contract."""
+"""Public identities and receipts for the current execution contract."""
 
 from typing import Any, Literal
 
@@ -96,8 +96,8 @@ class MessageSpec(Configuration):
     content: str = Field(min_length=1, max_length=65536)
     notify_only: bool = Field(default=False, description="Only notify recipients without starting idle instances. Busy recipients receive messages at existing context boundaries.")
     mentions: tuple[str, ...] = Field(default=(), max_length=256, description="Exact recipient instance IDs.")
-    agent_mentions: tuple[str, ...] = Field(default=(), max_length=256, description="Recipient Agent IDs in this session. Route to the only reachable instance or, when several are reachable, the only reachable manager.")
-    reply_to: str | None = None
+    agent_mentions: tuple[str, ...] = Field(default=(), max_length=256, description="Agent IDs addressing their manager in collaborative mode only. No manager means not delivered; ordinary instances are not a fallback.")
+    reply_to: str | None = Field(default=None, description="Original message ID for a linked reply. Add mentions or agent_mentions when the other party must receive it; this field alone sends no notification.")
     topic_id: str | None = None
     context_refs: tuple[str, ...] = Field(default=(), max_length=128)
     artifact_ids: tuple[str, ...] = Field(default=(), max_length=32)
@@ -106,7 +106,7 @@ class MessageSpec(Configuration):
 
 class AgentDescriptor(Configuration):
     agent_id: str
-    protocol_version: Literal["4.0"] = "4.0"
+    protocol_version: Literal["5.0"] = "5.0"
     supports_cancel: bool = False
     supports_probe: bool = False
     supports_suspend: bool = False

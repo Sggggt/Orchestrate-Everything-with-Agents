@@ -82,6 +82,8 @@ class CoordinationTests(unittest.IsolatedAsyncioTestCase):
     async def managers(self, departments=("left", "right")):
         runs, root = [], None
         for identity in departments:
+            await self.host.instances.create(self.session["id"], identity, name="first")
+            await self.host.instances.create(self.session["id"], identity, name="second")
             instance = await self.host.instances.create(self.session["id"], identity, name="manager", role="manager")
             run = await self.host.runs.submit(RunSpec(instance_id=instance["id"], input="Coordinate verified work", idempotency_key="root-work", parent_run_id=root))
             root = root or run.id
@@ -155,17 +157,17 @@ class CoordinationTests(unittest.IsolatedAsyncioTestCase):
         manager_id = message["deliveries"][0]["run_id"]
         await self.until(manager_id, "waiting")
         calls = len(model.manager_calls)
-        await self.host.sessions.set_mode(self.session["id"], "direct", 1)
+        with self.assertRaises(RuntimeFault) as error:
+            await self.host.sessions.set_mode(self.session["id"], "direct", 1)
+        self.assertEqual(error.exception.code, "MANAGER_BUSY")
         model.release.set()
-        async with asyncio.timeout(15):
-            while True:
-                changed = self.host.run_signal(manager_id)
-                value = await self.host.runs.get(manager_id)
-                if value["state"] == "failed":
-                    break
-                await changed.wait()
-        self.assertEqual(value["error"]["code"], "MODE_CHANGED")
-        self.assertEqual(len(model.manager_calls), calls)
+        await self.host.runs.result(manager_id, timeout=15)
+        await self.host.sessions.set_mode(self.session["id"], "direct", 1)
+        self.assertGreater(len(model.manager_calls), calls)
+        with self.assertRaises(RuntimeFault) as error:
+            manager = (await self.host.runs.get(manager_id))["instance_id"]
+            await self.host.runs.submit(RunSpec(instance_id=manager, input="Unavailable in direct mode", idempotency_key="direct-denied"))
+        self.assertEqual(error.exception.code, "MANAGER_UNAVAILABLE")
         children = await self.host.store.call(lambda db: rows(db, "SELECT state FROM runs WHERE parent_run_id=?", (manager_id,)))
         self.assertEqual(children, [{"state": "completed"}])
 

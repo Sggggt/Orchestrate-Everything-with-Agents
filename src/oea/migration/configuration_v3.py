@@ -2,7 +2,7 @@
 
 from pydantic import Field
 
-from oea.contracts.configuration import AgentDefinition as CurrentDefinition, Manager, Model
+from oea.migration.configuration_v4 import AgentDefinition as CurrentDefinition, Manager, Model
 
 PROTOCOL_VERSION = "3.0"
 
@@ -19,6 +19,6 @@ class AgentDefinition(CurrentDefinition):
 
 
 def manager_snapshot(definition):
-    from oea.contracts.configuration import manager_snapshot as select
+    from oea.migration.configuration_v4 import manager_snapshot as select
     selected = select(definition)
     return selected.model_copy(update={"model": definition.manager.model, "summary_model": definition.manager.summary_model})

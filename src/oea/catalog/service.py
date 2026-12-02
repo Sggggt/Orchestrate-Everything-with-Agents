@@ -9,7 +9,7 @@ from typing import Literal
 
 import apsw
 
-from oea.contracts.configuration import AgentDefinition, CapabilityUse, UsePolicy, Workspace, ProjectWorkspace
+from oea.contracts.configuration import AgentDefinition, CapabilityUse, UsePolicy, Workspace, ProjectWorkspace, manager_snapshot
 from oea.contracts.domain import RunHandle, RunSpec
 from oea.catalog import reading
 from oea.contracts.errors import RuntimeFault, require
@@ -251,7 +251,7 @@ class Agents:
         require(0 < len(idempotency_key) <= 256, "INVALID_REQUEST", "A model probe needs a stable key")
         def accept(db):
             name = "model-probe-" + hashlib.sha256(idempotency_key.encode("utf-8")).hexdigest()[:32]
-            instance = self.host.instances._create(db, session_id, agent_id, name=name, role=role)
+            instance = self.host.instances._create(db, session_id, agent_id, name=name, role=role, purpose="model_probe")
             spec = RunSpec(instance_id=instance["id"], input="READY", idempotency_key=idempotency_key,
                            policy=UsePolicy(tools=CapabilityUse(allowed=()), skills=CapabilityUse(allowed=())))
             return self.host.runs._submit(db, spec, model_probe=True, probe_model_ref=model_ref)
@@ -345,7 +345,7 @@ class Agents:
                     unavailable.append(kind + ":program_unavailable")
         return {"agent_id": agent_id, "enabled": definition.enabled, "revision": value["revision"],
                 "model": model_status(definition.model_ref),
-                "manager": {"model": model_status(definition.manager.model_ref or definition.model_ref), "tools": (definition.manager.tools or definition.tools).model_dump(mode="json")} if definition.manager else None,
+                "manager": {"model": model_status(definition.manager.model_ref or definition.model_ref), "tools": manager_snapshot(definition).tools.model_dump(mode="json")} if definition.manager else None,
                 "tools": {"local": list(definition.tools.local), "functions": list(definition.tools.functions), "unavailable": unavailable,
                           "details": [{"name": name, "side_effects": self.host.tools.providers[name].describe().side_effects,
                                        "cancellation": self.host.tools.providers[name].describe().cancellation}
@@ -449,6 +449,11 @@ class Sessions:
             session = need(db, "sessions", session_id)
             require(session["epoch"] == expected_epoch, "REVISION_CONFLICT", "Session mode changed")
             if session["mode"] != mode:
+                if mode == "direct":
+                    require(not one(db, "SELECT 1 FROM runs r JOIN instances i ON i.id=r.instance_id "
+                        "WHERE i.session_id=? AND i.role='manager' AND i.purpose='work' "
+                        "AND (r.state IN ('accepted','running','waiting') OR r.stopped_at IS NULL) LIMIT 1", (session_id,)),
+                        "MANAGER_BUSY", "Finish the manager's current work before switching to direct mode")
                 db.execute("UPDATE sessions SET mode=?,epoch=epoch+1 WHERE id=?", (mode, session_id))
                 event(db, "session.mode_changed", project_id=session["project_id"], session_id=session_id, data={"mode": mode, "epoch": expected_epoch + 1})
             return need(db, "sessions", session_id)
@@ -461,7 +466,7 @@ class Instances:
     def __init__(self, host):
         self.host = host
 
-    def _create(self, db, session_id, agent_id, *, name=None, role="main", model_ref=None):
+    def _create(self, db, session_id, agent_id, *, name=None, role="main", model_ref=None, purpose="work"):
         require(role in {"main", "manager"}, "INVALID_REQUEST", "Choose main or manager")
         require(role != "manager" or model_ref is None, "INVALID_REQUEST", "Manager model selection is only available in settings")
         model_ref = self.host.model_profiles.lookup(model_ref)["id"] if model_ref else None
@@ -478,11 +483,16 @@ class Instances:
         require(definition.project_id in {None, session["project_id"]}, "PROJECT_MISMATCH", "Agent belongs to another project")
         require(definition.enabled, "AGENT_DISABLED", "Agent is disabled")
         if role == "manager":
-            require(session["mode"] == "collaborative" and definition.manager is not None,
+            require((purpose == "model_probe" or session["mode"] == "collaborative") and definition.manager is not None,
                     "MANAGER_UNAVAILABLE", "Enable collaborative mode and configure this manager")
-        previous = one(db, "SELECT * FROM instances WHERE session_id=? AND agent_id=? AND name=? AND role=? AND removed_at IS NULL", (session_id, agent_id, name, role))
+        previous = one(db, "SELECT * FROM instances WHERE session_id=? AND agent_id=? AND name=? AND role=? AND purpose=? AND removed_at IS NULL", (session_id, agent_id, name, role, purpose))
         if previous:
             return previous
+        if role == "manager" and purpose == "work":
+            require(not one(db, "SELECT 1 FROM instances WHERE session_id=? AND agent_id=? AND role='manager' AND purpose='work' AND removed_at IS NULL LIMIT 1", (session_id, agent_id)),
+                    "MANAGER_EXISTS", "This Agent already has a manager in this session")
+            workers = rows(db, "SELECT id FROM instances WHERE session_id=? AND agent_id=? AND role='main' AND purpose='work' AND removed_at IS NULL LIMIT 2", (session_id, agent_id))
+            require(len(workers) == 2, "MANAGER_REQUIRES_INSTANCES", "Create at least two ordinary instances of this Agent before creating a manager")
         if scope.source == "application":
             from oea.applications.execution import assemble
             binding = need(db, "application_bindings", scope.binding_id)
@@ -495,14 +505,14 @@ class Instances:
         config = definition.model_dump(mode="json")
         if scope.source == "platform" and not config["workspace"]["project"]:
             config["workspace"]["project"] = project["folder"]
-        db.execute("INSERT INTO instances(id,project_id,session_id,agent_id,name,role,config_json,workspace_json,created_at) VALUES(?,?,?,?,?,?,?,?,?)",
-                   (identity, session["project_id"], session_id, agent_id, name, role, encode(config), "{}", now_ms()))
+        db.execute("INSERT INTO instances(id,project_id,session_id,agent_id,name,role,purpose,config_json,workspace_json,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                   (identity, session["project_id"], session_id, agent_id, name, role, purpose, encode(config), "{}", now_ms()))
         if model_ref:
             db.execute("UPDATE instances SET model_ref=? WHERE id=?", (model_ref, identity))
-        if scope.source == "platform":
+        if scope.source == "platform" and purpose == "work":
             self.host.boards._create(db, session["project_id"], "Inbox", "inbox", session_id, identity)
         event(db, "instance.created", project_id=session["project_id"], session_id=session_id, instance_id=identity,
-              data={"agent_id": agent_id, "role": role})
+              data={"agent_id": agent_id, "role": role, "purpose": purpose})
         return need(db, "instances", identity)
 
     async def create(self, session_id: str, agent_id: str, *, name: str | None = None, role: str = "main", model_ref: str | None = None):
@@ -511,7 +521,7 @@ class Instances:
         return self.view(result)
 
     def view(self, row):
-        value = {key: row[key] for key in ("id", "project_id", "session_id", "agent_id", "name", "role", "active_run_id", "created_at")}
+        value = {key: row[key] for key in ("id", "project_id", "session_id", "agent_id", "name", "role", "purpose", "active_run_id", "created_at")}
         definition = self.host.definitions.get(row["agent_id"])
         reference = row.get("model_ref")
         if definition:
@@ -666,7 +676,7 @@ class Instances:
         def read(db):
             need(db, "sessions", session_id)
             consumer = reading.reader(consumer_id, required=False)
-            query = "SELECT i.rowid AS position,i.*," + (reading.instance_count_sql() if consumer else "NULL") + " AS unread_count FROM instances i WHERE i.session_id=? AND i.rowid>? AND i.removed_at IS NULL"
+            query = "SELECT i.rowid AS position,i.*," + (reading.instance_count_sql() if consumer else "NULL") + " AS unread_count FROM instances i WHERE i.session_id=? AND i.rowid>? AND i.removed_at IS NULL AND i.purpose='work'"
             params = [consumer, session_id, cursor] if consumer else [session_id, cursor]
             if agent_id is not None:
                 query += " AND i.agent_id=?"

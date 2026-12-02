@@ -104,7 +104,7 @@ class CanvasTests(unittest.IsolatedAsyncioTestCase):
         app = create_app(host=self.host)
         async with app.router.lifespan_context(app):
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://127.0.0.1', headers={'Authorization': 'Bearer ' + app.state.token}) as client:
-                response = await client.post('/api/rpc', json={'protocol_version': '4.0', 'request_id': 'remove', 'operation': 'architectures.remove',
+                response = await client.post('/api/rpc', json={'protocol_version': '5.0', 'request_id': 'remove', 'operation': 'architectures.remove',
                     'params': {'project_id': 'p', 'architecture_id': 'draft', 'owner_agent_id': 'first', 'expected_revision': 1}})
                 self.assertEqual(response.status_code, 200)
                 self.assertTrue(response.json()['result']['removed'])

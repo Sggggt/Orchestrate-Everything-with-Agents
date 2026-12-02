@@ -29,7 +29,7 @@ Source: [src/oea/storage/](../../src/oea/storage/)
 
 ## Dependencies and boundaries
 
-OEA 4.1.3 uses state schema revision 8 and control protocol 4.0. Plugin and MCP registrations have no project ownership. Standalone Skills can remain project-private; plugin-owned or referenced Skills are global. Normal startup accepts only the current schema. Older state requires an [offline upgrade](../migration/README.md#directed-messages), never an implicit migration while opening the database.
+OEA 4.2.0 uses state schema revision 9 and control protocol 5.0. Plugin and MCP registrations have no project ownership. Standalone Skills can remain project-private; plugin-owned or referenced Skills are global. Normal startup accepts only the current schema. Older state requires an [offline upgrade](../migration/README.md#manager-roles), never an implicit migration while opening the database.
 
 Dependencies: catalog, contracts, interfaces.
 
@@ -48,3 +48,5 @@ Protocol-2 state is converted offline with `oea upgrade-state --data-dir SOURCE 
 ## Latest memory lookup
 
 Phase memory versions follow append order. `memories_instance(instance_id)` uses SQLite's implicit rowid to read the latest memory in reverse instance order without sorting the full memory history. Wall-clock rollback does not change version selection.
+
+The active schema is schema-v5.sql, revision 9. instances.purpose distinguishes work from model_probe; the partial manager index enforces one active business manager per Agent/session. Original role configurations are retained through imported_history, independently of the new configuration schema.

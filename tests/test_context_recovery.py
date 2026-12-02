@@ -11,7 +11,7 @@ import httpx
 
 from model_support import register_model
 
-from oea import AgentDefinition, Budget, Execution, Model, RunSpec
+from oea import AgentDefinition, Budget, Execution, Manager, Model, RunSpec
 from oea.contracts.errors import RuntimeFault
 from oea.models.api import ModelAPI
 from oea.runtime.context import RunContext
@@ -200,6 +200,47 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
             await self.host.runs.result(run.id, timeout=10)
         self.assertEqual(caught.exception.code, "BUDGET_EXHAUSTED")
         self.assertEqual(len(self.requests), 1)
+
+    async def test_changed_budget_phase_requires_review_then_applies_current_guidance(self):
+        recover = RunContext.recover_context
+        async def finalize(context, state):
+            prepared = await recover(context, state)
+            await context.host.store.call(lambda db: db.execute("UPDATE budgets SET phase='finalizing' WHERE id=?",
+                (context.run["budget_id"],)), transaction=True)
+            return prepared
+        with patch.object(RunContext, "recover_context", finalize):
+            run = await self.submit()
+            with self.assertRaises(RuntimeFault) as caught:
+                await self.host.runs.result(run.id, timeout=10)
+        self.assertEqual(caught.exception.code, "MODEL_REVIEW_REQUIRED")
+        self.assertEqual(len(self.requests), 1)
+        await self.host.runs.resume(run.id, "Inspect original evidence and finish")
+        self.assertEqual((await self.host.runs.result(run.id, timeout=10)).text, "Done")
+        self.assertIn("Stop expanding the work", self.requests[-1]["messages"][0]["content"])
+
+    async def test_manager_recovery_keeps_prepared_facts_while_workers_change(self):
+        saved = await self.host.agents.get("worker")
+        definition = AgentDefinition.model_validate(saved["definition"]).model_copy(update={"manager": Manager()})
+        await self.host.agents.save(definition, expected_revision=saved["revision"])
+        session = await self.host.sessions.get(self.instance["session_id"])
+        worker = await self.host.instances.create(session["id"], "worker", name="second")
+        await self.host.sessions.set_mode(session["id"], "collaborative", session["epoch"])
+        self.instance = await self.host.instances.create(session["id"], "worker", name="manager", role="manager")
+        recover = RunContext.recover_context
+        async def changed(context, state):
+            prepared = await recover(context, state)
+            await context.host.instances.remove(worker["id"], "p")
+            return prepared
+        with patch.object(RunContext, "recover_context", changed):
+            run = await self.submit()
+            self.assertEqual((await self.host.runs.result(run.id, timeout=10)).text, "Done")
+        self.assertEqual(len(self.requests), 2)
+        snapshot = json.loads(self.requests[-1]["messages"][-1]["content"].split("\n", 1)[1])
+        self.assertIn(worker["id"], {value["instance_id"] for value in snapshot["ordinary_instances"]})
+        next_run = await self.host.runs.submit(RunSpec(instance_id=self.instance["id"], input="Review current state", idempotency_key="next"))
+        await self.host.runs.result(next_run.id, timeout=10)
+        fresh = json.loads(self.requests[-1]["messages"][-1]["content"].split("\n", 1)[1])
+        self.assertNotIn(worker["id"], {value["instance_id"] for value in fresh["ordinary_instances"]})
 
     async def test_restart_after_recovery_commit_reuses_evidence(self):
         recover = RunContext.recover_context

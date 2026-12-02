@@ -24,8 +24,8 @@ SCHEMAS = {
     "read_messages": schema({"board_id": STRING, "after": {"type": "integer", "minimum": 0}, "limit": {"type": "integer", "minimum": 1, "maximum": 100}}, ["board_id"]),
     "send_message": schema({"board_id": STRING, "mentions": {"type": "array", "items": STRING, "maxItems": 256, "description": "Exact recipient instance IDs."},
         "notify_only": {"type": "boolean", "default": False, "description": "Only notify; do not start idle recipients."},
-        "agent_mentions": {"type": "array", "items": STRING, "maxItems": 256, "description": "Recipient Agent IDs. The host selects the sole reachable instance or, among several, the sole reachable manager."}, "content": {**STRING, "maxLength": 65536},
-        "reply_to": STRING, "topic_id": STRING, "context_refs": {"type": "array", "items": STRING, "maxItems": 128},
+        "agent_mentions": {"type": "array", "items": STRING, "maxItems": 256, "description": "Agent IDs addressing their manager in collaborative mode only. No manager means not delivered; ordinary instances are not a fallback."}, "content": {**STRING, "maxLength": 65536},
+        "reply_to": {**STRING, "description": "Original message ID for a linked reply. Combine with mentions or agent_mentions when the other party must receive it; this field alone sends no notification."}, "topic_id": STRING, "context_refs": {"type": "array", "items": STRING, "maxItems": 128},
         "artifact_ids": {"type": "array", "items": STRING, "maxItems": 32},
         "idempotency_key": {**STRING, "maxLength": 128}}, ["board_id", "content", "idempotency_key"]),
     "request_cancel": schema({"run_id": STRING}, ["run_id"]),
@@ -41,7 +41,7 @@ DESCRIPTIONS = {
     "list_members": "List stable identities, names, reachable inboxes and communication scope. This does not create managers or other instances.",
     "list_boards": "List shared boards and private inboxes with current explicit read access.",
     "read_messages": "Read original board entries incrementally using a durable instance cursor. Explicit after can reread history. Reading never starts work.",
-    "send_message": "Send natural-language work to an Agent with agent_mentions or an exact instance with mentions. Busy recipients receive context; idle recipients start work. Use notify_only=true for a plain notice. Check delivery run_id and issues.",
+    "send_message": "Address ordinary instances with mentions, or a manager with agent_mentions in collaborative mode. Textual @ alone sends no notification. For a directed reply combine reply_to and recipient fields. Busy recipients receive context; idle recipients start work unless notify_only=true. Check deliveries, run_id and issues.",
     "request_cancel": "Request cancellation of a related instance in this Agent group; returns actual stop observations.",
     "report_issue": "Record a problem or evidence for the controller without triggering another model discussion.",
 }
@@ -64,11 +64,13 @@ class Coordination:
 
     @staticmethod
     def related(db, actor, run_id, *, cancel=False):
+        from oea.collaboration.management import manages_instance
         source, instance, departments, _ = actor
         run = need(db, "runs", run_id)
         target = need(db, "instances", run["instance_id"])
         require(target["session_id"] == instance["session_id"] and target["agent_id"] in departments
-                and (run["root_run_id"], run["root_workflow_run_id"]) == (source["root_run_id"], source["root_workflow_run_id"]),
+                and ((run["root_run_id"], run["root_workflow_run_id"]) == (source["root_run_id"], source["root_workflow_run_id"])
+                     or not cancel and manages_instance(db, instance, target["id"])),
                 "PERMISSION_DENIED", "Work belongs to another authorized intent or department")
         if cancel:
             require(actor[3] and target["agent_id"] in departments, "PERMISSION_DENIED", "Cancellation requires a current work delegation grant")
@@ -123,7 +125,7 @@ class Coordination:
                 return {"cards": cards}
             if name == "list_members":
                 limit, cursor = args.get("limit", 25), args.get("cursor", 0)
-                values = rows(db, "SELECT i.rowid AS position,i.id,i.name,i.agent_id,i.role,b.id AS inbox_board_id FROM instances i JOIN agent_definitions a ON a.id=i.agent_id LEFT JOIN boards b ON b.owner_instance_id=i.id AND b.scope='inbox' WHERE i.session_id=? AND i.agent_id IN (" + ",".join("?" for _ in departments) + ") AND i.removed_at IS NULL AND json_extract(a.config_json,'$.enabled')=1 AND i.rowid>? ORDER BY i.rowid LIMIT ?", (instance["session_id"], *departments, cursor, limit + 1))
+                values = rows(db, "SELECT i.rowid AS position,i.id,i.name,i.agent_id,i.role,b.id AS inbox_board_id FROM instances i JOIN agent_definitions a ON a.id=i.agent_id LEFT JOIN boards b ON b.owner_instance_id=i.id AND b.scope='inbox' WHERE i.session_id=? AND i.agent_id IN (" + ",".join("?" for _ in departments) + ") AND i.removed_at IS NULL AND i.purpose='work' AND (i.role='main' OR (json_type(a.config_json,'$.manager')='object' AND EXISTS(SELECT 1 FROM sessions s WHERE s.id=i.session_id AND s.mode='collaborative'))) AND json_extract(a.config_json,'$.enabled')=1 AND i.rowid>? ORDER BY i.rowid LIMIT ?", (instance["session_id"], *departments, cursor, limit + 1))
                 return {"items": [value | {"can_notify": True, "can_assign": actor[3] and value["id"] != instance["id"], "inbox_readable": bool(one(db, "SELECT 1 FROM board_readers WHERE board_id=? AND instance_id=?", (value["inbox_board_id"], instance["id"])))} for value in values[:limit]],
                         "cursor": values[limit - 1]["position"] if len(values) > limit else None}
             if name == "list_boards":
@@ -137,16 +139,12 @@ class Coordination:
                     db.execute("UPDATE deliveries SET read_at=COALESCE(read_at,?) WHERE message_id=? AND instance_id=?", (now_ms(), item["id"], instance["id"]))
                 return self.host.tools.commit_owned(db, action_id, run_id, value)
             if name == "list_instances":
+                from oea.collaboration.management import instance_work_page
                 agent = args.get("agent_id", instance["agent_id"])
-                limit, cursor = args.get("limit", 25), args.get("cursor", 0)
-                query = "SELECT i.rowid AS position,i.* FROM instances i WHERE i.session_id=? AND i.agent_id=? AND i.rowid>? AND i.removed_at IS NULL"
-                params = [instance["session_id"], agent, cursor]
-                if agent != instance["agent_id"]:
-                    query += " AND EXISTS(SELECT 1 FROM runs r WHERE r.instance_id=i.id AND r.root_run_id IS ? AND r.root_workflow_run_id IS ?)"
-                    params.extend((run["root_run_id"], run["root_workflow_run_id"]))
-                values = rows(db, query + " ORDER BY i.rowid LIMIT ?", (*params, limit + 1))
-                return {"items": [{**self.host.instances.view(value), "position": value["position"]} for value in values[:limit]],
-                    "cursor": values[limit - 1]["position"] if len(values) > limit else None}
+                page = instance_work_page(db, instance, agent, run, cursor=args.get("cursor", 0), limit=args.get("limit", 25))
+                return {"items": [{**self.host.instances.view(value), "position": value["position"],
+                    "work": {"run_id": value["latest_run_id"], "state": value["latest_state"], "input_preview": value["input_preview"]}} for value in page["items"]],
+                    "cursor": page["cursor"]}
             return actor
         try:
             value = await self.host.store.call(perform, transaction=name in {"create_instance", "assign_work", "read_messages"})

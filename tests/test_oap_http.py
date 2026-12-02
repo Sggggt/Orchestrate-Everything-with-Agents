@@ -60,7 +60,7 @@ class OAPHTTPTests(unittest.IsolatedAsyncioTestCase):
         agents = await client.agents()
         self.assertEqual(len(agents["items"]), 1)
         self.assertNotIn("credential", json.dumps(agents))
-        management = await client.client.post("/api/rpc", json={"protocol_version": "4.0", "operation": "projects.list", "params": {}, "request_id": "forged"})
+        management = await client.client.post("/api/rpc", json={"protocol_version": "5.0", "operation": "projects.list", "params": {}, "request_id": "forged"})
         self.assertEqual(management.status_code, 401)
         landing = await client.client.get("/")
         self.assertNotIn("set-cookie", landing.headers)

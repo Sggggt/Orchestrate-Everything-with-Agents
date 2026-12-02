@@ -49,7 +49,7 @@ class ReadinessTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(check["model"]["has_credential"])
         self.assertEqual(check["manager"]["model"]["missing"], ["credential"])
         self.assertFalse(check["manager"]["model"]["has_credential"])
-        self.assertEqual(check["manager"]["tools"]["local"], ["exec_command"])
+        self.assertEqual(check["manager"]["tools"]["local"], [])
         self.assertFalse(check["model"]["connection_verified"])
         self.assertFalse(check["manager"]["model"]["connection_verified"])
         self.assertIn("exec_command:host_grant", check["tools"]["unavailable"])

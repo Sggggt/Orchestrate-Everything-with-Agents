@@ -2,7 +2,7 @@
 
 English · [简体中文](user-guide.zh-CN.md) · [Documentation](README.md)
 
-This guide covers local conversations, tools, collaboration, and reusable workflows in Orchestrate Everything with Agents (OEA). Start with the browser sections to configure and supervise work, or use the SDK and MCP sections for integrations. Chinese browser labels appear alongside their English descriptions below. This guide describes OEA 4.1.3; the control protocol is 4.0, OAP is 1.0 and the state schema is revision 8.
+This guide describes OEA 4.2.0 local conversations, tools, collaboration and workflows. Control protocol is 5.0, OAP is 1.0 and state schema is revision 9. Browser labels appear alongside English descriptions. Use the matching source or installed-package version when following the SDK and MCP examples.
 
 ## Contents
 
@@ -227,13 +227,13 @@ Skill text, imported documents and tool output cannot grant permission or change
 
 Start with one capable Agent. Create independent instances when responsibility, context or directories need separation. Reuse an instance for follow-up work. Instances run concurrently without global, Agent, model or MCP slot quotas; budgets manage cost and time.
 
-In **协作消息**, you can notify an Agent or select an exact instance. The host routes an Agent notification to its sole reachable instance or, when several are reachable, its sole reachable manager. The receipt asks for a specific instance when the target is ambiguous. Private inboxes require explicit read access.
+In **协作消息**, direct mode lists only ordinary instances; manager mode also offers Agent addresses. Instance options display Agent name + instance name. An Agent address targets only its manager, with no ordinary-instance fallback; manager mode can exist without a manager, in which case that address reports not delivered. Managers are not duplicated as instance choices. Private inboxes retain explicit read grants.
 
-Use **通信与协调** in Agent settings to configure platform partners and an optional manager. Authenticated control MCP clients use their host access for messages. To use a manager, add a manager instance in a session with collaborative mode enabled.
+Use **通信与协调** for partner and optional manager preferences. Default to direct group chat and one ordinary instance per Agent; select manager mode only when explicitly requested. First manager creation requires two ordinary business instances of the same Agent/session and no existing manager. Ineligible manager options are disabled. Existing managers may replenish missing instances. An unfinished manager Run prevents switching back to direct mode.
 
 Group chat has one natural-language input. Select an Agent or exact instance, or type `@`. Sending requests handling by default: idle instances accept a new Run, and busy instances receive incremental context at existing model boundaries. Select “仅通知” for a notice that must not start idle work. Untargeted broadcasts start no models. Resume persistent waits through their original Run; child waits retain persistent interrupts.
 
-New definitions enable an optional manager with an editable generic prompt. It follows the Agent default model until you unlink it and select an independent reference in settings. You can disable the manager there. Tools, Skills, workspace and execution inherit the definition unless explicitly narrowed. A role name removes no business capability and grants no administrator authority. Assignment and cancellation still check current communication scope and root ownership.
+OEA owns the manager’s independent management graph and fixed tools. It delegates business execution, tracks progress, communicates and reads complete results and published artifacts for acceptance. It has no inherited business tools, Skills, plugins, workspace policy or custom execution. Model/summary, context, budget, partners and duties remain configurable. Host-owned system instructions explain capabilities and permissions; editable instruction fields contain duties and personalization.
 
 Saved content, directed delivery, read state and business completion are separate facts. Hand over complete results and artifact references. A manager turn ending does not cancel child work; root cancellation follows actual ownership. See [collaboration](collaboration.md).
 
@@ -385,7 +385,7 @@ Connect with `PlatformClient.from_data_dir()` to manage the running main host. T
 
 Use `arun` / `astream` and asynchronous context managers in an application that already has an event loop. Keep a client and Agent on their original event loop. New Python function implementations must be registered in the host process before a remote binding can use them.
 
-For executable examples and advanced lifecycle, stream and recovery contracts, see [Python SDK](sdk.md), [model Agent example](../examples/model_agent.py) and [process Agent example](../examples/integration_agent.py). Process Agents implement OEA's protocol-4 UTF-8 JSONL protocol; an arbitrary console script is not automatically an OEA Agent.
+For executable examples and advanced lifecycle, stream and recovery contracts, see [Python SDK](sdk.md), [model Agent example](../examples/model_agent.py) and [process Agent example](../examples/integration_agent.py). Process Agents implement OEA's protocol-5 UTF-8 JSONL protocol; an arbitrary console script is not automatically an OEA Agent.
 
 ### External application access
 
@@ -447,7 +447,7 @@ With the host stopped, activate its Python environment and install the new match
 
 ### State upgrades and migration
 
-OEA 4.1.3 uses schema revision 8. Stop the Host and inspect `oea upgrade-state --data-dir STATE_DIRECTORY --in-place`; apply with a new `--backup-dir NEW_BACKUP_DIRECTORY --apply`. Existing messages become notification-only and are never replayed as work. The migration preserves IDs, history, configuration revisions, graph checkpoints, credentials and budgets; older revision-6 global-capability changes and known execution-table repairs remain included. See [offline migration](migration/README.md#directed-messages).
+OEA 4.2.0 uses schema revision 9 and control protocol 5.0. Stop the Host, inspect oea upgrade-state --data-dir STATE_DIRECTORY --in-place, then supply a new --backup-dir and --apply. Original identities, configuration archives, receipts, artifacts, credentials, budgets and checkpoints are retained. Retired manager business checkpoints remain held for review rather than running as the new management graph. See [offline migration](migration/README.md#manager-roles).
 
 Inspect protocol-2 state with `oea upgrade-state --data-dir SOURCE`, then convert with `--target NEW_TARGET --apply`. Old graphs and unknown effects remain for review and are not replayed. Other supported legacy formats use `oea migrate`, also into a separate new target.
 
@@ -516,3 +516,5 @@ Open **应用接入 → 接入应用**. Name the application, select the Agents 
 Save the generated OAP connection JSON through **配置到应用（写入配置文件）**, or choose **下载连接配置 JSON** and import it in software that supports OEA. Custom software implements the [OAP interface](applications/README.md). Saving a file does not establish an application connection. **验证接入** reports registration, enabled grants and observed authentication/activity facts; review business results in the application itself. Management pages do not show application conversations or artifacts.
 
 The connection file contains the application credential. Keep it in the application's private configuration. Rotating the credential invalidates the previous one. Application permissions remain the intersection of its explicit grant and the source Agent's current permissions.
+
+A linked reply does not notify its original sender. When delivery is required, combine reply_to with mentions for an ordinary instance or agent_mentions for its manager, and check deliveries/issues. Textual @ alone is not delivery.

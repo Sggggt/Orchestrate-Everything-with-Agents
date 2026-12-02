@@ -304,7 +304,7 @@ def _upgrade_to_v3(data_dir=None, *, target=None, apply=False):
         return report
 
 
-def upgrade_state(data_dir=None, *, target=None, apply=False, in_place=False, backup_dir=None):
+def _upgrade_to_v4(data_dir=None, *, target=None, apply=False, in_place=False, backup_dir=None):
     """Inspect or convert supported stopped state into the current API Box schema."""
     from oea.migration.box import chain, transition
     if in_place:
@@ -393,3 +393,19 @@ def upgrade_state(data_dir=None, *, target=None, apply=False, in_place=False, ba
                 (destination / "migration-report.json").write_text(encode(report), encoding="utf-8")
             return report
     return chain(_upgrade_to_v3, source, target=destination, apply=apply)
+
+
+def upgrade_state(data_dir=None, *, target=None, apply=False, in_place=False, backup_dir=None):
+    """Convert stopped historical state into the current protocol-five contract."""
+    source = resolve_data_dir(data_dir)
+    database = source / "oea.sqlite"
+    require(database.is_file(), "STATE_UNAVAILABLE", "Choose an existing state directory")
+    with closing(sqlite3.connect(database.as_uri() + "?mode=ro&immutable=1", uri=True)) as original:
+        tables = {row[0] for row in original.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        metadata = dict(original.execute("SELECT key,value FROM metadata")) if "metadata" in tables else {}
+    if metadata.get("protocol_version") in {"4.0", "5.0"}:
+        from oea.migration.managers import upgrade_roles
+        return upgrade_roles(source, target=target, apply=apply, in_place=in_place, backup_dir=backup_dir)
+    require(not in_place and backup_dir is None, "MIGRATION_TARGET_REQUIRED", "Older protocol upgrades require a new target")
+    from oea.migration.box import chain
+    return chain(_upgrade_to_v4 if metadata.get("protocol_version") == "3.0" else _upgrade_to_v3, source, target=target, apply=apply)

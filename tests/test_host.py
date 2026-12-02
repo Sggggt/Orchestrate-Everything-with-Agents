@@ -37,7 +37,7 @@ class FileModel:
     async def complete(self, model, messages, **options):
         self.calls += 1
         system = messages[0]["content"]
-        paths = json.loads(system.split("Real workspace paths: ", 1)[1].split("\n\n", 1)[0])
+        paths = json.loads(system.split("Configured execution boundary: ", 1)[1].split("\n\n", 1)[0])["paths"]
         observed = [message for message in messages if message["role"] == "tool"]
         if len(observed) == 0:
             calls = [call("read", "exec_command", {"argv": [sys.executable, "-B", "-c", "from pathlib import Path; print(Path(" + repr(str(Path(paths["project_dir"]) / "source.json")) + ").read_text(encoding='utf-8'))"]})]
@@ -743,7 +743,7 @@ class HostTests(unittest.IsolatedAsyncioTestCase):
         try:
             await asyncio.wait_for(model.ready.wait(), 10)
             context = self.host.active[related.id]
-            self.assertIn("apply_patch", context.tool_names())
+            self.assertNotIn("apply_patch", context.tool_names())
             self.assertNotIn("exec_command", context.tool_names())
             read = await self.host.tools.invoke(related.id, "read_artifact", {"artifact_id": artifact.id, "limit": 64}, "related-read")
             self.assertEqual(read["text"], text[:len(read["text"])])
@@ -816,7 +816,7 @@ class HostTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.host.runs.get(handle.id))["instance_id"], handle.instance_id)
         self.assertEqual((await self.host.runs.get(handle.id))["budget_id"], handle.budget_id)
 
-    async def test_manager_explicitly_narrows_program_tools_and_skills(self):
+    async def test_manager_excludes_business_program_tools_and_skills(self):
         captured = []
 
         class ManagerModel:
@@ -830,9 +830,11 @@ class HostTests(unittest.IsolatedAsyncioTestCase):
         definition["instructions"] = {"system": "PRIVATE_MAIN_INSTRUCTION", "agent_md": ""}
         definition["execution"]["program"] = ["unavailable-business-program"]
         definition["skills"] = [SkillBinding(id="business", path=self.root / "private-skill", required=True).model_dump(mode="json")]
-        definition["manager"] = Manager(model_ref=await register_model(self.host, Model(base_url="https://example.invalid/v1", model="manager-only")), tools=__import__("oea").Tools(), skills=(), execution=Execution()).model_dump(mode="json")
+        definition["manager"] = Manager(model_ref=await register_model(self.host, Model(base_url="https://example.invalid/v1", model="manager-only"))).model_dump(mode="json")
         await self.host.agents.save(definition)
         await self.host.store.call(lambda db: db.execute("UPDATE sessions SET mode='collaborative' WHERE id=?", (self.session["id"],)), transaction=True)
+        await self.host.instances.create(self.session["id"], "worker", name="first")
+        await self.host.instances.create(self.session["id"], "worker", name="second")
         instance = await self.host.instances.create(self.session["id"], "worker", name="manager", role="manager")
         handle = await self.host.runs.submit(RunSpec(instance_id=instance["id"], input="Coordinate this explicit request", idempotency_key="manager"))
         self.assertEqual((await self.host.runs.result(handle.id, timeout=10)).text, "Manager response")

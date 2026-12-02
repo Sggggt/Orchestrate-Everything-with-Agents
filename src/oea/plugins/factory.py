@@ -45,7 +45,7 @@ class AgentFactory:
                 "PERMISSION_DENIED", "A child cannot enlarge the creation grant")
         require(not definition.creation.recursive or before.recursive and current.recursive, "PERMISSION_DENIED", "Recursive creation cannot be self-granted")
         normalized_skills = []
-        for owner in (definition, definition.manager):
+        for owner in (definition,):
             if owner is None:
                 continue
             tools = owner.tools or definition.tools
@@ -102,8 +102,9 @@ class AgentFactory:
         self.host.model_profiles.validate(definition)
         self.host.plugins.validate_bindings(definition)
         changes = {"skills": normalized_skills[0]}
-        if definition.manager is not None and definition.manager.skills is not None:
-            changes["manager"] = definition.manager.model_copy(update={"skills": normalized_skills[1]})
+        if definition.manager is not None:
+            require(set(definition.manager.communication.departments) <= partners | {context.instance["agent_id"]},
+                    "PERMISSION_DENIED", "Manager partners exceed the creation scope")
         return definition.model_copy(update=changes)
 
     def created(self, db, context, agent_id):

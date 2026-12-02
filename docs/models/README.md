@@ -8,7 +8,7 @@ Independent summary-model references are preserved. API Box is available without
 
 Model execution, usage normalization, cached-token accounting, request limits and root-budget inheritance retain their existing contracts. No new budget mechanism is introduced.
 
-For installations predating 4.0, upgrade stopped earlier state into a separate target with the offline converter. It imports all model roles, verifies references, removes legacy inline API fields from active definitions and instance configurations, and removes only unreferenced legacy credentials. Source backups and recoverable historical receipts remain intact. The historical 4.0.0-to-4.0.1 update required no conversion. Updating revision-6 or revision-7 state to 4.1.3 requires the backed-up [offline schema revision 8 upgrade](../migration/README.md#directed-messages).
+For installations predating 4.0, upgrade stopped earlier state into a separate target with the offline converter. It imports all model roles, verifies references, removes legacy inline API fields from active definitions and instance configurations, and removes only unreferenced legacy credentials. Source backups and recoverable historical receipts remain intact. The historical 4.0.0-to-4.0.1 update required no conversion. Protocol-four state requires the backed-up [protocol-five/schema-9 role upgrade](../migration/README.md#manager-roles) before using OEA 4.2.0.
 
 Exact `models`, `agents`, `instances` and `runs` parameters are maintained by the shared typed registry.
 

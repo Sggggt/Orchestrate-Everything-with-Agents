@@ -77,6 +77,17 @@ class BudgetTests(unittest.IsolatedAsyncioTestCase):
             await self.reserve("unknown-price", model=unbounded)
         self.assertEqual(caught.exception.code, "PRICE_UNAVAILABLE")
 
+    async def test_headroom_includes_other_workers_open_reservations_and_preserves_unknown_cost(self):
+        await self.reserve("in-flight-sibling", run=1)
+        _, hint = await self.host.store.call(lambda db: self.host.budgets.headroom(db, self.runs[0], 100))
+        self.assertEqual(hint["remaining_cost_micros"], 98800)
+        self.assertEqual(hint["remaining_output_tokens"], 262044)
+        self.assertEqual(hint["cost_basis"], "settled_usage_and_open_reservations")
+        await self.host.store.call(lambda db: db.execute(
+            "UPDATE usage_measurements SET cost_micros=NULL WHERE usage_id='in-flight-sibling'"), transaction=True)
+        _, unknown = await self.host.store.call(lambda db: self.host.budgets.headroom(db, self.runs[0], 100))
+        self.assertIsNone(unknown["remaining_cost_micros"])
+
     async def test_separate_cache_creation_and_missing_usage(self):
         raw = {"input_tokens": 100, "cache_read_input_tokens": 800, "cache_creation_input_tokens": 100, "output_tokens": 100}
         normalized = normalize(raw, "anthropic")

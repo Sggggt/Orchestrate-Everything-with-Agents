@@ -27,9 +27,14 @@ class RunDependencies:
     async def _child(self, parent, child_id):
         while True:
             changed = self.host.run_signal(child_id)
-            child = await self.host.store.call(lambda db: need(db, "runs", child_id))
-            require((child["root_run_id"], child["root_workflow_run_id"]) == (parent["root_run_id"], parent["root_workflow_run_id"]),
-                    "PERMISSION_DENIED", "Wait belongs to another intent")
+            def read(db):
+                from oea.collaboration.management import manages_instance
+                child = need(db, "runs", child_id)
+                manager = need(db, "instances", parent["instance_id"])
+                require((child["root_run_id"], child["root_workflow_run_id"]) == (parent["root_run_id"], parent["root_workflow_run_id"])
+                        or manages_instance(db, manager, child["instance_id"]), "PERMISSION_DENIED", "Wait belongs to another intent or department")
+                return child
+            child = await self.host.store.call(read)
             if child["state"] in {"completed", "failed", "cancelled", "needs_review"}:
                 self.host.notify_run(child_id)
                 return {"run_id": child_id, "state": child["state"]}

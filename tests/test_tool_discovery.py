@@ -154,9 +154,9 @@ class DiscoveryTests(unittest.IsolatedAsyncioTestCase):
         replacement = BusinessTool("calculate")
         replacement.spec.description = "Changed contract description."
         changed, requests = False, []
-        async def instructions(context):
+        async def instructions(context, **options):
             nonlocal changed
-            value = await original(context)
+            value = await original(context, **options)
             if not changed:
                 changed = True
                 self.host.tools.providers.pop("calculate")

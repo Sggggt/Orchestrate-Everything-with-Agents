@@ -64,7 +64,7 @@ class APIBoxMigrationTests(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(declaration["model_ref"])
                 self.assertTrue(declaration["summary_model_ref"])
                 run = db.execute("SELECT state,execution_version,config_json FROM runs").fetchone()
-                self.assertEqual(run[:2], ("needs_review", "4.0"))
+                self.assertEqual(run[:2], ("needs_review", "5.0"))
                 self.assertEqual(json.loads(run[2])["model"]["credential_ref"], "vault:shared")
                 self.assertEqual(db.execute("SELECT COUNT(*) FROM budgets").fetchone()[0], 1)
             async with Host(target) as host:

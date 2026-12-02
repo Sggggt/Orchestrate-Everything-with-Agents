@@ -24,6 +24,7 @@ class Messages:
         require(session["source"] == "platform", "PERMISSION_DENIED", "Application execution has no platform communication capability")
         run = need(db, "runs", run_id)
         instance = need(db, "instances", run["instance_id"])
+        require(instance["purpose"] == "work", "PERMISSION_DENIED", "Model probes have no platform communication identity")
         require(instance["session_id"] == session["id"] and run["state"] == "running" and run["cancel_requested_at"] is None,
                 "PERMISSION_DENIED", "Sender does not own an active run in this session")
         before = RunConfiguration.model_validate_json(run["config_json"])
@@ -57,14 +58,14 @@ class Messages:
             return None, "NOT_DELIVERED"
         candidates = rows(db, """SELECT i.id,i.role FROM instances i
             JOIN sessions s ON s.id=i.session_id JOIN agent_definitions a ON a.id=i.agent_id
-            WHERE i.session_id=? AND i.agent_id=? AND s.source='platform' AND i.removed_at IS NULL
+            WHERE i.session_id=? AND i.agent_id=? AND s.source='platform' AND s.mode='collaborative' AND i.removed_at IS NULL
             AND json_extract(a.config_json,'$.enabled')=1
-            AND (i.role='main' OR (s.mode='collaborative' AND json_type(a.config_json,'$.manager')='object'))
+            AND i.role='manager' AND i.purpose='work' AND json_type(a.config_json,'$.manager')='object'
             AND (? != 'inbox' OR EXISTS(SELECT 1 FROM board_readers r WHERE r.board_id=? AND r.instance_id=i.id))
             ORDER BY (i.role='manager') DESC LIMIT 2""", (session_id, agent_id, board["scope"], board["id"]))
         if not candidates:
             return None, "NOT_DELIVERED"
-        if len(candidates) == 1 or (candidates[0]["role"] == "manager" and candidates[1]["role"] != "manager"):
+        if len(candidates) == 1:
             return candidates[0]["id"], None
         return None, "RECIPIENT_AMBIGUOUS"
 
@@ -122,24 +123,23 @@ class Messages:
                 accepted_artifacts.append(artifact_id)
             else:
                 issues.append({"field": "artifact_ids", "target": artifact_id, "reason": "REFERENCE_UNAVAILABLE"})
-        targets, exact_agents = {}, set()
+        targets = {}
         exact = ([board["owner_instance_id"]] if board["scope"] == "inbox" else []) + list(spec.mentions)
         for target in dict.fromkeys(exact):
             recipient = one(db, "SELECT * FROM instances WHERE id=?", (target,))
-            available = recipient and recipient["removed_at"] is None and Boards.can_read(db, board, recipient)
+            available = recipient and recipient["purpose"] == "work" and recipient["removed_at"] is None and Boards.can_read(db, board, recipient)
             if source and available:
                 available = recipient["session_id"] == source[1]["session_id"] and recipient["agent_id"] in source[2]
             if available:
                 config = one(db, "SELECT config_json FROM agent_definitions WHERE id=?", (recipient["agent_id"],))
                 available = config and json.loads(config["config_json"])["enabled"]
+                if available and recipient["role"] == "manager":
+                    available = need(db, "sessions", recipient["session_id"])["mode"] == "collaborative" and json.loads(config["config_json"]).get("manager") is not None
             if not available:
                 issues.append({"field": "mentions", "target": target, "reason": "NOT_DELIVERED"})
                 continue
             targets[target] = None
-            exact_agents.add(recipient["agent_id"])
         for agent_id in dict.fromkeys(spec.agent_mentions):
-            if agent_id in exact_agents:
-                continue
             target, reason = self._agent_recipient(db, board, agent_id, source)
             if reason:
                 issues.append({"field": "agent_mentions", "target": agent_id, "reason": reason})

@@ -115,7 +115,7 @@ def create_app(state_dir=None, *, host=None, allow_commands=False, client_url=No
             if not token or not hmac.compare_digest(token.encode("utf-8"), provided.encode("utf-8")):
                 return JSONResponse(envelope(error={"code": "PERMISSION_DENIED", "safe_message": "Local client authentication required"}), status_code=401)
             if request.headers.get("X-OEA-Protocol-Version", PROTOCOL_VERSION) != PROTOCOL_VERSION:
-                return JSONResponse(envelope(error={"code": "PROTOCOL_MISMATCH", "safe_message": "Use an OEA protocol-4 client"}), status_code=409)
+                return JSONResponse(envelope(error={"code": "PROTOCOL_MISMATCH", "safe_message": "Use an OEA protocol-5 client"}), status_code=409)
         response = await call_next(request)
         response.headers.update({"X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "Cache-Control": "no-store",
             "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"})

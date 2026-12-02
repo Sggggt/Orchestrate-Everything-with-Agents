@@ -1,6 +1,6 @@
 # MCP and client Skills
 
-Install OEA with the MCP extra first. OEA 4.1.3 provides **Install client plugin** on the workbench MCP page: select the client's install icon. The CLI remains available:
+Install OEA with the MCP extra first. OEA 4.2.0 provides **Install client plugin** on the workbench MCP page: select the client's install icon. The CLI remains available:
 
 ```sh
 oea install-integration --client codex

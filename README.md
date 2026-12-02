@@ -10,16 +10,16 @@
 Orchestrate Everything with Agents is a lightweight multi-agent development and collaboration platform for individuals. Develop and orchestrate anything within the framework: your own Agents, tools, code, models and workflows, brought together in a workspace on your computer. Start with a conversation, turn repeatable work into a graph, and keep each Agent's context independent while they work toward a shared goal. Of course, if you feel like it, you can let your ChatGPT control it all.
 
 
-API Box supports native Anthropic Messages and OpenAI Chat Completions through the same [model configuration](docs/models/README.md#wire-protocols). Existing connections default to OpenAI. Before updating an existing installation to 4.1.3, follow the [offline state upgrade](docs/migration/README.md). [Plugins](docs/plugins/README.md) continue to use the same capability and execution contracts.
+API Box supports native Anthropic Messages and OpenAI Chat Completions through the same [model configuration](docs/models/README.md#wire-protocols). Existing connections default to OpenAI. Protocol-four and earlier installations require the [offline state upgrade](docs/migration/README.md). Protocol-five schema-nine state needs no further migration. [Plugins](docs/plugins/README.md) continue to use the same capability and execution contracts.
 
 Plugins and upstream MCP registrations are global, while standalone Skills can be private to a project. The client-neutral MCP access setting is `expose_to_controller`. See [client plugin installation](docs/mcp.md) and the [offline state upgrade](docs/migration/README.md#directed-messages).
 
-**OEA 4.1.3** adds one-click client plugin installation in the workbench and consistent English module references; see [change notes](docs/releases/4.1.3.md). It uses state schema revision 8, control protocol 4.0 and OAP 1.0.
+**OEA 4.2.0** adds fixed management-only managers, host-owned system rules and explicit directed replies; see [change notes](docs/releases/4.2.0.md). It uses control protocol 5.0, state schema revision 9 and OAP 1.0.
 
 ## What you can build
 
 - **Personal Agent workspaces.** Organize Agents, conversations, instructions and skills by project.
-- **Your own execution logic.** Edit [Agent architectures](docs/agent-architectures.md) from ReAct, Plan-and-Execute or Reflexion templates, or register a Python graph or protocol-4 process Agent. LangGraph drives Agent and business execution.
+- **Your own execution logic.** Edit [Agent architectures](docs/agent-architectures.md) from ReAct, Plan-and-Execute or Reflexion templates, or register a Python graph or protocol-5 process Agent. LangGraph drives Agent and business execution.
 - **Independent parallel instances.** Reuse configurations with separate contexts, stable work directories, ordered results and cancellation along actual ownership.
 - **Reusable workflows.** Compose Agent, map, condition, template, function, subgraph, wait and end nodes, including loops and parallel joins. Every workflow belongs to one project.
 - **Tools and work artifacts.** Register MCP services, grant selected tools, exchange complete collaboration messages and keep session files with source attribution and downloadable references.
@@ -27,18 +27,18 @@ Plugins and upstream MCP registrations are global, while standalone Skills can b
 - **Durable local execution.** Keep task receipts, checkpoints, run history and backups outside the source tree, with explicit cancellation and uncertain-outcome handling.
 - **MCP control.** Connect a compatible client through two compact tools and a focused Codex skill. The browser remains available for configuration and observation.
 
-The frontend is served directly from local assets, with no build step. Saved Agent settings, group messages, durable receipts, complete results and artifacts share the same services as the SDK. New definitions enable an optional manager that follows the Agent model or uses an independently selected model and credentials; all roles use the same capability types.
+The frontend is served directly from local assets, with no build step. Settings, messages, receipts and artifacts share the SDK services. Defaults are direct management and one ordinary instance per Agent. Only an explicit user request selects manager mode; OEA owns each manager’s graph and management capabilities, while duties and personalization remain editable.
 
 ## Run locally
 
-Use Python 3.12+ and download the wheel matching your system from the [OEA 4.1.3 release](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v4.1.3). Windows x64 uses `win_amd64`; Linux x64 uses `linux_x86_64`. Normal installation needs no Rust compiler.
+Use Python 3.12+ and download the matching platform wheel from the [4.2.0 release](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v4.2.0). Source builds follow the [native packaging procedure](docs/native/README.md#build-and-package). Windows x64 uses win_amd64 and Linux x64 uses linux_x86_64; installing a matching wheel needs no Rust compiler.
 
 MSVC-built Windows wheels also need the [Microsoft Visual C++ v14 x64 runtime](docs/getting-started.md#windows-runtime).
 
-If you are upgrading an existing installation, follow the [update instructions](docs/getting-started.md#update-tool) before starting 4.1.3.
+If you are upgrading an existing installation, follow the [update instructions](docs/getting-started.md#update-tool) before starting 4.2.0.
 
 ```sh
-python -m pip install "./orchestrate_everything_with_agents-4.1.3-py3-none-win_amd64.whl[web,mcp,workbench]"
+python -m pip install "./orchestrate_everything_with_agents-4.2.0-py3-none-win_amd64.whl[web,mcp,workbench]"
 oea serve --allow-commands
 ```
 
@@ -110,4 +110,4 @@ Runtime state belongs on a local disk outside Git repositories and synchronized 
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for setup and checks, and [SECURITY.md](SECURITY.md) for sensitive reports. The repository includes generic automated contract tests and source fixtures, with no populated workspace or generated test output.
 
-Licensed under [MIT](LICENSE). The `oea` package and CLI use control protocol 4.0. OEA 4.1.3 uses state schema revision 8. Follow the [offline upgrade procedure](docs/migration/README.md) for older state: protocol-four revisions 6 and 7 support a backed-up in-place migration, while earlier formats use a separate target. Updates with the same state schema can reuse the existing data directory.
+Licensed under [MIT](LICENSE). This source version uses control protocol 5.0 and state schema 9. Stop an existing host and use the [offline migration](docs/migration/README.md#manager-roles) before upgrading protocol-four state. Product, protocol, graph format and upstream SDK versions are independent; source, built packages and the running installation are verified separately.

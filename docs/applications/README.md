@@ -2,7 +2,7 @@
 
 OAP 1.0 is available at `/api/oap/v1` for local application backends. Its
 `ApplicationClient` connects to an existing Host. The normal control protocol
-is 4.0; OAP was introduced in product release 3.3.1.
+is 5.0; OAP was introduced in product release 3.3.1.
 
 The applications module owns external application registrations, credentials,
 Agent bindings and execution scope. OAP (OEA Application Protocol) has its own
@@ -189,9 +189,9 @@ bindings and graph checkpoints. Earlier protocol transitions retain their own
 documented recovery restrictions. The source is never rewritten in place.
 This transition rotates the local control credential in the upgraded target;
 model credentials remain unchanged. Connect clients to that target and reopen
-the browser through `oea open` or the Windows launcher. OEA 4.1.3 upgrades
-follow the [schema revision 8 procedure](../migration/README.md#directed-messages)
-when the source is protocol-four revision 6 or 7.
+the browser through `oea open` or the Windows launcher. OEA 4.2.0 upgrades
+follow the [schema revision 9 manager-role procedure](../migration/README.md#manager-roles)
+for protocol-four state, preserving application identities and OAP 1.0 isolation.
 
 Normal platform SDK, control MCP, workbench lists, search, unread counts, events,
 downloads, candidates and result references exclude application business

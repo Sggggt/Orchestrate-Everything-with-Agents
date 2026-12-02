@@ -10,9 +10,9 @@ from oea.contracts.errors import require
 TABLES = ("runs", "workflow_runs")
 
 
-def reference():
+def reference(protocol="4.0"):
     db = sqlite3.connect(":memory:")
-    db.executescript(Path(__file__).parents[1].joinpath("storage/schema-v4.sql").read_text(encoding="utf-8"))
+    db.executescript(Path(__file__).parents[1].joinpath("storage/schema-v5.sql" if protocol == "5.0" else "storage/schema-v4.sql").read_text(encoding="utf-8"))
     return db
 
 
@@ -20,10 +20,12 @@ def columns(db, table):
     return [tuple(row) for row in db.execute(f'PRAGMA table_info("{table}")')]
 
 
-def execution_repairs(db):
+def execution_repairs(db, *, protocol=None):
     """Recognize the known missing handling field and protocol-three defaults."""
     repairs = []
-    with closing(reference()) as expected:
+    if protocol is None:
+        protocol = dict(db.execute("SELECT key,value FROM metadata")).get("protocol_version", "4.0")
+    with closing(reference(protocol)) as expected:
         for table in TABLES:
             actual, target = columns(db, table), columns(expected, table)
             if actual == target:
@@ -37,17 +39,19 @@ def execution_repairs(db):
                     valid = valid and name == "handled_at"
                 else:
                     valid = valid and prior[1:4] == row[1:4] and prior[5] == row[5]
-                    valid = valid and (prior[4] == row[4] or name == "execution_version" and prior[4] == "'3.0'")
+                    valid = valid and (prior[4] == row[4] or name == "execution_version" and prior[4] in {"'3.0'", "'4.0'"})
             require(valid, "SCHEMA_MISMATCH", "Execution table has an unrecognized structure; retain the original state",
                     details={"table": table})
             repairs.append(table)
     return repairs
 
 
-def repair_execution_tables(db):
+def repair_execution_tables(db, *, protocol=None):
     """Rebuild inside the caller's offline transaction, preserving rowids and facts."""
-    repairs = execution_repairs(db)
-    with closing(reference()) as expected:
+    if protocol is None:
+        protocol = dict(db.execute("SELECT key,value FROM metadata")).get("protocol_version", "4.0")
+    repairs = execution_repairs(db, protocol=protocol)
+    with closing(reference(protocol)) as expected:
         for table in repairs:
             temporary = table + "__oea_upgrade"
             statement = expected.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone()[0]
@@ -62,5 +66,5 @@ def repair_execution_tables(db):
             db.execute(f'ALTER TABLE "{temporary}" RENAME TO "{table}"')
             for sql in objects.values():
                 db.execute(sql)
-    require(not execution_repairs(db), "SCHEMA_MISMATCH", "Execution table repair did not reach the declared structure")
+    require(not execution_repairs(db, protocol=protocol), "SCHEMA_MISMATCH", "Execution table repair did not reach the declared structure")
     return repairs

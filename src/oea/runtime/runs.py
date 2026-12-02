@@ -69,6 +69,7 @@ class Runs:
             require(previous["input_hash"] == fingerprint, "IDEMPOTENCY_CONFLICT", "Run key has different input or ownership")
             return previous, True
         require(instance["removed_at"] is None, "INSTANCE_REMOVED", "This instance no longer accepts work")
+        require(instance["purpose"] == ("model_probe" if model_probe else "work"), "PERMISSION_DENIED", "Model probes are not business instances")
         need(db, "projects", instance["project_id"])
         self.host.assert_project_available(instance["project_id"])
         definition = AgentDefinition.model_validate_json(need(db, "agent_definitions", instance["agent_id"])["config_json"])
@@ -79,7 +80,8 @@ class Runs:
         project = need(db, "projects", instance["project_id"])
         snapshot = definition
         if instance["role"] == "manager":
-            require(session["mode"] == "collaborative" and definition.manager is not None, "MANAGER_UNAVAILABLE", "Manager is not enabled")
+            require((model_probe or session["mode"] == "collaborative") and definition.manager is not None, "MANAGER_UNAVAILABLE", "Manager is not enabled")
+            require(architecture is None, "MANAGER_ARCHITECTURE_FIXED", "OEA owns the manager architecture")
             snapshot = manager_snapshot(snapshot)
         scope = self.host.applications.scope(db, instance["session_id"])
         if scope.source == "application":
@@ -89,7 +91,7 @@ class Runs:
             require(need(db, "application_conversations", scope.conversation_id)["closed_at"] is None,
                     "CONVERSATION_CLOSED", "Conversation is closed to new work")
             snapshot = assemble(snapshot, self.host.applications.grant(db, scope), ProjectWorkspace.model_validate_json(project["workspace_json"]), project["folder"])
-        else:
+        elif instance["role"] != "manager":
             snapshot = snapshot.model_copy(update={"workspace": snapshot.workspace.resolved(ProjectWorkspace.model_validate_json(project["workspace_json"]), project["folder"])})
         snapshot = self.host.model_profiles.resolve(snapshot, model_ref=probe_model_ref or (instance["model_ref"] if instance["role"] == "main" else None))
         if not model_probe:
@@ -449,6 +451,11 @@ class Runs:
                 "OUTCOME_UNCERTAIN", "Inspect unresolved side effects before resuming")
         instance = need(db, "instances", run["instance_id"])
         require(instance["removed_at"] is None, "INSTANCE_REMOVED", "This instance no longer accepts work")
+        current = AgentDefinition.model_validate_json(need(db, "agent_definitions", instance["agent_id"])["config_json"])
+        require(current.enabled, "AGENT_DISABLED", "Agent is disabled")
+        if instance["role"] == "manager" and instance["purpose"] == "work":
+            require(need(db, "sessions", instance["session_id"])["mode"] == "collaborative" and current.manager is not None,
+                    "MANAGER_UNAVAILABLE", "Manager work requires collaborative mode and a configured manager")
         if source_message_id:
             message = need(db, "messages", source_message_id)
             require(message["session_id"] == instance["session_id"], "MESSAGE_MISMATCH", "Reply must belong to the original session")
@@ -467,7 +474,6 @@ class Runs:
             defaults = ProjectWorkspace.model_validate_json(project["workspace_json"])
             snapshot = assemble(snapshot, grant, defaults, project["folder"])
         if refresh_model or refresh_capabilities:
-            current = AgentDefinition.model_validate_json(need(db, "agent_definitions", instance["agent_id"])["config_json"])
             if scope.source == "application":
                 current = assemble(current, grant, defaults, project["folder"])
             require(instance["role"] != "manager" or current.manager is not None, "MANAGER_UNAVAILABLE", "Manager model was removed")
@@ -482,7 +488,7 @@ class Runs:
                 if scope.source == "platform":
                     capability = self.host.plugins.current_definition(capability, instance["project_id"], snapshot)
                 workspace = capability.workspace
-                if scope.source == "platform":
+                if scope.source == "platform" and instance["role"] != "manager":
                     project = need(db, "projects", instance["project_id"])
                     workspace = capability.workspace.resolved(ProjectWorkspace.model_validate_json(project["workspace_json"]), project["folder"])
                 changes.update(instructions=capability.instructions, tools=capability.tools, skills=capability.skills,

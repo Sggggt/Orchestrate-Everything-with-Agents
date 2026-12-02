@@ -65,6 +65,23 @@ class ContextTests(unittest.IsolatedAsyncioTestCase):
         await self.contexts.reply(self.run, self.instance, identity)
         return {"role": "user", "content": "Previous boundary: none\nGuidance for this run:\n" + guidance}
 
+    async def test_runtime_observations_count_in_normal_and_recovery_windows_without_history_writes(self):
+        observation = {"role": "user", "content": "Current state evidence " * 100}
+        async def unexpected(messages, limit):
+            raise AssertionError("No summary is needed")
+        normal, measured = await self.contexts.project(self.run, self.instance, self.definition, "Review", [],
+            summarize=unexpected, observations=[observation])
+        self.assertEqual(normal[-1], observation)
+        recovered, fallback = await self.contexts.fallback(self.run, self.instance, self.definition, "Review", [], None, None,
+            RuntimeFault("CONTEXT_SUMMARY_FAILED", "Synthetic summary failure"), observations=[observation])
+        self.assertEqual(recovered[-1], observation)
+        self.assertEqual(measured["input_tokens"], fallback["input_tokens"])
+        self.assertEqual((await self.contexts.history(self.instance["id"]))["items"], [])
+        with self.assertRaises(RuntimeFault) as error:
+            await self.contexts.project(self.run, self.instance, self.definition, "Review", [], summarize=unexpected,
+                observations=[observation], input_cap=100)
+        self.assertEqual(error.exception.code, "MODEL_CONTEXT_BUDGET")
+
     async def test_resume_guidance_projects_after_tool_results_without_rewriting_history(self):
         calls = [{"id": identity, "function": {"name": "read_source", "arguments": "{}"}} for identity in ("one", "two")]
         request = {"role": "assistant", "tool_calls": calls}

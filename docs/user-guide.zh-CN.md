@@ -2,7 +2,7 @@
 
 [English](user-guide.md) · 简体中文 · [文档目录](README.md)
 
-本指南介绍 Orchestrate Everything with Agents（OEA）的本机对话、工具、协作和可复用工作流。配置和监督任务可查看浏览器操作章节，开发或接入 Agent 客户端可查看 SDK 和 MCP 章节。本文对应 OEA 4.1.3，控制协议为 4.0，OAP 为 1.0，状态 Schema 为修订版 8。
+本指南介绍 Orchestrate Everything with Agents（OEA）的本机对话、工具、协作和可复用工作流。配置和监督任务可查看浏览器操作章节，开发或接入 Agent 客户端可查看 SDK 和 MCP 章节。本文对应 OEA 4.2.0，控制协议为 5.0，OAP 为 1.0，状态 Schema 为修订版 9。
 
 ## 目录
 
@@ -227,13 +227,13 @@ Skill、导入文档和工具输出都不能授予权限或改变用户目标。
 
 先让一个 Agent 独立完成工作。需要独立职责、上下文或目录时再创建实例；同一实例继续使用原历史，不同实例可并行。平台不提供全局、Agent、模型或 MCP 槽位配额，预算管理成本与时间。
 
-**协作消息**支持在会话群聊中按 Agent 或按实例通知。按 Agent 通知时，宿主选唯一可达实例，多个实例时选唯一可达的 manager，无法唯一确定时回执提示指定实例。私有收件箱按显式读权访问。
+**协作消息**在直接管理模式只列普通实例；manager 模式还提供 Agent 项。实例名称显示为 Agent 名＋实例名，manager 不重复放入实例选项。@Agent 只联系对应 manager，没有 manager 时未送达，不回退普通实例；manager 模式本身不要求建立 manager。私有收件箱继续核验显式读权。
 
-在「Agent 设置 → 通信与协调」配置平台内的伙伴和可选 manager。已认证的外部控制 MCP 通过宿主权限收发留言，无需加入伙伴名单。需要 manager 协调时，在协作模式下添加 manager 实例。
+在「Agent 设置 → 通信与协调」配置伙伴及可选 manager。默认直接管理，一个 Agent 对应一个普通实例；只有用户明确要求时才使用 manager 模式。首次创建需要同会话同 Agent 的至少两个普通业务实例且没有 manager，否则 manager 选项置灰。已有 manager 可在实例减少后补建；其回合未结束时不能切回直接管理。
 
-群聊只保留一个自然语言输入框，选择收件 Agent 或具体实例，也可键入 `@`。发送默认请对方处理：空闲实例接受新 Run，忙碌实例在原模型步骤边界合并上下文。勾选“仅通知”只发送本次留言，不启动空闲实例；未指定收件人时也不启动模型。原等待仍通过原 Run 恢复，子工作等待使用持久中断。
+群聊只保留一个自然语言输入框，也可键入 `@` 选择收件人。直接管理只列可用普通实例；manager 模式另有 manager 分组，只列当前会话已有且可用的 manager。发送默认请对方处理：空闲实例接受新 Run，忙碌实例在原模型步骤边界合并上下文。勾选“仅通知”只发送本次留言，不启动空闲实例；未指定收件人时也不启动模型。原等待仍通过原 Run 恢复，子工作等待使用持久中断。
 
-新建 Agent 默认开启 manager，跟随 Agent 默认模型并填入可编辑的通用提示词；可在设置页关闭 manager，或取消模型绑定后独立选择。工具、Skills、环境与执行继承定义或显式收窄；角色名称不剥夺业务能力，也不授予管理员权限。派发不再需要单独开关，伙伴范围、板块读权和根归属继续核验。
+manager 的管理图与工具由 OEA 固定，用于实例分工、进度、沟通、完整成果读取和验收汇总；不继承业务工具、Skills、插件、工作环境或执行图，不亲自执行业务。模型、摘要、Context、预算、伙伴与职责可配置。OEA 注入固定能力和权限说明，设置页只编辑职责、个性化与具体指令。引用回复只关联原文；需要对方收到时，必须同时选择实际收件人并检查投递回执。
 
 保存、定向投递、已读与业务完成分别核验。交接使用完整结果和产物引用。manager 回合结束不取消子工作，根取消沿实际归属传播。见[协作指南](collaboration.md)。
 
@@ -442,7 +442,7 @@ oea install-integration --client antigravity
 
 ### 状态升级与迁移
 
-OEA 4.1.3 使用 Schema 修订版 8。停止宿主，先运行 `oea upgrade-state --data-dir STATE_DIRECTORY --in-place` 检查，再指定新的 `--backup-dir NEW_BACKUP_DIRECTORY --apply` 应用。历史消息统一保留“仅通知”，不会重新派工；ID、历史、配置修订、图检查点、秘密与预算保留，旧修订版 6 的全局能力迁移和已知执行表修复仍包含在内。见[离线升级](migration/README.md#directed-messages)。
+OEA 4.2.0 使用控制协议 5.0、Schema 9。停止宿主，先用 oea upgrade-state --data-dir STATE_DIRECTORY --in-place 检查，再指定新的 --backup-dir 和 --apply。实例身份、历史原文、旧配置归档、原回执、产物、图检查点、秘密和预算保留；旧 manager 业务回合保持待复核，不强行套用新图或重放。见[离线升级](migration/README.md#manager-roles)。
 
 协议 2 状态先用 `oea upgrade-state --data-dir SOURCE` 离线检查，再以 `--target NEW_TARGET --apply` 转换；旧图与未知效果保留供核对，不重放。其他受支持旧格式使用 `oea migrate`，同样写入独立新目标。
 

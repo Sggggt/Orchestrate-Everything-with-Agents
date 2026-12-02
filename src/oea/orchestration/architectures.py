@@ -38,7 +38,7 @@ class Architectures:
         return owner, row
 
     def check_binding(self, db, definition):
-        for execution in (definition.execution, definition.manager.execution if definition.manager else None):
+        for execution in (definition.execution,):
             if execution and execution.architecture:
                 require(definition.project_id is not None, "PROJECT_REQUIRED", "Project-owned architectures require a project-owned Agent")
                 owner, _ = self._version(db, execution.architecture, definition.project_id)
@@ -287,17 +287,14 @@ class Architectures:
 
     async def bind(self, agent_id: str, project_id: str, binding: ArchitectureBinding, expected_revision: int, *, role: Literal["main", "manager"] = "main"):
         """Explicitly switch one Agent role; acceptance and switch checks share a transaction."""
+        require(role == "main", "MANAGER_ARCHITECTURE_FIXED", "OEA owns the manager architecture")
         saved = await self.host.agents.get(agent_id)
         definition = AgentDefinition.model_validate(saved["definition"])
         require(definition.project_id == project_id, "PERMISSION_DENIED", "Agent belongs to another project")
         require(saved["revision"] == expected_revision, "REVISION_CONFLICT", "Agent configuration changed")
-        require(role != "manager" or definition.manager is not None, "MANAGER_UNAVAILABLE", "Configure a manager before binding it")
-        execution = definition.execution if role == "main" else definition.manager.execution or definition.execution
+        execution = definition.execution
         execution = execution.model_copy(update={"architecture": ArchitectureBinding.model_validate(binding), "graph": "default", "graph_version": "1", "program": ()})
-        if role == "main":
-            definition = definition.model_copy(update={"execution": execution})
-        else:
-            definition = definition.model_copy(update={"manager": definition.manager.model_copy(update={"execution": execution})})
+        definition = definition.model_copy(update={"execution": execution})
         return await self.host.agents.save(definition, expected_revision=expected_revision)
 
     async def preview(self, architecture_id: str, project_id: str, *, version: int | None = None, detail: Literal["stages", "canvas"] = "stages"):

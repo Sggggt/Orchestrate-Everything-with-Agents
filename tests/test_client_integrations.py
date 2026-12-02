@@ -86,7 +86,9 @@ class ClientIntegrationTests(unittest.TestCase):
                     self.assertEqual((revision, updated), (7, 1))
                     old = json.loads(original.execute("SELECT config_json FROM mcp_servers WHERE id=?", (identity,)).fetchone()[0])
                     self.assertEqual(old["expose_to_codex"], identity == "allowed")
-                self.assertEqual(dict(db.execute("SELECT key,value FROM metadata")), dict(original.execute("SELECT key,value FROM metadata")))
+                metadata = dict(db.execute("SELECT key,value FROM metadata"))
+                self.assertEqual((metadata["protocol_version"], metadata["schema_revision"]), ("5.0", "9"))
+                self.assertEqual(dict(original.execute("SELECT key,value FROM metadata"))["protocol_version"], "4.0")
                 self.assertEqual(db.execute("SELECT * FROM events").fetchall(), original.execute("SELECT * FROM events").fetchall())
             again = upgrade_state(source, in_place=True, apply=True, backup_dir=backup)
             self.assertFalse(again["changed"])
@@ -101,7 +103,7 @@ class ClientIntegrationTests(unittest.TestCase):
             try:
                 with self.assertRaises(RuntimeFault) as error:
                     upgrade_state(source, in_place=True)
-                self.assertEqual(error.exception.code, "RUNTIME_ALREADY_OPEN")
+                self.assertEqual(error.exception.code, "MIGRATION_SOURCE_ACTIVE")
             finally:
                 lock.release()
             with closing(sqlite3.connect(source / "oea.sqlite")) as db, db:
@@ -159,8 +161,9 @@ class ClientIntegrationTests(unittest.TestCase):
             self.assertTrue(applied["applied"])
             with closing(sqlite3.connect(source / "oea.sqlite")) as db:
                 meta = dict(db.execute("SELECT key,value FROM metadata"))
-                self.assertEqual(meta["schema_revision"], "8")
-                self.assertEqual(meta["schema_sha256"], hashlib.sha256(rev7_schema.encode()).hexdigest())
+                self.assertEqual((meta["protocol_version"], meta["schema_revision"]), ("5.0", "9"))
+                from oea.migration.managers import schema
+                self.assertEqual(meta["schema_sha256"], schema()[1])
                 self.assertNotIn("project_id", {row[1] for row in db.execute("PRAGMA table_info(mcp_servers)")})
                 self.assertNotIn("project_id", {row[1] for row in db.execute("PRAGMA table_info(plugins)")})
                 mcp_saved = json.loads(db.execute("SELECT config_json FROM mcp_servers WHERE id='svc'").fetchone()[0])

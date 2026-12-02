@@ -82,10 +82,10 @@ class UpgradeTests(unittest.TestCase):
         self.assertEqual(SecretVault(self.target).get("example"), "fixture-secret")
         with closing(sqlite3.connect(self.target / 'oea.sqlite')) as db:
             self.assertEqual(db.execute("PRAGMA foreign_key_check").fetchall(), [])
-            self.assertEqual(db.execute("SELECT value FROM metadata WHERE key='protocol_version'").fetchone()[0], '4.0')
+            self.assertEqual(db.execute("SELECT value FROM metadata WHERE key='protocol_version'").fetchone()[0], '5.0')
             config = json.loads(db.execute("SELECT config_json FROM agent_definitions").fetchone()[0])
             self.assertEqual(config['tools']['local'], ['exec_command','write_stdin','apply_patch'])
-            self.assertEqual(config['manager']['tools']['local'], [])
+            self.assertNotIn('tools', config['manager'])
             self.assertEqual(config['execution']['budget']['max_total_input_tokens'],123456)
             self.assertIsNone(config['execution']['budget']['max_uncached_input_tokens'])
             self.assertEqual(config['workspace']['work'], str(self.target / 'work'))

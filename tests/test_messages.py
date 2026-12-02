@@ -140,33 +140,37 @@ class MessageTests(unittest.IsolatedAsyncioTestCase):
         await self.host.messages.send(self.spec("broadcast", notify_only=False))
         self.assertEqual(await self.host.store.call(lambda db: one(db, "SELECT COUNT(*) AS n FROM runs")["n"]), 0)
 
-    async def test_agent_mentions_select_one_instance_or_the_only_manager(self):
+    async def test_agent_mentions_address_only_the_manager(self):
         await self.host.sessions.set_mode(self.session["id"], "collaborative", self.session["epoch"])
         await self.host.agents.save(AgentDefinition(id="reviewer", name="Reviewer", project_id="p", manager=Manager()))
         reviewer = await self.host.instances.create(self.session["id"], "reviewer", name="review")
         initial = self.spec("single", agent_mentions=("reviewer",))
         receipt = await self.host.registry.call("messages.send", {"spec": initial.model_dump(mode="json")}, agent_name="external-client")
-        self.assertEqual([item["instance_id"] for item in receipt["deliveries"]], [reviewer["id"]])
+        self.assertEqual(receipt["deliveries"], [])
+        self.assertEqual(receipt["issues"][0]["reason"], "NOT_DELIVERED")
         await self.host.instances.create(self.session["id"], "reviewer", name="another review")
         ambiguous = await self.host.messages.send(self.spec("ambiguous", agent_mentions=("reviewer",)))
         self.assertEqual(ambiguous["content"], "Information")
         self.assertEqual(ambiguous["deliveries"], [])
-        self.assertEqual(ambiguous["issues"][0]["reason"], "RECIPIENT_AMBIGUOUS")
+        self.assertEqual(ambiguous["issues"][0]["reason"], "NOT_DELIVERED")
         manager = await self.host.instances.create(self.session["id"], "reviewer", name="coordinator", role="manager")
         routed = await self.host.messages.send(self.spec("manager", agent_mentions=("reviewer",)))
         self.assertEqual([item["instance_id"] for item in routed["deliveries"]], [manager["id"]])
         exact = await self.host.messages.send(self.spec("exact", mentions=(reviewer["id"],), agent_mentions=("reviewer",)))
-        self.assertEqual([item["instance_id"] for item in exact["deliveries"]], [reviewer["id"]])
+        self.assertEqual({item["instance_id"] for item in exact["deliveries"]}, {reviewer["id"], manager["id"]})
         replay = await self.host.messages.send(initial)
         self.assertTrue(replay["reused"])
         self.assertEqual(replay["deliveries"], receipt["deliveries"])
-        await self.host.instances.create(self.session["id"], "reviewer", name="second coordinator", role="manager")
-        conflict = await self.host.messages.send(self.spec("two-managers", agent_mentions=("reviewer",)))
-        self.assertEqual(conflict["issues"][0]["reason"], "RECIPIENT_AMBIGUOUS")
+        with self.assertRaises(RuntimeFault) as error:
+            await self.host.instances.create(self.session["id"], "reviewer", name="second coordinator", role="manager")
+        self.assertEqual(error.exception.code, "MANAGER_EXISTS")
 
     async def test_agent_mentions_keep_partner_grants_for_agent_senders(self):
-        await self.host.agents.save(AgentDefinition(id="reviewer", name="Reviewer", project_id="p"))
-        reviewer = await self.host.instances.create(self.session["id"], "reviewer", name="review")
+        await self.host.sessions.set_mode(self.session["id"], "collaborative", self.session["epoch"])
+        await self.host.agents.save(AgentDefinition(id="reviewer", name="Reviewer", project_id="p", manager=Manager()))
+        await self.host.instances.create(self.session["id"], "reviewer", name="review")
+        await self.host.instances.create(self.session["id"], "reviewer", name="second")
+        reviewer = await self.host.instances.create(self.session["id"], "reviewer", name="manager", role="manager")
         run = await self.active()
         spec = {"board_id": self.board, "content": "A note", "agent_mentions": ["reviewer"], "notify_only": True}
         denied = await self.host.tools.invoke(run.id, "send_message", spec | {"idempotency_key": "denied"}, "denied")
@@ -321,18 +325,18 @@ class MessageTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(RuntimeFault):
             await self.host.contexts.read({"id": "reader"}, target, reference, authorize=no_commands)
 
-    async def test_manager_inherits_business_tools_and_explicit_override_can_narrow(self):
+    async def test_manager_never_inherits_business_tools(self):
         saved = await self.host.agents.get("worker")
         definition = AgentDefinition.model_validate(saved["definition"])
         await self.host.agents.save(definition.model_copy(update={"tools": Tools(local=("apply_patch",)), "workspace": Workspace(sandbox="trusted")}), expected_revision=saved["revision"])
         await self.host.sessions.set_mode(self.session["id"], "collaborative", 0)
         manager = await self.host.instances.create(self.session["id"], "worker", role="manager")
         run = await self.active(manager)
-        result = await self.host.tools.invoke(run.id, "apply_patch", {"path": "result.txt", "operation": "add", "content": "Evidence"}, "patch")
-        self.assertFalse(result.get("isError", False))
-        self.assertIn("apply_patch", self.host.active[run.id].tool_names())
+        with self.assertRaises(RuntimeFault):
+            await self.host.tools.invoke(run.id, "apply_patch", {"path": "result.txt", "operation": "add", "content": "Evidence"}, "patch")
+        self.assertNotIn("apply_patch", self.host.active[run.id].tool_names())
         saved = await self.host.agents.get("worker")
         definition = AgentDefinition.model_validate(saved["definition"])
-        await self.host.agents.save(definition.model_copy(update={"manager": definition.manager.model_copy(update={"tools": Tools()})}), expected_revision=saved["revision"])
+        await self.host.agents.save(definition.model_copy(update={"tools": Tools(local=("exec_command",))}), expected_revision=saved["revision"])
         with self.assertRaises(RuntimeFault):
             await self.host.tools.invoke(run.id, "apply_patch", {"path": "other.txt", "operation": "add", "content": "Denied"}, "revoked")

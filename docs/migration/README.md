@@ -1,6 +1,6 @@
-# Offline migration to protocol 4
+# Offline migration to protocol 5
 
-Offline conversion of older protocol formats reads an idle source and creates a separate new target. Protocol-four revision-6 or revision-7 state can instead use the explicit, backed-up [in-place upgrade to revision 8](#directed-messages). Normal startup accepts only the current schema; it never migrates a database or selects an old execution path.
+Offline conversion reads a stopped source. Protocol-four state can use a separate target or the backed-up [in-place manager-role upgrade to schema 9](#manager-roles). Earlier formats use a separate target. Normal startup accepts only the current protocol and schema; it never migrates a database or selects an old execution path.
 
 ```console
 oea migrate --source /path/to/old-state
@@ -28,6 +28,26 @@ The source database and source files remain unchanged during conversion. Externa
 
 The SDK entries are `oea.migration.offline.migrate_legacy` and `oea.migration.upgrade.upgrade_state`. Historical legacy records are available through project-scoped `history.summary`, `history.list`, `history.get`, `history.conversation` and `history.usage`. Reading history does not execute it or grant source-tool permission.
 
+<a id="manager-roles"></a>
+## Fixed manager roles in 4.2.0
+
+Protocol 5.0 and schema 9 distinguish business instances from isolated model probes. First manager creation requires two ordinary business instances of the same Agent/session and no existing manager. Existing managers retain their identities and may replenish missing ordinary instances. The manager role now has an OEA-owned graph and fixed management tools rather than inherited business capabilities.
+
+For protocol-four state, stop the host and inspect without modifying the source:
+
+```console
+oea upgrade-state --data-dir /path/to/state --in-place
+oea upgrade-state --data-dir /path/to/state --in-place --backup-dir /path/to/new-backup --apply
+```
+
+The backup must be absent and separate from the source. Applying holds exclusive host ownership, checkpoints SQLite, verifies the database and copied backup material, and converts the database in one transaction. A failed conversion rolls back the live database; its original backup remains available. The separate-target upgrade commands above remain supported, and older protocols use that path.
+
+Original Agent, instance and Run configurations are archived as versioned project-scoped history. Current definitions remove retired manager tools/skills/workspace/execution overrides and retain model choices, duties, partners and budget. Original manager business snapshots, checkpoints, actions, messages and costs remain facts. Incompatible unfinished manager Runs stay needs_review with an unsupported historical execution version; they cannot be resumed as a new management graph or replayed to reconstruct output. Compatible ordinary work retains its graph position and requires explicit continuation. Unknown external effects and unsettled accounting remain unresolved.
+
+The migration releases an obsolete manager context writer only after offline host ownership and persisted command-stop facts allow it; unconfirmed command execution remains reported for review. A stopped, archived manager Run does not permanently block new management work or a mode switch. Original artifacts, work-directory bindings and graph files are retained, with hashes checked during copying. Actual instance identities and historical sender names are not rewritten.
+
+Install the matching 4.2.0 runtime/native component and reconnect protocol-five clients. Update Codex and Antigravity through the existing install-integration command. The official Agent Factory and Plugin Creator use 1.1.0; refresh their registered Skills through skills.refresh to adopt new instructions, preserving accepted versions and user enablement. Manager mode remains optional and can exist without a manager; Agent addresses now reach only managers in that mode.
+
 ## Agent canvas state upgrade
 
 The Agent canvas release adds candidate ownership and deletion markers plus cached topology projections. Existing state must be stopped and converted with `oea upgrade-state` into a new external directory. The source is unchanged. This additive transition preserves architecture definitions, immutable version hashes, bindings, graph checkpoints and existing directory bindings. Old shared candidates have no Agent owner and remain available for copying. State schema revision 4 adds a nullable `handled_at` field while preserving the original Run state. Old tasks begin unhandled. Existing canvas-schema directories receive this additive change through the same offline copy workflow, with checkpoint and credential preservation checks.
@@ -38,7 +58,7 @@ OEA 3.4.7 uses state schema revision 5 to record instance removal while retainin
 
 ## OEA 4.0 API Box upgrade
 
-OEA 4.0 introduced control protocol 4.0 and schema revision 6; the current converter produces revision 8. The offline converter imports all main, summary and manager model connections into the user API Box, preserving distinct settings and credentials. Definitions and instance configurations retain only model references. Immutable Run snapshots retain their accepted model settings and original receipts. Compatible protocol-3 graph positions remain recoverable; archived older execution versions stay unsupported and are never replayed.
+OEA 4.0 introduced control protocol 4.0 and schema revision 6. The current conversion chain first imports the API Box, then produces protocol 5.0 and schema 9. Main, summary and manager model settings and credentials remain distinct. Definitions retain model references; original Run configurations and receipts are archived. Compatible ordinary graph positions require explicit continuation. Retired manager and older unsupported execution versions remain readable, without replay.
 
 Conversion verifies record counts, references, artifact hashes, credentials and source stability before marking the new target usable. Only credentials without retained references are removed from the new vault; MCP credentials, pending actions and source backups remain. Budgets and usage are unchanged. After verifying the target, update the matching runtime, switch the data entry explicitly and reconnect control MCP clients. A source checkout is not a published installation package.
 
@@ -67,4 +87,4 @@ The directed-message changes introduced in 4.1.1 are included in OEA 4.1.2 and u
 
 Stop the Host and use the same backed-up in-place procedure above for revision 7 or 6. Revision 8 adds `messages.notify_only` with a historical default of true. Existing bodies, senders, audiences, hashes, read positions and execution facts remain unchanged, and no historical message starts work. New directed sends default to false at the API boundary. Repeating the migration is a no-op; normal startup never performs it automatically. Separate-target conversion remains available.
 
-Manager enablement, custom prompts and independent model selections already saved by the user remain intact. New definitions enable the manager with an editable generic prompt and a null model reference that follows the Agent default. The retired `can_request` field stays readable without rewriting accepted snapshots and no longer gates assignment; partner, board, project and root-ownership boundaries remain enforced. OAP platform communication remains disabled.
+That historical directed-message upgrade retained manager enablement, custom prompts and independent model selections. In 4.1.1, new definitions enabled the manager with an editable generic prompt and a null model reference. The current 4.2.0 defaults and fixed-role conversion are described above. The retired `can_request` field remains in historical snapshots; current assignment checks enforce partner, board, project and root-ownership boundaries. OAP platform communication remains disabled.

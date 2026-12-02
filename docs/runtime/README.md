@@ -20,13 +20,13 @@ Source: [src/oea/runtime/](../../src/oea/runtime/)
   - `filter_tools(self, names)`
   - `coordination_tools(self)`
   - `check_tool_policy(self, name)`
-  - `async instructions(self)`
+  - `async instructions(self, *, budget_hint=None, tool_names=None)`
   - `available_skills(self)`
   - `skill_binding(self, skill_id)`
   - `async read_skill(self, skill_id, relative='SKILL.md')`
   - `async summarize(self, messages, output_tokens)`
   - `async call_model(self, state)`
-  - `async model_input(self, output_tokens=None, *, input_cap=None)`
+  - `async model_input(self, output_tokens=None, *, input_cap=None, runtime_facts=None)`
     - Context selection reuses Host-injected read-only command facts. Current lifecycle metadata and historical receipts have separate projections while retaining original action, command and instance scope. Compaction/resume performs no command-observation tool call, model probe or re-execution.
   - `async response(self, identity)`
   - `async execute_tools(self, state)`
@@ -107,3 +107,5 @@ The default graph enters recover_context only for confirmed MODEL_CONTEXT_REJECT
 The shared model executor owns ordinary-generation transport recovery. Connection establishment failure or retryable interruption after response receipt permits at most five reconnects on the original Run/action key. Each attempt retains its own text, errors and usage, checking cancellation, current grants, unresolved tools and budget. Unknown sends before response preserve the reconciliation boundary. See [model streaming boundaries](../models/README.md#streaming-output-boundaries).
 
 Artifact pages use byte offsets. Command-log completeness is checked against the same Run's original action receipt and exact artifact ID. Downloading the whole saved file cannot establish complete original output when capture was truncated. Unknown historical origin remains unknown.
+
+The manager uses the separately registered OEA management graph and fixed tool allowlist. runtime/instructions.py supplies immutable platform rules before editable duties. Tool discovery and actual authorization both exclude business tools, plugins and architecture overrides for manager roles.

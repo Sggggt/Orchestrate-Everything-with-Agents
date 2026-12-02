@@ -1,5 +1,6 @@
 import { $,escape,icon,iconButton,rpc,element,modal,notify,empty,date } from "./ui.mjs";
 import { markdown } from "./markdown.mjs";
+import { mentionTargets } from "./chat-targets.mjs";
 
 const drafts=new Map();let active=null;
 function draft(session){if(!drafts.has(session))drafts.set(session,{content:"",board_id:null,recipients:[],notifyOnly:false,reply:null,key:crypto.randomUUID()});return drafts.get(session);}
@@ -40,7 +41,7 @@ export async function renderChat(app,root){
     token=null;
   }
   function selectRecipient(value){
-    const ids=value==="all"?s.instances.map(item=>item.id):[value];
+    const ids=value==="all"?choices.filter(item=>item.kind==="terminal").map(item=>item.value):[value];
     d.recipients=[...new Set([...d.recipients,...ids])];
     if(token){
       input.setRangeText("",token.start,token.end,"start");
@@ -54,7 +55,7 @@ export async function renderChat(app,root){
     const matches=choices.filter(item=>(item.label+" "+item.value).toLocaleLowerCase().includes(term));
     let group="";
     const options=matches.map(item=>{
-      const category=item.kind==="agents"?"Agent":item.kind==="terminal"?"实例":"";
+      const category=item.category;
       const heading=category&&category!==group?`<h3>${category}</h3>`:"";
       group=category;
       return `${heading}<button type="button" value="${escape(item.value)}" title="${escape(item.title)}">${icon(item.kind)}<span>${escape(item.label)}</span></button>`;
@@ -127,12 +128,8 @@ export async function renderChat(app,root){
   };
   updateTargets();updateReply();await loadLatest(app);
   function updateTargets(){
-    const activeAgents=new Set(s.instances.map(instance=>instance.agent_id));
-    const agents=s.agents.map(row=>row.definition).filter(agent=>agent.enabled&&activeAgents.has(agent.id));
-    const targets=[
-      ...agents.map(agent=>({value:"agent:"+agent.id,label:agent.name,title:"Agent · "+agent.id,kind:"agents"})),
-      ...s.instances.map(instance=>({value:instance.id,label:instance.name,title:"实例 · "+instance.id,kind:"terminal"}))
-    ];
+    choices=mentionTargets(s);
+    const targets=choices.filter(item=>item.value!=="all");
     const counts=new Map();
     mentionNames.clear();
     for(const item of targets){
@@ -144,7 +141,8 @@ export async function renderChat(app,root){
       }
     }
     for(const item of targets)if(counts.get(item.label)>1)item.label+=" · "+item.title;
-    choices=s.instances.length?[{value:"all",label:"所有实例",title:"当前会话的所有实例",kind:"grid"},...targets]:targets;
+    const valid=new Set(targets.map(item=>item.value)), recipients=d.recipients.filter(value=>valid.has(value));
+    if(recipients.length!==d.recipients.length){d.recipients=recipients;d.key=crypto.randomUUID();}
     updateChips();renderMembers(app);
   }
   function updateChips(){
@@ -239,8 +237,11 @@ export function addInstance(app,{agentId=null,onCreated}={}){
   const content=element(`<form><div class="field"><label for="instance-agent">Agent</label><select id="instance-agent" ${agentId?"disabled":""}>${agents.map(agent=>`<option value="${escape(agent.id)}">${escape(agent.name)}</option>`).join("")}</select></div><div class="field" data-instance-role hidden><label for="instance-role">角色</label><select id="instance-role"><option value="main">主 Agent</option><option value="manager">manager</option></select></div><div class="field"><label for="instance-name">实例名称</label><input id="instance-name" required maxlength="256" placeholder="例如：文档审阅 01"></div><p><button class="btn primary">添加实例</button></p></form>`);
   const agent=$("#instance-agent",content),role=$("#instance-role",content),roleField=$("[data-instance-role]",content);
   const updateRole=()=>{
-    roleField.hidden=session.mode!=="collaborative"||!agents.find(item=>item.id===agent.value)?.manager;
-    if(roleField.hidden)role.value="main";
+    roleField.hidden=session.mode!=="collaborative";
+    const instances=s.instances.filter(item=>item.agent_id===agent.value);
+    const managerOption=role.querySelector('option[value="manager"]');
+    managerOption.disabled=!agents.find(item=>item.id===agent.value)?.manager||instances.filter(item=>item.role==="main").length<2||instances.some(item=>item.role==="manager");
+    if(roleField.hidden||managerOption.disabled)role.value="main";
   };
   agent.onchange=updateRole;updateRole();
   const close=modal("添加工作实例",content);

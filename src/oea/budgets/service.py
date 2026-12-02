@@ -107,6 +107,13 @@ class Budgets:
                 "recovery_reserve_tokens": recovery, "finalization_reserve_micros": tails["finalization_cost"],
                 "recovery_reserve_micros": tails["recovery_cost"], "basis": "shared_budget",
                 "instruction": "Stop expanding the work; verify and deliver existing results, state unfinished items, and use original receipts for recovery." if finishing else ""}
+        for dimension, actual in (("model_calls", used["calls"]), ("total_input_tokens", used["input"]), ("uncached_input_tokens", used["uncached"])):
+            ceiling = policy["max_" + dimension]
+            if ceiling is not None:
+                hint["remaining_" + dimension] = max(0, ceiling - actual)
+        if policy["max_cost"] is not None:
+            hint.update(currency=policy["currency"], cost_basis="settled_usage_and_open_reservations",
+                remaining_cost_micros=max(0, micros(policy["max_cost"]) - used["cost"]) if not used["unknown_cost"] else None)
         activity = one(db, "SELECT stalled_model_calls,blocker_repeats FROM run_activity WHERE run_id=?", (run["id"],))
         if activity and activity["blocker_repeats"] > 1:
             hint["progress_notice"] = "The same tool failure recurred. Use the latest tool diagnostic to change the arguments or method, or report the blocker with the available evidence."

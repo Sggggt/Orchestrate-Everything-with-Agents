@@ -88,6 +88,8 @@ class Host:
         self.architectures = Architectures(self)
         from oea.orchestration.graphs import compile_agent_graph
         self.agent_graphs.register("default", compile_agent_graph, version="1")
+        from oea.orchestration.graphs.manager import compile_manager_graph
+        self.agent_graphs.register("manager", compile_manager_graph, version="1")
         self.access = PlatformAccess(self)
         self.registry = OperationRegistry(authorize=self.access.guard)
         self.file_writes = FileWrites()
@@ -377,7 +379,7 @@ class Host:
         if context.scope.source == "application":
             require(self.applications.current_grant(context.scope).model, "PERMISSION_DENIED", "Application model authorization was revoked")
             current = context.current_definition()
-        if context.instance["role"] == "manager":
+        if context.instance["role"] == "manager" and context.run.get("purpose") != "model_probe":
             session = await self.sessions.get(context.instance["session_id"])
             require(session["mode"] == "collaborative" and current.manager is not None, "MODE_CHANGED", "Manager is no longer enabled")
         self.model_profiles.authorize(context.definition, purpose=purpose)
@@ -396,6 +398,8 @@ class Host:
         if context.scope.source == "application":
             current = context.current_definition()
         if context.instance["role"] == "manager":
+            from oea.contracts.configuration import MANAGER_TOOL_NAMES
+            require(name in MANAGER_TOOL_NAMES, "PERMISSION_DENIED", "The OEA manager has only fixed management capabilities")
             session = await self.sessions.get(context.instance["session_id"])
             require(session["mode"] == "collaborative" and current.manager is not None, "MODE_CHANGED", "Manager is no longer enabled")
             current = context.current_definition()

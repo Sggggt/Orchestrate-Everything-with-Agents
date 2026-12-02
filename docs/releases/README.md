@@ -1,9 +1,10 @@
 # Release notes
 
-Product versions are independent of control protocol, OAP, state schema, graph format and native SDK versions. Each note records the contracts affected by that version. Installation packages are available from the [OEA 4.1.3 release](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v4.1.3). The 4.1.1 changes were first packaged in 4.1.2.
+Product versions are independent of control protocol, OAP, state schema, graph format and native SDK versions. Each note records the contracts affected by that version. Installation packages are available from the [OEA 4.2.0 release](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v4.2.0). The 4.1.1 changes were first packaged in 4.1.2.
 
 | Version | Notes |
 | --- | --- |
+| 4.2.0 | [Fixed managers, configuration-selected system guidance and available recipients](4.2.0.md) |
 | 4.1.3 | [One-click client installation and documentation consistency](4.1.3.md) |
 | 4.1.2 | [Native client plugins and CLI installation](4.1.2.md) |
 | 4.1.1 | [Directed messages and manager configuration](4.1.1.md) |

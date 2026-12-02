@@ -65,15 +65,12 @@ class ModelProbeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(budget["provider_reported"]["input_tokens"], 80)
         self.assertEqual(budget["usage"]["model_calls"], 1)
 
-    async def test_manager_probe_uses_only_its_model_and_requires_collaboration(self):
-        with self.assertRaises(RuntimeFault) as denied:
-            await self.host.agents.probe("worker", self.session["id"], "manager", role="manager")
-        self.assertEqual(denied.exception.code, "MANAGER_UNAVAILABLE")
-        await self.host.sessions.set_mode(self.session["id"], "collaborative", 0)
+    async def test_manager_probe_uses_only_its_model_without_a_business_manager(self):
         handle = await self.host.agents.probe("worker", self.session["id"], "manager", role="manager")
         await self.host.runs.result(handle.id, timeout=5)
         self.assertEqual(self.requests[0][0].model, "manager-fixture")
         self.assertEqual(self.requests[0][2]["tools"], [])
+        self.assertEqual((await self.host.instances.list(self.session["id"]))["items"], [])
 
     async def test_foreign_session_rejects_probe_before_creating_any_work(self):
         await self.host.projects.create("Other", project_id="q")

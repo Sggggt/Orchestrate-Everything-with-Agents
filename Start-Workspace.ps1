@@ -69,7 +69,7 @@ function Test-WorkspaceService([string]$Url) {
         $token = (Get-Content -LiteralPath $oeaTokenPath -Raw -Encoding UTF8).Trim()
         if (-not $token) { return $false }
         $protocol = Invoke-RestMethod -Uri "$Url/api/protocol" -Method Get -Headers @{ Authorization = "Bearer $token" } -TimeoutSec 2 -MaximumRedirection 0
-        return $protocol.protocol_version -eq '4.0' -and $protocol.engine -eq 'langgraph'
+        return $protocol.protocol_version -eq '5.0' -and $protocol.engine -eq 'langgraph'
     } catch { return $false }
 }
 function Show-Workspace([string]$Url) {

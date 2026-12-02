@@ -41,7 +41,7 @@ class APIBoxPluginTests(unittest.IsolatedAsyncioTestCase):
         await self.host.projects.create("Example", project_id="p")
         self.first = await self.host.model_profiles.save("First", Model(base_url="https://example.invalid/v1", model="first"))
         self.second = await self.host.model_profiles.save("Second", Model(base_url="https://example.invalid/v1", model="second"))
-        self.definition = AgentDefinition(id="worker", name="Worker", project_id="p", model_ref=self.first["id"])
+        self.definition = AgentDefinition(id="worker", name="Worker", project_id="p", model_ref=self.first["id"], manager=Manager())
         self.saved = await self.host.agents.save(self.definition)
         self.session = await self.host.sessions.create("p")
         self.instance = await self.host.instances.create(self.session["id"], "worker")
@@ -92,6 +92,7 @@ class APIBoxPluginTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.model.requests, ["first", "second"])
 
     async def test_linked_manager_follows_default_only_for_future_runs(self):
+        await self.host.instances.create(self.session["id"], "worker", name="second-instance")
         await self.host.sessions.set_mode(self.session["id"], "collaborative", 0)
         manager = await self.host.instances.create(self.session["id"], "worker", role="manager")
         first = await self.host.runs.submit(RunSpec(instance_id=manager["id"], input="Coordinate", idempotency_key="linked-first"))
@@ -107,6 +108,7 @@ class APIBoxPluginTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.model.requests, ["first", "second"])
 
     async def test_manager_rejects_instance_override(self):
+        await self.host.instances.create(self.session["id"], "worker", name="second-instance")
         await self.host.agents.save(self.definition.model_copy(update={"manager": Manager(model_ref=self.first["id"])}), expected_revision=1)
         await self.host.sessions.set_mode(self.session["id"], "collaborative", 0)
         manager = await self.host.instances.create(self.session["id"], "worker", role="manager")
@@ -365,7 +367,7 @@ class APIBoxPluginTests(unittest.IsolatedAsyncioTestCase):
         described = await self.host.skills.describe("global-skill")
         self.assertTrue(described["plugin_bound"])
 
-    async def test_child_skill_sources_and_revisions_are_bounded_for_main_and_manager(self):
+    async def test_child_skill_sources_and_revisions_are_bounded(self):
         approved = self.root / "approved"
         rejected = self.root / "rejected"
         for directory in (approved, rejected):
@@ -377,11 +379,9 @@ class APIBoxPluginTests(unittest.IsolatedAsyncioTestCase):
         run = await self.active()
         forged = (SkillBinding(id="approved", path=rejected), SkillBinding(id="approved", revision=99))
         for index, binding in enumerate(forged):
-            for role in ("main", "manager"):
-                child = AgentDefinition(id="rejected-child", name="Rejected", project_id="p", model_ref=self.first["id"],
-                    skills=(binding,) if role == "main" else (), manager=Manager(model_ref=self.first["id"], skills=(binding,)) if role == "manager" else None)
-                result = await self.host.tools.invoke(run.id, "create_agent", {"definition": child.model_dump(mode="json")}, f"forged-{index}-{role}")
-                self.assertTrue(result.get("isError"), result)
+            child = AgentDefinition(id="rejected-child", name="Rejected", project_id="p", model_ref=self.first["id"], skills=(binding,))
+            result = await self.host.tools.invoke(run.id, "create_agent", {"definition": child.model_dump(mode="json")}, f"forged-{index}")
+            self.assertTrue(result.get("isError"), result)
         child = AgentDefinition(id="approved-child", name="Approved", project_id="p", model_ref=self.first["id"], skills=(SkillBinding(id="approved"),))
         result = await self.host.tools.invoke(run.id, "create_agent", {"definition": child.model_dump(mode="json")}, "canonical-skill")
         self.assertFalse(result.get("isError"), result)

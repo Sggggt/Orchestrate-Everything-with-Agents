@@ -9,7 +9,7 @@ import shutil
 import sqlite3
 import tempfile
 
-from oea.contracts.configuration import AgentDefinition, Model, RunConfiguration
+from oea.migration.configuration_v4 import AgentDefinition, Model, RunConfiguration
 from oea.contracts.errors import require
 from oea.migration.offline import _vault
 from oea.migration.source import inventory_files, verify_files, file_sha256
@@ -35,12 +35,14 @@ def chain(convert, source, *, target=None, apply=False):
             intermediate = Path(temporary) / "state"
             previous = convert(source, target=intermediate, apply=True)
             result = upgrade_state(intermediate, apply=False)
-        return {**inspected, "format_version": "4.0", "source_protocol": inspected.get("source_protocol", "legacy"),
-                "applied": False, "api_box": result, "models_imported": result["models_imported"],
-                "legacy_model_fields_removed": result["legacy_model_fields_removed"], "orphan_credentials_removed": result["orphan_credentials_removed"]}
+        return {**inspected, "format_version": result["format_version"], "source_protocol": inspected.get("source_protocol", "legacy"),
+                "applied": False, "api_box": result,
+                **{key: inspected.get(key, 0) + result.get(key, 0) for key in ("models_imported", "legacy_model_fields_removed", "orphan_credentials_removed")}}
     # The old converter writes directly to the explicitly selected, previously
     # absent target. Its existing partial-target diagnostics remain available.
     previous = convert(source, target=destination, apply=True)
+    if previous.get("format_version") == "5.0":
+        return previous
     with tempfile.TemporaryDirectory(prefix="oea-finalize-", dir=destination.parent) as temporary:
         temporary = Path(temporary).resolve()
         converted, backup = temporary / "current", temporary / "previous"
@@ -58,9 +60,9 @@ def chain(convert, source, *, target=None, apply=False):
         except OSError:
             backup.rename(destination)
             raise
-    result = {**previous, "format_version": "4.0", "source_protocol": previous.get("source_protocol", "legacy"),
-              "applied": True, "api_box": result, "models_imported": result["models_imported"],
-              "legacy_model_fields_removed": result["legacy_model_fields_removed"], "orphan_credentials_removed": result["orphan_credentials_removed"]}
+    result = {**previous, "format_version": result["format_version"], "source_protocol": previous.get("source_protocol", "legacy"),
+              "applied": True, "api_box": result,
+              **{key: previous.get(key, 0) + result.get(key, 0) for key in ("models_imported", "legacy_model_fields_removed", "orphan_credentials_removed")}}
     (destination / "migration-report.json").write_text(encode(result), encoding="utf-8")
     return result
 
