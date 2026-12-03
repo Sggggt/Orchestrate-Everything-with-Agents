@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 from model_support import register_model, resume_as_controller
 
+import oea
 from oea import AgentDefinition, Completion, Execution, Model, RunSpec, Tools, Workspace
 from oea.contracts.errors import RuntimeFault
 from oea.runtime.host import Host
@@ -77,7 +78,7 @@ class ProcessTests(unittest.IsolatedAsyncioTestCase):
         value = AgentDefinition(id="program", name="Program", project_id="p",
             model_ref=await register_model(self.host, Model(base_url="https://model.invalid/v1", model="protocol-fixture") if model else Model()),
             tools=Tools(local=("exec_command", "write_stdin", "publish_artifact")),
-            workspace=Workspace(sandbox="trusted", environment={"PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src")}),
+            workspace=Workspace(sandbox="trusted", environment={"PYTHONPATH": str(Path(oea.__file__).resolve().parent.parent)}),
             execution=Execution(program=(sys.executable, "-B", str(script or self.script)), program_uses_model=model, program_timeout_seconds=timeout))
         await self.host.agents.save(value)
 
@@ -125,6 +126,21 @@ class ProcessTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.text, "Model result")
         self.assertEqual(self.model.calls, 1)
         self.assertEqual(result.usage["run_direct"]["provider_reported"]["input_tokens"], 20)
+
+    async def test_recovery_preserves_program_controller_reply_boundary(self):
+        await self.configure()
+        _, run = await self.submit("suspend")
+        async with asyncio.timeout(15):
+            while (await self.host.runs.get(run.id))["state"] != "waiting":
+                await self.host.run_signal(run.id).wait()
+        await self.host.finish(run.id, "failed", error=RuntimeFault("RECOVERY_REQUIRED", "Inspect the original boundary"))
+        with self.assertRaises(RuntimeFault) as denied:
+            await self.host.registry.call("runs.resume", {"run_id": run.id, "idempotency_key": "wrong-controller", "input": "answer"}, consumer_id="another-controller")
+        self.assertEqual(denied.exception.code, "PERMISSION_DENIED")
+        await resume_as_controller(self.host, run.id, "answer", input="confirmed")
+        result = await self.host.runs.result(run.id, timeout=15)
+        self.assertEqual(result.data["reply"], "confirmed")
+        self.assertEqual((await self.host.artifacts.read(result.artifacts[0].id, "p"))["text"], "1")
 
     async def test_sdk_failure_is_not_a_completed_boundary_and_can_be_explicitly_repaired(self):
         await self.configure()

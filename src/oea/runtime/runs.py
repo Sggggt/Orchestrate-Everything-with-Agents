@@ -584,7 +584,7 @@ class Runs:
                 allow_trusted=scope.source != "application" or self.host.applications.current_grant(scope).trusted_extensions)
             snapshot = await graph.aget_state({"configurable": {"thread_id": run_id}})
             boundaries = [item for task in snapshot.tasks for item in task.interrupts]
-            restored_wait = {**boundaries[0].value, "interrupt_id": boundaries[0].id} if boundaries else {}
+            restored_wait = await self.host.inputs.arm(run_id, {**boundaries[0].value, "interrupt_id": boundaries[0].id}) if boundaries else {}
         await self.host.store.call(lambda db: self._resume(db, run_id, idempotency_key, input=input,
             refresh_model=refresh_model, refresh_capabilities=refresh_capabilities, execution_limits=execution_limits, _wait=restored_wait), transaction=True)
         self.host.reviewing.discard(run_id)
