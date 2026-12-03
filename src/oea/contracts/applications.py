@@ -16,7 +16,7 @@ class ExecutionScope(Configuration):
     """Persistent ownership, resolved by the host rather than supplied by callers."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
-    source: Literal["platform", "application"] = "platform"
+    source: Literal["platform", "application", "workflow"] = "platform"
     app_id: str | None = None
     binding_id: str | None = None
     conversation_id: str | None = None
@@ -26,8 +26,8 @@ class ExecutionScope(Configuration):
         identities = (self.app_id, self.binding_id, self.conversation_id)
         if self.source == "application" and not all(identities):
             raise ValueError("Application execution requires its complete ownership chain")
-        if self.source == "platform" and any(value is not None for value in identities):
-            raise ValueError("Platform execution cannot carry application ownership")
+        if self.source != "application" and any(value is not None for value in identities):
+            raise ValueError("Only application execution can carry application ownership")
         return self
 
 

@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import unittest
+from model_support import resume_as_controller
 from unittest.mock import patch
 
 import test_context as fixture
@@ -272,7 +273,7 @@ class CommandContextTests(unittest.IsolatedAsyncioTestCase):
         from test_command_recovery import WaitingCommandModel, start_waiting
         class ResumableCommandModel(WaitingCommandModel):
             async def complete(inner, model, messages, **options):
-                if any("Guidance for this run:" in str(message.get("content", "")) for message in messages):
+                if any(any(marker in str(message.get("content", "")) for marker in ("Guidance for this run:", "Agent reply (evidence")) for message in messages):
                     inner.calls += 1
                     return Completion(text="Complete", usage={"prompt_tokens": 30, "completion_tokens": 3})
                 return await super().complete(model, messages, **options)
@@ -306,7 +307,7 @@ class CommandContextTests(unittest.IsolatedAsyncioTestCase):
                 work = Path(json.loads(instance["workspace_json"])["work_dir"])
                 self.assertEqual((work / "effects.txt").read_text(), "one")
                 self.assertEqual(model.calls, 1)
-                resumed = await host.runs.resume(handle.id, "continue", input="Continue from original evidence")
+                resumed = await resume_as_controller(host, handle.id, "continue", input="Continue from original evidence")
                 self.assertEqual(resumed["id"], handle.id)
                 self.assertEqual((await host.runs.result(handle.id, timeout=15)).text, "Complete")
                 after = await host.store.call(lambda db: one(db,

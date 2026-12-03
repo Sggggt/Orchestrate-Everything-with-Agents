@@ -33,10 +33,10 @@ class ResultReferences:
     snapshot_operations = frozenset({
         "runs.get", "runs.list", "runs.mark_handled", "runs.command", "boards.get", "boards.list", "runs.inspect", "runs.action", "runs.attempts", "runs.response", "runs.result",
         "budgets.get", "sessions.get", "sessions.list", "sessions.summary", "sessions.unread",
-        "instances.get", "instances.list", "instances.history", "messages.get", "messages.list", "messages.unread",
+        "instances.get", "instances.list", "instances.directory", "instances.history", "messages.get", "messages.list", "messages.unread",
         "artifacts.get", "artifacts.list", "artifacts.for_run", "artifacts.get_upload", "artifacts.candidates", "artifacts.candidate", "events.list",
         "workflows.get_run", "workflows.list_runs", "workflows.inspect", "workflows.node_result",
-        "workflows.members", "workflows.result", "workflows.activity", "mcp.call_result", "mcp.calls",
+        "workflows.members", "workflows.instances", "workflows.result", "workflows.activity", "mcp.call_result", "mcp.calls",
         "history.summary", "history.list", "history.get", "history.conversation", "history.usage",
         "architectures.inspect", "architectures.node_result", "architectures.compare", "architectures.validate", "architectures.status",
     })

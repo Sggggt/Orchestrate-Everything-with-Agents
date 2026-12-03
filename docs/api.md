@@ -2,7 +2,7 @@
 
 External application backends use the separately authenticated [OAP 1.0
 interface](applications/README.md) at `/api/oap/v1`. The platform control
-operations below remain protocol 5.0 and do not expose application business
+operations below remain protocol 6.0 and do not expose application business
 records. OAP provides fixed business actions, without arbitrary control-operation
 forwarding.
 
@@ -16,7 +16,7 @@ async def status(data_dir):
         return await client.call("host.status", {})
 ```
 
-The local HTTP gateway serves `/api/protocol`, `/api/rpc`, authenticated events and source-owned artifact downloads. Protocol version is `5.0`; an RPC request includes `protocol_version`, `operation`, `params`, and `request_id`. The response carries a result or structured error. Programmatic clients use the data directory's private token. `POST /api/browser-login` requires management authentication and issues a single-use 60-second ticket. `POST /api/browser-login/redeem` exchanges that ticket for a local HttpOnly cookie. `PlatformClient.browser_url()` and `oea open` handle this flow without putting the control credential in a URL. The public homepage supplies no credential or cookie. Only loopback and same-origin requests are accepted.
+The local HTTP gateway serves `/api/protocol`, `/api/rpc`, authenticated events and source-owned artifact downloads. Protocol version is `6.0`; an RPC request includes `protocol_version`, `operation`, `params`, and `request_id`. The response carries a result or structured error. Programmatic clients use the data directory's private token. `POST /api/browser-login` requires management authentication and issues a single-use 60-second ticket. `POST /api/browser-login/redeem` exchanges that ticket for a local HttpOnly cookie. `PlatformClient.browser_url()` and `oea open` handle this flow without putting the control credential in a URL. The public homepage supplies no credential or cookie. Only loopback and same-origin requests are accepted.
 
 ```sh
 oea --version
@@ -41,3 +41,5 @@ Validation errors expose at most five safe field paths and constraint types with
 `artifacts.candidates` reads file observations from successful patch receipts or, when explicitly selected, the run's output directory. `artifacts.candidate` reads an immutable observation and can verify its current source. Neither operation publishes files, accepts delivery, or starts a model run. See the [artifact boundary](artifacts/README.md) for pagination and live-source limits.
 
 `RunSpec.display` accepts optional `title`, `stage` and `item_label` strings of at most 120 characters. They are display metadata, not instructions or acceptance facts, and do not change the work's idempotency identity; a reused key retains its original display metadata. Workflow Agent nodes set them from node titles and IDs; map nodes can resolve an explicit `item_label` template. Run IDs and original receipts remain available in details.
+
+Reply requests retain control protocol 6.0: inputs.list/get/reply supervises original requests. wait_for_input explicitly selects human or agent mode; sender provenance and direct-human eligibility are enforced by the host, including program and custom-graph suspensions. See [reply semantics](collaboration.md#reply-requests-and-tool-choice).

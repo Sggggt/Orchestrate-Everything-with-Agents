@@ -204,7 +204,7 @@ class ApplicationExecutionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(revoked.exception.code, "REQUIRED_SKILL_UNAVAILABLE")
 
     async def test_resume_preserves_directory_and_does_not_restore_project_capabilities(self):
-        self.host.model_api = WaitModel()
+        self.host.model_api = WaitModel(recipient_consumer_id=None)
         run = await self.submit()
         await self.wait_state(run.id, "waiting")
         before = await self.host.instances.get(run.instance_id)

@@ -57,6 +57,7 @@ test("active sessions, paginated archive restoration and confirmed project delet
       else if(operation==="sessions.get")result=sessions.find(value=>value.id===params.session_id);
       else if(operation==="sessions.set_archived"){result=sessions.find(value=>value.id===params.session_id);result.archived=Number(params.archived);}
       else if(operation==="sessions.summary")result={runs:{},artifacts:0};
+      else if(operation==="inputs.list")result={items:[],cursor:null};
       else if(operation==="instances.list")result={items:[{id:"instance-"+params.session_id,name:"Conversation",agent_id:"worker",session_id:params.session_id}],cursor:null};
       else if(operation==="projects.delete"){result=deletedReceipts.get(params.idempotency_key);if(!result){const index=projects.findIndex(value=>value.id===params.project_id);assert.equal(params.confirm_name,projects[index].name);projects.splice(index,1);result={deleted:true};deletedReceipts.set(params.idempotency_key,result);}}
       else if(["agents.list","mcp.list","skills.list","runs.list","artifacts.list"].includes(operation))result={items:[],cursor:null};

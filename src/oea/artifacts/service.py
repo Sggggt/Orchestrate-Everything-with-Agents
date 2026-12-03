@@ -307,6 +307,10 @@ class Artifacts:
             require(record["session_id"] == instance["session_id"], "PERMISSION_DENIED", "Artifact belongs to another execution scope")
         if record["instance_id"] == instance["id"] or one(db, "SELECT 1 FROM run_artifacts WHERE run_id=? AND artifact_id=?", (run_id, artifact_id)):
             return record
+        if instance["purpose"] == "workflow":
+            require(one(db, "SELECT 1 FROM workflow_handoffs WHERE node_owner_id=? AND source_run_id=?",
+                        (instance["node_owner_id"], record["run_id"])), "PERMISSION_DENIED", "Artifact was not handed to this workflow node")
+            return record
         shared = one(db, "SELECT 1 FROM message_artifacts a JOIN messages m ON m.id=a.message_id JOIN deliveries d ON d.message_id=m.id JOIN boards b ON b.id=m.board_id WHERE a.artifact_id=? AND d.instance_id=? AND (b.session_id IS NULL OR b.session_id=?) AND (b.scope!='inbox' OR EXISTS(SELECT 1 FROM board_readers r WHERE r.board_id=b.id AND r.instance_id=d.instance_id))", (artifact_id, instance["id"], instance["session_id"]))
         if shared:
             return record
@@ -325,7 +329,7 @@ class Artifacts:
             require(not application or record["session_id"] == instance["session_id"], "PERMISSION_DENIED", "Application inputs must belong to this conversation")
             if parent:
                 self.authorize(db, parent["id"], parent_instance, identity)
-            db.execute("INSERT INTO run_artifacts VALUES(?,?)", (run_id, identity))
+            db.execute("INSERT OR IGNORE INTO run_artifacts VALUES(?,?)", (run_id, identity))
 
     async def authorize_for_run(self, context, artifact_id):
         return await self.host.store.call(lambda db: self.authorize(db, context.run["id"], context.instance, artifact_id))

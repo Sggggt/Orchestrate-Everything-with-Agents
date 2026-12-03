@@ -29,7 +29,7 @@ class Events:
                 require(instance["project_id"] == project_id and session_id in {None, instance["session_id"]}, "PERMISSION_DENIED", "Run belongs to another event scope")
             from oea.applications.access import platform_parameters
             platform_parameters(db, {"session_id": session_id, "run_id": run_id})
-            query, params = "SELECT * FROM events WHERE project_id=? AND source='platform' AND position>?", [project_id, after]
+            query, params = "SELECT * FROM events WHERE project_id=? AND source IN ('platform','workflow') AND position>?", [project_id, after]
             for column, value in (("session_id", session_id), ("run_id", run_id)):
                 if value:
                     query += " AND " + column + "=?"

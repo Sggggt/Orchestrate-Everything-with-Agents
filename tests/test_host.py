@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from apsw import CantOpenError
 
-from model_support import register_model
+from model_support import register_model, resume_as_controller
 
 from oea.contracts.configuration import AgentDefinition, Budget, CapabilityUse, Execution, Manager, Model, SkillBinding, UsePolicy, Workspace
 from oea.contracts.domain import Completion, RunSpec
@@ -72,13 +72,17 @@ class BarrierModel:
 
 
 class WaitModel:
-    def __init__(self):
+    def __init__(self, recipient_consumer_id="test-controller"):
         self.calls = 0
+        self.recipient_consumer_id = recipient_consumer_id
 
     async def complete(self, model, messages, **options):
         self.calls += 1
-        answered = any("Guidance for this run:" in str(message.get("content", "")) for message in messages)
-        return Completion(text="Answer: 37" if answered else "", tool_calls=() if answered else (call("wait", "wait_for_input", {"prompt": "Provide the confirmed value"}),),
+        answered = any(any(marker in str(message.get("content", "")) for marker in ("Guidance for this run:", "Agent reply (evidence")) for message in messages)
+        args = {"mode": "agent", "prompt": "Provide the confirmed value"}
+        if self.recipient_consumer_id is not None:
+            args["recipient_consumer_id"] = self.recipient_consumer_id
+        return Completion(text="Answer: 37" if answered else "", tool_calls=() if answered else (call("wait", "wait_for_input", args),),
                           finish_reason="stop" if answered else "tool_calls", usage={"prompt_tokens": 50, "completion_tokens": 5})
 
 
@@ -382,13 +386,13 @@ class HostTests(unittest.IsolatedAsyncioTestCase):
         await self.open(model)
         handle = await self.submit()
         await self.until(handle.id, "waiting")
-        await self.host.runs.resume(handle.id, "reply-1", input={"value": 37})
-        await self.host.runs.resume(handle.id, "reply-1", input={"value": 37})
+        await resume_as_controller(self.host, handle.id, "reply-1", input={"value": 37})
+        await resume_as_controller(self.host, handle.id, "reply-1", input={"value": 37})
         result = await self.host.runs.result(handle.id, timeout=10)
         self.assertEqual(result.text, "Answer: 37")
         self.assertEqual(model.calls, 2)
         self.assertEqual((await self.host.runs.get(handle.id))["budget_id"], handle.budget_id)
-        replies = await self.host.store.call(lambda db: rows(db, "SELECT * FROM conversation WHERE id LIKE ?", (handle.id + ":reply:%",)))
+        replies = await self.host.store.call(lambda db: rows(db, "SELECT * FROM conversation WHERE run_id=? AND resumption_id IS NOT NULL", (handle.id,)))
         self.assertEqual(len(replies), 1)
 
     async def test_restart_after_tool_commit_does_not_repeat_the_external_action(self):
@@ -421,7 +425,7 @@ class HostTests(unittest.IsolatedAsyncioTestCase):
         await self.host.aclose()
         self.host = await Host(self.root / "state", model_api=model).__aenter__()
         self.host.register_tool(submit)
-        await self.host.runs.resume(handle.id, "resume-original")
+        await resume_as_controller(self.host, handle.id, "resume-original")
         result = await self.host.runs.result(handle.id, timeout=10)
         self.assertEqual(result.text, "Submitted once")
         self.assertEqual(calls, [37])
@@ -473,7 +477,7 @@ class HostTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["exit_code"], 7)
         self.assertTrue(result["isError"])
         self.assertEqual(result["stdout"].strip(), "saved output")
-        await self.host.runs.resume(run.id, "observe-original-command", input="Use the original command output")
+        await resume_as_controller(self.host, run.id, "observe-original-command", input="Use the original command output")
         await self.host.runs.result(run.id, timeout=10)
         self.assertEqual(model.receipts[0]["exit_code"], 7)
         work_dir = Path((await self.host.instances.get(run.instance_id))["workspace"]["work_dir"])
@@ -528,7 +532,7 @@ class HostTests(unittest.IsolatedAsyncioTestCase):
         before = await self.host.instances.get(handle.instance_id)
         value["model_ref"] = await register_model(self.host, Model(base_url="https://example.invalid/v1", model="configured"))
         await self.host.agents.save(value)
-        await self.host.runs.resume(handle.id, "configured-model", input="The confirmed answer is 37", refresh_model=True)
+        await resume_as_controller(self.host, handle.id, "configured-model", input="The confirmed answer is 37", refresh_model=True)
         self.assertEqual((await self.host.runs.result(handle.id, timeout=10)).text, "Answer: 37")
         after = await self.host.instances.get(handle.instance_id)
         self.assertEqual(before["workspace"]["work_dir"], after["workspace"]["work_dir"])
@@ -541,7 +545,7 @@ class HostTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(RuntimeFault) as caught:
             await self.host.runs.result(handle.id, timeout=10)
         self.assertEqual(caught.exception.code, "EMPTY_OUTPUT")
-        await self.host.runs.resume(handle.id, "repair-delivery")
+        await resume_as_controller(self.host, handle.id, "repair-delivery")
         self.assertEqual((await self.host.runs.result(handle.id, timeout=10)).text, "Recovered output")
         self.assertEqual(model.calls, 2)
         self.assertIn("EMPTY_OUTPUT", json.dumps(model.messages[-1]))
@@ -596,7 +600,7 @@ class HostTests(unittest.IsolatedAsyncioTestCase):
         await self.host.aclose()
         file.write_text("---\nname: review\ndescription: Updated evidence\n---\nNEW_SKILL_MARKER", encoding="utf-8")
         self.host = await Host(self.root / "state", model_api=model).__aenter__()
-        await self.host.runs.resume(handle.id, "resume-skill")
+        await resume_as_controller(self.host, handle.id, "resume-skill")
         self.assertEqual((await self.host.runs.result(handle.id, timeout=10)).text, "Skill used")
         self.assertEqual(len(model.messages), 2)
         for messages in model.messages:
@@ -647,7 +651,7 @@ class HostTests(unittest.IsolatedAsyncioTestCase):
         original = await self.host.runs.action(action["id"])
         attempt_id = original["attempt_id"]
         self.assertIsNotNone(attempt_id)
-        await self.host.runs.resume(handle.id, "recover-original-stream")
+        await resume_as_controller(self.host, handle.id, "recover-original-stream")
         self.assertEqual((await self.host.runs.result(handle.id, timeout=10)).text, "Recovered delivery")
         self.assertEqual(model.calls, 2)
         await self.host.aclose()
@@ -681,7 +685,7 @@ class HostTests(unittest.IsolatedAsyncioTestCase):
             async def complete(self, model, messages, **options):
                 self.calls += 1
                 if self.calls == 1:
-                    return Completion(tool_calls=(call("wait", "wait_for_input", {"prompt": "Confirm"}),),
+                    return Completion(tool_calls=(call("wait", "wait_for_input", {"mode": "agent", "recipient_consumer_id": "test-controller", "prompt": "Confirm"}),),
                         finish_reason="tool_calls", usage={"prompt_tokens": 50, "completion_tokens": 5})
                 self.ready.set()
                 await self.release.wait()
@@ -690,7 +694,7 @@ class HostTests(unittest.IsolatedAsyncioTestCase):
         await self.open(model)
         handle = await self.submit()
         await self.until(handle.id, "waiting")
-        await self.host.runs.resume(handle.id, "confirmed", input="Continue")
+        await resume_as_controller(self.host, handle.id, "confirmed", input="Continue")
         try:
             await asyncio.wait_for(model.ready.wait(), 10)
             with self.assertRaises(RuntimeFault) as error:
@@ -811,7 +815,7 @@ class HostTests(unittest.IsolatedAsyncioTestCase):
         definition = (await self.host.agents.get("worker"))["definition"]
         definition["workspace"]["project"] = str(project)
         await self.host.agents.save(definition)
-        await self.host.runs.resume(handle.id, "fixed-input-folder")
+        await resume_as_controller(self.host, handle.id, "fixed-input-folder")
         self.assertEqual((await self.host.runs.result(handle.id, timeout=10)).text, "Sum: 10")
         self.assertEqual((await self.host.runs.get(handle.id))["instance_id"], handle.instance_id)
         self.assertEqual((await self.host.runs.get(handle.id))["budget_id"], handle.budget_id)
@@ -879,7 +883,7 @@ class HostTests(unittest.IsolatedAsyncioTestCase):
             release.set()
             await self.until(handle.id, "waiting", allow_review=True)
             self.assertEqual(model.calls, 1)
-            await self.host.runs.resume(handle.id, "continue-original")
+            await resume_as_controller(self.host, handle.id, "continue-original")
             self.assertEqual((await self.host.runs.result(handle.id, timeout=10)).text, "Submitted once")
             self.assertEqual(submitted, [37])
         finally:

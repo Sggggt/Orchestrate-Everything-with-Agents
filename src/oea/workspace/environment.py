@@ -100,6 +100,13 @@ class WorkspacePaths:
             inputs = (safe_child(directory.parent.parent, "inputs"),)
             require(not binding or not binding.get("work_dir") or Path(binding["work_dir"]) == work,
                     "PERMISSION_DENIED", "Application workspace binding does not match its ownership")
+        elif scope is not None and scope.source == "workflow":
+            if binding and binding.get("work_dir"):
+                previous = Path(binding["work_dir"])
+                work = safe_child(previous.parent, previous.name)
+            else:
+                work = safe_child(base if settings.work else state / "workflow-workspaces", instance_id + "/work")
+            temporary = safe_child(work.parent, "temp")
         elif binding and binding.get("work_dir"):
             previous = Path(binding["work_dir"])
             work = safe_child(previous.parent, previous.name)

@@ -37,17 +37,21 @@ class StartConfig(Configuration):
 class AgentNodeConfig(Configuration):
     agent_id: str
     input: str | dict = "{{inputs}}"
-    role: Literal["main", "manager"] = "main"
+    task: str = Field(default="", max_length=16384)
+    handoff: str = Field(default="", max_length=16384)
     policy: UsePolicy = Field(default_factory=UsePolicy)
 
 
 class MapConfig(Configuration):
     agent_id: str
+    task: str = Field(default="", max_length=16384)
+    handoff: str = Field(default="", max_length=16384)
     items: list | str | dict = "{{inputs.items}}"
     input: str | dict = "{{item}}"
     outcome: Literal["all_succeeded", "all_settled"] = "all_succeeded"
     policy: UsePolicy = Field(default_factory=UsePolicy)
     item_label: str = Field(default="", max_length=256)
+    item_key: str = Field(default="", max_length=256)
 
 
 class ConditionConfig(Configuration):
@@ -71,7 +75,9 @@ class SubgraphConfig(Configuration):
 
 
 class WaitConfig(Configuration):
-    prompt: str = Field(default="Provide input to continue", max_length=1024)
+    mode: Literal["human", "agent"] = "human"
+    prompt: str = Field(default="Provide input to continue", min_length=1, max_length=1024)
+    recipient_consumer_id: str | None = Field(default=None, min_length=1, max_length=128)
 
 
 class EndConfig(Configuration):
@@ -142,6 +148,7 @@ class Edge(Configuration):
 
 
 class WorkflowDraft(Configuration):
+    format_version: Literal[2] = 2
     nodes: tuple[WorkflowNode, ...] = Field(default=(), max_length=128)
     edges: tuple[Edge, ...] = Field(default=(), max_length=512)
     viewport: Viewport = Field(default_factory=Viewport)

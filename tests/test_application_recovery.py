@@ -81,10 +81,10 @@ class ApplicationRecoveryTests(unittest.IsolatedAsyncioTestCase):
     async def test_wait_resume_and_same_intent_after_reopen_keep_original_ownership_and_budget(self):
         with tempfile.TemporaryDirectory(prefix="oap-resume-") as temporary:
             root = Path(temporary) / "state"
-            async with Host(root, model_api=WaitModel()) as host:
+            async with Host(root, model_api=WaitModel(recipient_consumer_id=None)) as host:
                 registered, binding, conversation, run, grant = await setup_application(host)
                 before = await host.instances.get(run.instance_id)
-            model = WaitModel()
+            model = WaitModel(recipient_consumer_id=None)
             async with Host(root, model_api=model) as host:
                 identity = await host.applications.authenticate(registered["credential"])
                 self.assertEqual((await host.oap.run(identity, run.id))["state"], "waiting")
@@ -105,10 +105,10 @@ class ApplicationRecoveryTests(unittest.IsolatedAsyncioTestCase):
     async def test_revoked_binding_cannot_resume_after_restart_but_its_receipt_is_readable(self):
         with tempfile.TemporaryDirectory(prefix="oap-revoke-") as temporary:
             root = Path(temporary) / "state"
-            async with Host(root, model_api=WaitModel()) as host:
+            async with Host(root, model_api=WaitModel(recipient_consumer_id=None)) as host:
                 registered, binding, conversation, run, grant = await setup_application(host)
                 await host.applications.bind(grant.model_copy(update={"enabled": False}), binding_id=binding["id"], expected_revision=1)
-            model = WaitModel()
+            model = WaitModel(recipient_consumer_id=None)
             async with Host(root, model_api=model) as host:
                 identity = await host.applications.authenticate(registered["credential"])
                 self.assertEqual((await host.oap.run(identity, run.id))["state"], "waiting")
@@ -121,7 +121,7 @@ class ApplicationRecoveryTests(unittest.IsolatedAsyncioTestCase):
     async def test_cancel_confirms_native_tree_and_retains_original_output(self):
         with tempfile.TemporaryDirectory(prefix="oap-cancel-") as temporary:
             with patch("oea.workspace.native.executable", return_value=Path(os.environ["OEA_TEST_NATIVE_COMPONENT"])):
-                model = WaitingCommandModel("import time; print('original',flush=True); time.sleep(30)")
+                model = WaitingCommandModel("import time; print('original',flush=True); time.sleep(30)", recipient_consumer_id=None)
                 async with Host(Path(temporary) / "state", model_api=model, allow_commands=True) as host:
                     registered, _, _, run, _ = await setup_application(host, tools=Tools(local=("exec_command", "write_stdin")))
                     command_id = next(iter(host.command_sessions.live))
@@ -153,7 +153,7 @@ from test_command_recovery import WaitingCommandModel
 async def main():
     code="from pathlib import Path; import os,time; p=Path('starts.txt'); p.write_text(str(int(p.read_text())+1) if p.exists() else '1'); print('started',os.getpid(),flush=True); time.sleep(2); Path('late.txt').write_text('late'); time.sleep(30)"
     with patch('oea.workspace.native.executable',return_value=Path(os.environ['OEA_TEST_NATIVE_COMPONENT'])):
-        async with Host(Path(sys.argv[1]),model_api=WaitingCommandModel(code),allow_commands=True) as host:
+        async with Host(Path(sys.argv[1]),model_api=WaitingCommandModel(code, recipient_consumer_id=None),allow_commands=True) as host:
             registered,_,conversation,run,_=await setup_application(host,tools=Tools(local=('exec_command','write_stdin')))
             command=next(iter(host.command_sessions.live))
             while True:
@@ -180,7 +180,7 @@ asyncio.run(main())
             self.assertFalse((work / "late.txt").exists())
             self.assertEqual((work / "starts.txt").read_text(), "1")
             self.assertTrue(all(process_terminated(pid) for pid in identities["command_pids"]))
-            model = WaitModel()
+            model = WaitModel(recipient_consumer_id=None)
             async with Host(root / "state", model_api=model, allow_commands=True) as host:
                 identity = await host.applications.authenticate(identities["credential"])
                 run = await host.oap.run(identity, identities["run"])

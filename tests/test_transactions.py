@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 import apsw
 
-from model_support import register_model
+from model_support import register_model, resume_as_controller
 
 from oea import AgentDefinition, Budget, Completion, MessageSpec, Model, RunSpec, Tools, ToolSpec
 from oea.contracts.errors import RuntimeFault
@@ -39,9 +39,9 @@ class BarrierModel:
 
 class InputModel:
     async def complete(self, model, messages, **options):
-        replied = any("Guidance for this run:" in str(message.get("content")) for message in messages)
+        replied = any(any(marker in str(message.get("content")) for marker in ("Guidance for this run:", "Agent reply (evidence")) for message in messages)
         return Completion(text="Complete" if replied else "", finish_reason="stop" if replied else "tool_calls",
-            tool_calls=() if replied else ({"id": "wait", "type": "function", "function": {"name": "wait_for_input", "arguments": '{"prompt":"Confirm"}'}},),
+            tool_calls=() if replied else ({"id": "wait", "type": "function", "function": {"name": "wait_for_input", "arguments": '{"mode":"agent","recipient_consumer_id":"test-controller","prompt":"Confirm"}'}},),
             usage={"prompt_tokens": 20, "completion_tokens": 3})
 
 
@@ -176,7 +176,7 @@ class TransactionTests(unittest.IsolatedAsyncioTestCase):
                             break
                         await changed.wait()
                 cancel = lambda: self.host.runs.cancel(run.id)
-                resume = lambda: self.host.runs.resume(run.id, "one-reply", input="Confirmed")
+                resume = lambda: resume_as_controller(self.host, run.id, "one-reply", input="Confirmed")
                 operations = [cancel, resume] if cancel_first else [resume, cancel]
                 await self.simultaneous(operations * 16)
                 await asyncio.gather(*tuple(self.host.jobs.values()))
@@ -234,7 +234,7 @@ class TransactionTests(unittest.IsolatedAsyncioTestCase):
         self.host = Host(self.root / "state", model_api=after)
         self.host.register_tool(provider)
         await self.host.__aenter__()
-        resumed = await self.simultaneous([lambda run=run: self.host.runs.resume(run.id, "repair-original") for run in accepted])
+        resumed = await self.simultaneous([lambda run=run: resume_as_controller(self.host, run.id, "repair-original") for run in accepted])
         self.assertFalse(any(isinstance(value, Exception) for value in resumed))
         outputs = await asyncio.gather(*(self.host.runs.result(run.id, timeout=15) for run in accepted))
         self.assertTrue(all(output.text == "Complete" for output in outputs))

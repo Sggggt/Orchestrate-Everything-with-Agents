@@ -228,7 +228,12 @@ class ApplicationBusiness:
 
     async def resume(self, app_id, run_id, request, key):
         await self.host.store.call(lambda db: require_run(db, app_id, run_id))
-        return await self.host.runs.resume(run_id, key, **request.model_dump())
+        from oea.interfaces.registry import operation_context
+        token = operation_context.set({"application_id": app_id})
+        try:
+            return await self.host.runs.resume(run_id, key, **request.model_dump())
+        finally:
+            operation_context.reset(token)
 
     async def cancel(self, app_id, run_id, key):
         await self.host.store.call(lambda db: require_run(db, app_id, run_id))

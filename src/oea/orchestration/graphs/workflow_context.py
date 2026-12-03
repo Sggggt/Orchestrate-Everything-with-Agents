@@ -22,6 +22,7 @@ class WorkflowContext:
         self.nodes = {node.id: node for node in definition.nodes}
         self.inputs = json.loads(run["inputs_json"])
         self.cache = OrderedDict()
+        self.source_cache = OrderedDict()
         self.resumption = resumption
         self.repair_steps = set(json.loads(resumption["repair_steps_json"])) if resumption else set()
 
@@ -45,7 +46,11 @@ class WorkflowContext:
             previous = one(db, "SELECT * FROM workflow_steps WHERE workflow_run_id=? AND node_id=? AND operation_key=?", (self.run["id"], node.id, key))
             if previous:
                 first_execution = previous["state"] == "skipped" and unblocked
-                require(first_execution or previous["input_hash"] == fingerprint, "IDEMPOTENCY_CONFLICT", "Workflow step has different inputs or source versions; inspect the accepted work")
+                legacy_wait = node.type == "wait" and previous["state"] == "waiting" and json.loads(previous["ref_json"] or "{}").get("kind") == "input_wait" and not json.loads(previous["ref_json"] or "{}").get("request_id")
+                require(first_execution or legacy_wait or previous["input_hash"] == fingerprint, "IDEMPOTENCY_CONFLICT", "Workflow step has different inputs or source versions; inspect the accepted work")
+                if legacy_wait:
+                    event(db, "workflow.input_wait_upgraded", session_id=self.run["session_id"], data={"workflow_run_id": self.run["id"], "step_id": previous["id"], "original_input_hash": previous["input_hash"], "input_hash": fingerprint})
+                    db.execute("UPDATE workflow_steps SET input_hash=? WHERE id=?", (fingerprint, previous["id"]))
                 repair = previous["state"] in {"failed", "needs_review"} and previous["id"] in self.repair_steps and self.resumption["id"] != previous["repair_request_id"]
                 if first_execution or repair:
                     db.execute("INSERT OR IGNORE INTO workflow_step_failures VALUES(?,?,?,?,?,?)", (previous["id"], previous["outcome_hash"], previous["state"], previous["ref_json"], previous["error_json"], now_ms()))
@@ -179,7 +184,84 @@ class WorkflowContext:
     def input_refs(self, node, state):
         needed = {path.split(".")[1] for path in references(node.config.model_dump(mode="json"))
                   if isinstance(path, str) and path.startswith("nodes.") and len(path.split(".")) > 1}
-        return {identity: state.get("refs", {})[identity] for identity in needed if identity in state.get("refs", {})}
+        if node.type in {"agent", "map", "wait"}:
+            needed.update(edge.source for edge in self.definition.edges if edge.target == node.id
+                          and (edge.branch == "default" or state.get("routes", {}).get(edge.source) == edge.branch))
+        return {identity: state.get("refs", {})[identity] for identity in needed
+                if identity in state.get("refs", {}) and state.get("versions", {}).get(identity)}
+
+    async def source_runs(self, step_id, version):
+        key = (step_id, version)
+        if key in self.source_cache:
+            self.source_cache.move_to_end(key)
+            return self.source_cache[key]
+        def read(db):
+            saved = need(db, "workflow_steps", step_id)
+            if saved["outcome_hash"] != version:
+                saved = one(db, "SELECT ref_json FROM workflow_step_failures WHERE step_id=? AND outcome_hash=?", (step_id, version))
+                require(saved is not None, "SOURCE_VERSION_CHANGED", "Handoff version is unavailable")
+            ref = json.loads(saved["ref_json"] or "{}")
+            if ref.get("kind") == "map" and "members" not in ref:
+                ref["members"] = rows(db, "SELECT run_id FROM workflow_map_members WHERE step_id=?", (step_id,))
+            if ref.get("kind") == "subgraph":
+                child = need(db, "workflow_runs", ref["workflow_run_id"])
+                result = json.loads(child["result_json"] or "{}")
+                ref["result_step"] = result.get("step_id")
+            return ref
+        ref = await self.host.store.call(read)
+        result = set()
+        if ref.get("kind") == "run":
+            result.add(ref["run_id"])
+        elif ref.get("kind") == "map":
+            result.update(member["run_id"] for member in ref["members"] if member.get("run_id"))
+        elif ref.get("kind") == "subgraph" and ref["result_step"]:
+            saved = await self.host.store.call(lambda db: need(db, "workflow_steps", ref["result_step"]))
+            result.update(await self.source_runs(saved["id"], saved["outcome_hash"]))
+        elif ref.get("kind") == "outputs":
+            for identity, source in ref["refs"].items():
+                result.update(await self.source_runs(source, ref["versions"][identity]))
+        self.source_cache[key] = result
+        if len(self.source_cache) > 128:
+            self.source_cache.popitem(last=False)
+        return result
+
+    async def node_input(self, node, state, step, value, *, instance_id, item_key=None):
+        refs = self.input_refs(node, state)
+        predecessors, artifacts, readable = {}, set(), set()
+        def capture(output):
+            if not isinstance(output, dict):
+                return output
+            if output.get("run_id") and "state" in output:
+                if len(output.get("text", "")) > 8192:
+                    return {"run_id": output["run_id"], "state": output["state"], "text": output["text"][:8192],
+                            "complete": False, "read_with": "inspect_work", "artifacts": output.get("artifacts", [])}
+            if "outputs" in output and isinstance(output["outputs"], list):
+                return {**output, "outputs": [capture(item) for item in output["outputs"]]}
+            return output
+        mapped = {path.split(".")[1] for path in references(node.config.input) if path.startswith("nodes.")}
+        previous = await self.host.store.call(lambda db: one(db, "SELECT workflow_context_json FROM runs WHERE instance_id=? AND json_extract(workflow_context_json,'$.step_id')!=? ORDER BY rowid DESC LIMIT 1", (instance_id, step["id"]))) if node.join == "any" else None
+        consumed = json.loads(previous["workflow_context_json"]).get("predecessors", {}) if previous else {}
+        selected = {}
+        for identity, reference in refs.items():
+            if identity not in mapped and consumed.get(identity, {}).get("version") == state["versions"][identity]:
+                continue
+            output = await self.materialize(reference, state["versions"][identity])
+            captured = capture(output)
+            readable.update(await self.source_runs(reference, state["versions"][identity]))
+            selected[identity] = {"step_id": reference, "version": state["versions"][identity]}
+            if identity not in mapped and output:
+                predecessors[identity] = captured
+        source_ids = sorted(readable)
+        for start in range(0, len(source_ids), 128):
+            batch = source_ids[start:start + 128]
+            artifacts.update(item["id"] for item in await self.host.store.call(lambda db: rows(db,
+                "SELECT id FROM artifacts WHERE run_id IN (" + ",".join("?" for _ in batch) + ")", batch)))
+        facts = {"workflow_run_id": self.run["id"], "workflow_id": self.run["workflow_id"], "node_id": node.id,
+                 "step_id": step["id"], "iteration": self.iteration(node, state), "item_key": item_key,
+                 "predecessors": selected,
+                 "successors": [{"node_id": edge.target, "branch": edge.branch} for edge in self.definition.edges if edge.source == node.id],
+                 "source_runs": source_ids, "task": node.config.task, "handoff": node.config.handoff}
+        return ({"input": value, "predecessors": predecessors} if predecessors else value), facts, artifacts
 
     async def skip(self, node, state):
         step = await self.step(node, state, {"config": node.config.model_dump(mode="json"), "refs": self.input_refs(node, state)})
@@ -249,12 +331,22 @@ class WorkflowContext:
         if step["state"] == "completed":
             return {"refs": {node.id: step["id"]}, "dispatch": {node.id: {"step_id": step["id"], "cached": True}}}
         if not step["ref_json"]:
-            instance = await self.host.instances.create(self.run["session_id"], arguments["agent_id"], name=self.run["id"] + ":" + node.id, role=arguments["role"])
+            instance = await self.host.store.call(lambda db: self.host.instances._create(db, self.run["session_id"], arguments["agent_id"],
+                name=self.run["id"] + ":" + node.id, workflow_run_id=self.run["id"], node_id=node.id), transaction=True)
             value = arguments["input"]
             value = value if isinstance(value, (str, dict)) else {"value": value}
-            handle = await self.host.runs.submit(RunSpec(instance_id=instance["id"], input=value, idempotency_key=step["operation_key"], policy=arguments["policy"],
-                display={"title": node.title or node.id, "stage": node.id}), workflow_run_id=self.run["id"])
-            await self.save(node, step, "waiting", {"kind": "run", "run_id": handle.id, "instance_id": instance["id"]})
+            value, facts, artifacts = await self.node_input(node, state, step, value, instance_id=instance["id"])
+            spec = RunSpec(instance_id=instance["id"], input=value, idempotency_key=step["operation_key"], policy=arguments["policy"],
+                           display={"title": node.title or node.id, "stage": node.id})
+            def accept(db):
+                run, _ = self.host.runs._submit(db, spec, workflow_run_id=self.run["id"], workflow_context=facts)
+                self.host.artifacts.assign(db, run["id"], instance, artifacts)
+                db.execute("UPDATE runs SET artifact_count=(SELECT COUNT(*) FROM run_artifacts WHERE run_id=?) WHERE id=?", (run["id"], run["id"]))
+                return run["id"]
+            run_id = await self.host.store.call(accept, transaction=True)
+            self.host.launch(run_id)
+            self.host.notify()
+            await self.save(node, step, "waiting", {"kind": "run", "run_id": run_id, "instance_id": instance["id"]})
         return {"refs": {node.id: step["id"]}, "dispatch": {node.id: {"step_id": step["id"], "iteration": self.iteration(node, state)}}}
 
     async def prepare_map(self, node, state):
@@ -270,9 +362,17 @@ class WorkflowContext:
         scope = await self.scope(state.get("refs", {}), node.config.items, versions=state.get("versions", {}))
         items = resolve(node.config.items, scope)
         require(isinstance(items, list), "WORKFLOW_MAP_INVALID", "Map expects a list")
+        keys = []
+        for index, item in enumerate(items):
+            key = resolve(node.config.item_key, await self.scope(state.get("refs", {}), node.config.item_key,
+                item=item, index=index, versions=state.get("versions", {}))) if node.config.item_key else None
+            require(key is None or isinstance(key, str) and 0 < len(key) <= 256, "WORKFLOW_ITEM_KEY_INVALID", "A member key must be a nonempty stable string")
+            keys.append(key)
+        require(not node.config.item_key or len(set(keys)) == len(keys), "WORKFLOW_ITEM_KEY_DUPLICATE", "Map member keys must be unique before dispatch")
         if not step["ref_json"]:
             await self.save(node, step, "waiting", {"kind": "map", "count": len(items), "input_refs": self.input_refs(node, state),
-                                                 "input_versions": {key: state.get("versions", {}).get(key) for key in self.input_refs(node, state)}})
+                                                 "input_versions": {key: state.get("versions", {}).get(key) for key in self.input_refs(node, state)},
+                                                 "item_keys": keys, "iteration": self.iteration(node, state)})
         return {"refs": {node.id: step["id"]}, "dispatch": {node.id: {"step_id": step["id"], "iteration": self.iteration(node, state), "count": len(items)}}}
 
     async def map_member(self, node, item):
@@ -287,13 +387,20 @@ class WorkflowContext:
             index = item["index"]
             value = resolve(node.config.input, await self.scope(refs, node.config.input, item=items[index], index=index, versions=versions))
             value = value if isinstance(value, (str, dict)) else {"value": value}
-            instance = await self.host.instances.create(self.run["session_id"], node.config.agent_id, name=self.run["id"] + ":" + node.id + ":" + str(index))
+            key = reference["item_keys"][index]
+            suffix = "key:" + hashlib.sha256(key.encode()).hexdigest() if key is not None else step["id"] + ":" + str(index)
+            instance = await self.host.store.call(lambda db: self.host.instances._create(db, self.run["session_id"], node.config.agent_id,
+                name=self.run["id"] + ":" + node.id + ":" + suffix, workflow_run_id=self.run["id"], node_id=node.id, item_key=key), transaction=True)
+            value, facts, artifacts = await self.node_input(node, {"refs": refs, "versions": versions,
+                "iterations": {node.id: reference["iteration"]}}, step, value, instance_id=instance["id"], item_key=key)
             label = resolve(node.config.item_label, await self.scope(refs, node.config.item_label, item=items[index], index=index, versions=versions)) if node.config.item_label else str(index + 1)
             require(isinstance(label, str) and len(label) <= 120, "WORKFLOW_MAP_INVALID", "Map item label must be text of at most 120 characters")
             spec = RunSpec(instance_id=instance["id"], input=value, idempotency_key=step["operation_key"] + ":" + str(index), policy=node.config.policy,
                 display={"title": node.title or node.id, "stage": node.id, "item_label": label})
             def accept(db):
-                run, _ = self.host.runs._submit(db, spec, workflow_run_id=self.run["id"])
+                run, _ = self.host.runs._submit(db, spec, workflow_run_id=self.run["id"], workflow_context=facts)
+                self.host.artifacts.assign(db, run["id"], instance, artifacts)
+                db.execute("UPDATE runs SET artifact_count=(SELECT COUNT(*) FROM run_artifacts WHERE run_id=?) WHERE id=?", (run["id"], run["id"]))
                 db.execute("INSERT OR IGNORE INTO workflow_map_members VALUES(?,?,?,?,NULL)", (step["id"], index, instance["id"], run["id"]))
                 return run["id"]
             run_id = await self.host.store.call(accept, transaction=True)
@@ -320,7 +427,7 @@ class WorkflowContext:
             return {"refs": {node.id: step["id"]}, "dispatch": {node.id: {"step_id": step["id"], "cached": True}}}
         if not step["ref_json"]:
             child = await self.service.run(arguments["workflow_id"], arguments["inputs"], self.run["id"] + ":" + step["operation_key"],
-                                           project_id=self.service.project_id(self.run), session_id=self.run["session_id"], parent_workflow_run_id=self.run["id"])
+                                           project_id=self.service.project_id(self.run), parent_workflow_run_id=self.run["id"])
             await self.save(node, step, "waiting", {"kind": "subgraph", "workflow_run_id": child["id"]})
         return {"refs": {node.id: step["id"]}, "dispatch": {node.id: {"step_id": step["id"], "iteration": self.iteration(node, state)}}}
 
@@ -352,7 +459,17 @@ class WorkflowContext:
             return None, self.update(node, state, step)
         if step["state"] in {"failed", "needs_review", "skipped"}:
             return None, self.recorded_failure(node, state, step)
-        await self.save(node, step, "waiting", {"kind": "input_wait"})
+        arguments = await self.arguments(node, state)
+        handoff = [{"node_id": identity, "title": self.nodes[identity].title or identity, "step_id": reference,
+            "version": state["versions"][identity]} for identity, reference in self.input_refs(node, state).items()]
+        def request(db):
+            recipient = arguments["recipient_consumer_id"] or json.loads(need(db, "workflow_runs", self.run["id"])["controller_json"]).get("consumer_id")
+            return self.host.inputs._open(db, owner_key=step["id"], project_id=self.service.project_id(self.run),
+                session_id=self.run["session_id"], workflow_run_id=self.run["id"], node_id=node.id, step_id=step["id"],
+                mode=node.config.mode, prompt=arguments["prompt"], recipient_consumer_id=recipient if node.config.mode == "agent" else None, handoff=handoff)
+        saved = await self.host.store.call(request, transaction=True)
+        step["input_wait"] = {"kind": "input", "mode": saved["mode"], "prompt": saved["prompt"], "request_id": saved["id"], "node_id": node.id, "step_id": step["id"]}
+        await self.save(node, step, "waiting", {"kind": "input_wait", "request_id": saved["id"]})
         return step, None
 
     async def cached_dispatch(self, node, state):
@@ -369,6 +486,17 @@ class WorkflowContext:
 
     async def settle(self, node, state):
         step, descriptor = await self.wait_descriptor(node, state)
+        if descriptor.get("run_ids"):
+            from oea.orchestration.ownership import descendants
+            owned = await self.host.store.call(lambda db: [child for identity in descriptor["run_ids"] for child in descendants(db, identity)])
+            roots = set(descriptor["run_ids"])
+            if all(child["state"] == "completed" for child in owned if child["id"] in roots):
+                require(not any(child["state"] in {"accepted", "running", "waiting"} for child in owned),
+                        "WORKFLOW_CHILD_PENDING", "Auxiliary executions have not ended")
+            if any(child["state"] == "needs_review" or child["state"] in {"completed", "failed", "cancelled"} and child["stopped_at"] is None for child in owned):
+                fault = RuntimeFault("OUTCOME_UNCERTAIN", "Inspect unresolved auxiliary execution before advancing")
+                await self.save(node, step, "needs_review", error=fault)
+                raise fault
         if descriptor["kind"] == "runs":
             values = await self.outputs(descriptor["run_ids"], include_results=False)
             if node.type == "map":

@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from model_support import register_model
+from model_support import register_model, resume_as_controller
 
 from oea import AgentDefinition, Completion, Execution, Model, RunSpec, Tools, Workspace
 from oea.contracts.errors import RuntimeFault
@@ -41,7 +41,7 @@ class Program:
         assert first == second
         await ctx.progress("计算完成，原回执已保留")
         if mode == "suspend" and not ctx.checkpoint:
-            return ProgramResult(status="suspended", checkpoint={"phase": 1}, wait={"kind": "input", "prompt": "确认结果"})
+            return ProgramResult(status="suspended", checkpoint={"phase": 1}, wait={"kind": "input", "mode": "agent", "recipient_consumer_id": "test-controller", "prompt": "确认结果"})
         artifact = await ctx.invoke_tool("publish_artifact", {"path": "counter.txt", "name": "counter.txt"}, "publish-once")
         text = await ctx.invoke_tool("read_artifact", {"artifact_id": artifact["artifact"]["id"]}, "read-once")
         return ProgramResult(text="结果为 1", data={"count": 1, "reply": ctx.reply, "checkpoint": ctx.checkpoint})
@@ -109,7 +109,7 @@ class ProcessTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.host.runs.get(run.id))["state"], "waiting")
         await self.host.aclose()
         self.host = await Host(self.root / "state", allow_commands=True, model_api=self.model).__aenter__()
-        await self.host.runs.resume(run.id, "answer", input="确认")
+        await resume_as_controller(self.host, run.id, "answer", input="确认")
         result = await self.host.runs.result(run.id, timeout=15)
         self.assertEqual(result.data["checkpoint"], {"phase": 1})
         self.assertEqual(result.data["reply"], "确认")
@@ -134,7 +134,7 @@ class ProcessTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(failure.exception.code, "PROGRAM_FAILED")
         self.assertFalse((await self.host.runs.get(run.id))["result_available"])
         self.script.write_text(PROGRAM.replace('if mode == "failure":', 'if False:'), encoding="utf-8")
-        await self.host.runs.resume(run.id, "repair")
+        await resume_as_controller(self.host, run.id, "repair")
         self.assertEqual((await self.host.runs.result(run.id, timeout=15)).text, "结果为 1")
 
     async def test_cancel_cleans_actual_owned_command_and_program_processes(self):

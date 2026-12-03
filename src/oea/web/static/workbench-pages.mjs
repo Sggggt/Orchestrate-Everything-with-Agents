@@ -1,3 +1,5 @@
+import {workflowInstanceTitle} from "./workflow-view.mjs";
+import {openWorkflowInstance} from "./workflows.mjs";
 import { $,escape,icon,rpc,element,modal,notify,badge,date,confirmRemoval } from "./ui.mjs";
 import { removeAgent } from "./settings.mjs";
 import { renderArtifactsPage,previewArtifact,uploadArtifact } from "./artifact-directory.mjs";
@@ -20,6 +22,7 @@ export function bindWorkbench(app,root){
   for(const button of root.querySelectorAll("[data-agent-chat]"))button.onclick=()=>openAgent(app,button.dataset.agentChat);
   for(const button of root.querySelectorAll("[data-add-agent-instance]"))button.onclick=()=>addInstance(app,{agentId:button.dataset.addAgentInstance,onCreated:async()=>{await app.render();app.refreshFrame();}});
   for(const button of root.querySelectorAll("[data-manage-agent-instances]"))button.onclick=()=>openAgent(app,button.dataset.manageAgentInstances,{manage:true});
+  for(const button of root.querySelectorAll("[data-input-request]"))button.onclick=()=>app.openInput(button.dataset.inputRequest).catch(error=>notify(error.message,true));
   for(const button of root.querySelectorAll("[data-instance]"))button.onclick=()=>openInstance(app,button.dataset.instance);
   for(const button of root.querySelectorAll("[data-close-instance]"))button.onclick=()=>{const s=app.state;s.openTabs=s.openTabs.filter(id=>id!==button.dataset.closeInstance);if(s.selectedInstance?.id===button.dataset.closeInstance){s.selectedInstance=null;app.navigate("overview");}else app.refreshFrame();};
   for(const button of root.querySelectorAll("[data-task-history]"))button.onclick=()=>showTaskHistory(app,button.dataset.taskHistory).catch(error=>notify(error.message,true));
@@ -33,33 +36,39 @@ export function renderAgentCatalog(app,root){
   bindWorkbench(app,root);
 }
 function chooseAgent(app){
-  const s=app.state;if(!s.agents.length){app.openSettings(null,true);return;}if(!s.session){app.createSession();return;}
+  const s=app.state;if(!s.agents.length){app.openSettings(null,true);return;}
   const content=element(`<div>${s.agents.map(row=>`<button class="settings-agent" data-choose-agent="${escape(row.definition.id)}">${avatar(s,row.definition.id)}${escape(row.definition.name)}</button>`).join("")}</div>`),close=modal("选择 Agent",content);
   for(const button of content.querySelectorAll("[data-choose-agent]"))button.onclick=()=>{close();openAgent(app,button.dataset.chooseAgent);};
 }
 export async function openAgent(app,identity,{choose=false,manage=false}={}){
-  const s=app.state;if(!s.session){app.createSession();return;}
-  const sessionId=s.session.id,projectId=s.project.id;
+  const s=app.state;
+  const sessionId=s.session?.id,projectId=s.project.id;
   choose||=manage;
-  if(!choose&&s.unread?.agents?.[identity]?.instances===0){await openDraft(app,identity);return;}
   try{
-    const page=await rpc("instances.list",{session_id:sessionId,agent_id:identity,limit:25});
+    const page=await rpc("instances.directory",{project_id:projectId,agent_id:identity,limit:25});
     if(s.session?.id!==sessionId||s.project?.id!==projectId)return;
     let instances=page.items,cursor=page.cursor;
-    for(const instance of instances)if(!s.instances.some(value=>value.id===instance.id))s.instances.push(instance);
+
+    const open=row=>row.instance_kind==="workflow"?openWorkflowInstance(app,row):openInstance(app,row.id);
     if(!choose&&!instances.length){await openDraft(app,identity);return;}
-    if(!choose&&instances.length===1&&cursor==null){await openInstance(app,instances[0].id);return;}
+    if(!choose&&instances.length===1&&cursor==null){await open(instances[0]);return;}
     const name=s.agents.find(row=>row.definition.id===identity)?.definition.name||"Agent";
     const content=element(`<div class="instance-dialog"><div class="instance-picker"></div><button class="text-link" id="more-agent-instances" hidden>更多实例</button>${manage?"":`<footer class="dialog-footer"><button class="icon-btn" id="create-independent-instance" title="新建独立对话" aria-label="新建独立对话">${icon("plus")}</button></footer>`}</div>`),close=modal(`${name} · ${manage?"管理实例":"选择实例"}`,content,{size:"medium"});
     const draw=()=>{
       $(".instance-picker",content).innerHTML=instances.map(instance=>{
         const run=s.runs.find(value=>value.instance_id===instance.id),state=instance.active_run_id?"running":run?.state;
-        const option=`<button class="instance-option ${instance.active_run_id?"":"is-idle"}" data-choose-instance="${escape(instance.id)}"><div class="instance-option-heading"><strong>${escape(instance.name)}</strong>${unreadBadge(instance.unread_count)}${state?badge(state):'<span class="v2-state">尚未开始</span>'}</div><span class="instance-origin">${instance.role==="manager"?"manager":"独立对话"}${run?` · ${date(run.updated_at||run.created_at)}`:""}</span><span class="instance-preview">${markdown(run?.goal||"尚无消息")}</span></button>`;
+        const workflow=instance.instance_kind==="workflow";
+        const title=workflow?workflowInstanceTitle(instance):instance.name;
+        const kind=workflow?(instance.parent_instance_id?"工作流助手":"工作流"):instance.instance_kind==="manager"?"管理实例":"";
+        const origin=workflow?[instance.workflow_name||instance.workflow_id,instance.workflow_run_id?.slice(-8)].filter(Boolean).join(" · "):run?date(run.updated_at||run.created_at):"";
+        const option=`<button class="instance-option ${instance.active_run_id?"":"is-idle"}" data-choose-instance="${escape(instance.id)}" title="${escape([title,instance.id,instance.workflow_run_id].filter(Boolean).join(" · "))}">
+          <div class="instance-option-heading"><span class="instance-title"><strong>${escape(title)}</strong>${kind?`<span class="instance-kind">${kind}</span>`:""}</span>${unreadBadge(instance.unread_count)}${state?badge(state):workflow?"":'<span class="v2-state">尚未开始</span>'}</div>
+          ${origin?`<span class="instance-origin">${escape(origin)}</span>`:""}${workflow?"":`<span class="instance-preview">${markdown(run?.goal||"尚无消息")}</span>`}</button>`;
         const removeLabel=escape(`删除实例 ${instance.name}`);
-        return manage?`<div class="instance-management-row">${option}<button class="icon-btn danger-text" data-remove-agent-instance="${escape(instance.id)}" title="${removeLabel}" aria-label="${removeLabel}">${icon("trash")}</button></div>`:option;
+        return manage&&instance.instance_kind!=="workflow"?`<div class="instance-management-row">${option}<button class="icon-btn danger-text" data-remove-agent-instance="${escape(instance.id)}" title="${removeLabel}" aria-label="${removeLabel}">${icon("trash")}</button></div>`:option;
       }).join("")||'<p class="quiet-state">暂无实例。</p>';
       $("#more-agent-instances",content).hidden=cursor==null;
-      for(const button of content.querySelectorAll("[data-choose-instance]"))button.onclick=()=>{close();openInstance(app,button.dataset.chooseInstance).catch(error=>notify(error.message,true));};
+      for(const button of content.querySelectorAll("[data-choose-instance]"))button.onclick=()=>{close();open(instances.find(row=>row.id===button.dataset.chooseInstance)).catch(error=>notify(error.message,true));};
       for(const button of content.querySelectorAll("[data-remove-agent-instance]"))button.onclick=()=>{
         const instance=instances.find(value=>value.id===button.dataset.removeAgentInstance);
         confirmRemoval("删除实例",`删除「${instance.name}」后，将停止接收新工作。历史记录和产物会保留。`,async()=>{
@@ -76,12 +85,13 @@ export async function openAgent(app,identity,{choose=false,manage=false}={}){
       };
     };
     draw();
-    $("#more-agent-instances",content).onclick=async event=>{const button=event.currentTarget;button.disabled=true;try{const page=await rpc("instances.list",{session_id:sessionId,agent_id:identity,limit:25,cursor});instances.push(...page.items);cursor=page.cursor;for(const instance of page.items)if(!s.instances.some(value=>value.id===instance.id))s.instances.push(instance);draw();}catch(error){notify(error.message,true);}finally{button.disabled=false;}};
+    $("#more-agent-instances",content).onclick=async event=>{const button=event.currentTarget;button.disabled=true;try{const page=await rpc("instances.directory",{project_id:projectId,agent_id:identity,limit:25,cursor});instances.push(...page.items);cursor=page.cursor;draw();}catch(error){notify(error.message,true);}finally{button.disabled=false;}};
     if(!manage)$("#create-independent-instance",content).onclick=()=>{close();openDraft(app,identity);};
   }catch(error){notify(error.message,true);}
 }
 export async function openDraft(app,agentId){
-  const s=app.state; s.conversationDrafts??=[];
+  const s=app.state;if(!s.session){app.createSession();return;}
+  s.conversationDrafts??=[];
   let draft=s.conversationDrafts.find(value=>value.session_id===s.session.id&&value.agent_id===agentId);
   if(!draft){const key=crypto.randomUUID();draft={id:"draft:"+key,agent_id:agentId,session_id:s.session.id,project_id:s.project.id,role:"main",draft:true,name:"新对话",creationName:"对话 · "+new Date().toLocaleString("zh-CN")+" · "+key.slice(0,8)};s.conversationDrafts.push(draft);}
   await openInstance(app,draft.id);

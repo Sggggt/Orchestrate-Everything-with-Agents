@@ -29,7 +29,7 @@ Source: [src/oea/storage/](../../src/oea/storage/)
 
 ## Dependencies and boundaries
 
-OEA 4.2.0 uses state schema revision 9 and control protocol 5.0. Plugin and MCP registrations have no project ownership. Standalone Skills can remain project-private; plugin-owned or referenced Skills are global. Normal startup accepts only the current schema. Older state requires an [offline upgrade](../migration/README.md#manager-roles), never an implicit migration while opening the database.
+OEA 4.3.0 uses state schema revision 11 and control protocol 6.0. Plugin and MCP registrations have no project ownership. Standalone Skills can remain project-private; plugin-owned or referenced Skills are global. Normal startup accepts only the current schema. Older state requires an [offline upgrade](../migration/README.md#manager-roles), never an implicit migration while opening the database.
 
 Dependencies: catalog, contracts, interfaces.
 
@@ -49,4 +49,6 @@ Protocol-2 state is converted offline with `oea upgrade-state --data-dir SOURCE 
 
 Phase memory versions follow append order. `memories_instance(instance_id)` uses SQLite's implicit rowid to read the latest memory in reverse instance order without sorting the full memory history. Wall-clock rollback does not change version selection.
 
-The active schema is schema-v5.sql, revision 9. instances.purpose distinguishes work from model_probe; the partial manager index enforces one active business manager per Agent/session. Original role configurations are retained through imported_history, independently of the new configuration schema.
+The active schema is schema-v6.sql, revision 11. instances.purpose distinguishes work, workflow and model_probe; the partial manager index enforces one active business manager per Agent/session. Original role configurations are retained through imported_history, independently of the new configuration schema.
+
+Workflow instances persist execution, node, item and helper-family ownership. workflow_handoffs stores result-read grants by actual node owner and source Run, separately from business JSON. The supervisor directory includes workflows; ordinary rosters and manager counts exclude them. Project deletion removes these references with the owned aggregate.

@@ -70,6 +70,8 @@ class Host:
         self.applications = Applications(self)
         self.oap = ApplicationBusiness(self)
         self.messages, self.boards = Messages(self), Boards(self)
+        from oea.collaboration.inputs import Inputs
+        self.inputs = Inputs(self)
         self.coordination, self.dependencies = Coordination(self), RunDependencies(self)
         self.events_service = Events(self)
         self.results = ResultReferences(self)
@@ -103,17 +105,18 @@ class Host:
             self.tools.register(BuiltinTool(self, name))
         for name in sorted(COORDINATION_TOOLS):
             self.tools.register(CoordinationTool(self, name))
-        for area, service, names in (("projects", self.projects, ("create", "get", "list", "update", "delete")),
+        for area, service, names in (("inputs", self.inputs, ("list", "get", "reply")),
+                                     ("projects", self.projects, ("create", "get", "list", "update", "delete")),
                                      ("agents", self.agents, ("save", "get", "list", "schema", "check", "probe", "remove", "set_model", "create")),
                                      ("sessions", self.sessions, ("create", "get", "list", "update", "set_archived", "set_mode", "summary", "unread")),
-                                     ("instances", self.instances, ("create", "get", "list", "history", "message", "mark_read", "remove", "set_model")),
+                                     ("instances", self.instances, ("create", "get", "list", "directory", "history", "message", "mark_read", "remove", "set_model")),
                                      ("runs", self.runs, ("submit", "get", "list", "inspect", "action", "command", "attempts", "response", "result", "resume", "cancel", "confirm_action", "mark_handled")),
                                      ("artifacts", self.artifacts, ("get", "for_run", "read", "list", "candidates", "candidate", "begin_upload", "get_upload", "commit_upload")),
-                                     ("workflows", self.workflows, ("create", "get", "list", "update", "schema", "node_types", "validate", "activity", "set_archived", "remove", "restore", "run", "get_run", "list_runs", "inspect", "node_result", "members", "result", "resume", "cancel")),
+                                     ("workflows", self.workflows, ("create", "get", "list", "update", "schema", "node_types", "validate", "activity", "set_archived", "remove", "restore", "run", "get_run", "list_runs", "inspect", "node_result", "members", "instances", "result", "resume", "cancel")),
                                      ("boards", self.boards, ("create", "get", "list", "set_reader")),
                                      ("budgets", self.budgets, ("create", "get"))):
             for name in names:
-                self.registry.register(area + "." + name, getattr(service, name), read_only=name in {"get", "list", "schema", "check", "inspect", "action", "command", "attempts", "response", "result", "for_run", "read", "node_types", "get_run", "list_runs", "node_result", "members", "summary", "history", "message", "validate", "activity", "get_upload", "unread", "candidates", "candidate"})
+                self.registry.register(area + "." + name, getattr(service, name), read_only=name in {"get", "list", "directory", "instances", "schema", "check", "inspect", "action", "command", "attempts", "response", "result", "for_run", "read", "node_types", "get_run", "list_runs", "node_result", "members", "summary", "history", "message", "validate", "activity", "get_upload", "unread", "candidates", "candidate"})
         for name in ("send", "get", "list", "mark_read", "unread"):
             self.registry.register("messages." + name, getattr(self.messages, name), read_only=name in {"get", "list", "unread"})
         for name in ("create", "get", "list", "rotate_credential", "set_enabled", "remove", "bind", "bindings"):
@@ -167,6 +170,9 @@ class Host:
             await self._recover()
             await self.workflows.open()
             await self.dependencies.open()
+            answered = await self.store.call(lambda db: rows(db, "SELECT id FROM input_requests WHERE state='answered' AND applied_at IS NULL"))
+            for request in answered:
+                await self.inputs.wake(request["id"])
             return self
         except BaseException:
             if self.saver_scope is not None and self.saver is not None:
@@ -535,7 +541,7 @@ class Host:
             if scope.source == "application":
                 self.applications.current_grant(scope)
             graph = await self.agent_graphs.resolve_execution(definition.execution, instance["project_id"],
-                allow_trusted=scope.source == "platform" or self.applications.current_grant(scope).trusted_extensions)
+                allow_trusted=scope.source != "application" or self.applications.current_grant(scope).trusted_extensions)
             paths = WorkspacePaths.prepare(definition.workspace, instance["id"], run_id, self.root, binding=json.loads(instance["workspace_json"]), scope=scope)
             await self.store.call(lambda db: db.execute("UPDATE instances SET workspace_json=? WHERE id=?", (encode(paths.as_dict()), instance["id"])), transaction=True)
             context = RunContext(self, run, instance, definition, paths, resumption=resumption, deadline=deadline, scope=scope, project=project)
@@ -570,7 +576,7 @@ class Host:
                 result = await graph.ainvoke(value, config, context=AgentGraphContext(context))
             if result.get("__interrupt__"):
                 interruption = result["__interrupt__"][0]
-                wait = {**interruption.value, "interrupt_id": interruption.id}
+                wait = await self.inputs.arm(run_id, {**interruption.value, "interrupt_id": interruption.id})
                 await self.finish(run_id, "waiting", wait=wait)
                 if wait.get("kind") == "runs":
                     self.dependencies.watch(run_id, wait)
@@ -623,11 +629,13 @@ class Host:
             db.execute("UPDATE runs SET state=?,error_json=?,wait_json=?,stopped_at=?,updated_at=?" + handling_update + " WHERE id=?",
                        (state, encode(self.redact(error.as_dict())) if error else None, encode(wait) if wait else None,
                         now_ms() if locally_stopped and not unresolved else None, now_ms(), run_id))
+            if state in {"completed", "cancelled"}:
+                self.inputs.close(db, run_id=run_id)
             if state not in {"waiting", "needs_review"}:
                 db.execute("UPDATE instances SET active_run_id=NULL WHERE id=? AND active_run_id=?", (instance["id"], run_id))
             event(db, "run." + state, project_id=instance["project_id"], session_id=instance["session_id"], instance_id=instance["id"], run_id=run_id,
                   data={"state": state, "error": self.redact(error.as_dict()) if error else None, "wait": wait})
-            return True
+            return run["workflow_run_id"] or True
         changed = await self.store.call(write, transaction=True)
         if not changed:
             return False
@@ -636,6 +644,10 @@ class Host:
         else:
             self.reviewing.discard(run_id)
         self.notify_run(run_id)
+        if state == "waiting":
+            await self.inputs.ready(run_id=run_id)
+        if isinstance(changed, str):
+            self.workflows.notify(changed)
         self.notify()
         await self.emit_progress(run_id, {"kind": "run." + state, "state": state})
         return True

@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from model_support import register_model
+from model_support import register_model, resume_as_controller
 
 from oea import AgentDefinition, Completion, Model, RunSpec, Tools
 from oea.contracts.configuration import CapabilityUse, UsePolicy
@@ -141,7 +141,7 @@ class DiscoveryTests(unittest.IsolatedAsyncioTestCase):
             run = await self.submit()
             with self.assertRaises(RuntimeFault):
                 await self.host.runs.result(run.id, timeout=5)
-        await self.host.runs.resume(run.id, "continue")
+        await resume_as_controller(self.host, run.id, "continue")
         self.assertEqual((await self.host.runs.result(run.id, timeout=5)).text, "Done")
         self.assertEqual(self.business.calls, [{"value": 7}])
 
@@ -210,7 +210,7 @@ class DiscoveryTests(unittest.IsolatedAsyncioTestCase):
                     return call("load", "tool_guide", {"name": "calculate"})
                 if len(observed) == 2:
                     return call("search", "tool_guide", {"query": "calculate"})
-                return call("wait", "wait_for_input", {"prompt": "Continue"})
+                return call("wait", "wait_for_input", {"mode": "agent", "recipient_consumer_id": "test-controller", "prompt": "Continue"})
         self.host.model_api = InitialModel()
         run = await self.submit()
         async with asyncio.timeout(5):
@@ -227,7 +227,7 @@ class DiscoveryTests(unittest.IsolatedAsyncioTestCase):
                 return Completion(text="Done", usage={"prompt_tokens": 20, "completion_tokens": 2})
         self.host = await Host(self.root / "state", model_api=ResumedModel()).__aenter__()
         self.host.register_tool(self.business)
-        await self.host.runs.resume(run.id, "continue", input="Continue")
+        await resume_as_controller(self.host, run.id, "continue", input="Continue")
         await self.host.runs.result(run.id, timeout=5)
 
     async def test_changed_contract_is_rejected_before_provider_execution(self):
@@ -289,7 +289,7 @@ class DiscoveryTests(unittest.IsolatedAsyncioTestCase):
             run = await self.submit()
             with self.assertRaises(RuntimeFault):
                 await self.host.runs.result(run.id, timeout=5)
-        await self.host.runs.resume(run.id, "resume")
+        await resume_as_controller(self.host, run.id, "resume")
         await self.host.runs.result(run.id, timeout=5)
         inspection = await self.host.runs.inspect(run.id)
         self.assertEqual(len(inspection["rejections"]), 1)
@@ -396,7 +396,7 @@ class DiscoveryTests(unittest.IsolatedAsyncioTestCase):
         class InitialModel:
             async def complete(inner, model, messages, **options):
                 observed.append(options["tools"])
-                return call("load", "tool_guide", {"name": "calculate"}) if len(observed) == 1 else call("wait", "wait_for_input", {"prompt": "Continue"})
+                return call("load", "tool_guide", {"name": "calculate"}) if len(observed) == 1 else call("wait", "wait_for_input", {"mode": "agent", "recipient_consumer_id": "test-controller", "prompt": "Continue"})
         host.model_api = InitialModel()
         run = await self.submit()
         async with asyncio.timeout(5):
@@ -412,7 +412,7 @@ class DiscoveryTests(unittest.IsolatedAsyncioTestCase):
                 return Completion(text="Complete", usage={"prompt_tokens": 20, "completion_tokens": 2})
         self.host = await Host(self.root / "state", model_api=ResumedModel()).__aenter__()
         self.host.register_tool(self.business)
-        await self.host.runs.resume(run.id, "resume", input="Continue", refresh_capabilities=False)
+        await resume_as_controller(self.host, run.id, "resume", input="Continue", refresh_capabilities=False)
         await self.host.runs.result(run.id, timeout=5)
         self.assertIn("calculate", [tool["function"]["name"] for tool in observed[-1]])
         fresh = await self.submit("fresh")

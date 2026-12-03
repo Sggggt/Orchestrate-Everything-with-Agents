@@ -167,6 +167,8 @@ body,.layout { min-width:0; }.mobile-nav-toggle,.nav-scrim { display:none; }
 .instance-management-row { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:start; gap:8px; }
 .instance-management-row>.icon-btn { margin-top:8px; }
 .composer.is-read-only :is(textarea,button,.composer-model) { display:none; }
+.instance-dialog .instance-title { display:inline-flex; align-items:center; gap:7px; min-width:0; margin-right:auto; }
+.instance-dialog .instance-kind { flex:none; border:1px solid var(--line); border-radius:999px; padding:1px 6px; font-size:10px; font-weight:500; color:var(--muted); line-height:1.5; }
 .instance-dialog .instance-option-heading strong { font-size:14px; }
 .instance-dialog .instance-option .v2-state { white-space:nowrap; flex-shrink:0; }
 .instance-dialog .instance-preview { display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; white-space:normal; overflow-wrap:anywhere; line-height:1.8; max-width:100%; }.instance-preview p { margin:0; }
@@ -185,6 +187,7 @@ body,.layout { min-width:0; }.mobile-nav-toggle,.nav-scrim { display:none; }
 .conversation-message { margin:0 0 24px; }.conversation-message .message-text { color:var(--ink); font-size:14px; line-height:1.85; }
 .conversation-message.from-user { margin:4px 0 32px auto; width:fit-content; max-width:88%; }
 .conversation-time { text-align:right; color:#9297a4; font-size:11px; margin:0 3px 8px; }
+.conversation-message.from-agent > .conversation-time { text-align:left; }
 .from-user .message-text { border:1px solid #eae5f6; background:#f5f2fc; border-radius:16px 16px 4px 16px; padding:13px 18px; }
 .conversation-activity { margin:4px 0 23px; color:var(--muted); font-size:12px; }
 .conversation-activity>summary { display:flex; align-items:center; width:fit-content; gap:8px; cursor:pointer; list-style:none; padding:4px 0; }
@@ -255,3 +258,24 @@ body,.layout { min-width:0; }.mobile-nav-toggle,.nav-scrim { display:none; }
 .agent-card-actions { display:flex; align-items:center; align-self:flex-start; flex-shrink:0; gap:6px; margin-left:auto; }
 .agent-card-actions>.icon-btn { width:30px; height:30px; padding:6px; }
 button.v2-avatar { cursor:pointer; padding:0; }button.v2-avatar:hover { outline:2px solid #c9bdf2; outline-offset:2px; }
+.browser-tab.human-input-tab { border:1px solid #be9236; background:#fff9e8; }
+.human-input-panel { margin:0 auto 10px; max-width:760px; padding:16px 20px; border:1px solid #ddc68f; border-radius:14px; background:var(--surface,#fff); }
+.human-input-panel header { display:flex; gap:8px; align-items:center; color:#795917; }
+.human-input-panel label,.human-input-panel section { display:grid; gap:8px; margin:12px 0; overflow-wrap:anywhere; }
+.human-input-panel label>span { white-space:pre-wrap; }
+.human-input-panel textarea { box-sizing:border-box; width:100%; min-height:74px; padding:10px 13px; border:1px solid var(--line); border-radius:12px; background:#faf9fc; color:var(--ink); font:inherit; font-size:14px; line-height:1.75; resize:none; }
+.human-input-panel textarea:focus-visible { outline:2px solid var(--accent); outline-offset:1px; background:white; }
+.conversation-page .composer.awaiting-reply { background:#f8f8fa; }
+.conversation-page .composer.awaiting-reply textarea { color:var(--muted); }
+.human-input-panel section article>h4 { margin:0 0 5px; color:var(--muted); font-size:12px; }
+.human-input-panel .markdown { white-space:normal; line-height:1.65; }
+.human-input-panel .markdown>:is(h1,h2,h3,h4,p,ul,ol,blockquote) { margin:0 0 .45em; }
+.human-input-panel .markdown>:last-child { margin-bottom:0; }
+.human-input-panel footer { display:flex; justify-content:flex-end; }
+.workflow-input-page { width:min(100%,800px); margin:24px auto; }
+
+.human-input-panel .input-source { color:var(--muted); font-size:12px; margin:6px 0; }
+.human-input-panel section { max-height:30vh; overflow:auto; }
+.human-input-panel :is(h3,h4) { margin:0; font-size:13px; }
+.composer-area>[data-input-panel]:not(:empty) { flex:0 1 auto; overflow:auto; max-height:46vh; padding:0 12px; }
+@media(max-width:600px) { .human-input-panel { padding:12px; } .workflow-input-page { margin:12px auto; } }

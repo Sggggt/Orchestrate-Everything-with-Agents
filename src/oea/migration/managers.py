@@ -1,25 +1,20 @@
 """Offline role conversion to protocol five; original configurations stay archived."""
 
-from contextlib import closing
 import hashlib
 import json
 from pathlib import Path
-import shutil
-import sqlite3
 
 from oea.contracts.configuration import AgentDefinition, RunConfiguration
 from oea.contracts.errors import require
 from oea.migration.box import hold_imported_work
 from oea.migration.settings import inspect_v4, rename_configurations
-from oea.migration.source import file_sha256, inventory_files, offline_source, verify_files
+from oea.migration.source import file_sha256
 from oea.migration.structure import execution_repairs, repair_execution_tables
-from oea.security.lock import WorkspaceLock
 from oea.storage.persistence import encode, new_id, now_ms
-from oea.workspace.paths import external_path, require_local_state, resolve_data_dir
 
 
 def schema():
-    script = Path(__file__).parents[1].joinpath("storage/schema-v5.sql").read_text(encoding="utf-8")
+    script = Path(__file__).with_name("schema-v5.sql").read_text(encoding="utf-8")
     return script, hashlib.sha256(script.encode()).hexdigest()
 
 
@@ -42,15 +37,6 @@ def _commands(source):
         identity = record["run_id"]
         stopped[identity] = stopped.get(identity, True) and record.get("process_stopped") is True
     return stopped
-
-
-def _artifacts(db, source, files):
-    material = {item["relative_path"]: item for item in files}
-    for row in db.execute("SELECT id,path,bytes,sha256 FROM artifacts"):
-        path = Path(row[1]).resolve()
-        require(path.is_relative_to(source / "artifacts"), "MIGRATION_ARTIFACT_INVALID", "Artifact is outside managed storage")
-        item = material.get(path.relative_to(source).as_posix())
-        require(item and item["bytes"] == row[2] and item["sha256"] == row[3], "MIGRATION_ARTIFACT_INVALID", "Artifact bytes differ from the original receipt")
 
 
 def _convert(db, source, report):
@@ -166,83 +152,6 @@ def _transaction(db, source, report, *, incomplete=False):
 
 
 def upgrade_roles(data_dir=None, *, target=None, apply=False, in_place=False, backup_dir=None):
-    source = resolve_data_dir(data_dir)
-    require((source / "oea.sqlite").is_file(), "STATE_UNAVAILABLE", "Choose an existing state directory")
-    selected = backup_dir if in_place else target
-    destination = external_path(selected) if selected is not None else None
-    require(not (in_place and target is not None) and not (not in_place and backup_dir is not None), "MIGRATION_TARGET_INVALID", "Use --backup-dir with --in-place, otherwise --target")
-    if destination is not None:
-        require_local_state(destination)
-        require(not destination.is_relative_to(source) and not source.is_relative_to(destination), "MIGRATION_TARGET_INVALID", "Choose a directory separate from source")
-        if not in_place:
-            require(not destination.exists(), "MIGRATION_TARGET_EXISTS", "Choose an absent target directory")
-    require(not apply or destination is not None, "MIGRATION_BACKUP_REQUIRED" if in_place else "MIGRATION_TARGET_REQUIRED", "Choose a backup or new target before applying")
-    if in_place and not apply:
-        return upgrade_roles(source, apply=False)
-    if in_place:
-        lock = WorkspaceLock(source)
-        lock.acquire()
-        try:
-            with closing(sqlite3.connect(source / "oea.sqlite", isolation_level=None)) as original:
-                original.row_factory = sqlite3.Row
-                original.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-                report = _report(original, source)
-                if not report["changed"]:
-                    return report
-                require(not destination.exists(), "MIGRATION_TARGET_EXISTS", "Choose an absent backup directory")
-                files = inventory_files(source)
-                _artifacts(original, source, files)
-                destination.mkdir(parents=True)
-                shutil.copyfile(source / "oea.sqlite", destination / "oea.sqlite")
-                require(file_sha256(destination / "oea.sqlite") == report["source_sha256"], "MIGRATION_SOURCE_CHANGED", "Backup database bytes differ from source")
-                with closing(sqlite3.connect((destination / "oea.sqlite").as_uri() + "?mode=ro&immutable=1", uri=True)) as backup:
-                    require(backup.execute("PRAGMA integrity_check").fetchone()[0] == "ok", "STATE_INTEGRITY", "Backup integrity verification failed")
-                for item in files:
-                    relative = Path(item["relative_path"])
-                    if len(relative.parts) == 1 and relative.name.startswith("oea.sqlite"):
-                        continue
-                    copied = destination / relative
-                    copied.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copyfile(source / relative, copied)
-                    require(file_sha256(copied) == item["sha256"], "MIGRATION_SOURCE_CHANGED", "Backup bytes differ from source")
-                _transaction(original, source, report)
-                report.update(applied=True, backup_dir=str(destination))
-                (destination / "migration-report.json").write_text(encode(report), encoding="utf-8")
-                return report
-        finally:
-            lock.release()
-    with offline_source(source) as check, closing(sqlite3.connect((source / "oea.sqlite").as_uri() + "?mode=ro&immutable=1", uri=True)) as original:
-        original.row_factory = sqlite3.Row
-        report = _report(original, source)
-        if not report["changed"]:
-            return report
-        files = inventory_files(source)
-        _artifacts(original, source, files)
-        if apply:
-            destination.mkdir(parents=True)
-        with closing(sqlite3.connect(destination / "oea.sqlite" if apply else ":memory:", isolation_level=None)) as output:
-            output.row_factory = sqlite3.Row
-            original.backup(output)
-            _transaction(output, source, report, incomplete=apply)
-            if apply:
-                for row in output.execute("SELECT id,path FROM artifacts").fetchall():
-                    original_path = Path(row["path"]).resolve()
-                    require(original_path.is_relative_to(source / "artifacts"), "MIGRATION_ARTIFACT_INVALID", "Artifact is outside managed storage")
-                    output.execute("UPDATE artifacts SET path=? WHERE id=?", (str(destination / original_path.relative_to(source)), row["id"]))
-        if apply:
-            for item in files:
-                relative = Path(item["relative_path"])
-                if len(relative.parts) == 1 and relative.name.startswith("oea.sqlite"):
-                    continue
-                copied = destination / relative
-                copied.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(source / relative, copied)
-                require(file_sha256(copied) == item["sha256"], "MIGRATION_SOURCE_CHANGED", "Copied bytes differ from source")
-        check()
-        verify_files(source, files)
-        if apply:
-            with closing(sqlite3.connect(destination / "oea.sqlite")) as output, output:
-                output.execute("UPDATE metadata SET value=? WHERE key='schema_sha256'", (schema()[1],))
-            report["applied"] = True
-            (destination / "migration-report.json").write_text(encode(report), encoding="utf-8")
-        return report
+    from oea.migration.state import upgrade_snapshot
+    return upgrade_snapshot(data_dir, target=target, apply=apply, in_place=in_place, backup_dir=backup_dir,
+                            reporter=_report, converter=_transaction, schema=schema)

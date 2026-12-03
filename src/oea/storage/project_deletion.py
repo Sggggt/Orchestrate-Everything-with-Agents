@@ -52,6 +52,7 @@ def delete_project(db, project_id: str, confirm_name: str, key_hash: str, input_
     # checks until this one aggregate has been removed; foreign keys remain enabled.
     db.execute("PRAGMA defer_foreign_keys=ON")
     statements = (
+        "DELETE FROM input_requests WHERE project_id=:project_id",
         "DELETE FROM application_requests WHERE target IN (SELECT id FROM application_bindings WHERE project_id=:project_id) OR target IN (SELECT c.id FROM application_conversations c JOIN sessions s ON s.id=c.session_id WHERE s.project_id=:project_id)",
         f"DELETE FROM application_conversations WHERE session_id IN ({SESSIONS})",
         "DELETE FROM application_bindings WHERE project_id=:project_id",
@@ -76,6 +77,7 @@ def delete_project(db, project_id: str, confirm_name: str, key_hash: str, input_
         "DELETE FROM board_readers WHERE board_id IN (SELECT id FROM boards WHERE project_id=:project_id)",
         f"DELETE FROM message_artifacts WHERE message_id IN ({MESSAGES})",
         f"DELETE FROM run_artifacts WHERE run_id IN ({RUNS}) OR artifact_id IN ({ARTIFACTS})",
+        f"DELETE FROM workflow_handoffs WHERE node_owner_id IN ({INSTANCES}) OR source_run_id IN ({RUNS})",
         "DELETE FROM artifact_uploads WHERE project_id=:project_id",
         "DELETE FROM artifacts WHERE project_id=:project_id",
         f"DELETE FROM workflow_step_failures WHERE step_id IN ({STEPS})",

@@ -12,16 +12,16 @@ Orchestrate Everything with Agents 是一个轻量化、面向个人的多智能
 可通过 [Agent 架构](docs/agent-architectures.md) 从 ReAct、Plan-and-Execute、Reflexion 模板编辑执行结构，按草稿、候选与生效版本管理。源码、SDK、MCP 和桌面设置页复用同一执行与恢复契约。
 
 
-[API Box](docs/models/README.md#wire-protocols) 支持选择 Anthropic Messages 或 OpenAI Chat Completions，已有连接默认使用 OpenAI。协议四及更早安装需先按[离线流程升级状态](docs/migration/README.md)；协议五且 Schema 9 的状态无需再次迁移。[插件](docs/plugins/README.md)继续复用现有能力与执行契约。
+[API Box](docs/models/README.md#wire-protocols) 支持选择 Anthropic Messages 或 OpenAI Chat Completions，已有连接默认使用 OpenAI。协议四及更早安装需先按[离线流程升级状态](docs/migration/README.md)；协议四、五状态均需离线转换到协议六及 Schema 11。[插件](docs/plugins/README.md)继续复用现有能力与执行契约。
 
 插件与上游 MCP 登记统一为全局可见，独立 Skill 可按项目私有；通用 MCP 外部访问字段为 `expose_to_controller`。使用方法见[客户端插件安装](docs/mcp.md)与[离线状态升级](docs/migration/README.md#directed-messages)。
 
-**OEA 4.2.0**提供固定管理角色、宿主系统指令和引用加提及，见[变更说明](docs/releases/4.2.0.md)。控制协议 5.0、状态 Schema 9、OAP 1.0。
+**OEA 4.3.0**提供隔离工作流执行域、完整结果交接及节点内助手，见[变更说明](docs/releases/4.3.0.md)。控制协议 6.0、状态 Schema 11、业务工作流格式 2、OAP 1.0。
 
 ## 可以用它做什么
 
 - **搭建个人 Agent 工作空间。** 按项目管理 Agent、会话、指令和技能。
-- **开发自己的执行逻辑。** 配置模型 Agent，编写 协议 4 Python 进程 Agent，或注册由 LangGraph 驱动的代码图。
+- **开发自己的执行逻辑。** 配置模型 Agent，编写协议 6 Python 进程 Agent，或注册由 LangGraph 驱动的代码图。
 - **并行启动独立实例。** 复用 Agent 配置，按输入批量创建独立上下文；保留有序结果，并沿实际工作归属取消。
 - **编排可复用的工作流。** 在画布或 Python SDK 中连接开始、Agent、并行 map、条件、模板、函数、子图、中断和结束节点；每个工作流只属于一个项目。
 - **工具和工作产物。** 注册 MCP 服务，按需授权工具，交换完整协作消息；会话文件保留来源记录，并可通过引用下载。
@@ -33,14 +33,14 @@ Orchestrate Everything with Agents 是一个轻量化、面向个人的多智能
 
 ## 本机启动
 
-OEA 需要 Python 3.12+。从 [4.2.0 发行页](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v4.2.0)下载匹配平台的 wheel；源码构建见[原生组件构建流程](docs/native/README.md#build-and-package)。Windows x64 使用 win_amd64，Linux x64 使用 linux_x86_64；安装匹配 wheel 无需 Rust 编译器。
+OEA 需要 Python 3.12+。从 [4.3.0 发行页](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v4.3.0)下载匹配平台的 wheel；源码构建见[原生组件构建流程](docs/native/README.md#build-and-package)。Windows x64 使用 win_amd64，Linux x64 使用 linux_x86_64；安装匹配 wheel 无需 Rust 编译器。
 
 MSVC 构建的 Windows wheel 还需要 [Microsoft Visual C++ v14 x64 运行库](docs/getting-started.md#windows-runtime)。请先安装或修复微软官方运行库；OEA 安装器不代为安装此系统依赖。
 
-如果是在已有安装上升级，请在启动 4.2.0 前按[安装更新说明](docs/getting-started.md#update-tool)操作。
+如果是在已有安装上升级，请在启动 4.3.0 前按[安装更新说明](docs/getting-started.md#update-tool)操作。
 
 ```sh
-python -m pip install "./orchestrate_everything_with_agents-4.2.0-py3-none-win_amd64.whl[web,mcp,workbench]"
+python -m pip install "./orchestrate_everything_with_agents-4.3.0-py3-none-win_amd64.whl[web,mcp,workbench]"
 oea serve --allow-commands
 ```
 
@@ -109,4 +109,4 @@ oea install-integration --client antigravity
 
 环境和验证方式见 [CONTRIBUTING.md](CONTRIBUTING.md)，敏感问题报告方式见 [SECURITY.md](SECURITY.md)。仓库保留通用自动化契约测试及源码 fixture，不包含已填充的工作空间或生成的测试结果。
 
-采用 [MIT 许可证](LICENSE)。本源码使用控制协议 5.0、状态 Schema 9。协议四状态升级前须停止原宿主并按[离线流程](docs/migration/README.md#manager-roles)备份转换；产品、协议、图格式及上游 SDK 独立管理，源码、构建产物和运行版本分别核验。
+采用 [MIT 许可证](LICENSE)。本源码使用控制协议 6.0、状态 Schema 11。协议四、五状态升级前须停止原宿主并按[离线流程](docs/migration/README.md#manager-roles)备份转换；产品、协议、图格式及上游 SDK 独立管理，源码、构建产物和运行版本分别核验。

@@ -150,3 +150,15 @@ test("Agent entries always offer a conversation and a separate settings gear",()
   assert.match(html,/data-agent-chat="worker"/);assert.match(html,/data-configure-agent="worker"/);
   assert.doesNotMatch(html,/完成配置/);
 });
+
+test("history attributes model user turns to the actual responder",()=>{
+  const render=source=>conversationItemHTML(conversationItems([{id:"reply",role:"user",text:"**Ready**",created_at:1,source}])[0]);
+  for(const [source,label] of [[{kind:"leader",name:"Research <A>"},"Research &lt;A&gt;"],[{kind:"leader"},"外部 Agent"],[{kind:"instance"},"协作 Agent"],[{kind:"application",name:"Review app"},"Review app"],[{kind:"workflow",workflow_run_id:"run",node_id:"step"},"工作流"]]){
+    const html=render(source);
+    assert.ok(html.includes(label));assert.match(html,/from-agent/);assert.doesNotMatch(html,/你 ·/);
+    assert.match(html,/<strong>Ready<\/strong>/);
+  }
+  for(const source of [undefined,null,{}, {kind:"user",name:"client"}]){
+    assert.match(render(source),/from-user/);assert.match(render(source),/你 ·/);
+  }
+});

@@ -96,7 +96,7 @@ def input_wait(node):
         step, cached = await context.prepare_input(node, state)
         if cached is not None:
             return cached
-        value = interrupt({"kind": "input", "prompt": node.config.prompt, "node_id": node.id, "step_id": step["id"]})
+        value = interrupt(step["input_wait"])
         return await context.accept_input(node, state, step, value)
     return execute
 

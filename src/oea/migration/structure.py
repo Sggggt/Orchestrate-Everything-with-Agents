@@ -10,9 +10,9 @@ from oea.contracts.errors import require
 TABLES = ("runs", "workflow_runs")
 
 
-def reference(protocol="4.0"):
+def reference(protocol="4.0", *, schema_revision=None):
     db = sqlite3.connect(":memory:")
-    db.executescript(Path(__file__).parents[1].joinpath("storage/schema-v5.sql" if protocol == "5.0" else "storage/schema-v4.sql").read_text(encoding="utf-8"))
+    db.executescript(Path(__file__).parents[1].joinpath("migration/schema-v6-r10.sql" if protocol == "6.0" and schema_revision == "10" else "storage/schema-v6.sql" if protocol == "6.0" else "migration/schema-v5.sql" if protocol == "5.0" else "storage/schema-v4.sql").read_text(encoding="utf-8"))
     return db
 
 
@@ -25,7 +25,7 @@ def execution_repairs(db, *, protocol=None):
     repairs = []
     if protocol is None:
         protocol = dict(db.execute("SELECT key,value FROM metadata")).get("protocol_version", "4.0")
-    with closing(reference(protocol)) as expected:
+    with closing(reference(protocol, schema_revision=dict(db.execute("SELECT key,value FROM metadata")).get("schema_revision"))) as expected:
         for table in TABLES:
             actual, target = columns(db, table), columns(expected, table)
             if actual == target:
@@ -39,7 +39,7 @@ def execution_repairs(db, *, protocol=None):
                     valid = valid and name == "handled_at"
                 else:
                     valid = valid and prior[1:4] == row[1:4] and prior[5] == row[5]
-                    valid = valid and (prior[4] == row[4] or name == "execution_version" and prior[4] in {"'3.0'", "'4.0'"})
+                    valid = valid and (prior[4] == row[4] or name == "execution_version" and prior[4] in {"'3.0'", "'4.0'", "'5.0'"})
             require(valid, "SCHEMA_MISMATCH", "Execution table has an unrecognized structure; retain the original state",
                     details={"table": table})
             repairs.append(table)
@@ -51,7 +51,7 @@ def repair_execution_tables(db, *, protocol=None):
     if protocol is None:
         protocol = dict(db.execute("SELECT key,value FROM metadata")).get("protocol_version", "4.0")
     repairs = execution_repairs(db, protocol=protocol)
-    with closing(reference(protocol)) as expected:
+    with closing(reference(protocol, schema_revision=dict(db.execute("SELECT key,value FROM metadata")).get("schema_revision"))) as expected:
         for table in repairs:
             temporary = table + "__oea_upgrade"
             statement = expected.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone()[0]

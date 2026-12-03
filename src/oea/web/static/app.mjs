@@ -1,3 +1,4 @@
+import {loadInputRequests,renderInputPanel,humanRequests} from "./input-requests.mjs";
 import { $,escape,icon,iconButton,rpc,element,modal,notify,empty } from "./ui.mjs";
 import { pickPath } from "./file-picker.mjs";
 import { renderSettings,selectSettingsAgent } from "./settings.mjs";
@@ -53,8 +54,8 @@ async function loadInstances(){
   if(s.selectedInstance&&!s.selectedInstance.draft)s.selectedInstance=s.instances.find(value=>value.id===s.selectedInstance.id)||s.selectedInstance;
 }
 async function loadProject(identity){
-  disposeConversation();disposeChat();stream?.close();const s=app.state;s.project=s.projects.find(value=>value.id===identity)||null;const epoch=++s.epoch;
-  if(s.project){const [agents,sessions,mcp,skills]=await Promise.all([rpc("agents.list",{project_id:identity,limit:100}),rpc("sessions.list",{project_id:identity,archived:false,limit:100}),rpc("mcp.list",{limit:100}),rpc("skills.list",{project_id:identity,limit:100})]);if(s.epoch!==epoch)return;s.agents=agents.items;s.sessions=sessions.items.filter(value=>!value.archived);s.sessionCursor=sessions.cursor;s.mcp=mcp.items;s.skills=skills.items;s.openTabs=[];s.selectedInstance=null;s.session=s.sessions.find(value=>value.id===localStorage.getItem("oea-session:"+identity))||s.sessions[0]||null;localStorage.setItem("oea-project",identity);rememberSession();await loadInstances();}
+  disposeConversation();disposeChat();stream?.close();const s=app.state;s.project=s.projects.find(value=>value.id===identity)||null;const epoch=++s.epoch;s.inputRequests=[];s.selectedInput=null;
+  if(s.project){const [agents,sessions,mcp,skills]=await Promise.all([rpc("agents.list",{project_id:identity,limit:100}),rpc("sessions.list",{project_id:identity,archived:false,limit:100}),rpc("mcp.list",{limit:100}),rpc("skills.list",{project_id:identity,limit:100})]);if(s.epoch!==epoch)return;s.agents=agents.items;s.sessions=sessions.items.filter(value=>!value.archived);s.sessionCursor=sessions.cursor;s.mcp=mcp.items;s.skills=skills.items;s.openTabs=[];s.selectedInstance=null;s.session=s.sessions.find(value=>value.id===localStorage.getItem("oea-session:"+identity))||s.sessions[0]||null;localStorage.setItem("oea-project",identity);rememberSession();await Promise.all([loadInstances(),loadInputRequests(app)]);}
   else{const [mcp,skills]=await Promise.all([rpc("mcp.list",{limit:100}),rpc("skills.list",{project_id:null,limit:100})]);if(s.epoch!==epoch)return;Object.assign(s,{agents:[],sessions:[],session:null,sessionCursor:null,instances:[],runs:[],attentionRuns:[],artifacts:[],artifactCursor:null,summary:{},unread:null,mcp:mcp.items,skills:skills.items,openTabs:[],selectedInstance:null});localStorage.removeItem("oea-project");}
   await transitionView(async()=>{frame();await app.render();});connect();
 }
@@ -141,6 +142,22 @@ app.leavePluginSettings=()=>history.state?.pluginList?history.back():app.navigat
 app.updateCanvasRoute=()=>{const r=app.state.canvasRoute;if(!r)return;const params=new URLSearchParams({project:app.state.project.id,agent:r.agent_id});if(r.architecture_id)params.set("draft",r.architecture_id);if(r.version)params.set("version",r.version);history.replaceState(null,"","#agent-canvas?"+params);};
 app.openAgentCanvas=route=>app.navigate("agent-canvas",{canvasRoute:{...route,project_id:app.state.project.id},push:true});
 app.refreshFrame=()=>frame(true);
+app.inputError=error=>notify(error.message,true);
+app.openInput=async id=>{
+  let row=humanRequests(app.state).find(request=>request.id===id);
+  if(!row){await loadInputRequests(app);row=humanRequests(app.state).find(request=>request.id===id);}
+  if(!row)throw new Error("此请求已关闭或正在等待 Agent 回复。");
+  if(!row.workflow_run_id)return app.openInstance(row.instance_id);
+  app.state.selectedInput=id;
+  await app.navigate("input-request");
+};
+app.refreshInputs=async()=>{
+  await loadInputRequests(app);
+  const s=app.state;
+  if(s.page==="input-request"&&!s.inputRequests.some(row=>row.id===s.selectedInput)){await app.navigate("overview");return;}
+  app.refreshFrame();
+  if(s.page==="conversation")await app.paintConversationInput?.();
+};
 app.openSettings=async(id,create=false)=>{selectSettingsAgent(id,create);await app.navigate("agent-settings");};
 
 app.render=async()=>{
@@ -155,6 +172,11 @@ app.render=async()=>{
   else if(s.page==="applications")await manageApplications(app,root);
   else if(s.page==="workflows")await renderWorkflows(app,root);
   else if(s.page==="artifacts")renderArtifactsPage(app,root);
+  else if(s.page==="input-request"){
+    const request=humanRequests(s).find(row=>row.id===s.selectedInput);
+    root.innerHTML='<section class="workflow-input-page"><div data-input-panel></div></section>';
+    await renderInputPanel(app,root.querySelector("[data-input-panel]"),request);
+  }
   else if(s.page==="conversation")await renderConversation(app,root);
   else if(s.page==="chat")await renderChat(app,root);
   else{root.innerHTML=overview(s);bindWorkbench(app,root);}
@@ -203,6 +225,7 @@ function connect(){connectGlobal();
 }
 async function scheduleRefresh(fact){
   for(const listener of app.runListeners)listener(fact);
+  if(["input.requested","input.replied","input.closed"].includes(fact.kind)){try{await app.refreshInputs();}catch(error){notify(error.message,true);}return;}
   if(["plugin.saved","plugin.removed"].includes(fact.kind)){if(app.state.page==="plugins")await app.onPluginEvent?.(fact);if(app.state.page==="agent-settings")await app.onAgentEvent?.(fact);return;}
   if(fact.kind==="model.completed"){
     if(fact.session_id===app.state.session?.id){try{await app.reloadUnread();if(app.state.page==="overview"){const root=$("#page");root.innerHTML=overview(app.state);bindWorkbench(app,root);}}catch(error){notify(error.message,true);}}

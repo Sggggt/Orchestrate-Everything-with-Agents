@@ -162,3 +162,9 @@ Cross-module calls use explicit Python objects and injected services. The shared
 The default recovery path is `model -> recover_context -> model`, entered only after confirmed rejection; the normal path adds no node or model call. The retry marker stays in original graph state and evidence in original events. Workflow and Agent `execution_limits.max_steps` both limit super-steps per LangGraph invocation.
 
 Agent nodes derive display metadata from `title` and node ID. Map's optional `item_label` resolves in the existing template scope to at most 120 characters, defaulting to item position. These labels require no model call and do not change Run identity, version or acceptance.
+
+## Workflow format 2
+
+Business WorkflowGraph.format_version is 2; Agent ArchitectureGraph.format_version remains 1. Workflows own isolated execution sessions and ordinary Agent node instances. AgentNodeConfig has agent_id, input, task, handoff and policy; manager role selection is retired. MapConfig additionally supports item_key, item_label and outcome. WorkflowRun.run accepts project ownership, inputs and a stable intent key rather than an ordinary session.
+
+instances.directory(project_id, agent_id, cursor, limit) provides the user's paginated ordinary/manager/workflow directory. workflows.instances(workflow_run_id, project_id, node_id, cursor, limit) provides node and auxiliary records. Both are shared SDK/HTTP/MCP operations and exclude OAP. Manager execution uses its narrower roster, never the supervisor directory. Complete results and published artifacts are transferred by accepted predecessor versions. Native interrupts, parent/child ownership and the original root budget govern auxiliary completion and recovery.

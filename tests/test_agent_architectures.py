@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from model_support import register_model
+from model_support import register_model, resume_as_controller
 
 from oea import AgentArchitecture, AgentDefinition, ArchitectureBinding, ArchitectureBuilder, ArchitectureClient, Completion, Execution, Model, RunSpec
 from oea.contracts.errors import RuntimeFault
@@ -190,7 +190,7 @@ class ArchitectureTests(unittest.IsolatedAsyncioTestCase):
         await self.host.aclose()
         self.host = await Host(Path(self.temp.name) / "state", model_api=self.model).__aenter__()
         self.addAsyncCleanup(self.host.aclose)
-        await self.host.runs.resume(handle.id, "resume")
+        await resume_as_controller(self.host, handle.id, "resume")
         self.assertEqual((await self.settle(handle))["state"], "completed")
         self.assertEqual(self.model.calls, 1)
         actions = await self.host.store.call(lambda db: rows(db, "SELECT operation_key FROM actions WHERE run_id=?", (handle.id,)))
@@ -228,7 +228,7 @@ class ArchitectureTests(unittest.IsolatedAsyncioTestCase):
         self.host.register_tool(record_value)
         await self.host.__aenter__()
         self.addAsyncCleanup(self.host.aclose)
-        await self.host.runs.resume(handle.id, "resume")
+        await resume_as_controller(self.host, handle.id, "resume")
         result = await self.settle(handle)
         self.assertEqual(result["state"], "completed", result)
         self.assertEqual(effects, [7])
@@ -236,6 +236,7 @@ class ArchitectureTests(unittest.IsolatedAsyncioTestCase):
     async def test_wait_restart_and_current_revocation(self):
         graph = ArchitectureBuilder(react())
         graph.value["edges"] = [edge for edge in graph.value["edges"] if edge["source"] != "prepare"]
+        next(node for node in graph.value["nodes"] if node["type"] == "wait")["config"].update(mode="agent", recipient_consumer_id="test-controller")
         graph.connect("prepare", "wait")
         await self.host.architectures.create(AgentArchitecture(id="waiting", project_id="p", name="Waiting"), graph.build().model_dump(mode="json"))
         await self.host.architectures.publish("waiting", "p", 1)
@@ -245,7 +246,7 @@ class ArchitectureTests(unittest.IsolatedAsyncioTestCase):
         await self.host.aclose()
         self.host = await Host(Path(self.temp.name) / "state", model_api=self.model).__aenter__()
         self.addAsyncCleanup(self.host.aclose)
-        await self.host.runs.resume(handle.id, "reply", input="Continue")
+        await resume_as_controller(self.host, handle.id, "reply", input="Continue")
         self.assertEqual((await self.settle(handle))["state"], "completed")
         self.assertEqual(self.model.calls, 1)
 
@@ -413,7 +414,7 @@ class ArchitectureTests(unittest.IsolatedAsyncioTestCase):
                     raise RuntimeError("Nested graph completed before parent position")
             return await original_call(function, **options)
         with patch.object(self.host.store, "call", parent_crash):
-            await self.host.runs.resume(run.id, "recover-tool")
+            await resume_as_controller(self.host, run.id, "recover-tool")
             self.assertEqual((await self.settle(run))["state"], "failed")
         self.assertTrue(crashed)
         self.assertEqual(fixture.calls, 2)
@@ -424,7 +425,7 @@ class ArchitectureTests(unittest.IsolatedAsyncioTestCase):
         self.host.register_tool(record)
         await self.host.__aenter__()
         self.addAsyncCleanup(self.host.aclose)
-        await self.host.runs.resume(run.id, "recover-parent")
+        await resume_as_controller(self.host, run.id, "recover-parent")
         self.assertEqual((await self.settle(run))["state"], "completed")
         self.assertEqual(effects, [7])
         self.assertEqual(fixture.calls, 2)
@@ -432,6 +433,7 @@ class ArchitectureTests(unittest.IsolatedAsyncioTestCase):
     async def test_nested_wait_resumes_the_original_child_interrupt(self):
         child = ArchitectureBuilder(react())
         child.value["edges"] = [edge for edge in child.value["edges"] if edge["source"] != "prepare"]
+        next(node for node in child.value["nodes"] if node["type"] == "wait")["config"].update(mode="agent", recipient_consumer_id="test-controller")
         child.connect("prepare", "wait")
         graph = ArchitectureBuilder().node("nested", "subgraph", graph=child.build().model_dump(mode="json")).node("finish", "deliver").connect("nested", "finish")
         await self.host.architectures.create(AgentArchitecture(id="nested-wait", project_id="p", name="Nested wait"), graph.build().model_dump(mode="json"))
@@ -442,7 +444,7 @@ class ArchitectureTests(unittest.IsolatedAsyncioTestCase):
         await self.host.aclose()
         self.host = await Host(Path(self.temp.name) / "state", model_api=self.model).__aenter__()
         self.addAsyncCleanup(self.host.aclose)
-        await self.host.runs.resume(run.id, "reply", input="Continue")
+        await resume_as_controller(self.host, run.id, "reply", input="Continue")
         self.assertEqual((await self.settle(run))["state"], "completed")
         self.assertEqual(self.model.calls, 1)
 

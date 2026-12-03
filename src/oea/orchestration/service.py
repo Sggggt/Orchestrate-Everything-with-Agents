@@ -70,6 +70,16 @@ class Workflows:
         self.compiled.move_to_end(fingerprint)
         return self.compiled[fingerprint]
 
+    @staticmethod
+    def read_definition(row):
+        """Project retained graph data for reading; this never enables legacy execution."""
+        value = json.loads(row["graph_json"])
+        if row["execution_version"] != PROTOCOL_VERSION:
+            value["format_version"] = 2
+            for node in value["nodes"]:
+                node.get("config", {}).pop("role", None)
+        return WorkflowGraph.model_validate(value)
+
     def _validate(self, db, project_id, definition, *, workflow_id=None, draft=False):
         need(db, "projects", project_id)
         for node in definition.nodes:
@@ -228,11 +238,11 @@ class Workflows:
     async def restore(self, workflow_id: str, project_id: str, expected_revision: int):
         return await self._set_state(workflow_id, project_id, expected_revision, "active")
 
-    async def run(self, workflow_id: str, inputs: dict, idempotency_key: str, *, project_id: str, session_id: str | None = None,
+    async def run(self, workflow_id: str, inputs: dict, idempotency_key: str, *, project_id: str,
                   expected_revision: int | None = None, budget_id: str | None = None, parent_workflow_run_id: str | None = None):
         self.host.assert_open()
         require(0 < len(idempotency_key) <= 256 and len(encode(inputs).encode("utf-8")) <= 1024 * 1024, "INVALID_REQUEST", "Use a bounded input and stable workflow key")
-        fingerprint = hashlib.sha256(encode({"workflow_id": workflow_id, "inputs": inputs, "session_id": session_id,
+        fingerprint = hashlib.sha256(encode({"workflow_id": workflow_id, "inputs": inputs,
             "expected_revision": expected_revision, "budget_id": budget_id, "parent_workflow_run_id": parent_workflow_run_id}).encode("utf-8")).hexdigest()
         identity = new_id("workflow-run")
         def accept(db):
@@ -259,14 +269,18 @@ class Workflows:
                 raise RuntimeFault("INVALID_WORKFLOW_INPUT", "Inputs do not match the workflow start schema") from None
             self._validate(db, project_id, graph, workflow_id=workflow_id)
             parent = self._row(db, parent_workflow_run_id, project_id) if parent_workflow_run_id else None
+            from oea.interfaces.registry import operation_context
+            origin = operation_context.get() or {}
+            inherited_controller = json.loads(parent["controller_json"]).get("consumer_id") if parent else (origin.get("consumer_id") if not origin.get("user_initiated") else None)
+            require(inherited_controller or not any(node.type == "wait" and node.config.mode == "agent" and not node.config.recipient_consumer_id for node in graph.nodes), "EXTERNAL_REPLY_TARGET_REQUIRED", "Set an external Agent consumer ID on the reply-wait node when this workflow has no external initiating controller")
             if parent:
-                require(parent["cancel_requested_at"] is None and parent["state"] in {"accepted", "running", "waiting"} and session_id in {None, parent["session_id"]}, "WORKFLOW_CANCELLED", "Parent workflow cannot accept this child")
+                require(parent["cancel_requested_at"] is None and parent["state"] in {"accepted", "running", "waiting"}, "WORKFLOW_CANCELLED", "Parent workflow cannot accept this child")
                 require(budget_id in {None, parent["budget_id"]}, "BUDGET_MISMATCH", "Subgraph inherits its root cost budget")
                 session = need(db, "sessions", parent["session_id"])
                 budget = parent["budget_id"]
                 root_run_id, root_workflow_run_id = parent["root_run_id"], parent["root_workflow_run_id"]
             else:
-                session = need(db, "sessions", session_id) if session_id else self.host.sessions._create(db, project_id, definition["name"])
+                session = self.host.sessions._create(db, project_id, definition["name"], source="workflow")
                 require(session["project_id"] == project_id, "PROJECT_MISMATCH", "Session belongs to another project")
                 require(not session["archived"], "SESSION_ARCHIVED", "Restore the session before accepting new graph work")
                 budget = budget_id or self.host.budgets._create(db, graph.budget, root_workflow_run_id=identity, project_id=project_id, session_id=session["id"])
@@ -276,6 +290,11 @@ class Workflows:
             db.execute("INSERT INTO workflow_runs(id,workflow_id,session_id,budget_id,root_run_id,root_workflow_run_id,parent_workflow_run_id,revision,graph_json,inputs_json,state,idempotency_key,input_hash,created_at,updated_at,execution_version) VALUES(?,?,?,?,?,?,?,?,?,?,'accepted',?,?,?,?,?)",
                        (identity, workflow_id, session["id"], budget, root_run_id, root_workflow_run_id, parent_workflow_run_id,
                         definition["revision"], definition["graph_json"], encode(self.host.redact(inputs)), idempotency_key, fingerprint, now_ms(), now_ms(), PROTOCOL_VERSION))
+            from oea.interfaces.registry import operation_context
+            origin = operation_context.get() or {}
+            human = parent["human_participated"] if parent else bool(origin.get("user_initiated"))
+            controller = parent["controller_json"] if parent else encode({"consumer_id": origin.get("consumer_id") if not origin.get("user_initiated") else None})
+            db.execute("UPDATE workflow_runs SET human_participated=?,controller_json=? WHERE id=?", (int(human), controller, identity))
             event(db, "workflow.accepted", project_id=project_id, session_id=session["id"], data={"workflow_run_id": identity, "workflow_id": workflow_id})
             return need(db, "workflow_runs", identity), False
         row, reused = await self.host.store.call(accept, transaction=True)
@@ -301,11 +320,37 @@ class Workflows:
         run = await self.get_run(workflow_run_id, project_id=project_id)
         nodes = await self.host.store.call(lambda db: rows(db, "SELECT node_id,state,head_step_id,error_json FROM workflow_nodes WHERE workflow_run_id=? ORDER BY rowid", (workflow_run_id,)))
         row = await self.host.store.call(lambda db: self._row(db, workflow_run_id, project_id))
-        definition = WorkflowGraph.model_validate_json(row["graph_json"])
-        graph = self._compile(row["graph_json"])
-        snapshot = await graph.aget_state(self.config(workflow_run_id, definition))
-        return {**run, "graph": definition.model_dump(mode="json"), "nodes": [{"node_id": node["node_id"], "state": node["state"], "step_id": node["head_step_id"], "error": json.loads(node["error_json"]) if node["error_json"] else None} for node in nodes],
-            "native_next": list(snapshot.next), "budget": await self.host.budgets.get(run["budget_id"])}
+        definition = self.read_definition(row)
+        legacy = row["execution_version"] != PROTOCOL_VERSION
+        snapshot = None if legacy else await self._compile(row["graph_json"]).aget_state(self.config(workflow_run_id, definition))
+        indexed = {node["node_id"]: node for node in nodes}
+        counts = await self.host.store.call(lambda db: rows(db, "SELECT workflow_node_id AS node_id,COUNT(*) AS count FROM instances WHERE workflow_run_id=? GROUP BY workflow_node_id", (workflow_run_id,)))
+        counts = {item["node_id"]: item["count"] for item in counts}
+        observations = []
+        for node in definition.nodes:
+            saved = indexed.get(node.id, {})
+            observations.append({"node_id": node.id, "state": saved.get("state", "pending"), "step_id": saved.get("head_step_id"),
+                "instance_count": counts.get(node.id, 0), "iteration": snapshot.values.get("iterations", {}).get(node.id, 0) if snapshot else 0,
+                "error": json.loads(saved["error_json"]) if saved.get("error_json") else None})
+        return {**run, "graph": json.loads(row["graph_json"]) if legacy else definition.model_dump(mode="json"), "nodes": observations,
+            "legacy": legacy, "native_next": list(snapshot.next) if snapshot else [], "budget": await self.host.budgets.get(run["budget_id"])}
+
+    async def instances(self, workflow_run_id: str, *, project_id: str, node_id: str | None = None, cursor: int = 0, limit: int = 25):
+        """Read engine-owned node and auxiliary instances without opening ordinary chat."""
+        require(0 <= cursor < 2**63 and 1 <= limit <= 100, "INVALID_REQUEST", "Read a bounded node instance page")
+        def read(db):
+            self._row(db, workflow_run_id, project_id)
+            query = ("SELECT i.rowid AS position,i.*,w.workflow_id,d.name AS workflow_name,"
+                     "(SELECT json_extract(n.value,'$.title') FROM json_each(w.graph_json,'$.nodes') n WHERE json_extract(n.value,'$.id')=i.workflow_node_id LIMIT 1) AS node_title "
+                     "FROM instances i JOIN workflow_runs w ON w.id=i.workflow_run_id JOIN workflows d ON d.id=w.workflow_id "
+                     "WHERE i.workflow_run_id=? AND i.rowid>?")
+            params = [workflow_run_id, cursor]
+            if node_id is not None:
+                query += " AND i.workflow_node_id=?"
+                params.append(node_id)
+            return rows(db, query + " ORDER BY i.rowid LIMIT ?", (*params, limit + 1))
+        values = await self.host.store.call(read)
+        return {"items": [self.host.instances.view(row) for row in values[:limit]], "cursor": values[limit - 1]["position"] if len(values) > limit else None}
 
     async def node_result(self, workflow_run_id: str, node_id: str, *, project_id: str, step_id: str | None = None, version: str | None = None, metadata_only: bool = False):
         from oea.orchestration.graphs.workflow_context import WorkflowContext
@@ -331,7 +376,7 @@ class Workflows:
                     result["branch"] = "true" if value["value"]["value"] else "false"
                 return result
             return {"step_id": head["head_step_id"], "state": selected_state, "version": version or head["outcome_hash"], "reference": await self.host.store.call(reference)}
-        context = WorkflowContext(self, row, WorkflowGraph.model_validate_json(row["graph_json"]))
+        context = WorkflowContext(self, row, self.read_definition(row))
         return {"step_id": head["head_step_id"], "state": selected_state, "version": version or head["outcome_hash"], "output": await context.materialize(head["head_step_id"], version)}
 
     async def members(self, workflow_run_id: str, node_id: str, *, project_id: str, step_id: str | None = None, version: str | None = None, cursor: int = 0, limit: int = 25):
@@ -371,7 +416,7 @@ class Workflows:
             if row["state"] == "completed":
                 self.notify(workflow_run_id)
                 reference = json.loads(row["result_json"])
-                context = WorkflowContext(self, row, WorkflowGraph.model_validate_json(row["graph_json"]))
+                context = WorkflowContext(self, row, self.read_definition(row))
                 return await context.materialize(reference["step_id"])
             if row["state"] in {"failed", "cancelled", "needs_review"}:
                 self.notify(workflow_run_id)
@@ -472,6 +517,8 @@ class Workflows:
                 return row["state"]
             children_pending = self._pending_children(db, run_id)
             actual_state = "needs_review" if state == "cancelled" and children_pending else state
+            if state in {"completed", "cancelled"}:
+                self.host.inputs.close(db, workflow_run_id=run_id)
             db.execute("UPDATE workflow_runs SET state=?,error_json=?,wait_json=?,result_json=COALESCE(?,result_json),stopped_at=?,updated_at=? WHERE id=?",
                 (actual_state, encode(self.host.redact(error.as_dict())) if error else None, encode(wait) if wait else None,
                  encode({"step_id": result_ref}) if result_ref else None, now_ms() if stopped and not children_pending else None, now_ms(), run_id))
@@ -537,12 +584,18 @@ class Workflows:
     async def _await_children(self, run, descriptor):
         async def agent(identity):
             while True:
-                changed = self.host.run_signal(identity)
+                changed = self.signal(run["id"])
                 # The descriptor is generated from an owned step; verify the
                 # actual receipt as well, rather than trusting a wake-up.
                 def read(db):
                     value = need(db, "runs", identity)
                     require(value["workflow_run_id"] == run["id"], "PERMISSION_DENIED", "Child belongs to another workflow")
+                    from oea.orchestration.ownership import descendants
+                    children = descendants(db, identity)
+                    if any(child["state"] == "needs_review" or child["state"] in {"completed", "failed", "cancelled"} and child["stopped_at"] is None for child in children):
+                        return "needs_review"
+                    if any(child["state"] in {"accepted", "running", "waiting"} for child in children):
+                        return "running"
                     return value["state"]
                 state = await self.host.store.call(read)
                 if state in {"completed", "failed", "cancelled", "needs_review"}:
@@ -643,6 +696,7 @@ class Workflows:
                 while True:
                     if interruptions:
                         await self.finish(run_id, "waiting", wait={"interrupts": [{"id": item.id, **item.value} for item in interruptions]})
+                        await self.host.inputs.ready(workflow_run_id=run_id)
                         value = Command(resume=await self._wake(run, interruptions))
                     await self.host.store.call(lambda db: db.execute("UPDATE workflow_runs SET state='running',wait_json=NULL,stopped_at=NULL,updated_at=? WHERE id=?", (now_ms(), run_id)), transaction=True)
                     result = await graph.ainvoke(value, config, context=WorkflowGraphContext(context), durability="sync")
@@ -750,6 +804,13 @@ class Workflows:
             candidates = [item for item in wait.get("interrupts", ()) if item["kind"] == "input"]
             require(run["state"] != "waiting" or candidates or wait.get("kind") == "confirmation", "WORKFLOW_DEPENDENCY_PENDING", "The graph is still waiting for its original child receipts")
             require(selected is None and input is None and not candidates or any(item["id"] == selected for item in candidates), "INPUT_REQUIRED", "The original human input wait changed")
+            selected_input = next((item for item in candidates if item["id"] == selected), None)
+            if selected_input and selected_input.get("request_id"):
+                self.host.inputs.resume_input(db, selected_input["request_id"], input, key=idempotency_key)
+            elif selected_input:
+                from oea.interfaces.registry import operation_context
+                require((operation_context.get() or {}).get("user_initiated"), "PERMISSION_DENIED", "A retained workflow user-input wait requires a real client reply")
+                db.execute("UPDATE workflow_runs SET human_participated=1 WHERE id=?", (workflow_run_id,))
             latest = one(db, "SELECT execution_limits_json FROM workflow_resumptions WHERE workflow_run_id=? ORDER BY rowid DESC LIMIT 1", (workflow_run_id,))
             prior_limits = json.loads(latest["execution_limits_json"]).get("effective", {}) if latest else {}
             effective = {"max_steps": prior_limits.get("max_steps", json.loads(run["graph_json"])["max_steps"]), **requested_limits}
