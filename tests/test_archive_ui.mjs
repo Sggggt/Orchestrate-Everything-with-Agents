@@ -85,6 +85,33 @@ test("active sessions, paginated archive restoration and confirmed project delet
   assert.doesNotMatch(roots.get("#app").innerHTML,/Old archived session/);
   assert.equal(calls.find(value=>value.operation==="sessions.list").params.archived,false);
 
+  await t.test("overview instance pages stay within the selected session",async t=>{
+    const {openAgent}=await import("../src/oea/web/static/workbench-pages.mjs");
+    const state={project:{id:"p"},session:null,agents:[],runs:[]};
+    const requests=[];
+    let release;
+    t.mock.method(ui,"rpc",async(operation,params)=>{
+      assert.equal(operation,"instances.directory");
+      requests.push(params);
+      if(params.cursor)return new Promise(resolve=>release=resolve);
+      return {items:[],cursor:"next"};
+    });
+    await openAgent({state},"worker",{manage:true});
+    assert.equal(requests.length,0);
+    state.session={id:"a"};
+    await openAgent({state},"worker",{manage:true});
+    const dialog=dialogs.at(-1),more=dialog.content.querySelector("#more-agent-instances");
+    const pending=more.onclick({currentTarget:more});
+    const expected={project_id:"p",session_id:"a",agent_id:"worker",limit:25};
+    assert.deepEqual(requests,[expected,{...expected,cursor:"next"}]);
+    state.session={id:"b"};
+    const picker=dialog.content.querySelector(".instance-picker"),before=picker.innerHTML;
+    release({items:[{id:"late",name:"Late instance"}],cursor:null});
+    await pending;
+    assert.equal(picker.innerHTML,before);
+    assert.ok(!dialogs.includes(dialog));
+  });
+
   await t.test("an older attention response cannot restore tasks after a newer refresh",async()=>{
     const original=ui.rpc;let release,waiting=false,once=true;
     ui.rpc=async(operation,params={})=>{if(operation==="runs.list"&&params.view==="attention"&&once){once=false;waiting=true;return await new Promise(resolve=>release=resolve);}return original(operation,params);};

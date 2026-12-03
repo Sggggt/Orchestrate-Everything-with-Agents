@@ -14,7 +14,7 @@ API Box supports native Anthropic Messages and OpenAI Chat Completions through t
 
 Plugins and upstream MCP registrations are global, while standalone Skills can be private to a project. The client-neutral MCP access setting is `expose_to_controller`. See [client plugin installation](docs/mcp.md) and the [offline state upgrade](docs/migration/README.md#directed-messages).
 
-**OEA 4.3.0** adds isolated workflow domains, complete-result handoff and node-owned assistants; see [change notes](docs/releases/4.3.0.md). It uses control protocol 6.0, state schema 11, business workflow format 2 and OAP 1.0.
+**OEA 4.3.1** limits the overview instance picker to the selected session; see [change notes](docs/releases/4.3.1.md). It uses control protocol 6.0, state schema 11, business workflow format 2 and OAP 1.0.
 
 ## What you can build
 
@@ -31,14 +31,14 @@ The frontend is served directly from local assets, with no build step. Settings,
 
 ## Run locally
 
-Use Python 3.12+ and download the latest published platform wheel from the [4.3.0 release](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v4.3.0). Source builds use the [native packaging procedure](docs/native/README.md#build-and-package). Windows x64 uses win_amd64 and Linux x64 uses linux_x86_64; installing a matching wheel needs no Rust compiler.
+Use Python 3.12+ and download the latest published platform wheel from the [4.3.1 release](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v4.3.1). Source builds use the [native packaging procedure](docs/native/README.md#build-and-package). Windows x64 uses win_amd64 and Linux x64 uses linux_x86_64; installing a matching wheel needs no Rust compiler.
 
 MSVC-built Windows wheels also need the [Microsoft Visual C++ v14 x64 runtime](docs/getting-started.md#windows-runtime).
 
-If you are upgrading an existing installation, follow the [update instructions](docs/getting-started.md#update-tool) before starting 4.3.0.
+If you are upgrading an existing installation, follow the [update instructions](docs/getting-started.md#update-tool) before starting 4.3.1.
 
 ```sh
-python -m pip install "./orchestrate_everything_with_agents-4.3.0-py3-none-win_amd64.whl[web,mcp,workbench]"
+python -m pip install "./orchestrate_everything_with_agents-4.3.1-py3-none-win_amd64.whl[web,mcp,workbench]"
 oea serve --allow-commands
 ```
 

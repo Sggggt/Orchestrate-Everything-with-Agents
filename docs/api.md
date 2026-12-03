@@ -8,6 +8,8 @@ forwarding.
 
 All operations are registered by the shared application service. Discover a current operation with `platform_guide` or the registry; use its typed parameters and error contract. The [interface module](interfaces/README.md) documents the CLI, client, control MCP and registry. The [module index](modules.md) links each domain's interface.
 
+`instances.directory` accepts an optional `session_id` alongside `project_id` and `agent_id`. The shared service validates the session's project and filters each page on the server. The overview always supplies its selected session; omitting the field retains explicit project-wide supervision. Application instances remain excluded.
+
 ```python
 from oea import PlatformClient
 

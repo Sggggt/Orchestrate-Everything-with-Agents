@@ -38,12 +38,34 @@ class WorkflowScopeTests(unittest.IsolatedAsyncioTestCase):
         workers = [item for item in directory if item["instance_kind"] == "workflow"]
         self.assertEqual(len(workers), 2)
         self.assertNotEqual(workers[0]["session_id"], workers[1]["session_id"])
+        scoped = await self.host.registry.call("instances.directory", {"project_id": "p", "session_id": session["id"]})
+        self.assertEqual([item["id"] for item in scoped["items"]], [ordinary["id"]])
+        scoped = await self.host.registry.call("instances.directory", {"project_id": "p", "session_id": workers[0]["session_id"]})
+        self.assertEqual([item["id"] for item in scoped["items"]], [workers[0]["id"]])
         self.assertEqual([item["id"] for item in (await self.host.sessions.list("p"))["items"]], [session["id"]])
         self.assertEqual((await self.host.instances.list(first["session_id"]))["items"], [])
         with self.assertRaises(RuntimeFault):
             await self.host.registry.call("runs.submit", {"spec": RunSpec(instance_id=workers[0]["id"], input="bypass", idempotency_key="bypass").model_dump()})
         observed = await self.host.registry.call("workflows.instances", {"project_id": "p", "workflow_run_id": first["id"]})
         self.assertEqual(len(observed["items"]), 1)
+
+    async def test_directory_session_filter_is_preserved_across_pages(self):
+        current = await self.host.sessions.create("p")
+        other = await self.host.sessions.create("p")
+        first = await self.host.instances.create(current["id"], "worker", name="first")
+        await self.host.instances.create(other["id"], "worker", name="other")
+        second = await self.host.instances.create(current["id"], "worker", name="second")
+        params = {"project_id": "p", "session_id": current["id"], "agent_id": "worker", "limit": 1}
+        page = await self.host.registry.call("instances.directory", params)
+        self.assertEqual([item["id"] for item in page["items"]], [first["id"]])
+        page = await self.host.registry.call("instances.directory", {**params, "cursor": page["cursor"]})
+        self.assertEqual([item["id"] for item in page["items"]], [second["id"]])
+        self.assertIsNone(page["cursor"])
+        await self.host.projects.create("Other", project_id="other")
+        foreign = await self.host.sessions.create("other")
+        with self.assertRaises(RuntimeFault) as denied:
+            await self.host.registry.call("instances.directory", {**params, "session_id": foreign["id"]})
+        self.assertEqual(denied.exception.code, "PERMISSION_DENIED")
 
     async def test_long_handoff_has_authorized_complete_original(self):
         host, requests = self.host, []

@@ -42,14 +42,17 @@ function chooseAgent(app){
 }
 export async function openAgent(app,identity,{choose=false,manage=false}={}){
   const s=app.state;
-  const sessionId=s.session?.id,projectId=s.project.id;
+  const sessionId=s.session?.id,projectId=s.project?.id;
+  if(!sessionId||!projectId){if(!manage&&!choose&&projectId)await openDraft(app,identity);return;}
+  const current=()=>s.session?.id===sessionId&&s.project?.id===projectId;
+  const directory={project_id:projectId,session_id:sessionId,agent_id:identity,limit:25};
   choose||=manage;
   try{
-    const page=await rpc("instances.directory",{project_id:projectId,agent_id:identity,limit:25});
-    if(s.session?.id!==sessionId||s.project?.id!==projectId)return;
+    const page=await rpc("instances.directory",directory);
+    if(!current())return;
     let instances=page.items,cursor=page.cursor;
 
-    const open=row=>row.instance_kind==="workflow"?openWorkflowInstance(app,row):openInstance(app,row.id);
+    const open=row=>row.instance_kind==="workflow"?openWorkflowInstance(app,row):openInstance(app,row.id,current);
     if(!choose&&!instances.length){await openDraft(app,identity);return;}
     if(!choose&&instances.length===1&&cursor==null){await open(instances[0]);return;}
     const name=s.agents.find(row=>row.definition.id===identity)?.definition.name||"Agent";
@@ -68,12 +71,15 @@ export async function openAgent(app,identity,{choose=false,manage=false}={}){
         return manage&&instance.instance_kind!=="workflow"?`<div class="instance-management-row">${option}<button class="icon-btn danger-text" data-remove-agent-instance="${escape(instance.id)}" title="${removeLabel}" aria-label="${removeLabel}">${icon("trash")}</button></div>`:option;
       }).join("")||'<p class="quiet-state">暂无实例。</p>';
       $("#more-agent-instances",content).hidden=cursor==null;
-      for(const button of content.querySelectorAll("[data-choose-instance]"))button.onclick=()=>{close();open(instances.find(row=>row.id===button.dataset.chooseInstance)).catch(error=>notify(error.message,true));};
+      for(const button of content.querySelectorAll("[data-choose-instance]"))button.onclick=()=>{close();if(!current())return;open(instances.find(row=>row.id===button.dataset.chooseInstance)).catch(error=>notify(error.message,true));};
       for(const button of content.querySelectorAll("[data-remove-agent-instance]"))button.onclick=()=>{
+        if(!current()){close();return;}
         const instance=instances.find(value=>value.id===button.dataset.removeAgentInstance);
         confirmRemoval("删除实例",`删除「${instance.name}」后，将停止接收新工作。历史记录和产物会保留。`,async()=>{
+          if(!current()){close();return;}
           try{await rpc("instances.remove",{instance_id:instance.id,project_id:projectId});}
           catch(error){if(error.code==="INSTANCE_IN_USE")throw new Error("该实例还有未结束或待核对的工作，请先处理后再删除。");throw error;}
+          if(!current()){close();return;}
           instances=instances.filter(value=>value.id!==instance.id);draw();
           if(s.session?.id===sessionId){
             await app.reloadInstances();
@@ -85,8 +91,8 @@ export async function openAgent(app,identity,{choose=false,manage=false}={}){
       };
     };
     draw();
-    $("#more-agent-instances",content).onclick=async event=>{const button=event.currentTarget;button.disabled=true;try{const page=await rpc("instances.directory",{project_id:projectId,agent_id:identity,limit:25,cursor});instances.push(...page.items);cursor=page.cursor;draw();}catch(error){notify(error.message,true);}finally{button.disabled=false;}};
-    if(!manage)$("#create-independent-instance",content).onclick=()=>{close();openDraft(app,identity);};
+    $("#more-agent-instances",content).onclick=async event=>{if(!current()){close();return;}const button=event.currentTarget;button.disabled=true;try{const page=await rpc("instances.directory",{...directory,cursor});if(!current()){close();return;}instances.push(...page.items);cursor=page.cursor;draw();}catch(error){notify(error.message,true);}finally{button.disabled=false;}};
+    if(!manage)$("#create-independent-instance",content).onclick=()=>{close();if(current())openDraft(app,identity);};
   }catch(error){notify(error.message,true);}
 }
 export async function openDraft(app,agentId){
@@ -96,9 +102,10 @@ export async function openDraft(app,agentId){
   if(!draft){const key=crypto.randomUUID();draft={id:"draft:"+key,agent_id:agentId,session_id:s.session.id,project_id:s.project.id,role:"main",draft:true,name:"新对话",creationName:"对话 · "+new Date().toLocaleString("zh-CN")+" · "+key.slice(0,8)};s.conversationDrafts.push(draft);}
   await openInstance(app,draft.id);
 }
-export async function openInstance(app,identity){
+export async function openInstance(app,identity,current){
   const s=app.state;let instance=s.instances.find(value=>value.id===identity)||(s.conversationDrafts||[]).find(value=>value.id===identity);
   if(!instance)instance=await rpc("instances.get",{instance_id:identity});
+  if(current&&!current())return;
   if(instance.project_id!==s.project.id)await app.selectProject(instance.project_id);
   if(instance.session_id!==s.session?.id){const session=s.sessions.find(value=>value.id===instance.session_id)||await rpc("sessions.get",{session_id:instance.session_id});if(session.archived)throw new Error("此会话已归档，请先从回收站恢复。");if(!s.sessions.some(value=>value.id===session.id))s.sessions.push(session);await app.selectSession(session.id);}
   s.selectedInstance=instance;

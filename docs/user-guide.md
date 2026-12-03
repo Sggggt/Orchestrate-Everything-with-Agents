@@ -2,7 +2,10 @@
 
 English · [简体中文](user-guide.zh-CN.md) · [Documentation](README.md)
 
-This guide describes OEA 4.3.0 local conversations, tools, collaboration and workflows. Control protocol is 6.0, OAP is 1.0 and state schema is revision 11. Browser labels appear alongside English descriptions. Use the matching source or installed-package version when following the SDK and MCP examples.
+This guide describes OEA 4.3.1 local conversations, tools, collaboration and workflows. Control protocol is 6.0, OAP is 1.0 and state schema is revision 11. Browser labels appear alongside English descriptions. Use the matching source or installed-package version when following the SDK and MCP examples.
+
+
+The overview instance picker and instance management show only instances from the selected session, including when loading more entries. Workflow instances belong to their engine-owned sessions and remain available in the workflow interface.
 
 ## Contents
 
@@ -447,7 +450,7 @@ With the host stopped, activate its Python environment and install the new match
 
 ### State upgrades and migration
 
-OEA 4.3.0 uses schema revision 11 and control protocol 6.0. Stop the Host, inspect oea upgrade-state --data-dir STATE_DIRECTORY --in-place, then supply a new --backup-dir and --apply. Original identities, configuration archives, receipts, artifacts, credentials, budgets and checkpoints are retained. Retired manager business checkpoints remain held for review rather than running as the new management graph. See [offline migration](migration/README.md#manager-roles).
+OEA 4.3.1 uses schema revision 11 and control protocol 6.0. Stop the Host, inspect oea upgrade-state --data-dir STATE_DIRECTORY --in-place, then supply a new --backup-dir and --apply. Original identities, configuration archives, receipts, artifacts, credentials, budgets and checkpoints are retained. Retired manager business checkpoints remain held for review rather than running as the new management graph. See [offline migration](migration/README.md#manager-roles).
 
 Inspect protocol-2 state with `oea upgrade-state --data-dir SOURCE`, then convert with `--target NEW_TARGET --apply`. Old graphs and unknown effects remain for review and are not replayed. Other supported legacy formats use `oea migrate`, also into a separate new target.
 

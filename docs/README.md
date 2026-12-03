@@ -1,6 +1,6 @@
 # Documentation
 
-These guides describe OEA 4.3.0: control protocol 6.0, OAP 1.0, state schema revision 11 and native SDK 1.0.1. Product, protocol and schema versions are independent. Earlier release notes and historical migration sections retain their original versions. Start an existing installation's update with the [state upgrade instructions](getting-started.md#update-tool).
+These guides describe OEA 4.3.1: control protocol 6.0, OAP 1.0, state schema revision 11 and native SDK 1.0.1. Product, protocol and schema versions are independent. Earlier release notes and historical migration sections retain their original versions. Start an existing installation's update with the [state upgrade instructions](getting-started.md#update-tool).
 
 Start with the **[User Guide](user-guide.md)** or **[中文用户指南](user-guide.zh-CN.md)** for a complete path from installation and a first task to tools, collaboration, workflows and troubleshooting. Use the focused guides below for more detail.
 

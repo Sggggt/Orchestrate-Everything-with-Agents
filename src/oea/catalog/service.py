@@ -547,17 +547,24 @@ class Instances:
             "node_id": row.get("workflow_node_id"), "node_title": row.get("node_title") or row.get("workflow_node_id"),
             "workflow_name": row.get("workflow_name"), "item_key": row.get("workflow_item_key"), "parent_instance_id": row.get("parent_instance_id")}
 
-    async def directory(self, project_id: str, *, agent_id: str | None = None, cursor: int = 0, limit: int = 25):
-        """Page the user's ordinary, manager and engine-owned workflow instances; exclude applications."""
+    async def directory(self, project_id: str, *, session_id: str | None = None, agent_id: str | None = None, cursor: int = 0, limit: int = 25):
+        """Page platform instances in a project or one session; exclude applications."""
         require(0 <= cursor < 2**63 and 1 <= limit <= 100, "INVALID_REQUEST", "Read a bounded instance directory")
         def read(db):
             need(db, "projects", project_id)
+            if session_id is not None:
+                session = need(db, "sessions", session_id)
+                require(session["project_id"] == project_id and session["source"] in {"platform", "workflow"},
+                        "PERMISSION_DENIED", "Session is outside this platform project")
             query = ("SELECT i.rowid AS position,i.*,w.workflow_id,d.name AS workflow_name,"
                      "(SELECT json_extract(n.value,'$.title') FROM json_each(w.graph_json,'$.nodes') n WHERE json_extract(n.value,'$.id')=i.workflow_node_id LIMIT 1) AS node_title "
                      "FROM instances i JOIN sessions s ON s.id=i.session_id LEFT JOIN workflow_runs w ON w.id=i.workflow_run_id "
                      "LEFT JOIN workflows d ON d.id=w.workflow_id WHERE i.project_id=? AND i.rowid>? "
                      "AND i.removed_at IS NULL AND s.archived=0 AND s.source IN ('platform','workflow') AND i.purpose IN ('work','workflow')")
             params = [project_id, cursor]
+            if session_id is not None:
+                query += " AND i.session_id=?"
+                params.append(session_id)
             if agent_id is not None:
                 query += " AND i.agent_id=?"
                 params.append(agent_id)

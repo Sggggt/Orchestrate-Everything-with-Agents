@@ -16,7 +16,7 @@ Orchestrate Everything with Agents 是一个轻量化、面向个人的多智能
 
 插件与上游 MCP 登记统一为全局可见，独立 Skill 可按项目私有；通用 MCP 外部访问字段为 `expose_to_controller`。使用方法见[客户端插件安装](docs/mcp.md)与[离线状态升级](docs/migration/README.md#directed-messages)。
 
-**OEA 4.3.0**提供隔离工作流执行域、完整结果交接及节点内助手，见[变更说明](docs/releases/4.3.0.md)。控制协议 6.0、状态 Schema 11、业务工作流格式 2、OAP 1.0。
+**OEA 4.3.1**将总览的实例选择限定在当前会话，见[变更说明](docs/releases/4.3.1.md)。控制协议 6.0、状态 Schema 11、业务工作流格式 2、OAP 1.0。
 
 ## 可以用它做什么
 
@@ -33,14 +33,14 @@ Orchestrate Everything with Agents 是一个轻量化、面向个人的多智能
 
 ## 本机启动
 
-OEA 需要 Python 3.12+。从 [4.3.0 发行页](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v4.3.0)下载匹配平台的 wheel；源码构建见[原生组件构建流程](docs/native/README.md#build-and-package)。Windows x64 使用 win_amd64，Linux x64 使用 linux_x86_64；安装匹配 wheel 无需 Rust 编译器。
+OEA 需要 Python 3.12+。从 [4.3.1 发行页](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v4.3.1)下载匹配平台的 wheel；源码构建见[原生组件构建流程](docs/native/README.md#build-and-package)。Windows x64 使用 win_amd64，Linux x64 使用 linux_x86_64；安装匹配 wheel 无需 Rust 编译器。
 
 MSVC 构建的 Windows wheel 还需要 [Microsoft Visual C++ v14 x64 运行库](docs/getting-started.md#windows-runtime)。请先安装或修复微软官方运行库；OEA 安装器不代为安装此系统依赖。
 
-如果是在已有安装上升级，请在启动 4.3.0 前按[安装更新说明](docs/getting-started.md#update-tool)操作。
+如果是在已有安装上升级，请在启动 4.3.1 前按[安装更新说明](docs/getting-started.md#update-tool)操作。
 
 ```sh
-python -m pip install "./orchestrate_everything_with_agents-4.3.0-py3-none-win_amd64.whl[web,mcp,workbench]"
+python -m pip install "./orchestrate_everything_with_agents-4.3.1-py3-none-win_amd64.whl[web,mcp,workbench]"
 oea serve --allow-commands
 ```
 
