@@ -1,9 +1,9 @@
 import { content, schemaView, schemaDefaults, valueEditor, readEditor } from "./presentation.mjs";
-import { orderedRuns, definitionView, runView, pageView, nodeTypesView } from "./workflow-view.mjs";
+import { orderedRuns, workflowInstanceTitle, definitionView, runView, pageView, nodeTypesView } from "./workflow-view.mjs";
 import { labels as fieldLabels, resolveSchema } from "./configuration-form.mjs";
 import { autoLayout, canConnect, clampZoom, clone, curve, fitViewport, portPoint } from "./workflow-graph.mjs";
 
-export function createWorkflowUI({ state, escape: esc, icon, badge, markdown, rpc, toast, render, idempotency, ensureSession }) {
+export function createWorkflowUI({ openInput, state, escape: esc, icon, badge, markdown, rpc, toast, render, idempotency }) {
   const $ = (selector) => document.querySelector(selector);
   const labels = { start: "开始", agent: "Agent", map: "并行实例", condition: "条件分支", template: "模板转换", function: "函数", subgraph: "子图", wait: "等待输入", end: "结束" };
   const symbols = { start: "arrow", agent: "agents", map: "agents", condition: "branch", template: "file", function: "terminal", subgraph: "flow", wait: "clock", end: "check" };
@@ -170,7 +170,7 @@ export function createWorkflowUI({ state, escape: esc, icon, badge, markdown, rp
       ${ws.run && !done.has(ws.run.state) ? '<button class="btn small" data-action="wf-cancel-run">取消当前运行</button>' : ""}<button class="icon-btn" data-action="wf-toggle-inspector" aria-label="切换属性面板">${icon("panel")}</button></div>`;
   }
   const nodeBadge = value => value === "PENDING" ? '<span class="badge PENDING">等待前置</span>' : badge(value);
-  const statusText = value => ({ RUNNING: "执行中", WAITING: "等待", UNCERTAIN: "待核对", CANCELLING: "正在取消", FAILING: "正在停止", SUCCEEDED: "完成", FAILED: "失败", CANCELLED: "已取消" }[value] || value);
+  const statusText = value => ({ QUEUED: "已接受", RUNNING: "执行中", WAITING: "等待", UNCERTAIN: "待核对", CANCELLING: "正在取消", FAILING: "正在停止", SUCCEEDED: "完成", FAILED: "失败", CANCELLED: "已取消" }[value] || value);
   const date = stamp => new Intl.DateTimeFormat("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(stamp));
   function libraryItem(item) {
     const activity = ws.activity.find(value => value.workflow_id === item.id), count = activity?.active_count || 0;
@@ -194,7 +194,7 @@ export function createWorkflowUI({ state, escape: esc, icon, badge, markdown, rp
       if (!from || !to) return "";
       const start = portPoint(from, edge.branch), end = portPoint(to, "default", true), d = curve(start, end);
       const sourceState = ws.mode === "history" ? ws.run?.nodes.find((node) => node.node_id === edge.source) : null;
-      const active = sourceState?.state === "SUCCEEDED" && (edge.branch === "default" || sourceState.branch === edge.branch);
+      const active = sourceState?.state === "SUCCEEDED" && (edge.branch === "default" || sourceState.reference?.branch === edge.branch);
       return `<g data-edge-id="${esc(edge.id)}" class="wf-edge ${ws.edge === edge.id ? "selected" : ""} ${active ? "executed" : ""}"><path class="wf-edge-hit" d="${d}" data-action="wf-select-edge" data-id="${esc(edge.id)}"/><path class="wf-edge-line" d="${d}" marker-end="url(#wf-arrow)"/>${edge.branch && edge.branch !== "default" ? `<text x="${start.x + 26}" y="${start.y - 9}">${edge.branch === "true" ? "是" : "否"}</text>` : ""}</g>`;
     }).join("");
   }
@@ -234,21 +234,35 @@ export function createWorkflowUI({ state, escape: esc, icon, badge, markdown, rp
     const node = selected();
     if (!node) return `<header><h2>${ws.mode === "history" ? "运行概览" : "工作流属性"}</h2></header><div class="wf-inspector-body">${ws.mode === "history" ? runOverview() : `<p class="wf-muted">选择节点配置输入和输出。可从端口拖动连线，也可使用下方表单。</p>${textField("工作流说明", "description", ws.draft.description, { textarea: true })}${connectionForm()}`}</div>`;
     const execution = ws.mode === "history" ? ws.run?.nodes.find((item) => item.node_id === node.id) : null;
-    return `<header><span class="wf-node-symbol ${node.type}">${icon(symbols[node.type])}</span><h2>${labels[node.type]}</h2><button class="icon-btn wf-inspector-close" data-action="wf-toggle-inspector" aria-label="关闭属性面板">${icon("close")}</button></header><div class="wf-inspector-body">${execution ? runNode(node, execution) : !editable() ? `<h3>${esc(node.title)}</h3>${content(node.config)}` : `${textField("节点名称", "title", node.title)}<span class="wf-node-id">${esc(node.id)}</span>${configPanel(node)}${variables(node)}${connections(node)}<details class="wf-advanced"><summary>位置与连接</summary><div class="form-grid">${textField("X", "x", node.position.x, { type: "number" })}${textField("Y", "y", node.position.y, { type: "number" })}</div>${connectionForm(node)}</details><div class="wf-node-actions"><button class="btn small" data-action="wf-duplicate" ${node.type === "start" ? "disabled" : ""}>复制节点</button><button class="icon-btn danger-text" data-action="wf-delete-node" title="删除节点" aria-label="删除节点">${icon("trash")}</button></div>`}</div>`;
+    return `<header><span class="wf-node-symbol ${node.type}">${icon(symbols[node.type])}</span><h2>${labels[node.type]}</h2><button class="icon-btn wf-inspector-close" data-action="wf-toggle-inspector" aria-label="关闭属性面板">${icon("close")}</button></header><div class="wf-inspector-body">${execution ? runNode(node, execution) : !editable() ? `<h3>${esc(node.title)}</h3>${content(node.config)}` : `${textField("节点名称", "title", node.title)}${configPanel(node)}${variables(node)}${connections(node)}<details class="wf-advanced"><summary>位置与连接</summary><p class="wf-node-id">节点标识 · ${esc(node.id)}</p><div class="form-grid">${textField("X", "x", node.position.x, { type: "number" })}${textField("Y", "y", node.position.y, { type: "number" })}</div>${connectionForm(node)}</details><div class="wf-node-actions"><button class="btn small" data-action="wf-duplicate" ${node.type === "start" ? "disabled" : ""}>复制节点</button><button class="icon-btn danger-text" data-action="wf-delete-node" title="删除节点" aria-label="删除节点">${icon("trash")}</button></div>`}</div>`;
   }
   function configPanel(node) {
     const config=node.config, schema=ws.types.find(type=>type.type===node.type)?.config_schema;
     if(!schema) return '<p class="wf-field-error">节点配置结构尚未加载。</p>';
     const fields=Object.entries(schema.properties||{}).map(([field,raw])=>{
       if(node.type==="start" && field==="input_schema")return inputFields(config.input_schema);
-      const spec=resolveSchema(raw,schema), title=fieldLabels[field]||spec.title||field;
+      const spec=resolveSchema(raw,schema), title=({task:"请 Agent 完成什么",handoff:"交给下一步的内容",item_key:"每项的唯一标识",item_label:"每项的显示名称",items:"待处理的列表",input:"交给 Agent 的资料",outcome:"何时进入下一步",left:"待判断的值",right:"比较目标",operator:"判断方式",value:"生成的内容",name:"函数名称",arguments:"函数参数",workflow_id:"要运行的工作流",inputs:"传入的资料",outputs:"最终交付内容",prompt:"需要回复的问题",policy:"Agent 执行设置"})[field]||fieldLabels[field]||spec.title||field;
+      if(node.type==="wait"&&field==="mode")return `<label class="field">由谁回复<select data-wf-field="mode"><option value="human" ${config.mode!=="agent"?"selected":""}>请求用户输入</option><option value="agent" ${config.mode==="agent"?"selected":""}>等待 Agent 回复</option></select></label>`;
+      if(node.type==="wait"&&field==="recipient_consumer_id")return config.mode==="agent"?`<details class="wf-advanced" open><summary>指定回复方</summary>${textField("外部 Agent 会话标识",field,config[field],{hint:"由外部 Agent 启动时，默认等它回复。从此页面运行时，请填写外部 Agent 提供的会话标识。"})}</details>`:"";
       if(field==="agent_id") return `<label class="field">执行 Agent<select data-wf-field="agent_id"><option value="">选择当前项目的 Agent</option>${state.agents.map(agent=>`<option value="${esc(agent.id)}" ${config.agent_id===agent.id?"selected":""}>${esc(agent.name)}</option>`).join("")}</select></label>`;
-      if(spec.enum)return `<label class="field">${esc(title)}<select data-wf-field="${esc(field)}">${spec.enum.map(value=>`<option value="${esc(value)}" ${config[field]===value?"selected":""}>${esc(field==="operator"?operators[value]:value)}</option>`).join("")}</select></label>`;
-      if(spec.type==="string")return textField(title,field,config[field],{textarea:field==="prompt"});
+      if(spec.enum)return `<label class="field">${esc(title)}<select data-wf-field="${esc(field)}">${spec.enum.map(value=>`<option value="${esc(value)}" ${config[field]===value?"selected":""}>${esc(field==="operator"?operators[value]:({all_succeeded:"所有项目都成功后",all_settled:"所有项目都结束后"})[value]||value)}</option>`).join("")}</select></label>`;
+      if(spec.type==="string")return textField(title,field,config[field],{textarea:["prompt","task","handoff"].includes(field)});
       if(["integer","number"].includes(spec.type))return textField(title,field,config[field],{type:"number"});
-      return jsonField(title,field,config[field]);
+      return field==="policy"?`<details class="wf-advanced"><summary>${esc(title)}</summary>${jsonField("执行规则",field,config[field])}</details>`:jsonField(title,field,config[field]);
     }).join("");
-    return fields + (node.type==="start" ? `<label class="field">分支失败时<select data-wf-field="failure_policy"><option value="fail_fast" ${graph().failure_policy!=="collect_independent"?"selected":""}>停止本次运行</option><option value="collect_independent" ${graph().failure_policy==="collect_independent"?"selected":""}>继续独立分支，保留各自结果</option></select></label><details class="wf-advanced"><summary>运行预算与步数</summary>${textField("图步数上限","max_steps",graph().max_steps??512,{type:"number"})}${jsonField("根预算","budget",graph().budget||{})}</details>` : `<label class="field">前置节点汇合<select data-wf-field="join"><option value="all" ${node.join!=="any"?"selected":""}>全部前置完成</option><option value="any" ${node.join==="any"?"selected":""}>任一分支到达</option></select></label>`);
+    const help={
+      agent:"写清任务目标和下一步需要收到的结果。需要引用前一步的资料时，展开“可用变量”。",
+      map:"列表里的每一项会单独交给 Agent。用显示名称辨认各项，用唯一标识在重复执行时对应同一项。",
+      condition:"判断成立时沿“是”继续，否则沿“否”继续。可以从可用变量中选择要比较的值。",
+      start:"这里定义用户启动工作流时要填写的资料。勾选必填后，用户需要提供该项才能开始。",
+      template:"组合文字和前面步骤的结果，生成下一步可使用的内容。",
+      function:"选择宿主已登记的函数，填写该函数需要的参数。",
+      subgraph:"运行另一个工作流，把这里指定的资料交给它。",
+      wait:"选择由谁回复，并填写具体问题。收到答复后，工作流从这一步继续。",
+      end:"选择本次运行完成时交付给用户的内容。"
+    };
+    const guidance=`<details class="wf-advanced"><summary>如何设置此步骤</summary><p class="form-hint">${help[node.type]}</p></details>`;
+    return fields + guidance + (node.type==="start" ? `<label class="field">分支失败时<select data-wf-field="failure_policy"><option value="fail_fast" ${graph().failure_policy!=="collect_independent"?"selected":""}>停止本次运行</option><option value="collect_independent" ${graph().failure_policy==="collect_independent"?"selected":""}>继续独立分支，保留各自结果</option></select></label><details class="wf-advanced"><summary>运行预算与步数</summary>${textField("图步数上限","max_steps",graph().max_steps??512,{type:"number"})}${jsonField("根预算","budget",graph().budget||{})}</details>` : `<label class="field">前置节点汇合<select data-wf-field="join"><option value="all" ${node.join!=="any"?"selected":""}>全部前置完成</option><option value="any" ${node.join==="any"?"selected":""}>任一分支到达</option></select></label>`);
   }
   function variables(node) {
     const upstream = new Set(), pending = [node.id];
@@ -282,9 +296,16 @@ export function createWorkflowUI({ state, escape: esc, icon, badge, markdown, rp
     return `${badge(run.state)}<p class="wf-muted">r${run.revision} · ${date(run.created_at)}</p>${run.error ? `<p class="wf-field-error">${esc(run.error.safe_message)}</p>` : ""}${run.error?.code==="EXECUTION_STEP_LIMIT"?'<button class="btn" data-action="wf-resume-limit">调整步数并继续</button>':""}${run.summary_markdown ? `<div class="markdown">${markdown(run.summary_markdown)}</div>` : ""}<h3>节点进度</h3><div class="wf-run-node-list">${run.nodes.map((node) => `<button data-action="wf-select-node" data-id="${esc(node.node_id)}"><span>${esc(node.title)}</span>${nodeBadge(node.state)}</button>`).join("")}</div>`;
   }
   function runNode(node, execution) {
-    const interrupt=ws.run.wait?.interrupts?.find(value=>value.kind==="input"&&value.node_id===node.id);
-    const members=(execution.members||[]).map(member=>`<div class="wf-instance"><strong>#${member.ordinal+1}</strong> ${badge(member.state)}${member.run_id?`<button class="text-link" data-action="open-run-thread" data-id="${esc(member.run_id)}">进入对话</button>`:""}${member.state==="WAITING"?`<button class="btn small" data-action="wf-resume-node" data-id="${esc(node.id)}" data-run-id="${esc(member.run_id)}">提供输入</button>`:""}</div>`).join("");
-    return `<h3>${esc(node.title||node.id)}</h3>${nodeBadge(execution.state)}${execution.error?`<p class="wf-field-error">${esc(execution.error.safe_message||execution.error.code)}</p>`:""}${members}${execution.membersCursor!=null?`<button class="text-link" data-action="wf-more-members" data-id="${esc(node.id)}">更多并行实例</button>`:""}${interrupt||execution.state==="WAITING"&&execution.reference?.kind==="run"?`<button class="btn small primary" data-action="wf-resume-node" data-id="${esc(node.id)}">提供输入并继续</button>`:""}${execution.state==="UNCERTAIN"?'<p class="wf-notice error">需先核对原动作回执与外部结果。</p>':""}<details class="wf-advanced"><summary>节点配置</summary>${content(node.config)}</details><details class="wf-advanced"><summary>节点输出</summary>${execution.outputLoaded?content(execution.output):`<button class="text-link" data-action="wf-read-result" data-id="${esc(node.id)}">读取该节点结果</button>`}</details>${execution.reference?.run_id?`<button class="btn small" data-action="open-run-thread" data-id="${esc(execution.reference.run_id)}">进入节点对话</button>`:""}${["FAILED","UNCERTAIN"].includes(execution.state)?`<button class="btn small" data-action="wf-repair-node" data-id="${esc(node.id)}">沿原节点继续</button>`:""}<button class="text-link" data-action="wf-run-overview">查看运行概览 ${icon("arrow")}</button>`;
+    const wait=ws.run.wait?.interrupts?.find(value=>value.node_id===node.id);
+    const interrupt=wait?.kind==="input"?wait:null;
+    const waiting=interrupt?.mode==="agent"?"等待回复中":interrupt?.prompt || (wait?.kind==="runs"?"等待子任务完成":wait?.kind==="workflows"?"等待子工作流完成":"");
+    const branch=execution.reference?.branch;
+    const sources=(execution.instances||[]).map(item=>{
+      const fields=[["实例",item.id],["Agent",item.agent_id],["所属主实例",item.parent_instance_id],["成员标识",item.item_key]];
+      return `<details class="wf-advanced"><summary>${esc(workflowInstanceTitle(item))} · ${item.parent_instance_id?"助手":"主实例"}</summary><dl class="v2-kv">${fields.filter(([,value])=>value!=null).map(([label,value])=>`<dt>${label}</dt><dd>${esc(value)}</dd>`).join("")}</dl>${item.active_run_id?`<button class="text-link" data-action="wf-resume-node" data-id="${esc(node.id)}" data-run-id="${esc(item.active_run_id)}">查看运行与等待</button>`:""}</details>`;
+    }).join("");
+    const members=(execution.members||[]).map(member=>`<div class="wf-instance"><strong>#${member.ordinal+1}</strong> ${badge(member.state)}${member.error?`<p class="wf-field-error">${esc(member.error.safe_message||member.error.code)}</p>`:""}${member.run_id?`<button class="btn small" data-action="wf-resume-node" data-id="${esc(node.id)}" data-run-id="${esc(member.run_id)}">查看等待</button>`:""}</div>`).join("");
+    return `<h3>${esc(node.title||node.id)}</h3>${nodeBadge(execution.state)}${execution.error?`<p class="wf-field-error">${esc(execution.error.safe_message||execution.error.code)}</p>`:""}${waiting?`<p>${esc(waiting)}</p>`:""}${branch?`<p>条件结果 · ${branch==="true"?"是":"否"}</p>`:""}${execution.iteration>0?`<p>第 ${esc(execution.iteration)} 轮</p>`:""}${members}${["agent","map"].includes(node.type)?`<section><h3>节点实例 · ${esc(execution.instance_count??0)}</h3>${sources}${execution.instance_count>0&&execution.instancesCursor!==null?`<button class="text-link" data-action="wf-node-instances" data-id="${esc(node.id)}">${execution.instances?"更多实例":"查看实例"}</button>`:""}</section>`:""}${execution.membersCursor!=null?`<button class="text-link" data-action="wf-more-members" data-id="${esc(node.id)}">更多并行实例</button>`:""}${interrupt?.mode==="human"||execution.reference?.kind==="run"?`<button class="text-link" data-action="wf-resume-node" data-id="${esc(node.id)}">${interrupt?"提供输入并继续":"查看运行与等待"}</button>`:""}${execution.state==="UNCERTAIN"?'<p class="wf-notice error">需先核对原动作回执与外部结果。</p>':""}<details class="wf-advanced"><summary>节点配置</summary>${content(node.config)}</details><details class="wf-advanced"><summary>节点输出</summary>${!execution.step_id?"尚无节点输出":execution.outputLoaded?content(execution.output):`<button class="text-link" data-action="wf-read-result" data-id="${esc(node.id)}">读取该节点结果</button>`}</details>${["FAILED","UNCERTAIN"].includes(execution.state)?`<button class="btn small" data-action="wf-repair-node" data-id="${esc(node.id)}">沿原节点继续</button>`:""}<button class="text-link" data-action="wf-run-overview">查看运行概览 ${icon("arrow")}</button>`;
   }
   async function inspectNode(identity, append=false) {
     const current=ws, run=ws.run, execution=run?.nodes.find(node=>node.node_id===identity);
@@ -292,7 +313,7 @@ export function createWorkflowUI({ state, escape: esc, icon, badge, markdown, rp
     const metadata=await call("node_result",{workflow_run_id:run.id,node_id:identity,step_id:execution.step_id,metadata_only:true});
     if(ws!==current||ws.run!==run)return;
     Object.assign(execution,{reference:metadata.reference,version:metadata.version});
-    if(metadata.reference.kind==="map"){
+    if(metadata.reference?.kind==="map"){
       const page=await call("members",{workflow_run_id:run.id,node_id:identity,step_id:execution.step_id,version:metadata.version,...(append?{cursor:execution.membersCursor}:{})});
       if(ws!==current||ws.run!==run)return;
       execution.members=[...(append?execution.members||[]:[]),...page.items.map(member=>({...member,state:runView(member).state}))];execution.membersCursor=page.cursor;
@@ -302,8 +323,14 @@ export function createWorkflowUI({ state, escape: esc, icon, badge, markdown, rp
   function dialog() {
     if (!ws.dialog) return "";
     if (ws.dialog.type === "delete") return `<div class="wf-dialog-backdrop"><section class="modal" role="dialog" aria-modal="true" aria-labelledby="wf-dialog-title"><header><h2 id="wf-dialog-title">删除工作流？</h2><button class="icon-btn" data-action="wf-close-dialog" aria-label="关闭删除确认" ${ws.dialog.pending ? "disabled" : ""}>${icon("close")}</button></header><div class="modal-content"><p>“${esc(ws.dialog.name)}”将移入工作流回收站。</p><p class="form-hint">画布和运行记录保留，可从项目工作流右上角的回收站恢复。未完成或待核对的运行会阻止删除。</p>${ws.dialog.dirty ? '<p class="form-hint">当前未保存的修改将一并丢弃。</p>' : ""}</div><footer><button class="btn" id="wf-delete-cancel" data-action="wf-close-dialog" ${ws.dialog.pending ? "disabled" : ""}>取消</button><button class="icon-btn danger-text" data-action="wf-confirm-delete" ${ws.dialog.pending ? "disabled" : ""} title="确认删除工作流" aria-label="确认删除工作流">${icon("trash")}</button></footer></section></div>`;
+    if(ws.dialog.type==="child"){
+      const {child,reply}=ws.dialog, kind=child.wait?.kind;
+      const actionable=child.state==="waiting"&&kind==="confirmation";
+      const prompt=child.wait?.mode==="agent"?"等待回复中":child.wait?.prompt || (child.wait?.kind==="runs"?"等待子任务完成。":"");
+      return `<div class="wf-dialog-backdrop"><section class="modal" role="dialog" aria-modal="true" aria-labelledby="wf-dialog-title"><header><h2 id="wf-dialog-title">实例运行 · ${esc(statusText(runView(child).state))}</h2></header><div class="modal-content"><p>${esc(prompt || (child.state==="needs_review"?"":"当前运行没有等待回复。"))}</p>${child.state==="needs_review"?"<p>请先核对原动作回执及外部结果。</p>":""}${child.error?`<p class="wf-field-error">${esc(child.error.safe_message||child.error.code)}</p>`:""}${actionable?`<label class="field">${kind==="confirmation"?"核对说明（可选）":"回复"}<textarea id="wf-child-reply" rows="4">${esc(reply)}</textarea></label>`:""}</div><footer><button class="btn" data-action="wf-close-dialog">关闭</button>${actionable?`<button class="btn primary" data-action="wf-confirm-child">${kind==="confirmation"?"已核对，继续运行":"回复并继续"}</button>`:""}</footer></section></div>`;
+    }
     const resume = ws.dialog.type === "resume";
-    return `<div class="wf-dialog-backdrop"><section class="modal" role="dialog" aria-modal="true" aria-labelledby="wf-dialog-title"><header><h2 id="wf-dialog-title">${resume ? "继续等待的节点" : "运行工作流"}</h2><button class="icon-btn" data-action="wf-close-dialog" aria-label="关闭运行面板">${icon("close")}</button></header><div class="modal-content"><p>${resume ? "填写真实输入，继续当前节点。" : `${esc(ws.draft.name)} · r${ws.draft.revision}`}</p><div class="field"><span>${resume ? "补充信息" : "运行输入"}</span>${valueEditor(resume ? { input: JSON.parse(ws.dialog.input).input || "" } : JSON.parse(ws.dialog.input), "wf-run-inputs", resume ? { type: "object", properties: { input: { type: "string", title: "补充信息" } }, required: ["input"] } : ws.draft.graph.nodes.find(node => node.type === "start")?.config.input_schema)}</div>${resume?'<label class="field">本次图执行步数上限（可选）<input id="wf-resume-max-steps" type="number" min="1" max="100000" step="1" placeholder="沿用最近有效值"></label>':""}${!resume ? `<label class="field">保存到会话<select id="wf-run-session" data-focus="wf-run-session"><option value="">新建会话</option>${state.sessions.filter(session => session.project_id === ws.projectId && session.state === "OPEN").map(session => `<option value="${esc(session.id)}" ${ws.dialog.sessionId === session.id ? "selected" : ""}>${esc(session.title)}</option>`).join("")}</select></label><details class="wf-advanced"><summary>输入说明</summary>${schemaView(ws.draft.graph.nodes.find(node => node.type === "start")?.config.input_schema)}</details>` : ""}${ws.validation?.warnings.map((issue) => `<p class="form-hint">${esc(issue.message)}</p>`).join("") || ""}<p class="form-hint">${resume ? "沿原等待与动作回执继续；已完成的节点不会重新执行。" : "运行保留固定版本；同会话中的各个运行独立管理。相关工作共用本次根预算。"}</p></div><footer><button class="btn" data-action="wf-close-dialog">取消</button><button class="btn primary" data-action="${resume ? "wf-confirm-resume" : "wf-confirm-run"}">${icon("arrow")}${resume ? "继续执行" : "开始运行"}</button></footer></section></div>`;
+    return `<div class="wf-dialog-backdrop"><section class="modal" role="dialog" aria-modal="true" aria-labelledby="wf-dialog-title"><header><h2 id="wf-dialog-title">${resume ? "继续等待的节点" : "运行工作流"}</h2><button class="icon-btn" data-action="wf-close-dialog" aria-label="关闭运行面板">${icon("close")}</button></header><div class="modal-content"><p>${resume ? "填写真实输入，继续当前节点。" : `${esc(ws.draft.name)} · r${ws.draft.revision}`}</p><div class="field"><span>${resume ? "补充信息" : "运行输入"}</span>${valueEditor(resume ? { input: JSON.parse(ws.dialog.input).input || "" } : JSON.parse(ws.dialog.input), "wf-run-inputs", resume ? { type: "object", properties: { input: { type: "string", title: "补充信息" } }, required: ["input"] } : ws.draft.graph.nodes.find(node => node.type === "start")?.config.input_schema)}</div>${resume?'<label class="field">本次图执行步数上限（可选）<input id="wf-resume-max-steps" type="number" min="1" max="100000" step="1" placeholder="沿用最近有效值"></label>':""}${!resume ? `<details class="wf-advanced"><summary>输入说明</summary>${schemaView(ws.draft.graph.nodes.find(node => node.type === "start")?.config.input_schema)}</details>` : ""}${ws.validation?.warnings.map((issue) => `<p class="form-hint">${esc(issue.message)}</p>`).join("") || ""}<p class="form-hint">${resume ? "沿原等待与动作回执继续；已完成的节点不会重新执行。" : "运行保留固定版本；每次运行使用独立工作空间。相关工作共用本次根预算。"}</p></div><footer><button class="btn" data-action="wf-close-dialog">取消</button><button class="btn primary" data-action="${resume ? "wf-confirm-resume" : "wf-confirm-run"}">${icon("arrow")}${resume ? "继续执行" : "开始运行"}</button></footer></section></div>`;
   }
 
   async function save() {
@@ -335,7 +362,7 @@ export function createWorkflowUI({ state, escape: esc, icon, badge, markdown, rp
   }
 
   function seedGraph() {
-    return { nodes: [
+    return { format_version: 2, nodes: [
       { id: "start", type: "start", title: "开始", position: { x: 60, y: 160 }, config: { input_schema: { type: "object", properties: { input: { type: "string", title: "工作目标" } }, required: ["input"] } } },
       { id: "end", type: "end", title: "结束", position: { x: 420, y: 160 }, config: { outputs: { text: "{{inputs.input}}" } } },
     ], edges: [{ id: "start-end", source: "start", target: "end", branch: "default" }], viewport: { x: 0, y: 0, zoom: 1 } };
@@ -373,8 +400,8 @@ export function createWorkflowUI({ state, escape: esc, icon, badge, markdown, rp
     const current = ws, workflowId = ws.draft.id, selection = ++ws.selectionEpoch;
     const run = await call("inspect", { workflow_run_id: identity });
     if (ws !== current || ws.draft?.id !== workflowId || selection !== ws.selectionEpoch) return;
-    if (!state.session) await ensureSession?.(run.session_id);
     ws.run = run;
+    if(!ws.runs.some(item=>item.id===run.id))ws.runs.push(run);
     ws.mode = "history";
     ws.selected = null;
     ws.edge = null;
@@ -396,7 +423,20 @@ export function createWorkflowUI({ state, escape: esc, icon, badge, markdown, rp
       ws.runs = orderedRuns([...new Map([...ws.runs, ...page.items].map(item => [item.id, item])).values()]);
       if (!ws.run && ws.mode === "history" && ws.runs.length) await selectRun(ws.runs[0].id);
     }
-    if (run && ws.run?.id === runId) { ws.run = run; if(ws.selected)await inspectNode(ws.selected); }
+    if (run && ws.run?.id === runId) {
+      const previous=ws.run.nodes.find(node=>node.node_id===ws.selected);
+      const next=run.nodes.find(node=>node.node_id===ws.selected);
+      if(next && previous?.instances){
+        next.instances=previous.instances;
+        next.instancesCursor=previous.instancesCursor;
+        if(previous.instancesCursor===null && previous.instance_count!==next.instance_count){
+          delete next.instances;
+          delete next.instancesCursor;
+        }
+      }
+      ws.run = run;
+      if(ws.selected)await inspectNode(ws.selected);
+    }
     if (!drag && !ws.dialog) render();
   }
   function scheduleRunRefresh() {
@@ -550,7 +590,7 @@ export function createWorkflowUI({ state, escape: esc, icon, badge, markdown, rp
         const previous = JSON.parse(ws.runInput);
         const inputs = { ...schemaDefaults(schema), ...Object.fromEntries(Object.entries(previous).filter(([key]) => schema.additionalProperties !== false || key in (schema.properties || {}))) };
         const pending = ws.pendingRuns.get(draftId);
-        ws.dialog = { type: "run", input: json(inputs), key: idempotency(), sessionId: pending ? pending.session_id || "" : state.session?.id || "" };
+        ws.dialog = { type: "run", input: json(inputs), key: idempotency() };
         ws.dialogFocused = false;
       }
       render(); return;
@@ -562,10 +602,10 @@ export function createWorkflowUI({ state, escape: esc, icon, badge, markdown, rp
       const inputs = readEditor(document.querySelector('[data-value-editor="wf-run-inputs"]'));
       ws.dialog.input = json(inputs);
       if (!inputs || typeof inputs !== "object" || Array.isArray(inputs)) throw new Error("运行输入须为 JSON 对象。");
-      const current = ws, draftId = ws.draft.id, sessionId = $("#wf-run-session").value;
-      if (!ws.pendingRuns.has(draftId)) ws.pendingRuns.set(draftId, { workflow_id: draftId, inputs, idempotency_key: ws.dialog.key, expected_revision: ws.draft.revision, ...(sessionId ? { session_id: sessionId } : {}) });
+      const current = ws, draftId = ws.draft.id;
+      if (!ws.pendingRuns.has(draftId)) ws.pendingRuns.set(draftId, { workflow_id: draftId, inputs, idempotency_key: ws.dialog.key, expected_revision: ws.draft.revision });
       const pending = ws.pendingRuns.get(draftId);
-      if (JSON.stringify(pending.inputs) !== JSON.stringify(inputs) || (pending.session_id || "") !== sessionId) throw new Error("上一次运行的结果尚未核对，请先保留原输入重试或查看运行记录。");
+      if (JSON.stringify(pending.inputs) !== JSON.stringify(inputs)) throw new Error("上一次运行的结果尚未核对，请先保留原输入重试或查看运行记录。");
       let run;
       try { run = await call("run", pending); }
       catch (error) {
@@ -575,7 +615,6 @@ export function createWorkflowUI({ state, escape: esc, icon, badge, markdown, rp
       current.pendingRuns.delete(draftId);
       if (current !== ws || ws.draft.id !== draftId) return;
       ws.runInput = ws.dialog.input; ws.dialog = null; ws.mode = "history"; ws.run = null;
-      if (!state.session) await ensureSession?.(run.session_id);
       await selectRun(run.id); await history(); await refreshLive(); return;
     }
     if (name === "wf-select-run") return selectRun(id);
@@ -588,24 +627,43 @@ export function createWorkflowUI({ state, escape: esc, icon, badge, markdown, rp
       const result=await call("node_result",{workflow_run_id:run.id,node_id:id,step_id:node.step_id,...(node.version?{version:node.version}:{})});
       if(ws===current&&ws.run===run){Object.assign(node,{output:result.output,outputLoaded:true,version:result.version});render();}return;
     }
+    if(name==="wf-node-instances"){
+      const run=ws.run,node=run.nodes.find(value=>value.node_id===id);
+      const page=await call("instances",{workflow_run_id:run.id,node_id:id,cursor:node.instancesCursor??0});
+      if(ws.run===run){node.instances=[...(node.instances||[]),...page.items];node.instancesCursor=page.cursor;render();}
+      return;
+    }
     if(name==="wf-more-members")return inspectNode(id,true);
     if(name==="wf-resume-limit"){ws.dialog={type:"resume",runId:ws.run.id,key:idempotency(),input:json({input:""})};ws.dialogFocused=false;render();return;}
     if (name === "wf-resume-node") {
       const current=ws, run=ws.run, execution=run.nodes.find(node=>node.node_id===id);
       const interrupt=run.wait?.interrupts?.find(value=>value.kind==="input"&&value.node_id===id);
-      const childId=element.dataset.runId||execution.reference?.run_id;
-      if(!interrupt&&!childId)throw new Error("请先核对该节点正在等待的子工作。");
-      if(childId){const child=await rpc("runs.get",{run_id:childId});if(child.state!=="waiting"||child.wait?.kind!=="input")throw new Error("此实例等待的是消息、依赖或确认，无需手动提供输入。");}
-      if(ws!==current||ws.run!==run)return;
-      ws.dialog={type:"resume",runId:run.id,nodeId:id,childId:interrupt?null:childId,interruptId:interrupt?.id,key:idempotency(),input:json({input:""})};ws.dialogFocused=false;render();return;
+      if(interrupt){
+        if(interrupt.mode==="human")await openInput(interrupt.request_id);
+        return;
+      }else{
+        const childId=element.dataset.runId||execution.reference?.run_id;
+        if(!childId)throw new Error("此节点没有关联的运行。");
+        const child=await rpc("runs.get",{run_id:childId});
+        if(ws!==current||ws.run?.id!==run.id||ws.selected!==id)return;
+        if(child.state==="waiting"&&child.wait?.kind==="input"&&child.wait.mode==="human")return openInput(child.wait.request_id);
+        ws.dialog={type:"child",runId:run.id,nodeId:id,child,key:idempotency(),reply:""};
+      }
+      ws.dialogFocused=false;render();return;
+    }
+    if(name==="wf-confirm-child"){
+      const dialog=ws.dialog, input=dialog.reply;
+      if(dialog.child.wait.kind==="input"&&!input.trim())throw new Error("请先填写回复。");
+      await rpc("runs.resume",{run_id:dialog.child.id,idempotency_key:dialog.key,input});
+      if(ws.dialog===dialog){ws.dialog=null;await refreshLive();render();}
+      return;
     }
     if(name==="wf-confirm-resume") {
       const dialog=ws.dialog, input=readEditor(document.querySelector('[data-value-editor="wf-run-inputs"]')).input;
       const limit=document.querySelector("#wf-resume-max-steps")?.value,limits=limit?{execution_limits:{max_steps:Number(limit)}}:{};
       if(limit&&(!Number.isInteger(Number(limit))||Number(limit)<1||Number(limit)>100000))throw new Error("步数上限应为 1 至 100000 的整数。");
       const supplement=input?{input}:{};
-      if(dialog.childId)await rpc("runs.resume",{run_id:dialog.childId,idempotency_key:dialog.key,...supplement,...limits});
-      else await call("resume",{workflow_run_id:dialog.runId,idempotency_key:dialog.key,...supplement,interrupt_id:dialog.interruptId,...limits});
+      await call("resume",{workflow_run_id:dialog.runId,idempotency_key:dialog.key,...supplement,interrupt_id:dialog.interruptId,...limits});
       ws.dialog=null;await selectRun(dialog.runId);return;
     }
     if(name==="wf-repair-node") {await call("resume",{workflow_run_id:ws.run.id,node_id:id,idempotency_key:idempotency()});await selectRun(ws.run.id);return;}
@@ -676,6 +734,7 @@ export function createWorkflowUI({ state, escape: esc, icon, badge, markdown, rp
   }
 
   function input(element) {
+    if(element.id==="wf-child-reply"&&ws.dialog?.type==="child"){ws.dialog.reply=element.value;return;}
     const editor = element.closest("[data-value-editor]");
     const editorId = editor?.dataset.valueEditor;
     if (editorId === "wf-run-inputs" && ws.dialog) {
@@ -727,12 +786,12 @@ export function createWorkflowUI({ state, escape: esc, icon, badge, markdown, rp
     else if (["left", "right"].includes(field)) {
       try { node.config[field] = JSON.parse(element.value); } catch { node.config[field] = element.value; }
     } else node.config[field] = element.value;
+    if(node?.type==="wait"&&((field==="mode"&&node.config.mode==="human")||(field==="recipient_consumer_id"&&!element.value.trim())))delete node.config.recipient_consumer_id;
     dirty();
-    updateGeometry();
+    if(node?.type==="wait"&&field==="mode")render();else updateGeometry();
   }
   async function change(element) {
     if (element.id === "wf-run-choice") return selectRun(element.value);
-    if (element.id === "wf-run-session" && ws.dialog) { ws.dialog.sessionId = element.value; return; }
     if (element.id === "wf-import-file" && element.files?.length) {
       const file = element.files[0];
       if (file.size > 1024 * 1024) throw new Error("工作流文件不能超过 1 MiB。");
@@ -776,7 +835,7 @@ export function createWorkflowUI({ state, escape: esc, icon, badge, markdown, rp
       const box = canvas.getBoundingClientRect();
       zoom(event.deltaY < 0 ? 1.08 : 1 / 1.08, event.clientX - box.left, event.clientY - box.top);
     }, { passive: false });
-    if (ws.dialog && !ws.dialogFocused) { ws.dialogFocused = true; $(ws.dialog.type === "delete" ? "#wf-delete-cancel" : '[data-value-editor="wf-run-inputs"] input,[data-value-editor="wf-run-inputs"] textarea')?.focus(); }
+    if (ws.dialog && !ws.dialogFocused) { ws.dialogFocused = true; $(ws.dialog.type === "delete" ? "#wf-delete-cancel" : ws.dialog.type === "child" ? "#wf-child-reply" : '[data-value-editor="wf-run-inputs"] input,[data-value-editor="wf-run-inputs"] textarea')?.focus(); }
   }
   function pointerDown(event) {
     if (event.button !== 0 || !graph()) return;
@@ -890,5 +949,5 @@ export function createWorkflowUI({ state, escape: esc, icon, badge, markdown, rp
     }
     render();
   }
-  return { page, load, action, input, change, mount, onEvent, refresh: refreshLive, isInteracting: () => !!drag };
+  return { page, load, selectRun, action, input, change, mount, onEvent, refresh: refreshLive, isInteracting: () => !!drag };
 }

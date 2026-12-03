@@ -31,22 +31,38 @@ class Plugins:
 
     async def open(self):
         def seed(db):
+            changed = []
             for identity, spec in OFFICIAL.items():
                 manifest = {"$schema": PLUGIN_SCHEMA, "name": identity, "version": spec["version"], "description": spec["description"],
                             "extensions": {NAMESPACE: {"operations": spec["operations"]}}}
-                if not one(db, "SELECT 1 FROM plugins WHERE id=?", (identity,)):
+                prior = one(db, "SELECT revision,version,official FROM plugins WHERE id=?", (identity,))
+                if prior is None:
                     db.execute("INSERT INTO plugins VALUES(?,?,?,1,1,0,1,?,?,NULL,?)", (identity, spec["name"], spec["version"], "official:" + identity, encode(manifest), now_ms()))
                     db.execute("INSERT INTO plugin_versions VALUES(?,1,?,NULL)", (identity, encode(manifest)))
-            return rows(db, "SELECT * FROM plugins")
-        self.current = {row["id"]: row for row in await self.host.store.call(seed, transaction=True)}
+                elif prior["official"] and prior["version"] != spec["version"]:
+                    revision = prior["revision"] + 1
+                    db.execute("UPDATE plugins SET version=?,revision=?,manifest_json=?,updated_at=? WHERE id=?",
+                               (spec["version"], revision, encode(manifest), now_ms(), identity))
+                    db.execute("INSERT INTO plugin_versions VALUES(?,?,?,NULL)", (identity, revision, encode(manifest)))
+                    changed.append(identity)
+            return rows(db, "SELECT * FROM plugins"), changed
+        saved, self.updated_official = await self.host.store.call(seed, transaction=True)
+        self.current = {row["id"]: row for row in saved}
         await self.catalogs.open()
 
     async def start(self):
         for identity in OFFICIAL:
             skill_id = "oea-" + identity
+            path = Path(__file__).with_name("builtin") / identity
+            removed = await self.host.store.call(lambda db: one(db, "SELECT removed FROM skills WHERE id=?", (skill_id,)))
+            if removed and removed["removed"]:
+                continue
             if skill_id not in self.host.skills.definitions:
-                path = Path(__file__).with_name("builtin") / identity
                 await self.host.skills.register(SkillSource(id=skill_id, path=path, plugin_owner=identity, name=OFFICIAL[identity]["name"], description=OFFICIAL[identity]["description"]), expected_revision=0)
+            else:
+                source, revision = self.host.skills.definitions[skill_id]
+                if identity in self.updated_official or source.path != path:
+                    await self.host.skills.register(source.model_copy(update={"path": path}), expected_revision=revision)
             await self.host.store.call(lambda db, identity=identity, skill_id=skill_id: db.execute("INSERT OR IGNORE INTO plugin_components VALUES(?,?,'skill',?,'owned')", (identity, "skill:" + identity, skill_id)), transaction=True)
         await self.refresh()
 

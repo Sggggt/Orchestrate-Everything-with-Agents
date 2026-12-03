@@ -208,12 +208,12 @@ class HTTPTests(unittest.IsolatedAsyncioTestCase):
 
         for name in (None, "external-agent", "leader", "user"):
             external = await self.client.call("messages.send", params("external-" + str(name)), agent_name=name)
-            self.assertEqual(external["source"], {"kind": "leader", "name": name or "leader"})
+            self.assertEqual(external["source"], {"kind": "leader", "name": name or "leader", "consumer_id": self.client.consumer_id})
 
         async with httpx.AsyncClient(transport=self.transport, base_url=self.client.url) as browser:
             ticket = parse_qs(urlsplit(await self.client.browser_url()).fragment)["oea-login"][0]
             await browser.post("/api/browser-login/redeem", json={"ticket": ticket})
-            body = {"protocol_version": "5.0", "operation": "messages.send", "params": params("browser"), "request_id": "browser-send"}
+            body = {"protocol_version": "6.0", "operation": "messages.send", "params": params("browser"), "request_id": "browser-send"}
             sent = (await browser.post("/api/rpc", json=body)).json()["result"]
             self.assertEqual(sent["source"], {"kind": "user", "name": "user"})
             replay = (await browser.post("/api/rpc", json=body)).json()["result"]

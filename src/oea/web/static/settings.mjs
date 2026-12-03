@@ -155,7 +155,7 @@ export async function renderSettings(app, root) {
     }
     for (const path of paths) add(path);
     if (tab === 3) {
-      const section = element(`<section class="communication-settings"><fieldset><legend>主 Agent</legend><div data-main-partners></div></fieldset><fieldset><legend>Manager</legend><label class="communication-switch"><span>启用协调角色</span><input type="checkbox" role="switch" id="enable-manager"></label><div data-manager-fields></div></fieldset></section>`);
+      const section = element(`<section class="communication-settings"><fieldset><legend>主 Agent</legend><div data-main-partners></div></fieldset><section class="manager-settings" aria-labelledby="manager-settings-title"><div class="manager-heading"><div><h3 id="manager-settings-title">协调角色</h3><p>由 Manager 分配实例工作并跟进结果。</p></div><label class="communication-switch"><span>启用协调角色</span><input type="checkbox" role="switch" id="enable-manager"></label></div><div data-manager-fields></div></section></section>`);
       fields.append(section);
       $("[data-main-partners]", section).append(partnerFields(definition, s.agents, "main", changed));
       const managerFields = $("[data-manager-fields]", section), toggle = $("#enable-manager", section);

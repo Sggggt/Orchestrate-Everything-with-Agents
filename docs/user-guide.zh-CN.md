@@ -2,7 +2,7 @@
 
 [English](user-guide.md) · 简体中文 · [文档目录](README.md)
 
-本指南介绍 Orchestrate Everything with Agents（OEA）的本机对话、工具、协作和可复用工作流。配置和监督任务可查看浏览器操作章节，开发或接入 Agent 客户端可查看 SDK 和 MCP 章节。本文对应 OEA 4.2.0，控制协议为 5.0，OAP 为 1.0，状态 Schema 为修订版 9。
+本指南介绍 Orchestrate Everything with Agents（OEA）的本机对话、工具、协作和可复用工作流。配置和监督任务可查看浏览器操作章节，开发或接入 Agent 客户端可查看 SDK 和 MCP 章节。本文对应 OEA 4.3.0，控制协议为 6.0，OAP 为 1.0，状态 Schema 为修订版 10。
 
 ## 目录
 
@@ -341,7 +341,7 @@ if __name__ == "__main__":
 ### 继续与恢复
 
 - 新的后续工作：向原实例发送新目标。
-- 接续挂起或失败的工作：通过 SDK 或 MCP 对原 Run 使用恢复操作，或使用任务详情中的“继续原工作”。留言板回复不隐式恢复图。
+- 接续挂起或失败的工作：通过 SDK 或 MCP 对原 Run 使用恢复操作，或使用任务详情中的“继续原工作”。仅已明确选择的 Agent 回复等待由指定来源的定向消息继续；其他等待沿原边界处理。
 - 响应丢失：读取原回执。程序重试同一次提交时保持原幂等键与内容；真正的新工作使用新键。
 - 请求停止：使用对话中的停止按钮，并核对最终执行证据。停止请求、确认停止和外部结果未知分别记录。
 - 工具可能已改变外部系统：先核验原效果。确认操作保存证据和实际结果，不重发动作。共享操作包括 `runs.confirm_action` 与 `mcp.confirm_call`。
@@ -385,7 +385,7 @@ Agent 拥有这份隔离 SDK 状态，退出上下文时关闭自己创建的资
 
 应用已有事件循环时，使用 `arun` / `astream` 和异步上下文管理器。客户端和 Agent 始终使用原事件循环。新增的 Python 函数实现需先注册到宿主进程，远端绑定才能调用。
 
-完整开发、流式和恢复契约见 [Python SDK](sdk.md)、[模型 Agent 示例](../examples/model_agent.py)和[进程 Agent 示例](../examples/integration_agent.py)。进程 Agent 需要实现 OEA 协议 4 UTF-8 JSONL 协议，普通控制台脚本不会自动成为 OEA Agent。
+完整开发、流式和恢复契约见 [Python SDK](sdk.md)、[模型 Agent 示例](../examples/model_agent.py)和[进程 Agent 示例](../examples/integration_agent.py)。进程 Agent 需要实现 OEA 协议 6 UTF-8 JSONL 协议，普通控制台脚本不会自动成为 OEA Agent。
 
 ### 外部应用接入
 
@@ -442,7 +442,7 @@ oea install-integration --client antigravity
 
 ### 状态升级与迁移
 
-OEA 4.2.0 使用控制协议 5.0、Schema 9。停止宿主，先用 oea upgrade-state --data-dir STATE_DIRECTORY --in-place 检查，再指定新的 --backup-dir 和 --apply。实例身份、历史原文、旧配置归档、原回执、产物、图检查点、秘密和预算保留；旧 manager 业务回合保持待复核，不强行套用新图或重放。见[离线升级](migration/README.md#manager-roles)。
+OEA 4.3.0 使用控制协议 6.0、Schema 11。停止宿主，先用 oea upgrade-state --data-dir STATE_DIRECTORY --in-place 检查，再指定新的 --backup-dir 和 --apply。实例身份、历史原文、旧配置归档、原回执、产物、图检查点、秘密和预算保留；旧 manager 业务回合保持待复核，不强行套用新图或重放。见[离线升级](migration/README.md#manager-roles)。
 
 协议 2 状态先用 `oea upgrade-state --data-dir SOURCE` 离线检查，再以 `--target NEW_TARGET --apply` 转换；旧图与未知效果保留供核对，不重放。其他受支持旧格式使用 `oea migrate`，同样写入独立新目标。
 
@@ -511,3 +511,5 @@ OEA 4.2.0 使用控制协议 5.0、Schema 9。停止宿主，先用 oea upgrade-
 使用**配置到应用（写入配置文件）**保存生成的 OAP 连接 JSON，或选择**下载连接配置 JSON**，再导入支持 OEA 的软件。自定义软件按 [OAP 接口](applications/README.md)接入。保存文件不代表应用已连接；**验证接入**显示登记、启用授权及观察到的认证或活动事实，业务成果在应用本身核对。管理页不展示应用会话或产物正文。
 
 连接文件包含应用密钥，应保存在应用的私有配置中；更换密钥会使旧密钥失效。应用权限始终取显式授权与来源 Agent 当前权限的交集。
+
+回复等待分为 Agent 回复与人工输入。Agent 等待只显示“等待回复中”，由指定对象的定向消息或外部控制端作答继续。人工请求须真实客户端用户已直接参与，主动打开黄色边框标签，在输入框上方展示内联回复面板；工作流还显示前驱的原始交接内容。人工问题只能在客户端回复，外部 Agent 只回答指定的 Agent 请求。普通讨论用留言，独立任务用 assign_work，等待任务结束用 wait_for_runs。

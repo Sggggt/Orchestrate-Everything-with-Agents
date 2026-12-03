@@ -41,7 +41,7 @@ class MessageUpgradeTests(unittest.TestCase):
                 self.assertTrue(result["applied"])
                 with closing(sqlite3.connect((source if in_place else target) / "oea.sqlite")) as db:
                     self.assertEqual(db.execute("SELECT body,input_hash,notify_only FROM messages").fetchone(), ("Original text", "hash", 1))
-                    self.assertEqual(dict(db.execute("SELECT key,value FROM metadata"))["schema_revision"], "9")
+                    self.assertEqual(dict(db.execute("SELECT key,value FROM metadata"))["schema_revision"], "11")
                     self.assertEqual(db.execute("SELECT COUNT(*) FROM runs").fetchone()[0], 0)
                     self.assertFalse(db.execute("PRAGMA foreign_key_check").fetchall())
                 self.assertFalse(upgrade_state(source if in_place else target, in_place=True)["changed"])

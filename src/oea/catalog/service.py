@@ -466,11 +466,17 @@ class Instances:
     def __init__(self, host):
         self.host = host
 
-    def _create(self, db, session_id, agent_id, *, name=None, role="main", model_ref=None, purpose="work"):
+    def _create(self, db, session_id, agent_id, *, name=None, role="main", model_ref=None, purpose="work",
+                workflow_run_id=None, node_id=None, item_key=None, parent_instance_id=None):
         require(role in {"main", "manager"}, "INVALID_REQUEST", "Choose main or manager")
         require(role != "manager" or model_ref is None, "INVALID_REQUEST", "Manager model selection is only available in settings")
         model_ref = self.host.model_profiles.lookup(model_ref)["id"] if model_ref else None
         scope = self.host.applications.scope(db, session_id)
+        if scope.source == "workflow":
+            workflow = need(db, "workflow_runs", workflow_run_id)
+            require(workflow["session_id"] == session_id and node_id and role == "main" and model_ref is None,
+                    "PERMISSION_DENIED", "Only the workflow engine creates node instances")
+            purpose = "workflow"
         from oea.applications.service import application_id
         identity = application_id("inst") if scope.source == "application" else new_id("instance")
         name = identity if name is None else name.strip()
@@ -487,6 +493,8 @@ class Instances:
                     "MANAGER_UNAVAILABLE", "Enable collaborative mode and configure this manager")
         previous = one(db, "SELECT * FROM instances WHERE session_id=? AND agent_id=? AND name=? AND role=? AND purpose=? AND removed_at IS NULL", (session_id, agent_id, name, role, purpose))
         if previous:
+            require(previous.get("workflow_run_id") == workflow_run_id and previous.get("workflow_node_id") == node_id,
+                    "PERMISSION_DENIED", "Instance identity belongs to another workflow node")
             return previous
         if role == "manager" and purpose == "work":
             require(not one(db, "SELECT 1 FROM instances WHERE session_id=? AND agent_id=? AND role='manager' AND purpose='work' AND removed_at IS NULL LIMIT 1", (session_id, agent_id)),
@@ -503,13 +511,20 @@ class Instances:
             definition = assemble(definition, self.host.applications.grant(db, scope), ProjectWorkspace.model_validate_json(project["workspace_json"]), project["folder"])
         require(scope.source == "platform" or model_ref is None, "PERMISSION_DENIED", "Application model selection is binding-owned")
         config = definition.model_dump(mode="json")
-        if scope.source == "platform" and not config["workspace"]["project"]:
+        if scope.source != "application" and not config["workspace"]["project"]:
             config["workspace"]["project"] = project["folder"]
         db.execute("INSERT INTO instances(id,project_id,session_id,agent_id,name,role,purpose,config_json,workspace_json,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
                    (identity, session["project_id"], session_id, agent_id, name, role, purpose, encode(config), "{}", now_ms()))
+        if scope.source == "workflow":
+            parent = need(db, "instances", parent_instance_id) if parent_instance_id else None
+            require(parent is None or (parent["workflow_run_id"], parent["workflow_node_id"]) == (workflow_run_id, node_id),
+                    "PERMISSION_DENIED", "Auxiliary owner belongs to another node")
+            db.execute("UPDATE instances SET workflow_run_id=?,workflow_node_id=?,workflow_item_key=?,parent_instance_id=? WHERE id=?",
+                       (workflow_run_id, node_id, item_key, parent_instance_id, identity))
+            db.execute("UPDATE instances SET node_owner_id=? WHERE id=?", (parent["node_owner_id"] if parent else identity, identity))
         if model_ref:
             db.execute("UPDATE instances SET model_ref=? WHERE id=?", (model_ref, identity))
-        if scope.source == "platform" and purpose == "work":
+        if scope.source == "platform" and purpose == "work" or scope.source == "workflow":
             self.host.boards._create(db, session["project_id"], "Inbox", "inbox", session_id, identity)
         event(db, "instance.created", project_id=session["project_id"], session_id=session_id, instance_id=identity,
               data={"agent_id": agent_id, "role": role, "purpose": purpose})
@@ -526,7 +541,29 @@ class Instances:
         reference = row.get("model_ref")
         if definition:
             reference = (definition.manager.model_ref or definition.model_ref if definition.manager else None) if row["role"] == "manager" else reference or definition.model_ref
-        return value | {"model_ref": row.get("model_ref"), "model_revision": row.get("model_revision", 0), "model_summary": self.host.model_profiles.summary(reference)}
+        return value | {"model_ref": row.get("model_ref"), "model_revision": row.get("model_revision", 0), "model_summary": self.host.model_profiles.summary(reference),
+            "instance_kind": "workflow" if row["purpose"] == "workflow" else "manager" if row["role"] == "manager" else "ordinary",
+            "workflow_run_id": row.get("workflow_run_id"), "workflow_id": row.get("workflow_id"),
+            "node_id": row.get("workflow_node_id"), "node_title": row.get("node_title") or row.get("workflow_node_id"),
+            "workflow_name": row.get("workflow_name"), "item_key": row.get("workflow_item_key"), "parent_instance_id": row.get("parent_instance_id")}
+
+    async def directory(self, project_id: str, *, agent_id: str | None = None, cursor: int = 0, limit: int = 25):
+        """Page the user's ordinary, manager and engine-owned workflow instances; exclude applications."""
+        require(0 <= cursor < 2**63 and 1 <= limit <= 100, "INVALID_REQUEST", "Read a bounded instance directory")
+        def read(db):
+            need(db, "projects", project_id)
+            query = ("SELECT i.rowid AS position,i.*,w.workflow_id,d.name AS workflow_name,"
+                     "(SELECT json_extract(n.value,'$.title') FROM json_each(w.graph_json,'$.nodes') n WHERE json_extract(n.value,'$.id')=i.workflow_node_id LIMIT 1) AS node_title "
+                     "FROM instances i JOIN sessions s ON s.id=i.session_id LEFT JOIN workflow_runs w ON w.id=i.workflow_run_id "
+                     "LEFT JOIN workflows d ON d.id=w.workflow_id WHERE i.project_id=? AND i.rowid>? "
+                     "AND i.removed_at IS NULL AND s.archived=0 AND s.source IN ('platform','workflow') AND i.purpose IN ('work','workflow')")
+            params = [project_id, cursor]
+            if agent_id is not None:
+                query += " AND i.agent_id=?"
+                params.append(agent_id)
+            return rows(db, query + " ORDER BY i.rowid LIMIT ?", (*params, limit + 1))
+        values = await self.host.store.call(read)
+        return {"items": [self.view(row) for row in values[:limit]], "cursor": values[limit - 1]["position"] if len(values) > limit else None}
 
     async def set_model(self, instance_id: str, project_id: str, model_ref: str | None, expected_revision: int):
         reference = self.host.model_profiles.lookup(model_ref)["id"] if model_ref else None
@@ -611,10 +648,11 @@ class Instances:
                 if cursor is not None:
                     where += " AND c.position>=?"
                     params.append(cursor)
-            query = "WITH transcript AS (" + CONVERSATION + where + """)
-                SELECT t.id,t.position,t.run_id,c.action_id,c.created_at,c.role,
-                    substr(CAST(json_extract(t.body_json,'$.content') AS TEXT),1,8192) AS text,
-                    length(CAST(json_extract(t.body_json,'$.content') AS TEXT)) AS characters,
+            display = "CASE WHEN t.resumption_id IS NOT NULL THEN COALESCE(t.reply_text,'') WHEN t.board_text IS NOT NULL THEN t.board_text ELSE CAST(json_extract(t.body_json,'$.content') AS TEXT) END"
+            query = "WITH transcript AS (" + CONVERSATION + where + f""")
+                SELECT t.id,t.position,t.run_id,c.action_id,c.created_at,c.role,t.reply_source_json,
+                    substr({display},1,8192) AS text,
+                    length({display}) AS characters,
                     json_extract(a.result_json,'$.finish_reason') AS finish_reason,
                     json_extract(a.result_json,'$.content_view.integrity') AS integrity
                 FROM transcript t JOIN conversation c ON c.id=t.id LEFT JOIN actions a ON a.id=c.action_id ORDER BY t.position DESC"""
@@ -626,6 +664,9 @@ class Instances:
                 values = values[:limit]
                 cursor = values[-1]["position"]
             for value in values:
+                origin = value.pop("reply_source_json")
+                source = json.loads(origin) if origin else None
+                value["source"] = source if source and source.get("kind") else None
                 value["next_offset"] = 8192 if (value["characters"] or 0) > 8192 else None
             return {"items": values, "cursor": cursor}
         return await self.host.store.call(read, transaction="read")
@@ -639,8 +680,8 @@ class Instances:
             require(instance["project_id"] == project_id, "PERMISSION_DENIED", "Instance belongs to another project")
             return one(db, "WITH entry AS (" + CONVERSATION +
                        "WHERE c.id=? AND c.instance_id=? AND c.role IN ('user','assistant')) "
-                       "SELECT substr(CAST(json_extract(body_json,'$.content') AS TEXT),?,?) AS text,"
-                       " length(CAST(json_extract(body_json,'$.content') AS TEXT)) AS characters FROM entry",
+                       "SELECT substr(CASE WHEN resumption_id IS NOT NULL THEN COALESCE(reply_text,'') WHEN board_text IS NOT NULL THEN board_text ELSE CAST(json_extract(body_json,'$.content') AS TEXT) END,?,?) AS text,"
+                       " length(CASE WHEN resumption_id IS NOT NULL THEN COALESCE(reply_text,'') WHEN board_text IS NOT NULL THEN board_text ELSE CAST(json_extract(body_json,'$.content') AS TEXT) END) AS characters FROM entry",
                        (entry_id, instance_id, offset + 1, limit))
         value = await self.host.store.call(read)
         require(value is not None, "NOT_FOUND", "Message is not available in this conversation")

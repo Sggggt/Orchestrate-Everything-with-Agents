@@ -41,7 +41,7 @@ def chain(convert, source, *, target=None, apply=False):
     # The old converter writes directly to the explicitly selected, previously
     # absent target. Its existing partial-target diagnostics remain available.
     previous = convert(source, target=destination, apply=True)
-    if previous.get("format_version") == "5.0":
+    if previous.get("format_version") == "6.0":
         return previous
     with tempfile.TemporaryDirectory(prefix="oea-finalize-", dir=destination.parent) as temporary:
         temporary = Path(temporary).resolve()
@@ -60,7 +60,7 @@ def chain(convert, source, *, target=None, apply=False):
         except OSError:
             backup.rename(destination)
             raise
-    result = {**previous, "format_version": result["format_version"], "source_protocol": previous.get("source_protocol", "legacy"),
+    result = {**previous, "format_version": result["format_version"], "schema_revision": result.get("schema_revision"), "source_protocol": previous.get("source_protocol", "legacy"),
               "applied": True, "api_box": result,
               **{key: previous.get(key, 0) + result.get(key, 0) for key in ("models_imported", "legacy_model_fields_removed", "orphan_credentials_removed")}}
     (destination / "migration-report.json").write_text(encode(result), encoding="utf-8")

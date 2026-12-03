@@ -13,22 +13,29 @@ class Boards:
 
     @staticmethod
     def can_read(db, board, instance):
+        if instance["purpose"] == "workflow":
+            from oea.orchestration.ownership import same_node
+            return (board["scope"] == "inbox" and board["owner_instance_id"] is not None
+                    and same_node(instance, need(db, "instances", board["owner_instance_id"])))
         if need(db, "sessions", instance["session_id"])["source"] != "platform":
             return False
         if board["project_id"] != instance["project_id"] or board["session_id"] not in {None, instance["session_id"]}:
             return False
-        return board["scope"] != "inbox" or bool(one(db, "SELECT 1 FROM board_readers WHERE board_id=? AND instance_id=?", (board["id"], instance["id"])))
+        return board["scope"] != "inbox" or bool(one(db, "SELECT 1 FROM board_readers r JOIN instances owner ON owner.id=? WHERE r.board_id=? AND r.instance_id=? AND owner.purpose='work'", (board["owner_instance_id"], board["id"], instance["id"])))
 
     @staticmethod
     def check(db, board_id, *, project_id, instance=None, write=False, departments=None):
         board = need(db, "boards", board_id)
         require(board["project_id"] == project_id, "PERMISSION_DENIED", "Board belongs to another project")
         if instance:
+            if instance["purpose"] == "workflow":
+                require(Boards.can_read(db, board, instance), "PERMISSION_DENIED", "Inbox belongs to another workflow node")
+                return board
             require(need(db, "sessions", instance["session_id"])["source"] == "platform", "PERMISSION_DENIED", "Application instances cannot access platform boards")
             require(board["session_id"] in {None, instance["session_id"]}, "PERMISSION_DENIED", "Board belongs to another session")
             if write and board["scope"] == "inbox":
                 owner = need(db, "instances", board["owner_instance_id"])
-                require(owner["agent_id"] in departments, "PERMISSION_DENIED", "Inbox owner is not currently reachable")
+                require(owner["purpose"] == "work" and owner["agent_id"] in departments, "PERMISSION_DENIED", "Inbox owner is not currently reachable")
             else:
                 require(Boards.can_read(db, board, instance), "PERMISSION_DENIED", "This private inbox has no read grant for the instance")
         return board
@@ -41,7 +48,9 @@ class Boards:
             require(session_id is None and owner_instance_id is None, "INVALID_REQUEST", "Project boards have no session or private owner")
         else:
             require(session_id is not None and need(db, "sessions", session_id)["project_id"] == project_id, "PERMISSION_DENIED", "Session belongs to another project")
-            require(need(db, "sessions", session_id)["source"] == "platform", "PERMISSION_DENIED", "Application sessions cannot create platform boards")
+            require(need(db, "sessions", session_id)["source"] == "platform" or scope == "inbox" and owner_instance_id is not None
+                    and need(db, "instances", owner_instance_id)["purpose"] == "workflow",
+                    "PERMISSION_DENIED", "Only platform boards or node-private inboxes are available")
         if scope == "inbox":
             owner = need(db, "instances", owner_instance_id)
             require(owner["session_id"] == session_id, "PERMISSION_DENIED", "Inbox owner belongs to another session")
@@ -83,6 +92,12 @@ class Boards:
         require(type(cursor) is int and cursor >= 0 and 1 <= limit <= 100, "INVALID_REQUEST", "Read a bounded board page")
         query = "SELECT b.rowid AS position,b.* FROM boards b WHERE b.project_id=? AND b.rowid>?"
         params = [project_id, cursor]
+        if instance and instance["purpose"] == "workflow":
+            query += " AND b.scope='inbox' AND EXISTS(SELECT 1 FROM instances owner WHERE owner.id=b.owner_instance_id AND owner.node_owner_id=?)"
+            params.append(instance["node_owner_id"])
+            values = rows(db, query + " ORDER BY b.rowid LIMIT ?", (*params, limit + 1))
+            return {"items": values[:limit], "cursor": values[limit - 1]["position"] if len(values) > limit else None}
+        query += " AND (b.session_id IS NULL OR EXISTS(SELECT 1 FROM sessions s WHERE s.id=b.session_id AND s.source='platform'))"
         if session_id:
             require(need(db, "sessions", session_id)["project_id"] == project_id, "PERMISSION_DENIED", "Session belongs to another project")
             require(need(db, "sessions", session_id)["source"] == "platform", "PERMISSION_DENIED", "Application sessions cannot access platform boards")

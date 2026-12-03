@@ -62,6 +62,8 @@ if ((Test-Path -LiteralPath (Join-Path $oeaDataRoot 'runtime.sqlite')) -and -not
 $oeaUrl = "http://127.0.0.1:$Port"
 $oeaTokenPath = Join-Path $oeaDataRoot 'client-token'
 $oeaClientPath = Join-Path $oeaDataRoot 'client.json'
+$oeaExpectedProtocol = (& $Python -B -c 'from oea import PROTOCOL_VERSION; print(PROTOCOL_VERSION)').Trim()
+if ($LASTEXITCODE -ne 0) { Stop-Launcher 'The selected OEA runtime could not report its protocol version.' }
 
 function Test-WorkspaceService([string]$Url) {
     if (-not (Test-Path -LiteralPath $oeaTokenPath)) { return $false }
@@ -69,7 +71,7 @@ function Test-WorkspaceService([string]$Url) {
         $token = (Get-Content -LiteralPath $oeaTokenPath -Raw -Encoding UTF8).Trim()
         if (-not $token) { return $false }
         $protocol = Invoke-RestMethod -Uri "$Url/api/protocol" -Method Get -Headers @{ Authorization = "Bearer $token" } -TimeoutSec 2 -MaximumRedirection 0
-        return $protocol.protocol_version -eq '5.0' -and $protocol.engine -eq 'langgraph'
+        return $protocol.protocol_version -eq $oeaExpectedProtocol -and $protocol.engine -eq 'langgraph'
     } catch { return $false }
 }
 function Show-Workspace([string]$Url) {

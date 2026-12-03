@@ -6,7 +6,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from model_support import register_model
+from model_support import register_model, resume_as_controller
 
 from oea import AgentDefinition, Completion, Model, RunSpec, SkillBinding, SkillSource
 from oea.contracts.errors import RuntimeFault
@@ -207,7 +207,7 @@ class SkillTests(unittest.IsolatedAsyncioTestCase):
                 calls += 1
                 inputs.append(messages[0]["content"])
                 if calls == 1:
-                    name, arguments = "wait_for_input", {"prompt": "Confirm the next source"}
+                    name, arguments = "wait_for_input", {"mode": "agent", "recipient_consumer_id": "test-controller", "prompt": "Confirm the next source"}
                 elif calls == 2:
                     name, arguments = "read_context", {"reference": original_reference}
                 else:
@@ -232,7 +232,7 @@ class SkillTests(unittest.IsolatedAsyncioTestCase):
         changed = saved["definition"]
         changed["skills"] = [{"id": "review", "path": str(new_source), "required": True}]
         await self.host.agents.save(changed, expected_revision=saved["revision"])
-        await self.host.runs.resume(run.id, "new-source", input="Continue with the new source")
+        await resume_as_controller(self.host, run.id, "new-source", input="Continue with the new source")
         await self.host.runs.result(run.id, timeout=5)
         self.assertIn("Newly permitted instructions.", inputs[1])
         self.assertNotIn("Instructions version one.", inputs[1])

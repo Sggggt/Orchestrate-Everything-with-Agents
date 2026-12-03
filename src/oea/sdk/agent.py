@@ -65,7 +65,7 @@ class Agent:
 
     async def _call(self, operation, params):
         if hasattr(self.backend, "registry"):
-            return plain(await self.backend.registry.call(operation, params))
+            return plain(await self.backend.registry.call(operation, params, consumer_id="sdk:" + self.definition.id))
         return await self.backend.call(operation, params)
 
     async def _ensure(self):

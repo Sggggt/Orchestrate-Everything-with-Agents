@@ -59,7 +59,7 @@ Source: [src/oea/runtime/](../../src/oea/runtime/)
   - `async finish(self, run_id, state, *, error=None, wait=None, expected_state=None)`
   - `async aclose(self)`
 - `runtime/runs.py`: `Runs`
-  - `async submit(self, spec: RunSpec, *, workflow_run_id: str | None=None)`
+  - `async submit(self, spec: RunSpec)`
   - `async get(self, run_id: str)`
   - `view(row)`
   - `async list(self, session_id: str | None=None, *, project_id: str, view='all', cursor: int=0, limit: int=25, instance_id: str | None=None)` pages project history or attention items, excluding application business records.
@@ -109,3 +109,7 @@ The shared model executor owns ordinary-generation transport recovery. Connectio
 Artifact pages use byte offsets. Command-log completeness is checked against the same Run's original action receipt and exact artifact ID. Downloading the whole saved file cannot establish complete original output when capture was truncated. Unknown historical origin remains unknown.
 
 The manager uses the separately registered OEA management graph and fixed tool allowlist. runtime/instructions.py supplies immutable platform rules before editable duties. Tool discovery and actual authorization both exclude business tools, plugins and architecture overrides for manager roles.
+
+Reply requests use explicit human/agent modes and the shared inputs.list/get/reply operations. Human participation and reply provenance are enforced by the host. See [reply requests and tool choice](../collaboration.md#reply-requests-and-tool-choice).
+
+The host supplies accepted requester identity, task-parent identity and a reply inbox route without treating them as permission grants. A private question board may not be readable by its sender; return a directed answer to the requester's inbox when a quoted reply would not deliver. Agent replies retain source attribution and enter model context as evidence, rather than masquerading as a human instruction. Recovery may reuse an already accepted client reply without asking the same question again; a controller cannot supply a new human answer.

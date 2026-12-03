@@ -14,12 +14,12 @@ from urllib.parse import urlencode
 
 
 from oea.catalog.service import need
-from oea.contracts.configuration import PROTOCOL_VERSION, AgentDefinition, RunConfiguration, Budget, ContextPolicy, Execution, Instructions, Tools, Workspace, ProjectWorkspace, manager_snapshot
+from oea.contracts.configuration import PROTOCOL_VERSION, AgentDefinition, RunConfiguration, Budget, CapabilityUse, UsePolicy, ContextPolicy, Execution, Instructions, Tools, Workspace, ProjectWorkspace, manager_snapshot
 from oea.contracts.domain import Artifact, RunHandle, RunResult, RunSpec, RunHandlingSelection
 from oea.contracts.measurement import content_view
 from oea.contracts.errors import RuntimeFault, require
 from oea.storage.persistence import encode, event, new_id, now_ms, one, rows
-from oea.runtime.attention import NEEDS_ATTENTION
+from oea.runtime.attention import NEEDS_ATTENTION, execution_attention
 
 RUN_VIEW_COLUMNS = ("id", "instance_id", "root_run_id", "root_workflow_run_id", "parent_run_id", "workflow_run_id", "budget_id", "state", "model_role", "execution_version", "cancel_requested_at", "stopped_at", "created_at", "updated_at")
 RUN_VIEW_SELECT = ",".join("r." + column for column in RUN_VIEW_COLUMNS) + ",r.error_json,r.wait_json,r.display_json,r.handled_at,r.result_json IS NOT NULL AS result_available"
@@ -53,10 +53,12 @@ class Runs:
         require(path.is_file(), "COMMAND_OUTPUT_UNAVAILABLE", "No retained stream is available")
         return path, record
 
-    def _submit(self, db, spec, *, workflow_run_id=None, source_message_id=None, model_probe=False, architecture=None, probe_model_ref=None):
+    def _submit(self, db, spec, *, workflow_run_id=None, source_message_id=None, model_probe=False, architecture=None, probe_model_ref=None, workflow_context=None, source_instance_id=None):
         """Join acceptance to an existing message or workflow transaction."""
         identity = new_id("run")
         intent = {"spec": spec.model_dump(mode="json", exclude_defaults=True, exclude={"display"}), "workflow_run_id": workflow_run_id, "source_message_id": source_message_id}
+        if workflow_context is not None:
+            intent["workflow_context"] = workflow_context
         if model_probe:
             intent["model_probe"] = True
             intent["probe_model_ref"] = probe_model_ref
@@ -69,7 +71,11 @@ class Runs:
             require(previous["input_hash"] == fingerprint, "IDEMPOTENCY_CONFLICT", "Run key has different input or ownership")
             return previous, True
         require(instance["removed_at"] is None, "INSTANCE_REMOVED", "This instance no longer accepts work")
-        require(instance["purpose"] == ("model_probe" if model_probe else "work"), "PERMISSION_DENIED", "Model probes are not business instances")
+        require(instance["purpose"] == ("model_probe" if model_probe else "workflow" if instance["workflow_run_id"] else "work"),
+                "PERMISSION_DENIED", "Model probes are not business instances")
+        if instance["purpose"] == "workflow":
+            require(not model_probe and (workflow_run_id == instance["workflow_run_id"] or spec.parent_run_id is not None),
+                    "PERMISSION_DENIED", "Workflow instances accept engine or node-owned work only")
         need(db, "projects", instance["project_id"])
         self.host.assert_project_available(instance["project_id"])
         definition = AgentDefinition.model_validate_json(need(db, "agent_definitions", instance["agent_id"])["config_json"])
@@ -121,6 +127,25 @@ class Runs:
         parent = need(db, "runs", spec.parent_run_id) if spec.parent_run_id else None
         if parent:
             parent_instance = need(db, "instances", parent["instance_id"])
+            if instance["purpose"] == "workflow":
+                from oea.orchestration.ownership import same_node
+                require(same_node(instance, parent_instance), "PERMISSION_DENIED", "Auxiliary work belongs to another node")
+                workflow_context = json.loads(parent["workflow_context_json"])
+                parent_config = RunConfiguration.model_validate_json(parent["config_json"])
+                creator = self.host.active.get(parent["id"])
+                require(creator is not None and parent["state"] == "running", "PERMISSION_DENIED", "An active node must accept auxiliary work")
+                if instance["agent_id"] == parent_instance["agent_id"]:
+                    snapshot = parent_config
+                else:
+                    checked = self.host.factory.validate_child(creator, definition, db, current=creator.current_definition())
+                    snapshot = snapshot.model_copy(update={"skills": checked.skills})
+                allowed_tools = set(creator.tool_names())
+                allowed_skills = {skill.id for skill in creator.available_skills()}
+                spec = spec.model_copy(update={"policy": UsePolicy(
+                    tools=CapabilityUse(allowed=tuple(sorted(allowed_tools if spec.policy.tools.allowed is None else allowed_tools & set(spec.policy.tools.allowed))), required=spec.policy.tools.required),
+                    skills=CapabilityUse(allowed=tuple(sorted(allowed_skills if spec.policy.skills.allowed is None else allowed_skills & set(spec.policy.skills.allowed))), required=spec.policy.skills.required))})
+                if not parent_config.creation.recursive:
+                    snapshot = snapshot.model_copy(update={"creation": snapshot.creation.model_copy(update={"enabled": False, "recursive": False})})
             require(parent_instance["project_id"] == instance["project_id"] and parent_instance["session_id"] == instance["session_id"],
                     "PROJECT_MISMATCH", "Child work must belong to the parent's project and session")
             require(parent["cancel_requested_at"] is None, "RUN_CANCELLED", "Parent work was cancelled")
@@ -147,7 +172,21 @@ class Runs:
             require(need(db, "workflow_runs", root_workflow_run_id)["cancel_requested_at"] is None, "RUN_CANCELLED", "Root workflow was cancelled")
         if source_message_id:
             source = need(db, "messages", source_message_id)
-            require(source["session_id"] == instance["session_id"], "MESSAGE_MISMATCH", "Run input must reference its accepted request")
+            require(source["project_id"] == instance["project_id"] and source["session_id"] in {None, instance["session_id"]} and one(db, "SELECT 1 FROM deliveries WHERE message_id=? AND instance_id=?", (source_message_id, instance["id"])), "MESSAGE_MISMATCH", "Run input must reference a directed request in its project and session")
+        from oea.interfaces.registry import operation_context
+        caller = operation_context.get() or {}
+        if source_message_id:
+            input_origin = json.loads(source["source_json"])
+        elif source_instance_id:
+            sender = need(db, "instances", source_instance_id)
+            input_origin = {"kind": "instance", "instance_id": sender["id"], "agent_id": sender["agent_id"], "name": sender["name"]}
+        elif scope.source == "application":
+            input_origin = {"kind": "application", "application_id": scope.app_id, "name": "应用"}
+        elif scope.source == "workflow":
+            input_origin = {"kind": "workflow", "name": "工作流", "workflow_run_id": instance["workflow_run_id"], "node_id": instance["workflow_node_id"]}
+        else:
+            input_origin = self.host.inputs.reply_origin(caller)
+        input_origin = self.host.inputs.reply_route(db, input_origin)
         db.execute("INSERT INTO runs(id,instance_id,root_run_id,root_workflow_run_id,parent_run_id,workflow_run_id,budget_id,state,input_json,idempotency_key,input_hash,model_role,created_at,updated_at,config_json,source_message_id) VALUES(?,?,?,?,?,?,?,'accepted',?,?,?,?,?,?,?,?)",
                    (identity, spec.instance_id, root_run_id, root_workflow_run_id, spec.parent_run_id, workflow_run_id, budget_id,
                     encode(self.host.redact(spec.input)), spec.idempotency_key, fingerprint, instance["role"], now_ms(), now_ms(), snapshot.model_dump_json(), source_message_id))
@@ -155,14 +194,24 @@ class Runs:
         event(db, "run.accepted", project_id=instance["project_id"], session_id=instance["session_id"], instance_id=instance["id"], run_id=identity,
               data={"root_run_id": root_run_id, "root_workflow_run_id": root_workflow_run_id, "workflow_run_id": workflow_run_id, "budget_id": budget_id,
                     **({"purpose": "model_probe"} if model_probe else {})})
+        db.execute("UPDATE runs SET input_source_json=? WHERE id=?", (encode(input_origin), identity))
         self.host.artifacts.assign(db, identity, instance, spec.artifact_ids, parent)
         db.execute("UPDATE runs SET policy_json=?,artifact_count=?,display_json=? WHERE id=?", (spec.policy.model_dump_json(), len(spec.artifact_ids), encode(self.host.redact(spec.display.model_dump(mode="json"))), identity))
+        if workflow_context is not None:
+            db.execute("UPDATE runs SET workflow_context_json=? WHERE id=?", (encode(workflow_context), identity))
+            for source_id in workflow_context.get("source_runs", ()):
+                source = need(db, "runs", source_id)
+                require(source["root_workflow_run_id"] == root_workflow_run_id and root_workflow_run_id is not None,
+                        "PERMISSION_DENIED", "Handoff source belongs to another workflow domain")
+                db.execute("INSERT OR IGNORE INTO workflow_handoffs VALUES(?,?)", (instance["node_owner_id"], source_id))
+        if input_origin["kind"] == "user" and scope.source == "platform" and not model_probe:
+            db.execute("UPDATE instances SET human_participated=1 WHERE id=? AND purpose='work'", (instance["id"],))
         return need(db, "runs", identity), False
 
-    async def submit(self, spec: RunSpec, *, workflow_run_id: str | None = None):
+    async def submit(self, spec: RunSpec):
         self.host.assert_open()
         spec = RunSpec.model_validate(spec)
-        row, reused = await self.host.store.call(lambda db: self._submit(db, spec, workflow_run_id=workflow_run_id), transaction=True)
+        row, reused = await self.host.store.call(lambda db: self._submit(db, spec), transaction=True)
         self.host.launch(row["id"])
         self.host.notify()
         return RunHandle(id=row["id"], instance_id=row["instance_id"], root_run_id=row["root_run_id"], root_workflow_run_id=row["root_workflow_run_id"], budget_id=row["budget_id"], state=row["state"], reused=reused)
@@ -231,10 +280,17 @@ class Runs:
             values = rows(db, query + " ORDER BY r.rowid DESC LIMIT ?", (project_id, session_id, session_id, instance_id, instance_id, cursor, cursor, limit + 1))
             return values, self._cancellations(db, [row["id"] for row in values[:limit] if row["cancel_requested_at"] is not None])
         values, cancellations = await self.host.store.call(read, transaction="read")
-        return {"items": [{**self.observe({**self.view(row), **({"cancellation": cancellations[row["id"]]} if row["id"] in cancellations else {})}),
-                           **{key: row[key] for key in ("position", "instance_name", "agent_id", "goal", "session_id", "session_name", "session_archived")},
-                           "needs_attention": bool(row['needs_attention']), "attention_reasons": (["execution"] if row['state'] in {'waiting', 'failed', 'needs_review'} else []) + (["usage"] if row['usage_pending'] else [])} for row in values[:limit]],
-            "cursor": values[limit - 1]["position"] if len(values) > limit else None}
+        items = []
+        for row in values[:limit]:
+            value = self.view(row)
+            if row["id"] in cancellations:
+                value["cancellation"] = cancellations[row["id"]]
+            item = self.observe(value)
+            item.update({key: row[key] for key in ("position", "instance_name", "agent_id", "goal", "session_id", "session_name", "session_archived")})
+            item.update(needs_attention=bool(row["needs_attention"]), attention_reasons=
+                (["execution"] if execution_attention(row["state"], value["wait"]) else []) + (["usage"] if row["usage_pending"] else []))
+            items.append(item)
+        return {"items": items, "cursor": values[limit - 1]["position"] if len(values) > limit else None}
 
     async def mark_handled(self, project_id: str, items: Annotated[list[RunHandlingSelection], Field(min_length=1, max_length=100)]):
         """Acknowledge user attention in a batch; never settle effects or usage, cancel or resume."""
@@ -431,7 +487,7 @@ class Runs:
             except TimeoutError:
                 raise RuntimeFault("RESULT_PENDING", "Run has not completed", run_id=run_id) from None
 
-    def _resume(self, db, run_id, idempotency_key, *, input=None, refresh_model=False, refresh_capabilities=True, source_message_id=None, execution_limits=None):
+    def _resume(self, db, run_id, idempotency_key, *, input=None, refresh_model=False, refresh_capabilities=True, source_message_id=None, execution_limits=None, _wait=None):
         require(isinstance(idempotency_key, str) and 0 < len(idempotency_key) <= 256, "INVALID_REQUEST", "Resume needs a stable key")
         encoded_input = encode(self.host.redact(input))
         require(len(encoded_input.encode("utf-8")) <= 1024 * 1024, "INVALID_REQUEST", "Resume large inputs by workspace or context reference")
@@ -456,9 +512,17 @@ class Runs:
         if instance["role"] == "manager" and instance["purpose"] == "work":
             require(need(db, "sessions", instance["session_id"])["mode"] == "collaborative" and current.manager is not None,
                     "MANAGER_UNAVAILABLE", "Manager work requires collaborative mode and a configured manager")
+        waiting = _wait if _wait is not None else json.loads(run["wait_json"]) if run["wait_json"] else {}
+        input_request = need(db, "input_requests", waiting["request_id"]) if waiting.get("request_id") else None
+        require(input_request is None or input_request["run_id"] == run_id, "PERMISSION_DENIED", "Input request belongs to another Run")
+        reuse_saved = input_request is not None and input_request["state"] == "answered" and input is None
+        if reuse_saved:
+            input = json.loads(input_request["reply_json"])
+            encoded_input = input_request["reply_json"]
+            source_message_id = input_request["reply_message_id"]
         if source_message_id:
             message = need(db, "messages", source_message_id)
-            require(message["session_id"] == instance["session_id"], "MESSAGE_MISMATCH", "Reply must belong to the original session")
+            require(message["project_id"] == instance["project_id"] and message["session_id"] in {None, instance["session_id"]} and one(db, "SELECT 1 FROM deliveries WHERE message_id=? AND instance_id=?", (source_message_id, instance["id"])), "MESSAGE_MISMATCH", "Reply must be directed to the original instance in its project and session")
         snapshot = RunConfiguration.model_validate_json(run["config_json"])
         latest = one(db, "SELECT execution_limits_json FROM run_resumptions WHERE run_id=? ORDER BY rowid DESC LIMIT 1", (run_id,))
         prior_limits = json.loads(latest["execution_limits_json"]).get("effective", {}) if latest else {}
@@ -485,10 +549,10 @@ class Runs:
             if refresh_capabilities:
                 db.execute("DELETE FROM run_mcp_bindings WHERE run_id=?", (run_id,))
                 capability = manager_snapshot(current) if instance["role"] == "manager" else current
-                if scope.source == "platform":
+                if scope.source != "application":
                     capability = self.host.plugins.current_definition(capability, instance["project_id"], snapshot)
                 workspace = capability.workspace
-                if scope.source == "platform" and instance["role"] != "manager":
+                if scope.source != "application" and instance["role"] != "manager":
                     project = need(db, "projects", instance["project_id"])
                     workspace = capability.workspace.resolved(ProjectWorkspace.model_validate_json(project["workspace_json"]), project["folder"])
                 changes.update(instructions=capability.instructions, tools=capability.tools, skills=capability.skills,
@@ -498,16 +562,31 @@ class Runs:
             if refresh_capabilities and instance["role"] == "main":
                 snapshot = self.host.skills.pin(db, snapshot, instance["project_id"])
         db.execute("UPDATE runs SET state='accepted',error_json=NULL,stopped_at=NULL,handled_at=NULL,config_json=?,updated_at=? WHERE id=?", (snapshot.model_dump_json(), now_ms(), run_id))
-        waiting = json.loads(run["wait_json"]) if run["wait_json"] else {}
+        if waiting.get("request_id"):
+            self.host.inputs.resume_input(db, waiting["request_id"], input, key=idempotency_key, reuse_saved=reuse_saved)
+        elif waiting.get("kind") == "input":
+            from oea.interfaces.registry import operation_context
+            require((operation_context.get() or {}).get("user_initiated"), "PERMISSION_DENIED", "A retained user-input wait requires a real client reply")
+            db.execute("UPDATE instances SET human_participated=1 WHERE id=?", (instance["id"],))
         position = event(db, "run.resume_requested", instance_id=run["instance_id"], run_id=run_id, data={"has_input": input is not None or source_message_id is not None})
-        db.execute("INSERT INTO run_resumptions(id,run_id,idempotency_key,input_hash,input_json,interrupt_id,applied_at,created_at,event_position,failure_json,source_message_id,execution_limits_json) VALUES(?,?,?,?,?,?,NULL,?,?,?,?,?)",
-                   (new_id("resume"), run_id, idempotency_key, fingerprint, encoded_input, waiting.get("interrupt_id"), now_ms(), position, run["error_json"], source_message_id, encode(limits_receipt)))
+        db.execute("INSERT INTO run_resumptions(id,run_id,idempotency_key,input_hash,input_json,interrupt_id,applied_at,created_at,event_position,failure_json,source_message_id,execution_limits_json,input_request_id) VALUES(?,?,?,?,?,?,NULL,?,?,?,?,?,?)",
+                   (new_id("resume"), run_id, idempotency_key, fingerprint, encoded_input, waiting.get("interrupt_id"), now_ms(), position, run["error_json"], source_message_id, encode(limits_receipt), waiting.get("request_id")))
         return run
 
     async def resume(self, run_id: str, idempotency_key: str, *, input: str | dict | None = None, refresh_model: bool = False, refresh_capabilities: bool = True, execution_limits: ResumeExecutionLimits | None = None):
         self.host.assert_open()
+        row, repeated = await self.host.store.call(lambda db: (need(db, "runs", run_id), bool(one(db, "SELECT 1 FROM run_resumptions WHERE run_id=? AND idempotency_key=?", (run_id, idempotency_key)))))
+        restored_wait = None
+        if row["state"] in {"failed", "needs_review"} and not repeated:
+            require(row["execution_version"] == PROTOCOL_VERSION, "EXECUTION_VERSION_UNSUPPORTED", "Inspect the retained original execution before recovery")
+            instance, scope = await self.host.store.call(lambda db: (need(db, "instances", row["instance_id"]), self.host.applications.scope(db, need(db, "instances", row["instance_id"])["session_id"])))
+            graph = await self.host.agent_graphs.resolve_execution(RunConfiguration.model_validate_json(row["config_json"]).execution, instance["project_id"],
+                allow_trusted=scope.source != "application" or self.host.applications.current_grant(scope).trusted_extensions)
+            snapshot = await graph.aget_state({"configurable": {"thread_id": run_id}})
+            boundaries = [item for task in snapshot.tasks for item in task.interrupts]
+            restored_wait = await self.host.inputs.arm(run_id, {**boundaries[0].value, "interrupt_id": boundaries[0].id}) if boundaries else {}
         await self.host.store.call(lambda db: self._resume(db, run_id, idempotency_key, input=input,
-            refresh_model=refresh_model, refresh_capabilities=refresh_capabilities, execution_limits=execution_limits), transaction=True)
+            refresh_model=refresh_model, refresh_capabilities=refresh_capabilities, execution_limits=execution_limits, _wait=restored_wait), transaction=True)
         self.host.reviewing.discard(run_id)
         self.host.launch(run_id)
         self.host.notify_run(run_id)

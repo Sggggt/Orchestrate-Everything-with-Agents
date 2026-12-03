@@ -35,14 +35,14 @@ DESCRIPTIONS = {
     "agent_cards": "Read currently granted department capability cards without private instructions or credentials.",
     "list_instances": "List instances of this Agent or related work in a granted partner department. Use the returned cursor.",
     "create_instance": "Create a named instance of this Agent group, inheriting its saved business capabilities and stable workspace.",
-    "assign_work": "Assign explicit work to an instance in this Agent group. Preserve the key when reading back an accepted assignment; all costs inherit this root intent.",
+    "assign_work": "Assign a distinct goal to a reachable ordinary instance or granted partner; node work targets only its auxiliary family. Preserve the key when reading back an accepted assignment; all costs inherit this root intent.",
     "inspect_work": "Read related run state, actions, partial artifacts and complete delivery. Reading does not submit work.",
     "wait_for_runs": "Suspend this graph until the listed related work has actual terminal receipts. Unknown outcomes require explicit inspection.",
     "list_members": "List stable identities, names, reachable inboxes and communication scope. This does not create managers or other instances.",
     "list_boards": "List shared boards and private inboxes with current explicit read access.",
     "read_messages": "Read original board entries incrementally using a durable instance cursor. Explicit after can reread history. Reading never starts work.",
     "send_message": "Address ordinary instances with mentions, or a manager with agent_mentions in collaborative mode. Textual @ alone sends no notification. For a directed reply combine reply_to and recipient fields. Busy recipients receive context; idle recipients start work unless notify_only=true. Check deliveries, run_id and issues.",
-    "request_cancel": "Request cancellation of a related instance in this Agent group; returns actual stop observations.",
+    "request_cancel": "Request cancellation within this root work's ownership and current partner grant; returns actual stop observations.",
     "report_issue": "Record a problem or evidence for the controller without triggering another model discussion.",
 }
 COORDINATION_TOOLS = set(SCHEMAS)
@@ -68,6 +68,11 @@ class Coordination:
         source, instance, departments, _ = actor
         run = need(db, "runs", run_id)
         target = need(db, "instances", run["instance_id"])
+        if instance["purpose"] == "workflow":
+            from oea.orchestration.ownership import same_node
+            if not cancel and one(db, "SELECT 1 FROM workflow_handoffs WHERE node_owner_id=? AND source_run_id=?", (instance["node_owner_id"], run_id)):
+                return {**run, "handoff_only": True}
+            require(same_node(instance, target), "PERMISSION_DENIED", "Work belongs to another workflow node")
         require(target["session_id"] == instance["session_id"] and target["agent_id"] in departments
                 and ((run["root_run_id"], run["root_workflow_run_id"]) == (source["root_run_id"], source["root_workflow_run_id"])
                      or not cancel and manages_instance(db, instance, target["id"])),
@@ -81,9 +86,13 @@ class Coordination:
     def check(self, db, run_id, name, args):
         actor = self.actor(db, run_id)
         run, instance, departments, can_request = actor
+        if instance["purpose"] == "workflow" and name in DELEGATION_TOOLS:
+            require("create_agent" in self.host.factory.names(self.host.active[run_id]), "PERMISSION_DENIED", "Node delegation requires the current Agent Factory grant")
         require(name in COORDINATION_TOOLS and (name not in DELEGATION_TOOLS or can_request or name in {"create_instance", "assign_work"} and self.host.factory.names(self.host.active[run_id]) and self.host.active[run_id].current_definition().creation.enabled), "PERMISSION_DENIED", "Work delegation is not currently granted")
         if name in {"inspect_work", "request_cancel"}:
-            self.related(db, actor, args["run_id"], cancel=name == "request_cancel")
+            target = self.related(db, actor, args["run_id"], cancel=name == "request_cancel")
+            if target.get("handoff_only"):
+                run["handoff_only"] = True
         elif name == "wait_for_runs":
             for identity in args["run_ids"]:
                 require(identity != run_id, "INVALID_REQUEST", "A run cannot wait for itself")
@@ -96,6 +105,10 @@ class Coordination:
             require(self.host.factory.created(db, self.host.active[run_id], args["agent_id"]), "PERMISSION_DENIED", "Create instances only for Agents created by this work")
         elif name == "assign_work":
             target = need(db, "instances", args["instance_id"])
+            if instance["purpose"] == "workflow":
+                from oea.orchestration.ownership import same_node
+                require(same_node(instance, target) and target["parent_instance_id"] is not None,
+                        "PERMISSION_DENIED", "Assign only node-owned auxiliary instances")
             require(target["session_id"] == instance["session_id"] and target["agent_id"] in departments and target["id"] != instance["id"], "PERMISSION_DENIED", "Assign work only to another reachable instance")
         elif name in {"send_message", "read_messages"}:
             Boards.check(db, args["board_id"], project_id=instance["project_id"], instance=instance,
@@ -107,10 +120,13 @@ class Coordination:
             actor = self.check(db, run_id, name, args)
             run, instance, departments, _ = actor
             if name == "create_instance":
-                value = self.host.instances.view(self.host.instances._create(db, instance["session_id"], args.get("agent_id", instance["agent_id"]), name=args["name"]))
+                ownership = ({"workflow_run_id": instance["workflow_run_id"], "node_id": instance["workflow_node_id"],
+                              "parent_instance_id": instance["id"]} if instance["purpose"] == "workflow" else {})
+                value = self.host.instances.view(self.host.instances._create(db, instance["session_id"], args.get("agent_id", instance["agent_id"]),
+                    name=(instance["id"] + ":" if ownership else "") + args["name"], **ownership))
                 return self.host.tools.commit_owned(db, action_id, run_id, value)
             if name == "assign_work":
-                child, reused = self.host.runs._submit(db, RunSpec(instance_id=args["instance_id"], input=args["input"], artifact_ids=args.get("artifact_ids", ()), idempotency_key="assignment:" + args["idempotency_key"], parent_run_id=run_id))
+                child, reused = self.host.runs._submit(db, RunSpec(instance_id=args["instance_id"], input=args["input"], artifact_ids=args.get("artifact_ids", ()), idempotency_key="assignment:" + args["idempotency_key"], parent_run_id=run_id), source_instance_id=instance["id"])
                 value = RunHandle(id=child["id"], instance_id=child["instance_id"], root_run_id=child["root_run_id"], root_workflow_run_id=child["root_workflow_run_id"], budget_id=child["budget_id"], state=child["state"], reused=reused).model_dump(mode="json")
                 return self.host.tools.commit_owned(db, action_id, run_id, value)
             if name == "agent_cards":
@@ -139,6 +155,11 @@ class Coordination:
                     db.execute("UPDATE deliveries SET read_at=COALESCE(read_at,?) WHERE message_id=? AND instance_id=?", (now_ms(), item["id"], instance["id"]))
                 return self.host.tools.commit_owned(db, action_id, run_id, value)
             if name == "list_instances":
+                if instance["purpose"] == "workflow":
+                    limit, cursor = args.get("limit", 25), args.get("cursor", 0)
+                    values = rows(db, "SELECT rowid AS position,* FROM instances WHERE node_owner_id=? AND rowid>? AND removed_at IS NULL ORDER BY rowid LIMIT ?",
+                        (instance["node_owner_id"], cursor, limit + 1))
+                    return {"items": [self.host.instances.view(value) for value in values[:limit]], "cursor": values[limit - 1]["position"] if len(values) > limit else None}
                 from oea.collaboration.management import instance_work_page
                 agent = args.get("agent_id", instance["agent_id"])
                 page = instance_work_page(db, instance, agent, run, cursor=args.get("cursor", 0), limit=args.get("limit", 25))
@@ -159,7 +180,11 @@ class Coordination:
             return value
         run, instance, _, _ = value
         if name == "inspect_work":
-            receipt = await self.host.runs.inspect(args["run_id"])
+            if run.get("handoff_only"):
+                observed = await self.host.runs.get(args["run_id"])
+                receipt = {key: observed[key] for key in ("id", "instance_id", "state", "error", "stopped_at")}
+            else:
+                receipt = await self.host.runs.inspect(args["run_id"])
             if receipt["state"] == "completed":
                 receipt["result"] = (await self.host.runs.result(args["run_id"])).model_dump(mode="json")
             return receipt

@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from model_support import register_model
+from model_support import register_model, resume_as_controller
 
 from oea import AgentDefinition, Completion, Model, RunSpec, Tools, Workspace
 from oea.contracts.errors import RuntimeFault
@@ -17,14 +17,18 @@ from oea.runtime.host import Host
 
 
 class WaitingCommandModel:
-    def __init__(self, command):
+    def __init__(self, command, recipient_consumer_id="test-controller"):
         self.command, self.calls = command, 0
+        self.recipient_consumer_id = recipient_consumer_id
 
     async def complete(self, model, messages, **options):
         self.calls += 1
+        reply = {"mode": "agent", "prompt": "Inspect the retained command"}
+        if self.recipient_consumer_id is not None:
+            reply["recipient_consumer_id"] = self.recipient_consumer_id
         return Completion(tool_calls=tuple({"id":name,"type":"function","function":{"name":name,"arguments":json.dumps(arguments)}}
             for name, arguments in (("exec_command", {"argv":[sys.executable,"-B","-u","-c",self.command],"yield_time_ms":200}),
-                                    ("wait_for_input", {"prompt":"Inspect the retained command"}))),
+                                    ("wait_for_input", reply))),
             finish_reason="tool_calls", usage={"prompt_tokens":30,"completion_tokens":10})
 
 
@@ -144,5 +148,5 @@ asyncio.run(main())
                 self.assertEqual(receipt["state"], "unknown")
                 self.assertIn("retained", receipt["stdout"])
                 with self.assertRaises(RuntimeFault):
-                    await host.runs.resume(run["id"], "inspect-first")
+                    await resume_as_controller(host, run["id"], "inspect-first")
                 self.assertEqual((work / "starts.txt").read_text(), "1")

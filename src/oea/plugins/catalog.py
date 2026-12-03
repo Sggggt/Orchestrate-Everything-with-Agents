@@ -27,7 +27,7 @@ class PluginCatalog:
 
     async def list(self, *, cursor: int = 0, limit: int = 25):
         require(type(cursor) is int and cursor >= 0 and 1 <= limit <= 100, "INVALID_REQUEST", "Read a bounded plugin catalog page")
-        values = [{"id": identity, **spec, "version": "1.0.0", "source": "official:" + identity, "official": True, "catalog_name": "OEA"} for identity, spec in OFFICIAL.items()]
+        values = [{"id": identity, **spec, "source": "official:" + identity, "official": True, "catalog_name": "OEA"} for identity, spec in OFFICIAL.items()]
         for source in self.catalog_sources.values():
             values.extend({**item, "official": False, "catalog_id": source["id"], "catalog_name": source["name"]} for item in source["items"])
         for item in values:

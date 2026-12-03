@@ -66,7 +66,7 @@ Associated Agent and `workflow:` LangGraph checkpoints and writes are cleaned as
 
 Creating an instance with the same session, Agent, name and role returns a stable identity, regardless of Agent renaming or configuration revision. Independent names identify independent instances. Work directories are fixed on execution, not created by management-list operations.
 
-Business manager creation additionally requires collaborative mode, a configured manager, at least two existing ordinary business instances of the same Agent/session and no existing manager. Isolated model probes do not count and are absent from business instance lists and communication. An existing manager remains available when ordinary-instance count falls and may replenish instances. Unfinished manager work blocks switching the session to direct mode.
+Business manager creation additionally requires collaborative mode, a configured manager, at least two existing ordinary business instances of the same Agent/session and no existing manager. Workflow instances and isolated model probes do not count and are absent from business instance lists and communication. An existing manager remains available when ordinary-instance count falls and may replenish instances. Unfinished manager work blocks switching the session to direct mode.
 
 `agents.check` inspects saved configuration and locally observable readiness without calling models, connecting upstream MCP, executing tools or creating sessions, instances, Runs or directories. Workspace preview uses the same project-directory inheritance as execution without persisting inherited values into the definition. configuration_only and connection_verified:false do not prove model connectivity, real work or business results.
 
@@ -83,3 +83,5 @@ Lists use integer cursors and pages of 1..100 items, within SQLite signed 64-bit
 HTTP and MCP derive consumer_id from the connection; an explicit parameter cannot impersonate another reader. Response revision follows that session's event position, and the frontend discards older asynchronous count responses.
 
 Models are user-owned API Box references. Declarations contain no inline endpoint or credential configuration. Main instance overrides are saved through `instances.set_model`; managers follow the Agent default unless an independent role reference is selected in settings. See [API Box](../models/README.md) and [plugins](../plugins/README.md).
+
+instances.directory is a project-scoped, paginated supervisor view for ordinary, manager and workflow instances. It excludes applications and probes and is separate from ordinary session membership. workflows.instances provides the engine-owned node/helper view. Workflow instances have no ordinary model override, direct submission or deletion entry; use workflow control and original input/confirmation waits.

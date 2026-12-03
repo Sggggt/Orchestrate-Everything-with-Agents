@@ -124,7 +124,8 @@ class ProcessAgentTool:
                 reply = await source_input(context.resumption, "input_json", None)
                 goal = await source_input(context.run, "input_json", None)
                 await send({"method": "agent.execute", "params": {"run_id": context.run["id"], "instance_id": context.instance["id"],
-                    "input": goal, "paths": paths.as_dict(), "checkpoint": checkpoint, "reply": reply}})
+                    "input": goal, "paths": paths.as_dict(), "checkpoint": checkpoint, "reply": reply,
+                    "workflow": json.loads(context.run["workflow_context_json"]) if context.scope.source == "workflow" else None}})
                 while terminal is None:
                     frame = await receive()
                     if frame.get("method") == "agent.failed":

@@ -14,7 +14,7 @@ class AgentFactory:
         self.host = host
 
     def names(self, context):
-        if context.scope.source != "platform":
+        if context.scope.source == "application":
             return []
         current = context.current_definition()
         result = []

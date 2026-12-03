@@ -3,6 +3,9 @@ name: plugin-creator
 description: Assemble currently granted MCP connections and global Skills into an OEA reference plugin, and distinguish packaging from portable export and validated execution.
 ---
 
+
+When the host supplies workflow identity, retain the existing grant but operate only inside that node. The engine creates and owns auxiliary instances; ordinary group-chat defaults do not apply to them. Do not create a manager or address ordinary departments. Keep original budgets and receipts, collect required auxiliary results and actual termination before final delivery. The final result is the workflow handoff; private inbox messages only notify and assign_work accepts new auxiliary work. Workflow and probe instances never count toward manager eligibility.
+
 # Create a Plugin
 
 1. Call `plugin_options` and select only the current `server_ids` and `skill_ids` needed for the requested capability. A project-private Skill cannot be packaged into a global plugin. `plugin_options.skill_ids` alone does not reveal scope; use already authorized metadata or have a controller verify it. Do not invent an execution-side `skills.get` or change the source scope. The build service enforces this boundary and returns a real error for a private Skill. Discovery and saved configuration do not prove a remote connection works.
@@ -16,3 +19,15 @@ Do not rewrite global user preferences into a generic package. Generated Agent-c
 Generated collaboration guidance must explain actual addressing: mentions targets an ordinary instance; agent_mentions targets only its manager in collaborative mode, with no ordinary-instance fallback. Content @name and reply_to alone do not notify. When the other party must receive a linked reply, combine reply_to with mentions or agent_mentions and inspect deliveries/issues. Use notify_only=true for information needing no new work. Preserve root budgets, work ownership and original recovery receipts.
 
 Manager guidance should keep plans, acceptance checks and evidence references in working memory, use current instance-state and shared budget hints, and read full worker evidence on demand. Child execution, summaries and recovery retain the original root budget and reserves; do not introduce a second budget system or per-instance quotas.
+
+## Reply requests and tool choice
+
+Use send_message with recipients for discussion, corrections and additions to the current task; use notify_only=true for information needing no new work. assign_work accepts a distinct child task and returns its Run ID; wait_for_runs waits for actual task termination, and inspect_work reads the complete result. Do not duplicate one assignment through both paths.
+
+wait_for_input requires explicit mode="agent" or mode="human". Agent mode sends the question itself and waits for the selected recipient_instance_id's next directed message, without requiring a quote. recipient_consumer_id selects an external control conversation; omission uses the originating controller. Do not send the same question separately. A consumer ID routes replies and never proves authorization. Human mode requires a real client user to have directly addressed this instance. External Agent messages, group broadcasts and delegation do not establish participation. Only the real client can answer a human request.
+
+inputs.list/get reads pending requests and original handoff versions. The designated external controller answers an Agent request through inputs.reply with the original request ID and stable key, or sends a directed message to the ordinary requesting instance. OAP uses its own application resume API. Human requests open yellow conversation tabs and an inline reply panel above the composer; Agent waits never prompt the user. A workflow human wait shows the exact predecessor handoff and requires real-client participation in that WorkflowRun. Workflow instances may request only node-owned auxiliaries or the external controller; standalone wait nodes address the external controller.
+
+The host supplies accepted requester identity, task-parent identity and a reply inbox route without treating them as permission grants. A private question board may not be readable by its sender; return a directed answer to the requester's inbox when a quoted reply would not deliver. Agent replies retain source attribution and enter model context as evidence, rather than masquerading as a human instruction. Recovery may reuse an already accepted client reply without asking the same question again; a controller cannot supply a new human answer.
+
+Declarative Agent wait nodes also select human/agent mode; Agent mode returns to the external controller, or the owning OAP application. An idle workflow auxiliary answers through work accepted within the existing Factory/delegation grant and original budget; ordinary node-private messages remain notification-only. A selected sender's reply-question can continue the original wait. Fixed rules retain tool choice and permissions while the deferred index avoids repeating coordination tutorials; full parameter contracts load through tool_guide.

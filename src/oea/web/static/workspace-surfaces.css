@@ -489,7 +489,11 @@ details.register-directory>summary::before,details.entry-menu>summary::before { 
 
 /* Communication settings */
 .communication-settings { width:100%; max-width:680px; gap:26px; }
-.communication-settings fieldset + fieldset { border-top:1px solid var(--line); padding-top:6px; }
+.manager-settings { border:1px solid var(--line); border-radius:12px; padding:18px; min-width:0; }
+.manager-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+.manager-heading h3 { margin:0; font-size:16px; }
+.manager-heading p { margin:5px 0 0; color:var(--muted); font-size:13px; }
+.manager-heading .communication-switch { margin:0; }
 .communication-settings legend { margin-bottom:12px; font-size:16px; }
 .communication-settings .partner-list:empty { display:none; }
 .communication-settings [data-manager-fields]:not(:empty) { display:grid; gap:18px; margin-top:16px; }

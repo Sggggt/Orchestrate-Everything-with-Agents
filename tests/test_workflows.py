@@ -51,8 +51,11 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
 
     async def run_graph(self, builder, inputs=None, **options):
         definition = await self.host.workflows.create("p", "Work", builder.build(**options))
-        run = await self.host.workflows.run(definition["id"], inputs or {}, "intent", project_id="p")
+        run = await self.host.registry.call("workflows.run", {"workflow_id": definition["id"], "inputs": inputs or {}, "idempotency_key": "intent", "project_id": "p"}, consumer_id="workflow-test-controller", user_initiated=True)
         return run
+
+    async def resume_graph(self, workflow_run_id, idempotency_key, **params):
+        return await self.host.registry.call("workflows.resume", {"workflow_run_id": workflow_run_id, "idempotency_key": idempotency_key, **params}, user_initiated=True)
 
     async def until(self, identity, state, *, kind=None):
         async with asyncio.timeout(15):
@@ -111,7 +114,7 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
         run = await self.run_graph(graph, {"items": list(range(20))})
         await asyncio.wait_for(model.ready.wait(), 15)
         self.assertEqual(model.peak, 20)
-        members = await self.host.store.call(lambda db: rows(db, "SELECT r.*,i.name FROM runs r JOIN instances i ON i.id=r.instance_id WHERE workflow_run_id=?", (run["id"],)))
+        members = await self.host.store.call(lambda db: rows(db, "SELECT r.*,i.name FROM runs r JOIN instances i ON i.id=r.instance_id WHERE r.workflow_run_id=?", (run["id"],)))
         self.assertEqual(len({item["instance_id"] for item in members}), 20)
         self.assertEqual({json.loads(item["display_json"])["item_label"] for item in members}, {"Item " + str(index) for index in range(20)})
         self.assertTrue(all(json.loads(item["display_json"])["title"] == "Review item" for item in members))
@@ -143,9 +146,9 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
                  .connect("start", "first").connect("first", "wait").connect("wait", "end"))
         run = await self.run_graph(graph)
         await self.until(run["id"], "waiting", kind="input")
-        await self.host.workflows.resume(run["id"], "reply", project_id="p", input={"confirm": True})
+        await self.resume_graph(run["id"], "reply", project_id="p", input={"confirm": True})
         self.assertEqual(await self.host.workflows.result(run["id"], project_id="p", timeout=10), {"first": 37, "reply": {"confirm": True}})
-        await self.host.workflows.resume(run["id"], "reply", project_id="p", input={"confirm": True})
+        await self.resume_graph(run["id"], "reply", project_id="p", input={"confirm": True})
         self.assertEqual(calls, [1])
 
     async def test_subgraph_result_scope_and_budget(self):
@@ -179,7 +182,7 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(self.host.workflows, "compute", crash):
             run = await self.host.workflows.run(saved["id"], {}, "intent", project_id="p")
             await self.until(run["id"], "failed")
-        await self.host.workflows.resume(run["id"], "recover", project_id="p")
+        await self.resume_graph(run["id"], "recover", project_id="p")
         self.assertEqual(await self.host.workflows.result(run["id"], project_id="p", timeout=10), {"value": 42})
         self.assertEqual(calls, [1])
 
@@ -215,14 +218,17 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(model.calls, 1)
         self.assertEqual((await self.host.budgets.get(run["budget_id"]))["usage"]["model_calls"], 1)
 
-    async def test_cancel_owns_only_its_children_in_shared_session(self):
+    async def test_cancel_owns_only_its_children_in_independent_domains(self):
         self.host.model_api = EchoModel(2)
         session = await self.host.sessions.create("p")
         graph = (WorkflowBuilder().node("start", "start").node("work", "agent", agent_id="worker", input="work")
                  .node("end", "end", outputs={"text": "{{nodes.work.text}}"}).connect("start", "work").connect("work", "end"))
         saved = await self.host.workflows.create("p", "Scoped", graph.build())
-        first = await self.host.workflows.run(saved["id"], {}, "first", project_id="p", session_id=session["id"])
-        other = await self.host.workflows.run(saved["id"], {}, "other", project_id="p", session_id=session["id"])
+        with self.assertRaises(RuntimeFault):
+            await self.host.registry.call("workflows.run", {"workflow_id": saved["id"], "inputs": {}, "idempotency_key": "old", "project_id": "p", "session_id": session["id"]})
+        first = await self.host.workflows.run(saved["id"], {}, "first", project_id="p")
+        other = await self.host.workflows.run(saved["id"], {}, "other", project_id="p")
+        self.assertNotEqual(first["session_id"], other["session_id"])
         await asyncio.wait_for(self.host.model_api.ready.wait(), 15)
         cancelled = await self.host.workflows.cancel(first["id"], project_id="p")
         self.assertEqual(cancelled["state"], "cancelled")
@@ -263,7 +269,7 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
         await self.until(run["id"], "failed")
         self.assertEqual((await self.host.workflows.node_result(run["id"], "good", project_id="p"))["output"], {"value": 37})
         self.assertEqual(completed, [37])
-        await self.host.workflows.resume(run["id"], "inspect-recovery", project_id="p")
+        await self.resume_graph(run["id"], "inspect-recovery", project_id="p")
         await self.until(run["id"], "failed")
         self.assertEqual(completed, [37])
 
@@ -287,7 +293,7 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
         await self.until(run["id"], "failed")
         original = await self.host.workflows.node_result(run["id"], "bad", project_id="p")
         fixed = True
-        await self.host.workflows.resume(run["id"], "repair-bad", project_id="p", node_id="bad")
+        await self.resume_graph(run["id"], "repair-bad", project_id="p", node_id="bad")
         self.assertEqual(await self.host.workflows.result(run["id"], project_id="p", timeout=15), {"good": 11, "bad": 37})
         self.assertEqual(counts, {"good": 1, "bad": 2})
         current = await self.host.workflows.get_run(run["id"], project_id="p")
@@ -320,11 +326,11 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
         run = await self.run_graph(graph, failure_policy="collect_independent")
         await self.until(run["id"], "failed")
         fixed.add("left")
-        await self.host.workflows.resume(run["id"], "repair-left", project_id="p", node_id="left")
+        await self.resume_graph(run["id"], "repair-left", project_id="p", node_id="left")
         await self.until(run["id"], "failed")
         self.assertEqual(counts, {"left": 2, "delay": 1, "right": 1})
         fixed.add("right")
-        await self.host.workflows.resume(run["id"], "repair-right", project_id="p", node_id="right")
+        await self.resume_graph(run["id"], "repair-right", project_id="p", node_id="right")
         self.assertEqual(await self.host.workflows.result(run["id"], project_id="p", timeout=15), {"left": 11, "right": 17})
         self.assertEqual(counts, {"left": 2, "delay": 1, "right": 2})
 
@@ -339,7 +345,7 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
         await self.host.aclose()
         self.host = await Host(self.root / "state", model_api=EchoModel()).__aenter__()
         await self.until(run["id"], "waiting", kind="input")
-        await self.host.workflows.resume(run["id"], "left-reply", project_id="p", input="L", interrupt_id=ids["left"])
+        await self.resume_graph(run["id"], "left-reply", project_id="p", input="L", interrupt_id=ids["left"])
         async with asyncio.timeout(10):
             while True:
                 changed = self.host.workflows.signal(run["id"])
@@ -347,7 +353,7 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
                 if value["state"] == "waiting" and len((value["wait"] or {}).get("interrupts", ())) == 1:
                     break
                 await changed.wait()
-        await self.host.workflows.resume(run["id"], "right-reply", project_id="p", input="R", interrupt_id=ids["right"])
+        await self.resume_graph(run["id"], "right-reply", project_id="p", input="R", interrupt_id=ids["right"])
         self.assertEqual(await self.host.workflows.result(run["id"], project_id="p", timeout=10), {"left": "L", "right": "R"})
 
     async def test_cannot_replace_persistent_saver_with_in_memory_graph(self):
@@ -463,8 +469,8 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
                  .node("end", "end", outputs={"items": "{{nodes.batch.outputs}}"}).connect("start", "batch").connect("batch", "end"))
         saved = await self.host.workflows.create("p", "Fail fast", graph.build())
         session = await self.host.sessions.create("p")
-        run = await self.host.workflows.run(saved["id"], {"items": [0, 1]}, "first", project_id="p", session_id=session["id"])
-        other = await self.host.workflows.run(saved["id"], {"items": [2]}, "other", project_id="p", session_id=session["id"])
+        run = await self.host.workflows.run(saved["id"], {"items": [0, 1]}, "first", project_id="p")
+        other = await self.host.workflows.run(saved["id"], {"items": [2]}, "other", project_id="p")
         try:
             await asyncio.wait_for(independent.wait(), 10)
             await self.until(run["id"], "failed")
@@ -553,7 +559,7 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
         waiting = await self.until(run["id"], "waiting", kind="input")
         self.assertIsNotNone(waiting["stopped_at"])
         try:
-            await self.host.workflows.resume(run["id"], "reply", project_id="p", input="Continue")
+            await self.resume_graph(run["id"], "reply", project_id="p", input="Continue")
             await asyncio.wait_for(started.wait(), 10)
             resumed = await self.host.workflows.get_run(run["id"], project_id="p")
             self.assertEqual(resumed["state"], "running")
@@ -607,7 +613,7 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
                 raise RuntimeError("Simulated process loss before terminal receipt")
             return await original(identity, state, **options)
         with patch.object(self.host.workflows, "finish", lose_terminal):
-            await self.host.workflows.resume(run["id"], "one-repair-request", project_id="p")
+            await self.resume_graph(run["id"], "one-repair-request", project_id="p")
             await asyncio.wait_for(terminal_lost.wait(), 10)
             await asyncio.gather(*tuple(self.host.workflows.jobs.values()), return_exceptions=True)
         self.assertEqual(calls, [1, 1])
@@ -618,7 +624,7 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.host = await replacement.__aenter__()
         await self.until(run["id"], "failed")
         self.assertEqual(calls, [1, 1])
-        await self.host.workflows.resume(run["id"], "one-repair-request", project_id="p")
+        await self.resume_graph(run["id"], "one-repair-request", project_id="p")
         self.assertEqual(calls, [1, 1])
 
 
@@ -673,7 +679,7 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(snapshot["items"][0]["state"], "failed")
         self.assertEqual(snapshot["items"][0]["run_id"], failed_child)
         fixed_function = True
-        await self.host.workflows.resume(run["id"], "repair-verification", project_id="p", node_id="verify")
+        await self.resume_graph(run["id"], "repair-verification", project_id="p", node_id="verify")
         after = await self.host.workflows.result(run["id"], project_id="p", timeout=15)
         self.assertEqual(after["verified"], 37)
         self.assertEqual(after["items"][1]["state"], "failed")

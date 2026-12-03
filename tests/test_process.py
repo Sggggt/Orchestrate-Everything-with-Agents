@@ -9,8 +9,9 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from model_support import register_model
+from model_support import register_model, resume_as_controller
 
+import oea
 from oea import AgentDefinition, Completion, Execution, Model, RunSpec, Tools, Workspace
 from oea.contracts.errors import RuntimeFault
 from oea.runtime.host import Host
@@ -41,7 +42,7 @@ class Program:
         assert first == second
         await ctx.progress("计算完成，原回执已保留")
         if mode == "suspend" and not ctx.checkpoint:
-            return ProgramResult(status="suspended", checkpoint={"phase": 1}, wait={"kind": "input", "prompt": "确认结果"})
+            return ProgramResult(status="suspended", checkpoint={"phase": 1}, wait={"kind": "input", "mode": "agent", "recipient_consumer_id": "test-controller", "prompt": "确认结果"})
         artifact = await ctx.invoke_tool("publish_artifact", {"path": "counter.txt", "name": "counter.txt"}, "publish-once")
         text = await ctx.invoke_tool("read_artifact", {"artifact_id": artifact["artifact"]["id"]}, "read-once")
         return ProgramResult(text="结果为 1", data={"count": 1, "reply": ctx.reply, "checkpoint": ctx.checkpoint})
@@ -77,7 +78,7 @@ class ProcessTests(unittest.IsolatedAsyncioTestCase):
         value = AgentDefinition(id="program", name="Program", project_id="p",
             model_ref=await register_model(self.host, Model(base_url="https://model.invalid/v1", model="protocol-fixture") if model else Model()),
             tools=Tools(local=("exec_command", "write_stdin", "publish_artifact")),
-            workspace=Workspace(sandbox="trusted", environment={"PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src")}),
+            workspace=Workspace(sandbox="trusted", environment={"PYTHONPATH": str(Path(oea.__file__).resolve().parent.parent)}),
             execution=Execution(program=(sys.executable, "-B", str(script or self.script)), program_uses_model=model, program_timeout_seconds=timeout))
         await self.host.agents.save(value)
 
@@ -109,7 +110,7 @@ class ProcessTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.host.runs.get(run.id))["state"], "waiting")
         await self.host.aclose()
         self.host = await Host(self.root / "state", allow_commands=True, model_api=self.model).__aenter__()
-        await self.host.runs.resume(run.id, "answer", input="确认")
+        await resume_as_controller(self.host, run.id, "answer", input="确认")
         result = await self.host.runs.result(run.id, timeout=15)
         self.assertEqual(result.data["checkpoint"], {"phase": 1})
         self.assertEqual(result.data["reply"], "确认")
@@ -126,6 +127,21 @@ class ProcessTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.model.calls, 1)
         self.assertEqual(result.usage["run_direct"]["provider_reported"]["input_tokens"], 20)
 
+    async def test_recovery_preserves_program_controller_reply_boundary(self):
+        await self.configure()
+        _, run = await self.submit("suspend")
+        async with asyncio.timeout(15):
+            while (await self.host.runs.get(run.id))["state"] != "waiting":
+                await self.host.run_signal(run.id).wait()
+        await self.host.finish(run.id, "failed", error=RuntimeFault("RECOVERY_REQUIRED", "Inspect the original boundary"))
+        with self.assertRaises(RuntimeFault) as denied:
+            await self.host.registry.call("runs.resume", {"run_id": run.id, "idempotency_key": "wrong-controller", "input": "answer"}, consumer_id="another-controller")
+        self.assertEqual(denied.exception.code, "PERMISSION_DENIED")
+        await resume_as_controller(self.host, run.id, "answer", input="confirmed")
+        result = await self.host.runs.result(run.id, timeout=15)
+        self.assertEqual(result.data["reply"], "confirmed")
+        self.assertEqual((await self.host.artifacts.read(result.artifacts[0].id, "p"))["text"], "1")
+
     async def test_sdk_failure_is_not_a_completed_boundary_and_can_be_explicitly_repaired(self):
         await self.configure()
         _, run = await self.submit("failure")
@@ -134,7 +150,7 @@ class ProcessTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(failure.exception.code, "PROGRAM_FAILED")
         self.assertFalse((await self.host.runs.get(run.id))["result_available"])
         self.script.write_text(PROGRAM.replace('if mode == "failure":', 'if False:'), encoding="utf-8")
-        await self.host.runs.resume(run.id, "repair")
+        await resume_as_controller(self.host, run.id, "repair")
         self.assertEqual((await self.host.runs.result(run.id, timeout=15)).text, "结果为 1")
 
     async def test_cancel_cleans_actual_owned_command_and_program_processes(self):

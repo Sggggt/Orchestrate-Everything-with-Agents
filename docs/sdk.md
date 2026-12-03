@@ -7,7 +7,7 @@ for conversation, upload, stream, resume and download examples.
 
 For editable ReAct, Plan-and-Execute and Reflexion graphs, versioned drafts and trials, use the typed [Agent architecture SDK](agent-architectures.md). `ArchitectureClient` accepts an open `Host` or `PlatformClient` and shares the same operations as HTTP and MCP.
 
-OEA combines an Agent capability kernel with LangGraph. Configure the model, instructions, tools and Skills, context, workspace, execution and communication once, then reuse a persistent instance. The public package is `oea`; protocol 5 rejects old runtime contracts.
+OEA combines an Agent capability kernel with LangGraph. Configure the model, instructions, tools and Skills, context, workspace, execution and communication once, then reuse a persistent instance. The public package is `oea`; protocol 6 rejects old runtime contracts.
 
 Saved files can remain unpublished. Use `client.call("artifacts.candidates", {"run_id": run_id, "project_id": project_id})` to inspect patch receipts, or explicitly select `source="outputs"` to observe a run's output directory. `artifacts.candidate` can compare a saved candidate with its current source using `check_source=True`. These operations retain provenance and report changes without invoking a model or declaring acceptance; see [file candidates](artifacts/README.md#unpublished-file-candidates).
 
@@ -126,7 +126,7 @@ async def inspect(data_dir):
         return await client.call("runs.inspect", {"run_id": "<run-id>"})
 ```
 
-The client reads loopback metadata and its local credential, verifies control protocol 5.0 and never starts a host. Old-protocol clients are rejected. Pass an open client to Agent(client=client, project_id=..., session_id=...) to use an existing space; host function implementations must exist before remote binding.
+The client reads loopback metadata and its local credential, verifies control protocol 6.0 and never starts a host. Old-protocol clients are rejected. Pass an open client to Agent(client=client, project_id=..., session_id=...) to use an existing space; host function implementations must exist before remote binding.
 
 Model, tools, Skills, workspace, memory, execution, and communication use `AgentDefinition.model_json_schema()`, also available through `agents.schema`. SDK, MCP, and Web consume that shared schema. Secret values are managed separately from configuration.
 
@@ -274,7 +274,7 @@ Keep one stable `consumer_id` per conversation. Discover one area/action, then c
 
 When instances intentionally share a writable file, the host serializes file-tool revision checks and replacements for that canonical path. A stale `expected_sha256` returns `REVISION_CONFLICT`; different files remain independent. This protection applies to cooperating file tools in one host. Shell programs and external editors use operating-system file access and can overwrite those files independently. Shared read/modify/write commands need an explicit application lock or a designated writer; SQLite transactions and atomic rename alone do not make arbitrary shell edits transactional.
 
-`Execution(program=(...))` runs an explicitly configured program under the host's command grant. The protocol-5 SDK in `oea.stdio` exchanges UTF-8 JSONL on stdout and writes diagnostics to stderr. A process receives only its Run identity, input, workspace paths, capability descriptions, and explicit checkpoint. It calls the same authorized tools and model through its Run context; it receives no administrator client or model credentials.
+`Execution(program=(...))` runs an explicitly configured program under the host's command grant. The protocol-6 SDK in `oea.stdio` exchanges UTF-8 JSONL on stdout and writes diagnostics to stderr. A process receives only its Run identity, input, workspace paths, capability descriptions, and explicit checkpoint. It calls the same authorized tools and model through its Run context; it receives no administrator client or model credentials.
 
 Programs declare their implemented cancellation and suspension capabilities. They return a completed or suspended boundary, with a small JSON checkpoint when needed. The host persists a terminal receipt before acknowledging it. A resumed suspension starts a new process from that checkpoint and the original reply; it cannot depend on previous process memory. Managed process termination confirms local process cleanup, while any unresolved external tool action remains pending review. Native programs use the same OS policy as local commands. Only explicitly trusted mode retains unrestricted host-user execution.
 
@@ -293,3 +293,13 @@ Custom model adapters return retained provider blocks under `Completion.continua
 Use `Agent(model_ref="MODEL_REFERENCE", ...)` or save an `AgentDefinition` with `model_ref` and optional `summary_model_ref`. A null manager reference follows the Agent default; a nonempty reference is independent. Obtain references through the user-scoped `models` operations. The SDK convenience `Agent(model=Model(...))` imports that connection into the same API Box during initialization; it never persists inline Agent API settings. It is unnecessary when loading a saved Agent.
 
 Use `agents.set_model` to update a default without replacing other settings, and `instances.set_model` to select a main instance's next model. Accepted Runs retain their snapshot. Resume defaults to `refresh_model=False`; explicit refresh keeps the original Run, action identities and root budget. Manager instance overrides are rejected.
+
+## Workflow scope
+
+Workflow format 2 uses engine-owned instances and cannot reuse an ordinary session or manager role. Configure task/handoff and optional map item_key; business delivery remains free text or artifacts unless a structured field is explicitly required. RunContext.instructions/model_input shares the host-owned workflow rules across default and declarative Agent graphs. Process agent.execute also includes read-only workflow metadata; instructions.get uses the same rules. Platform users use instances.directory/workflows.instances for supervision. Node Factory actions, waits and private notifications stay within the actual node/member family and original budget.
+
+Reply requests use explicit human/agent modes and the shared inputs.list/get/reply operations. Human participation and reply provenance are enforced by the host. See [reply requests and tool choice](collaboration.md#reply-requests-and-tool-choice).
+
+The local Agent facade uses a stable nonhuman sdk:AGENT_ID control identity for reply routing, including from_saved recovery. It never establishes real-client participation. Use explicit PlatformClient consumer_id values when distinct external control conversations are required.
+
+The host supplies accepted requester identity, task-parent identity and a reply inbox route without treating them as permission grants. A private question board may not be readable by its sender; return a directed answer to the requester's inbox when a quoted reply would not deliver. Agent replies retain source attribution and enter model context as evidence, rather than masquerading as a human instruction. Recovery may reuse an already accepted client reply without asking the same question again; a controller cannot supply a new human answer.

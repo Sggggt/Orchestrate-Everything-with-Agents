@@ -247,7 +247,7 @@ class AsyncSDKTests(unittest.IsolatedAsyncioTestCase):
             async def complete(self, *args, **options):
                 self.calls += 1
                 if self.calls <= 2:
-                    return Completion(tool_calls=({"id": "wait-" + str(self.calls), "type": "function", "function": {"name": "wait_for_input", "arguments": json.dumps({"prompt": "Reply " + str(self.calls)})}},), finish_reason="tool_calls", usage={"prompt_tokens": 1, "completion_tokens": 1})
+                    return Completion(tool_calls=({"id": "wait-" + str(self.calls), "type": "function", "function": {"name": "wait_for_input", "arguments": json.dumps({"mode": "agent", "prompt": "Reply " + str(self.calls)})}},), finish_reason="tool_calls", usage={"prompt_tokens": 1, "completion_tokens": 1})
                 return Completion(text="Both replies retained", usage={"prompt_tokens": 1, "completion_tokens": 1})
         with tempfile.TemporaryDirectory(prefix="oea-sdk-resume-") as directory:
             model = TwoWaitsModel()

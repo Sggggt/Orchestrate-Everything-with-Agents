@@ -100,7 +100,7 @@ class ManagerTests(unittest.IsolatedAsyncioTestCase):
         instructions = self.model.requests[-1][0][0]["content"]
         self.assertLess(instructions.index("OEA platform rules"), instructions.index("Review the department"))
         self.assertIn("reply_to", instructions)
-        self.assertIn("does NOT notify", instructions)
+        self.assertIn("Text @ and reply_to alone never notify", instructions)
         with self.assertRaises(RuntimeFault) as error:
             await self.host.sessions.set_mode(self.session["id"], "direct", self.session["epoch"])
         self.assertEqual(error.exception.code, "MANAGER_BUSY")

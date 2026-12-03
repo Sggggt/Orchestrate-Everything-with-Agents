@@ -106,7 +106,7 @@ class MessageSpec(Configuration):
 
 class AgentDescriptor(Configuration):
     agent_id: str
-    protocol_version: Literal["5.0"] = "5.0"
+    protocol_version: Literal["6.0"] = "6.0"
     supports_cancel: bool = False
     supports_probe: bool = False
     supports_suspend: bool = False
@@ -115,6 +115,10 @@ class AgentDescriptor(Configuration):
 
 class Wait(Configuration):
     kind: Literal["input", "runs", "confirmation"]
+    mode: Literal["human", "agent"] = "human"
+    request_id: str | None = None
+    recipient_instance_id: str | None = None
+    recipient_consumer_id: str | None = None
     run_ids: tuple[str, ...] = ()
     policy: Literal["all_succeeded", "all_settled"] = "all_settled"
     prompt: str = ""

@@ -50,7 +50,7 @@ class CatalogTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.host.store.call(lambda db: one(db, "SELECT COUNT(*) AS count FROM workflow_runs")["count"]), 0)
         self.assertEqual(await self.host.store.call(lambda db: one(db, "SELECT COUNT(*) AS count FROM budgets")["count"]), 0)
 
-    async def test_archived_session_rejects_new_work_but_retains_existing_run(self):
+    async def test_archived_definition_rejects_new_work_but_retains_existing_run(self):
         started, release = asyncio.Event(), asyncio.Event()
         async def held() -> int:
             started.set()
@@ -61,18 +61,17 @@ class CatalogTests(unittest.IsolatedAsyncioTestCase):
                  .node("end", "end", outputs={"value": "{{nodes.work.value}}"})
                  .connect("start", "work").connect("work", "end").build())
         saved = await self.host.workflows.create("p", "Existing work", graph)
-        session = await self.host.sessions.create("p")
-        original = await self.host.workflows.run(saved["id"], {}, "original", project_id="p", session_id=session["id"])
+        original = await self.host.workflows.run(saved["id"], {}, "original", project_id="p")
         try:
             await asyncio.wait_for(started.wait(), 5)
-            await self.host.sessions.set_archived(session["id"], "p", True)
+            await self.host.workflows.set_archived(saved["id"], "p", True, saved["revision"])
             counts = await self.host.store.call(lambda db: (
                 one(db, "SELECT COUNT(*) AS count FROM workflow_runs")["count"],
                 one(db, "SELECT COUNT(*) AS count FROM budgets")["count"]))
             with self.assertRaises(RuntimeFault) as archived:
-                await self.host.workflows.run(saved["id"], {}, "new-work", project_id="p", session_id=session["id"])
-            self.assertEqual(archived.exception.code, "SESSION_ARCHIVED")
-            replay = await self.host.workflows.run(saved["id"], {}, "original", project_id="p", session_id=session["id"])
+                await self.host.workflows.run(saved["id"], {}, "new-work", project_id="p")
+            self.assertEqual(archived.exception.code, "WORKFLOW_NOT_ACTIVE")
+            replay = await self.host.workflows.run(saved["id"], {}, "original", project_id="p")
             self.assertTrue(replay["reused"])
             self.assertEqual(replay["id"], original["id"])
             self.assertEqual(await self.host.store.call(lambda db: (
@@ -111,7 +110,7 @@ class CatalogTests(unittest.IsolatedAsyncioTestCase):
     async def test_waiting_work_prevents_removal_and_live_activity_has_actual_count(self):
         graph = WorkflowBuilder().node("start", "start").node("confirm", "wait", prompt="Confirm").node("end", "end", outputs={"ok": True}).connect("start", "confirm").connect("confirm", "end").build()
         saved = await self.host.workflows.create("p", "Human wait", graph)
-        run = await self.host.workflows.run(saved["id"], {}, "wait", project_id="p")
+        run = await self.host.registry.call("workflows.run", {"workflow_id": saved["id"], "inputs": {}, "idempotency_key": "wait", "project_id": "p"}, user_initiated=True)
         async with asyncio.timeout(5):
             while True:
                 changed = self.host.workflows.signal(run["id"])

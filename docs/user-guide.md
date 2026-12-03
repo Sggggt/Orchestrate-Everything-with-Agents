@@ -2,7 +2,7 @@
 
 English · [简体中文](user-guide.zh-CN.md) · [Documentation](README.md)
 
-This guide describes OEA 4.2.0 local conversations, tools, collaboration and workflows. Control protocol is 5.0, OAP is 1.0 and state schema is revision 9. Browser labels appear alongside English descriptions. Use the matching source or installed-package version when following the SDK and MCP examples.
+This guide describes OEA 4.3.0 local conversations, tools, collaboration and workflows. Control protocol is 6.0, OAP is 1.0 and state schema is revision 11. Browser labels appear alongside English descriptions. Use the matching source or installed-package version when following the SDK and MCP examples.
 
 ## Contents
 
@@ -385,7 +385,7 @@ Connect with `PlatformClient.from_data_dir()` to manage the running main host. T
 
 Use `arun` / `astream` and asynchronous context managers in an application that already has an event loop. Keep a client and Agent on their original event loop. New Python function implementations must be registered in the host process before a remote binding can use them.
 
-For executable examples and advanced lifecycle, stream and recovery contracts, see [Python SDK](sdk.md), [model Agent example](../examples/model_agent.py) and [process Agent example](../examples/integration_agent.py). Process Agents implement OEA's protocol-5 UTF-8 JSONL protocol; an arbitrary console script is not automatically an OEA Agent.
+For executable examples and advanced lifecycle, stream and recovery contracts, see [Python SDK](sdk.md), [model Agent example](../examples/model_agent.py) and [process Agent example](../examples/integration_agent.py). Process Agents implement OEA's protocol-6 UTF-8 JSONL protocol; an arbitrary console script is not automatically an OEA Agent.
 
 ### External application access
 
@@ -447,7 +447,7 @@ With the host stopped, activate its Python environment and install the new match
 
 ### State upgrades and migration
 
-OEA 4.2.0 uses schema revision 9 and control protocol 5.0. Stop the Host, inspect oea upgrade-state --data-dir STATE_DIRECTORY --in-place, then supply a new --backup-dir and --apply. Original identities, configuration archives, receipts, artifacts, credentials, budgets and checkpoints are retained. Retired manager business checkpoints remain held for review rather than running as the new management graph. See [offline migration](migration/README.md#manager-roles).
+OEA 4.3.0 uses schema revision 11 and control protocol 6.0. Stop the Host, inspect oea upgrade-state --data-dir STATE_DIRECTORY --in-place, then supply a new --backup-dir and --apply. Original identities, configuration archives, receipts, artifacts, credentials, budgets and checkpoints are retained. Retired manager business checkpoints remain held for review rather than running as the new management graph. See [offline migration](migration/README.md#manager-roles).
 
 Inspect protocol-2 state with `oea upgrade-state --data-dir SOURCE`, then convert with `--target NEW_TARGET --apply`. Old graphs and unknown effects remain for review and are not replayed. Other supported legacy formats use `oea migrate`, also into a separate new target.
 
@@ -518,3 +518,5 @@ Save the generated OAP connection JSON through **配置到应用（写入配置�
 The connection file contains the application credential. Keep it in the application's private configuration. Rotating the credential invalidates the previous one. Application permissions remain the intersection of its explicit grant and the source Agent's current permissions.
 
 A linked reply does not notify its original sender. When delivery is required, combine reply_to with mentions for an ordinary instance or agent_mentions for its manager, and check deliveries/issues. Textual @ alone is not delivery.
+
+Reply requests distinguish an Agent answer from human input. Agent waits show a waiting-for-reply state; only the designated sender's directed message or authorized controller reply continues them. Human requests require direct real-client participation and open a yellow tab with an inline panel above the composer. Workflow human requests also show the exact predecessor handoff. Human answers come from the client UI; external Agents answer only their designated Agent requests. Discussion uses messages, distinct tasks use assign_work, and task termination uses wait_for_runs.

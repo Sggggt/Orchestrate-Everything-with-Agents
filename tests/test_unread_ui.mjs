@@ -11,6 +11,9 @@ test("unread badges are separate from Agent state and use full aggregate counts"
  assert.match(cards,/<h3 class="agent-card-name"><span>Worker<\/span><span class="badge/);
  assert.match(cards,/120 条未读消息/);
  assert.match(frame,/101 个实例/);
+ const overviewTab=frame.match(/class="browser-tab workspace-tab [^"]*" data-page="overview"[^>]*>(.*?)<\/button>/s)[1];
+ assert.match(overviewTab,/120 条未读消息/);
+ assert.doesNotMatch(overviewTab,/3 条未读消息/);
  assert.match(frame,/3 条未读消息/);
  assert.match(unreadBadge(120),/>99\+</);
  assert.equal(unreadBadge(0),"");
@@ -43,4 +46,16 @@ test("private messages retain their scope and inbox recipient label",()=>{
 test("delivered work that was declined retains its recipient and acceptance reason",()=>{
  const message={deliveries:[{instance_id:"i"}],issues:[{field:"mentions",target:"i",reason:"WORK_NOT_ACCEPTED",code:"SESSION_ARCHIVED"}]};
  assert.deepEqual(recipientLabels(message,state),["群聊","@One（未启动 · 会话已归档）"]);
+});
+
+test("only human requests highlight tabs and a workflow request retains its own tab",()=>{
+ const frame=shell({...state,openTabs:["i"],inputRequests:[
+   {id:"human",mode:"human",instance_id:"i"},
+   {id:"agent-only",mode:"agent",instance_id:"other"},
+   {id:"workflow",mode:"human",workflow_run_id:"flow",node_title:"审阅结果"}
+ ]});
+ assert.match(frame,/human-input-tab [^"]*"><button class="split" data-instance="i"/);
+ assert.match(frame,/data-input-request="workflow"/);
+ assert.match(frame,/审阅结果/);
+ assert.doesNotMatch(frame,/data-input-request="human"|agent-only/);
 });

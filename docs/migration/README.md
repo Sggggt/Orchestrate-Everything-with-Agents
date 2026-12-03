@@ -1,6 +1,6 @@
-# Offline migration to protocol 5
+# Offline migration to protocol 6
 
-Offline conversion reads a stopped source. Protocol-four state can use a separate target or the backed-up [in-place manager-role upgrade to schema 9](#manager-roles). Earlier formats use a separate target. Normal startup accepts only the current protocol and schema; it never migrates a database or selects an old execution path.
+Offline conversion reads a stopped source. Protocol-four state can use a separate target or the backed-up [in-place manager-role upgrade to schema 11](#manager-roles). Earlier formats use a separate target. Normal startup accepts only the current protocol and schema; it never migrates a database or selects an old execution path.
 
 ```console
 oea migrate --source /path/to/old-state
@@ -58,7 +58,7 @@ OEA 3.4.7 uses state schema revision 5 to record instance removal while retainin
 
 ## OEA 4.0 API Box upgrade
 
-OEA 4.0 introduced control protocol 4.0 and schema revision 6. The current conversion chain first imports the API Box, then produces protocol 5.0 and schema 9. Main, summary and manager model settings and credentials remain distinct. Definitions retain model references; original Run configurations and receipts are archived. Compatible ordinary graph positions require explicit continuation. Retired manager and older unsupported execution versions remain readable, without replay.
+OEA 4.0 introduced control protocol 4.0 and schema revision 6. The current conversion chain first imports the API Box, then produces protocol 6.0 and schema 11. Main, summary and manager model settings and credentials remain distinct. Definitions retain model references; original Run configurations and receipts are archived. Compatible ordinary graph positions require explicit continuation. Retired manager and older unsupported execution versions remain readable, without replay.
 
 Conversion verifies record counts, references, artifact hashes, credentials and source stability before marking the new target usable. Only credentials without retained references are removed from the new vault; MCP credentials, pending actions and source backups remain. Budgets and usage are unchanged. After verifying the target, update the matching runtime, switch the data entry explicitly and reconnect control MCP clients. A source checkout is not a published installation package.
 
@@ -88,3 +88,15 @@ The directed-message changes introduced in 4.1.1 are included in OEA 4.1.2 and u
 Stop the Host and use the same backed-up in-place procedure above for revision 7 or 6. Revision 8 adds `messages.notify_only` with a historical default of true. Existing bodies, senders, audiences, hashes, read positions and execution facts remain unchanged, and no historical message starts work. New directed sends default to false at the API boundary. Repeating the migration is a no-op; normal startup never performs it automatically. Separate-target conversion remains available.
 
 That historical directed-message upgrade retained manager enablement, custom prompts and independent model selections. In 4.1.1, new definitions enabled the manager with an editable generic prompt and a null model reference. The current 4.2.0 defaults and fixed-role conversion are described above. The retired `can_request` field remains in historical snapshots; current assignment checks enforce partner, board, project and root-ownership boundaries. OAP platform communication remains disabled.
+
+## Workflow domains in 4.3.0
+
+The target uses control protocol 6.0, state schema 11 and business workflow format 2. Agent architecture format 1 and OAP 1.0 remain unchanged. Protocol-four and protocol-five sources support a new target or an explicit verified backup for an in-place transaction. Inspection is read-only. Existing ordinary configuration, identities, directory bindings, checkpoints, action receipts, secrets and budgets remain. Official plugin metadata and Skill sources update while retaining user enablement and accepted revisions.
+
+Ordinary and workflow work may share an older session; it is never relabeled wholesale. Unambiguous workflow-only instances receive workflow ownership; mixed instances remain retained for review. Definitions with manager nodes are archived rather than silently changed into business Agents. Incompatible unfinished workflows keep their original graph, execution version, evidence and needs_review status. They cannot resume by changing only a version or replaying accepted work. Historical results remain readable through current read-only operations. Custom programs and code graphs require their original implementation and checkpoint-format compatibility before continuation.
+
+Install matching product/native 4.3.0 and reconnect protocol-six clients after conversion. A copied target preserves the source; an in-place conversion keeps the verified original backup. Never use an older backup to erase new work after the upgraded host has accepted it.
+
+### Reply requests in schema revision 11
+
+Product 4.3.0 and control protocol 6.0 remain unchanged. Revision 11 adds durable reply requests and direct-human participation facts. Protocol-six revision-10 state also requires the existing stopped, backed-up offline upgrade. Original Run IDs, receipts, checkpoints, contexts, budgets and secrets are retained. Only saved real-client provenance establishes prior human participation. Install the matching 4.3.0 package after offline conversion.

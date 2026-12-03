@@ -1,4 +1,4 @@
-"""Author a v2 process Agent with ``run_agent(program)``."""
+"""Author a process Agent with ``run_agent(program)``."""
 
 import asyncio
 import json
@@ -16,6 +16,7 @@ class ProcessContext:
         self.run_id, self.instance_id = request["run_id"], request["instance_id"]
         self.input, self.paths = request["input"], request["paths"]
         self.checkpoint, self.reply = request["checkpoint"], request["reply"]
+        self.workflow = request.get("workflow")
         self.cancelled = asyncio.Event()
 
     async def invoke_tool(self, name, arguments, idempotency_key):

@@ -69,7 +69,7 @@ class RegistrationRemovalTests(unittest.IsolatedAsyncioTestCase):
     async def test_waiting_work_blocks_agent_deletion_until_actual_cancellation(self):
         class WaitingModel:
             async def complete(self, model, messages, **options):
-                return Completion(tool_calls=({"id": "wait", "type": "function", "function": {"name": "wait_for_input", "arguments": '{"prompt":"Continue"}'}},),
+                return Completion(tool_calls=({"id": "wait", "type": "function", "function": {"name": "wait_for_input", "arguments": '{"mode":"agent","recipient_consumer_id":"test-controller","prompt":"Continue"}'}},),
                                   finish_reason="tool_calls", usage={"prompt_tokens": 20, "completion_tokens": 3})
         self.host.model_api = WaitingModel()
         instance = await self.host.instances.create(self.session["id"], "worker")

@@ -21,6 +21,9 @@ class Messages:
 
     @staticmethod
     def source(db, run_id, session, *, current_definition=None):
+        if session["source"] == "workflow":
+            from oea.orchestration.ownership import actor
+            return actor(db, run_id)
         require(session["source"] == "platform", "PERMISSION_DENIED", "Application execution has no platform communication capability")
         run = need(db, "runs", run_id)
         instance = need(db, "instances", run["instance_id"])
@@ -37,13 +40,18 @@ class Messages:
             require(need(db, "runs", run["root_run_id"])["cancel_requested_at"] is None, "RUN_CANCELLED", "Root intent was cancelled")
         else:
             require(need(db, "workflow_runs", run["root_workflow_run_id"])["cancel_requested_at"] is None, "RUN_CANCELLED", "Root intent was cancelled")
+        departments = Messages.partner_ids(db, run, instance, before, current)
+        return run, instance, departments, True
+
+    @staticmethod
+    def partner_ids(db, run, instance, before, current):
         departments = {instance["agent_id"]} | (set(before.communication.departments) & set(current.communication.departments))
         if before.creation.enabled and current.creation.enabled and "agent-factory" in before.plugins and "agent-factory" in current.plugins:
-            departments.update(row["agent_id"] for row in rows(db, "SELECT agent_id FROM agent_creations WHERE run_id=?", (run_id,)))
+            departments.update(row["agent_id"] for row in rows(db, "SELECT agent_id FROM agent_creations WHERE run_id=?", (run["id"],)))
         creator = one(db, "SELECT i.agent_id FROM agent_creations c JOIN runs r ON r.id=c.run_id JOIN instances i ON i.id=r.instance_id WHERE c.agent_id=? AND i.session_id=? AND r.root_run_id IS ? AND r.root_workflow_run_id IS ?", (instance["agent_id"], instance["session_id"], run["root_run_id"], run["root_workflow_run_id"]))
         if creator:
             departments.add(creator["agent_id"])
-        return run, instance, departments, True
+        return departments
 
     @staticmethod
     def visible(db, board, source=None):
@@ -76,6 +84,8 @@ class Messages:
             run = need(db, "runs", source_run_id)
             sender = need(db, "instances", run["instance_id"])
             source = self.source(db, source_run_id, need(db, "sessions", sender["session_id"]))
+            if sender["purpose"] == "workflow":
+                spec = spec.model_copy(update={"notify_only": True})
         Boards.check(db, spec.board_id, project_id=source[1]["project_id"] if source else board["project_id"],
                      instance=source[1] if source else None, write=True, departments=source[2] if source else None)
         fingerprint = hashlib.sha256(encode({"spec": spec.model_dump(mode="json", exclude_defaults=True), "source_run_id": source_run_id}).encode("utf-8")).hexdigest()
@@ -89,7 +99,7 @@ class Messages:
         identity = new_id("message")
         context = operation_context.get() or {}
         origin = ({"kind": "user", "name": "user"} if context.get("user_initiated") else {
-            "kind": "leader", "name": self.host.redact(context.get("agent_name") or "leader")}) if not source else {
+            "kind": "leader", "name": self.host.redact(context.get("agent_name") or "leader"), "consumer_id": context.get("consumer_id")}) if not source else {
             "kind": "instance", "instance_id": source[1]["id"], "name": source[1]["name"], "agent_id": source[1]["agent_id"], "run_id": source[0]["id"]}
         db.execute("INSERT INTO messages(id,project_id,session_id,board_id,source_json,body,root_run_id,root_workflow_run_id,idempotency_key,input_hash,created_at,notify_only) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
             (identity, board["project_id"], board["session_id"], board["id"], encode(origin), self.host.redact(spec.content),
@@ -127,9 +137,12 @@ class Messages:
         exact = ([board["owner_instance_id"]] if board["scope"] == "inbox" else []) + list(spec.mentions)
         for target in dict.fromkeys(exact):
             recipient = one(db, "SELECT * FROM instances WHERE id=?", (target,))
-            available = recipient and recipient["purpose"] == "work" and recipient["removed_at"] is None and Boards.can_read(db, board, recipient)
+            available = recipient and recipient["purpose"] in {"work", "workflow"} and recipient["removed_at"] is None and Boards.can_read(db, board, recipient)
             if source and available:
                 available = recipient["session_id"] == source[1]["session_id"] and recipient["agent_id"] in source[2]
+                if source[1]["purpose"] == "workflow":
+                    from oea.orchestration.ownership import same_node
+                    available = available and same_node(source[1], recipient)
             if available:
                 config = one(db, "SELECT config_json FROM agent_definitions WHERE id=?", (recipient["agent_id"],))
                 available = config and json.loads(config["config_json"])["enabled"]
@@ -151,6 +164,9 @@ class Messages:
                 db.execute("INSERT OR IGNORE INTO context_grants VALUES(?,?,?)", (reference, target, identity))
             if not spec.notify_only:
                 self._start_recipient(db, identity, target, source, accepted_artifacts, issues)
+        if origin["kind"] == "user" and targets:
+            db.executemany("UPDATE instances SET human_participated=1 WHERE id=? AND purpose='work'", ((target,) for target in targets))
+        self.host.inputs.receive(db, need(db, "messages", identity))
         db.execute("UPDATE messages SET issues_json=? WHERE id=?", (encode(issues), identity))
         event(db, "message.accepted", project_id=board["project_id"], session_id=board["session_id"], data={"message_id": identity, "board_id": board["id"], "notification_count": len(targets)})
         return need(db, "messages", identity), False
@@ -219,6 +235,7 @@ class Messages:
         for delivery in receipt["deliveries"]:
             if delivery["run_id"]:
                 self.host.launch(delivery["run_id"])
+        await self.host.inputs.ready(message_id=receipt["id"])
         self.host.notify()
         return receipt
 

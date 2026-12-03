@@ -183,8 +183,8 @@ class Applications:
     @staticmethod
     def scope(db, session_id):
         session = need(db, "sessions", session_id)
-        if session["source"] == "platform":
-            return ExecutionScope()
+        if session["source"] in {"platform", "workflow"}:
+            return ExecutionScope(source=session["source"])
         value = one(db, "SELECT id,app_id,binding_id FROM application_conversations WHERE session_id=?", (session_id,))
         require(value is not None, "APPLICATION_SCOPE_INVALID", "Application session has no persistent ownership")
         return ExecutionScope(source="application", app_id=value["app_id"], binding_id=value["binding_id"], conversation_id=value["id"])

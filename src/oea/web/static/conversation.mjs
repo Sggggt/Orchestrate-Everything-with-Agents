@@ -1,3 +1,4 @@
+import {humanRequests,renderInputPanel} from "./input-requests.mjs";
 import { listChoices } from "./api-box.mjs";
 import { $,escape,icon,rpc,element,modal,notify,badge,date } from "./ui.mjs";
 import { diagnosisHTML,integrityLabel } from "./diagnostics.mjs";
@@ -51,11 +52,26 @@ export function conversationItems(entries){
 }
 export function conversationItemHTML(item){
   if(item.kind==="activity")return `<details class="conversation-activity"><summary>${icon("terminal")}<span>执行活动${item.entries.length>1?` · ${item.entries.length} 轮`:""}</span>${icon("chevron")}</summary><div class="activity-receipts">${item.entries.filter(entry=>entry.action_id).map(entry=>`<div class="activity-receipt" data-activity="${escape(entry.action_id)}"><button class="text-link" data-original-action="${escape(entry.action_id)}">查看调用记录</button></div>`).join("")}</div></details>`;
-  const entry=item.entry;
-  return `<article class="conversation-message ${item.kind==="user"?"from-user":"from-agent"}">${item.kind==="user"?`<div class="conversation-time">你 · ${date(entry.created_at)}</div>`:""}<div class="message-text">${markdown(entry.text)}</div>${integrityLabel(entry.integrity)?`<small class="content-integrity">${integrityLabel(entry.integrity)}</small>`:""}</article>`;
+  const entry=item.entry,source=entry.source;
+  const fromUser=item.kind==="user"&&(!source?.kind||source.kind==="user");
+  const sender=fromUser?"你":source?.name||({leader:"外部 Agent",instance:"协作 Agent",application:"应用",workflow:"工作流"})[source?.kind];
+  return `<article class="conversation-message ${fromUser?"from-user":"from-agent"}">${sender?`<div class="conversation-time">${escape(sender)} · ${date(entry.created_at)}</div>`:""}<div class="message-text">${markdown(entry.text)}</div>${integrityLabel(entry.integrity)?`<small class="content-integrity">${integrityLabel(entry.integrity)}</small>`:""}</article>`;
 }
 
 export function disposeConversation(){active?.close();active=null;}
+export function setConversationInputLock(root,editor,{pendingHuman,removed}){
+  editor.readOnly=removed||pendingHuman;
+  editor.placeholder=pendingHuman?"请先回复上方问题":"输入消息…";
+  $("#conversation-upload",root).disabled=pendingHuman||removed;
+  $("#composer",root).classList.toggle("awaiting-reply",pendingHuman);
+}
+
+export function conversationWaitLabel(run){
+  if(run?.state!=="waiting")return "";
+  if(run.wait?.kind==="input")return run.wait.mode==="agent"?"等待回复中":"等待你回复";
+  return ({runs:"等待子任务完成",confirmation:"等待核对确认",context:"等待上下文恢复"})[run.wait?.kind]||"等待中";
+}
+
 export async function renderConversation(app,root){
   const s=app.state,instance=s.selectedInstance;if(!instance){disposeConversation();await app.navigate("overview");return;}
   root.className="conversation-page";
@@ -76,12 +92,22 @@ export async function renderConversation(app,root){
   const selectable=!removed&&instance.role!=="manager"&&requiresModel();
   if(!drafts.has(instance.id))drafts.set(instance.id,{text:"",key:crypto.randomUUID()});
   const draft=drafts.get(instance.id);
-  root.innerHTML=`<div class="chat-layout"><section class="chat-panel"><header class="chat-header">${avatar(s,instance.agent_id,true)}<div class="chat-identity"><h2>${escape(instance.name)}</h2><p>${escape(definition?.name||"Agent")} · ${instance.role==="manager"?"manager":"独立对话"}</p></div><div class="chat-header-actions"><button class="icon-btn" id="conversation-settings" title="配置 Agent" aria-label="配置 Agent">${icon("settings")}</button><span id="conversation-state"></span><button class="icon-btn" id="instance-inspector" aria-label="切换任务记录" aria-expanded="false">${icon("panel")}</button></div></header><div class="conversation transcript" aria-label="对话记录"><div class="transcript-inner"><button class="btn small load-more" id="older-conversation" hidden>加载更早的消息</button><div id="conversation-entries"></div><div id="conversation-live" aria-live="off"></div><div id="conversation-notice"></div></div></div><div class="composer-area"><button class="conversation-jump" id="conversation-latest" hidden>${icon("arrow")} 回到最新</button><form id="composer" class="composer"><textarea id="chat-input" aria-label="发送给 ${escape(instance.name)} 的消息" placeholder="输入消息…" rows="2">${escape(draft.text)}</textarea><div class="composer-footer"><div class="composer-tools"><button type="button" class="icon-btn" id="conversation-upload" title="添加工作产物" aria-label="上传产物">${icon("plus")}</button><span id="composer-status"></span></div>${selectable?'<button type="button" class="btn composer-model" data-choose-model aria-label="选择下次任务的模型"></button>':'<span class="composer-model"></span>'}<button class="composer-send" type="submit" aria-label="发送消息">${icon("arrow")}</button><button class="composer-stop" type="button" id="conversation-stop" aria-label="请求停止当前工作" hidden><span></span></button></div></form></div></section><aside class="inspector" aria-label="任务记录"><div class="inspector-section"><h3>任务记录</h3><div id="conversation-runs"></div><button class="text-link" id="older-runs" hidden>更多任务</button></div><details class="inspector-section"><summary>执行上下文</summary><dl class="v2-kv"><dt>实例</dt><dd>${escape(instance.id)}</dd><dt>最近任务的模型</dt><dd data-run-model>暂无记录</dd></dl></details></aside></div>`;
+  root.innerHTML=`<div class="chat-layout"><section class="chat-panel"><header class="chat-header">${avatar(s,instance.agent_id,true)}<div class="chat-identity"><h2>${escape(instance.name)}</h2><p>${escape(definition?.name||"Agent")} · ${instance.role==="manager"?"manager":"独立对话"}</p></div><div class="chat-header-actions"><button class="icon-btn" id="conversation-settings" title="配置 Agent" aria-label="配置 Agent">${icon("settings")}</button><span id="conversation-state"></span><button class="icon-btn" id="instance-inspector" aria-label="切换任务记录" aria-expanded="false">${icon("panel")}</button></div></header><div class="conversation transcript" aria-label="对话记录"><div class="transcript-inner"><button class="btn small load-more" id="older-conversation" hidden>加载更早的消息</button><div id="conversation-entries"></div><div id="conversation-live" aria-live="off"></div><div id="conversation-notice"></div></div></div><div class="composer-area"><button class="conversation-jump" id="conversation-latest" hidden>${icon("arrow")} 回到最新</button><div data-input-panel></div><form id="composer" class="composer"><textarea id="chat-input" aria-label="发送给 ${escape(instance.name)} 的消息" placeholder="输入消息…" rows="2">${escape(draft.text)}</textarea><div class="composer-footer"><div class="composer-tools"><button type="button" class="icon-btn" id="conversation-upload" title="上传文件" aria-label="上传文件">${icon("plus")}</button><span id="composer-status"></span></div>${selectable?'<button type="button" class="btn composer-model" data-choose-model aria-label="选择下次任务的模型"></button>':'<span class="composer-model"></span>'}<button class="composer-send" type="submit" aria-label="发送消息">${icon("arrow")}</button><button class="composer-stop" type="button" id="conversation-stop" aria-label="请求停止当前工作" hidden><span></span></button></div></form></div></section><aside class="inspector" aria-label="任务记录"><div class="inspector-section"><h3>任务记录</h3><div id="conversation-runs"></div><button class="text-link" id="older-runs" hidden>更多任务</button></div><details class="inspector-section"><summary>执行上下文</summary><dl class="v2-kv"><dt>实例</dt><dd>${escape(instance.id)}</dd><dt>最近任务的模型</dt><dd data-run-model>暂无记录</dd></dl></details></aside></div>`;
   const feed=$(".transcript",root),editor=$("#chat-input",root),container=$("#conversation-entries",root),live=$("#conversation-live",root),jump=$("#conversation-latest",root);
+  let pendingHuman=false;
+  app.paintConversationInput=async()=>{
+    if(s.page!=="conversation"||s.selectedInstance?.id!==instance.id||!root.isConnected)return;
+    const request=humanRequests(s).find(row=>!row.workflow_run_id&&row.instance_id===instance.id);
+    pendingHuman=Boolean(request);
+    setConversationInputLock(root,editor,{pendingHuman,removed});
+    paintComposer();
+    await renderInputPanel(app,root.querySelector("[data-input-panel]"),request);
+  };
   if(removed){$("#composer",root).classList.add("is-read-only");editor.readOnly=true;}
   let entries=[],before=null,runs=[],runCursor=null,first=true,closed=false,loading=false,again=false,stream=null,streamId=null,submitting=false,refreshTimer=null,liveValue=null,readPosition=0,marking=false;
   const nodes=new Map();
   const current=()=>!closed&&s.project?.id===projectId&&s.selectedInstance?.id===instance.id&&s.page==="conversation";
+  await app.paintConversationInput();
   function preserveScroll(update,prepend=false,force=false){
     const follow=nearBottom(feed),anchor=[...container.children].find(node=>node.getBoundingClientRect().bottom>feed.getBoundingClientRect().top),top=anchor?.getBoundingClientRect().top,oldHeight=feed.scrollHeight;
     update();
@@ -96,7 +122,7 @@ export async function renderConversation(app,root){
       for(const item of items){
         keys.add(item.key);let record=nodes.get(item.key);
         if(!record){record={node:document.createElement("div"),item:null};record.node.dataset.entryId=item.key;nodes.set(item.key,record);}
-        const old=record.item,unchanged=old?.kind===item.kind&&(item.kind==="activity"?old.entries.length===item.entries.length&&old.entries.every((entry,index)=>entry.action_id===item.entries[index].action_id):["text","characters","action_id","created_at","integrity"].every(key=>old.entry[key]===item.entry[key]));
+        const old=record.item,unchanged=old?.kind===item.kind&&(item.kind==="activity"?old.entries.length===item.entries.length&&old.entries.every((entry,index)=>entry.action_id===item.entries[index].action_id):["text","characters","action_id","created_at","integrity"].every(key=>old.entry[key]===item.entry[key])&&old.entry.source?.kind===item.entry.source?.kind&&old.entry.source?.name===item.entry.source?.name);
         if(!unchanged){const open=record.node.querySelector("details")?.open;record.node.innerHTML=conversationItemHTML(item);record.item=item;if(open)record.node.querySelector("details").open=true;}
         if(record.node===cursor)cursor=cursor.nextElementSibling;
         else container.insertBefore(record.node,cursor);
@@ -123,19 +149,27 @@ export async function renderConversation(app,root){
       }
     };
   }
+  function conversationBadge(latest){
+    const label=pendingHuman?"等待你回复":conversationWaitLabel(latest);
+    return label?`<span class="v2-state waiting"><i class="dot waiting"></i>${label}</span>`:latest?badge(latest.state):"";
+  }
+  function paintComposer(){
+    const latest=runs[0],running=runs.find(run=>liveStates.has(run.state));
+    $("#conversation-state",root).innerHTML=conversationBadge(latest);
+    const stop=$("#conversation-stop",root),send=$(".composer-send",root);
+    stop.hidden=!running;stop.disabled=!!running?.cancel_requested_at;send.hidden=!!running;send.disabled=pendingHuman||submitting||!editor.value.trim()||!modelReady();
+    $("#composer-status",root).textContent=removed?"实例已删除":pendingHuman?"请先回复上方问题":running?.cancel_requested_at?"停止请求已提交，等待执行确认":latest?.wait?.mode==="agent"&&latest.state==="waiting"?"等待回复中":running?"正在工作":"";
+  }
   function drawState(){
     const latest=runs[0],running=runs.find(run=>liveStates.has(run.state));
     $(".composer-model",root).textContent=modelLabel();
     $("[data-run-model]",root).textContent=latest?.model_summary?.name||"暂无记录";
-    $("#conversation-state",root).innerHTML=latest?badge(latest.state):"";
     $("#conversation-runs",root).innerHTML=runs.map(run=>`<button class="task-mini" data-conversation-run="${escape(run.id)}"><span class="title">${escape(run.display?.title||run.goal||"工作目标")}</span><span class="task-mini-meta">${badge(run.state)}<time>${date(run.created_at)}</time></span></button>`).join("")||'<p class="form-hint">暂无任务。</p>';
     $("#older-runs",root).hidden=runCursor==null;
-    $("#conversation-notice",root).innerHTML=latest&&!running?`${diagnosisHTML(latest.error)}<div class="conversation-run-footer">${badge(latest.state)}<button class="text-link" data-conversation-run="${escape(latest.id)}">任务详情${icon("chevron")}</button></div>`:"";
+    $("#conversation-notice",root).innerHTML=latest&&!running?`${diagnosisHTML(latest.error)}<div class="conversation-run-footer">${conversationBadge(latest)}<button class="text-link" data-conversation-run="${escape(latest.id)}">任务详情${icon("chevron")}</button></div>`:"";
     for(const button of root.querySelectorAll("[data-conversation-run]"))button.onclick=()=>showRun(app,button.dataset.conversationRun);
     for(const button of root.querySelectorAll("[data-evidence-action]"))button.onclick=()=>showAction(button.dataset.evidenceAction,button.dataset.evidenceAttempt||null);
-    const stop=$("#conversation-stop",root),send=$(".composer-send",root);
-    stop.hidden=!running;stop.disabled=!!running?.cancel_requested_at;send.hidden=!!running;send.disabled=submitting||!editor.value.trim()||!modelReady();
-    $("#composer-status",root).textContent=removed?"实例已删除":running?.cancel_requested_at?"停止请求已提交，等待执行确认":running?"正在工作":"";
+    paintComposer();
     if((running?.id||null)!==streamId){
       stream?.close();stream=null;streamId=running?.id||null;
       if(running||latest?.state==="completed"){liveValue=null;live.innerHTML="";}
@@ -243,16 +277,16 @@ export async function renderConversation(app,root){
   jump.onclick=()=>{feed.scrollTop=feed.scrollHeight;jump.hidden=true;};
   feed.addEventListener("scroll",()=>{jump.hidden=nearBottom(feed);if(jump.hidden)markRead();},{passive:true});
   const resize=()=>{editor.style.height="auto";editor.style.height=Math.min(editor.scrollHeight,200)+"px";};
-  editor.oninput=()=>{draft.text=editor.value;draft.key=crypto.randomUUID();for(const id of attachments.get(instance.id)?.keys()||[])if(!editor.value.includes(id))attachments.get(instance.id).delete(id);resize();$(".composer-send",root).disabled=submitting||!editor.value.trim()||!modelReady();};
-  editor.onkeydown=event=>{if(event.key==="Enter"&&!event.shiftKey&&!event.isComposing&&event.keyCode!==229){event.preventDefault();if(!runs.some(run=>liveStates.has(run.state)))$("#composer",root).requestSubmit();}};
+  editor.oninput=()=>{draft.text=editor.value;draft.key=crypto.randomUUID();for(const id of attachments.get(instance.id)?.keys()||[])if(!editor.value.includes(id))attachments.get(instance.id).delete(id);resize();$(".composer-send",root).disabled=pendingHuman||submitting||!editor.value.trim()||!modelReady();};
+  editor.onkeydown=event=>{if(event.key==="Enter"&&!event.shiftKey&&!event.isComposing&&event.keyCode!==229){event.preventDefault();if(!pendingHuman&&!runs.some(run=>liveStates.has(run.state)))$("#composer",root).requestSubmit();}};
   $("#conversation-upload",root).onclick=()=>uploadArtifact(app,artifact=>{
     let selected=attachments.get(instance.id);if(!selected){selected=new Map();attachments.set(instance.id,selected);}
     if(selected.size>=32&&!selected.has(artifact.id))throw new Error("文件已上传；一次工作最多可分配 32 个来源文件。");
-    selected.set(artifact.id,artifact);draft.text+="\nArtifactRef: "+artifact.id+" ("+artifact.name+")";draft.key=crypto.randomUUID();if(current()){editor.value=draft.text;resize();$(".composer-send",root).disabled=!modelReady();}
+    selected.set(artifact.id,artifact);draft.text+="\nArtifactRef: "+artifact.id+" ("+artifact.name+")";draft.key=crypto.randomUUID();if(current()){editor.value=draft.text;resize();$(".composer-send",root).disabled=pendingHuman||!modelReady();}
   });
   $("#conversation-stop",root).onclick=async event=>{const run=runs.find(value=>liveStates.has(value.state)),button=event.currentTarget;if(!run)return;button.disabled=true;try{await rpc("runs.cancel",{run_id:run.id});notify("停止请求已提交，实际结果以执行回执为准。");await refresh();}catch(error){button.disabled=false;notify(error.message,true);}};
   $("#composer",root).onsubmit=async event=>{
-    if(removed){event.preventDefault();return;}
+    if(removed||pendingHuman){event.preventDefault();return;}
     event.preventDefault();const input=editor.value;if(submitting||!input.trim()||!modelReady()||runs.some(run=>liveStates.has(run.state)))return;
     const key=draft.key,artifact_ids=[...(attachments.get(instance.id)?.keys()||[])].filter(id=>input.includes(id));submitting=true;$(".composer-send",root).disabled=true;
     try{
@@ -266,7 +300,7 @@ export async function renderConversation(app,root){
         if(current()){$(".chat-identity h2",root).textContent=instance.name;app.refreshFrame();}
       }
       await rpc("runs.submit",{spec:{instance_id:instance.id,input,artifact_ids,idempotency_key:key}});if(draft.text===input){draft.text="";draft.key=crypto.randomUUID();}for(const id of artifact_ids)attachments.get(instance.id)?.delete(id);if(current()){editor.value=draft.text;resize();await refresh();feed.scrollTop=feed.scrollHeight;editor.focus();}await app.reloadInstances();app.refreshFrame();}
-    catch(error){notify(error.message,true);}finally{submitting=false;if(current())$(".composer-send",root).disabled=!editor.value.trim()||!modelReady();}
+    catch(error){notify(error.message,true);}finally{submitting=false;if(current())$(".composer-send",root).disabled=pendingHuman||!editor.value.trim()||!modelReady();}
   };
   resize();await refresh();
 }
