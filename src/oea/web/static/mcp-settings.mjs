@@ -1,3 +1,5 @@
+import { localizedText } from "./library.mjs";
+import { message as uiMessage, label as languageLabel, uiText } from "./preferences.mjs";
 /* Global MCP directory controller wired to OEA RPC and guided onboarding dialogs. */
 import { $, escape, icon, iconButton, rpc, notify, modal, element, date } from "./ui.mjs";
 import { markdown } from "./markdown.mjs";
@@ -65,30 +67,30 @@ export async function manageMCP(app, root) {
     };
 
     const showRemove = (saved, after) => {
-      const content = element(`<div><p>移除 ${escape(saved.name)}</p><footer class="dialog-footer">${iconButton("trash", "确认移除 MCP 工具", { id: "confirm-mcp-remove", className: "danger-text" })}</footer></div>`);
-      const close = modal("移除 MCP 工具", content);
+      const content = element(`<div><p>${uiText("移除 {0}","Remove {0}",saved.name)}</p><footer class="dialog-footer">${iconButton("trash", uiMessage("确认移除 MCP 工具","Confirm MCP tool removal"), { id: "confirm-mcp-remove", className: "danger-text" })}</footer></div>`);
+      const close = modal(uiMessage("移除 MCP 工具","Remove MCP tool"), content);
       $("#confirm-mcp-remove", content).onclick = async event => {
         event.currentTarget.disabled = true;
         try {
           await rpc("mcp.remove", { server_id: saved.id, expected_revision: saved.revision });
           close();
           await after();
-          notify("工具已移除");
+          notify(uiMessage("工具已移除","Tool removed"));
         } catch (error) { notify(error.message, true); event.currentTarget.disabled = false; }
       };
     };
 
     const showCredential = async (saved, after) => {
       const target = saved.transport === "stdio" ? "environment" : "header";
-      const form = element(`<form><label class="field">${target === "header" ? "HTTP 头名称" : "环境变量名"}<input id="mcp-secret-name" required value="${target === "header" ? "Authorization" : "API_KEY"}"></label><label class="field">认证值<input id="mcp-secret-value" type="password" autocomplete="new-password" required></label><footer class="dialog-footer">${iconButton("check", "保存认证", { type: "submit", className: "primary" })}</footer></form>`);
-      const close = modal("设置 MCP 认证", form);
+      const form = element(`<form><label class="field">${target === "header" ? uiText("HTTP 头名称","HTTP header name") : uiText("环境变量名","Environment variable name")}<input id="mcp-secret-name" required value="${target === "header" ? "Authorization" : "API_KEY"}"></label><label class="field"><oea-label data-ui-zh="认证值" data-ui-en="Credential value">认证值</oea-label><input id="mcp-secret-value" type="password" autocomplete="new-password" required></label><footer class="dialog-footer">${iconButton("check", uiMessage("保存认证","Save credentials"), { type: "submit", className: "primary" })}</footer></form>`);
+      const close = modal(uiMessage("设置 MCP 认证","Set MCP credentials"), form);
       form.onsubmit = async event => {
         event.preventDefault();
         try {
           await rpc("mcp.set_credential", { server_id: saved.id, target, name: $("#mcp-secret-name", form).value, value: $("#mcp-secret-value", form).value, expected_revision: saved.revision });
           close();
           await after();
-          notify("认证已更新");
+          notify(uiMessage("认证已更新","Credentials updated"));
         } catch (error) { notify(error.message, true); }
       };
     };
@@ -97,7 +99,7 @@ export async function manageMCP(app, root) {
       const picked = await pickPath({
         mode: "file",
         category: "script",
-        title: kind === "program" ? "选择运行程序" : "选择入口脚本文件",
+        title: kind === "program" ? languageLabel("选择运行程序","Choose executable") : languageLabel("选择入口脚本文件","Choose entry script"),
         filters: kind === "program" ? FILTERS.program : FILTERS.script,
         currentValue,
       });
@@ -105,7 +107,7 @@ export async function manageMCP(app, root) {
     };
 
     const pickFolder = async currentValue => {
-      const picked = await pickPath({ mode: "folder", category: "workspace_dir", title: "选择工作目录", currentValue });
+      const picked = await pickPath({ mode: "folder", category: "workspace_dir", title: languageLabel("选择工作目录","Choose working directory"), currentValue });
       return picked.cancelled ? null : picked.path;
     };
 
@@ -113,7 +115,7 @@ export async function manageMCP(app, root) {
       state,
       escape,
       icon,
-      badge: value => `<span class="badge ${escape(value)}">${escape(({ CONNECTED: "已连接", CONNECTING: "连接中", DISCONNECTED: "未连接", SUCCEEDED: "完成", FAILED: "失败", UNCERTAIN: "待核对", RUNNING: "执行中", QUEUED: "已接受" })[value] || value)}</span>`,
+      badge: value => `<span class="badge ${escape(value)}">${localizedText(({ CONNECTED: uiMessage("已连接","Connected"), CONNECTING: uiMessage("连接中","Connecting"), DISCONNECTED: uiMessage("未连接","Disconnected"), SUCCEEDED: uiMessage("完成","Done"), FAILED: uiMessage("失败","Failed"), UNCERTAIN: uiMessage("待核对","Needs review"), RUNNING: uiMessage("执行中","Running"), QUEUED: uiMessage("已接受","Accepted") })[value] || value)}</span>`,
       markdown,
       rpc,
       toast: notify,
@@ -132,7 +134,7 @@ export async function manageMCP(app, root) {
       showRemove,
       showToolTrial: (server, tool) => {
         const pid = app.state.project?.id;
-        if (!pid) { notify("试运行工具请先在左侧选择一个项目", true); return; }
+        if (!pid) { notify(uiMessage("试运行工具请先在左侧选择一个项目","Select a project in the sidebar before running a tool"), true); return; }
         return showMCPTrial(app, pid, server, tool, async () => { await load(); draw(); });
       },
       pickFile,

@@ -1,3 +1,4 @@
+import { label as localLabel, uiText, uiAttr, uiOption } from "./preferences.mjs";
 import { content, schemaView, schemaDefaults, valueEditor, readEditor } from "./presentation.mjs";
 import { orderedRuns, workflowInstanceTitle, definitionView, runView, pageView, nodeTypesView } from "./workflow-view.mjs";
 import { labels as fieldLabels, resolveSchema } from "./configuration-form.mjs";
@@ -5,7 +6,7 @@ import { autoLayout, canConnect, clampZoom, clone, curve, fitViewport, portPoint
 
 export function createWorkflowUI({ openInput, state, escape: esc, icon, badge, markdown, rpc, toast, render, idempotency }) {
   const $ = (selector) => document.querySelector(selector);
-  const labels = { start: "开始", agent: "Agent", map: "并行实例", condition: "条件分支", template: "模板转换", function: "函数", subgraph: "子图", wait: "等待输入", end: "结束" };
+  const labels = { get start() { return localLabel("开始", "Start"); }, agent: "Agent", get map() { return localLabel("并行实例", "Parallel instances"); }, get condition() { return localLabel("条件分支", "Condition"); }, get template() { return localLabel("模板转换", "Template"); }, get function() { return localLabel("函数", "Function"); }, get subgraph() { return localLabel("子图", "Subgraph"); }, get wait() { return localLabel("等待输入", "Wait for input"); }, get end() { return localLabel("结束", "End"); } };
   const symbols = { start: "arrow", agent: "agents", map: "agents", condition: "branch", template: "file", function: "terminal", subgraph: "flow", wait: "clock", end: "check" };
   const done = new Set(["SUCCEEDED", "FAILED", "CANCELLED"]);
   const projects = new Map();
@@ -46,7 +47,7 @@ export function createWorkflowUI({ openInput, state, escape: esc, icon, badge, m
     ws.dirty = true;
     ws.validation = null;
     const indicator = $("#wf-save-state");
-    if (indicator) indicator.textContent = "有未保存的修改";
+    if (indicator) indicator.textContent = localLabel("有未保存的修改", "Unsaved changes");
     stash();
   }
   function use(value) {
@@ -128,64 +129,64 @@ export function createWorkflowUI({ openInput, state, escape: esc, icon, badge, m
   }
 
   function page() {
-    if (!state.project) return `<section class="panel-page">${empty("先选择一个项目", "每个工作流只属于一个项目。创建项目后，即可在画布上组织工作。", "new-project", "创建项目")}</section>`;
-    if (ws.projectId !== state.project.id) return '<section class="wf-page"><p class="wf-muted">正在加载当前项目的工作流…</p></section>';
-    if (ws.unavailable) return `<section class="panel-page">${empty("工作流引擎等待加载", "请在现有任务处理完成后重启平台服务，再重连 Codex MCP，以加载新的工作流能力。", "wf-check-engine", "重新检查")}</section>`;
-    return `<section class="wf-page"><div class="wf-heading"><div><h1>工作流</h1></div><div class="heading-actions"><button class="icon-btn" data-action="wf-code-graphs" title="代码图" aria-label="代码图">${icon("flow")}</button><button class="icon-btn" data-action="wf-new" title="建立工作流" aria-label="建立工作流">${icon("plus")}</button></div></div>
-      <div class="wf-workspace"><aside class="wf-library" aria-label="项目工作流"><header>${libraryHeader()}</header>
-        <div class="wf-library-list">${ws.loading && !ws.loaded ? '<p class="wf-muted">正在加载…</p>' : ws.items.map(libraryItem).join("") || '<div class="wf-library-empty">暂无工作流</div>'}</div>
-        ${ws.more ? '<button class="btn small" data-action="wf-more">加载更多</button>' : ""}<footer><button class="text-link" data-action="wf-import">${icon("plus")}导入工作流</button><input type="file" id="wf-import-file" accept="application/json,.json" hidden></footer></aside>
-        ${ws.draft ? editor() : ws.deletedOnly ? empty("工作流回收站为空", "删除的工作流可在这里恢复，画布与运行记录会一并保留。", "wf-trash", "返回项目工作流") : empty("暂无工作流", "", "wf-new", "新建工作流")}</div>${dialog()}</section>`;
+    if (!state.project) return `<section class="panel-page">${empty(uiText("先选择一个项目", "Select a project"), uiText("每个工作流只属于一个项目。创建项目后，即可在画布上组织工作。", "Create a project to organize its workflows on the canvas."), "new-project", uiText("创建项目", "Create project"))}</section>`;
+    if (ws.projectId !== state.project.id) return `<section class="wf-page"><p class="wf-muted">${uiText("正在加载当前项目的工作流…", "Loading project workflows…")}</p></section>`;
+    if (ws.unavailable) return `<section class="panel-page">${empty(uiText("工作流引擎等待加载", "Workflow engine unavailable"), uiText("请在现有任务处理完成后重启平台服务，再重连 Codex MCP，以加载新的工作流能力。", "After active tasks finish, restart the platform and reconnect Codex MCP, to load the workflow engine."), "wf-check-engine", uiText("重新检查", "Check again"))}</section>`;
+    return `<section class="wf-page"><div class="wf-heading"><div><h1>${uiText("工作流", "Workflows")}</h1></div><div class="heading-actions"><button class="icon-btn" data-action="wf-code-graphs" ${uiAttr("title", "代码图", "Code graphs")} ${uiAttr("aria-label", "代码图", "Code graphs")}>${icon("flow")}</button><button class="icon-btn" data-action="wf-new" ${uiAttr("title", "建立工作流", "Create workflow")} ${uiAttr("aria-label", "建立工作流", "Create workflow")}>${icon("plus")}</button></div></div>
+      <div class="wf-workspace"><aside class="wf-library" ${uiAttr("aria-label", "项目工作流", "Project workflows")}><header>${libraryHeader()}</header>
+        <div class="wf-library-list">${ws.loading && !ws.loaded ? `<p class="wf-muted">${uiText("正在加载…", "Loading…")}</p>` : ws.items.map(libraryItem).join("") || `<div class="wf-library-empty">${uiText("暂无工作流", "No workflows")}</div>`}</div>
+        ${ws.more ? `<button class="btn small" data-action="wf-more">${uiText("加载更多", "Load more")}</button>` : ""}<footer><button class="text-link" data-action="wf-import">${icon("plus")}${uiText("导入工作流", "Import workflow")}</button><input type="file" id="wf-import-file" accept="application/json,.json" hidden></footer></aside>
+        ${ws.draft ? editor() : ws.deletedOnly ? empty(uiText("工作流回收站为空", "Workflow trash is empty"), uiText("删除的工作流可在这里恢复，画布与运行记录会一并保留。", "Restore deleted workflows here, including their canvas and run history."), "wf-trash", uiText("返回项目工作流", "Back to project workflows")) : empty(uiText("暂无工作流", "No workflows"), "", "wf-new", uiText("新建工作流", "New workflow"))}</div>${dialog()}</section>`;
   }
   function empty(title, description, action, label) {
-    return `<div class="empty wf-empty">${icon("flow")}<h3>${esc(title)}</h3><button class="btn primary" data-action="${action}">${icon("plus")}${esc(label)}</button></div>`;
+    return `<div class="empty wf-empty">${icon("flow")}<h3>${title}</h3><button class="btn primary" data-action="${action}">${icon("plus")}${label}</button></div>`;
   }
   function libraryHeader() {
-    return `<strong>${ws.deletedOnly ? "工作流回收站" : "项目工作流"} <span>${ws.items.length}</span></strong><div class="wf-library-tools"><button class="icon-btn ${ws.archived && !ws.deletedOnly ? "active" : ""}" data-action="wf-archived" aria-label="${ws.archived && !ws.deletedOnly ? "隐藏" : "显示"}已归档工作流" title="已归档工作流">${icon("folder")}</button><button class="icon-btn ${ws.deletedOnly ? "active" : ""}" data-action="wf-trash" aria-label="${ws.deletedOnly ? "返回项目工作流" : "工作流回收站"}" title="${ws.deletedOnly ? "返回项目工作流" : "工作流回收站"}">${icon("trash")}</button></div>`;
+    return `<strong>${ws.deletedOnly ? localLabel("工作流回收站", "Workflow trash") : localLabel("项目工作流", "Project workflows")} <span>${ws.items.length}</span></strong><div class="wf-library-tools"><button class="icon-btn ${ws.archived && !ws.deletedOnly ? "active" : ""}" data-action="wf-archived" aria-label="${ws.archived && !ws.deletedOnly ? localLabel("隐藏", "Hide ") : localLabel("显示", "Show ")}${localLabel("已归档工作流","archived workflows")}" ${uiAttr("title", "已归档工作流", "archived workflows")}>${icon("folder")}</button><button class="icon-btn ${ws.deletedOnly ? "active" : ""}" data-action="wf-trash" aria-label="${ws.deletedOnly ? localLabel("返回项目工作流", "Back to project workflows") : localLabel("工作流回收站", "Workflow trash")}" title="${ws.deletedOnly ? localLabel("返回项目工作流", "Back to project workflows") : localLabel("工作流回收站", "Workflow trash")}">${icon("trash")}</button></div>`;
   }
   function workflowActions(readOnly) {
-    return `<button class="icon-btn" data-action="wf-export" aria-label="导出工作流" title="导出工作流">${icon("download")}</button>${ws.draft.state === "DELETED"
-      ? `<button class="btn primary small" data-action="wf-restore">${icon("refresh")}恢复工作流</button>`
-      : `<button class="icon-btn danger-icon" data-action="wf-delete" aria-label="删除工作流" title="删除工作流">${icon("trash")}</button><button class="btn small" data-action="wf-archive">${ws.draft.state === "ARCHIVED" ? "恢复" : "归档"}</button>`}
-      <button class="btn small" data-action="wf-validate" ${readOnly ? "disabled" : ""}>${icon("shield")}校验</button><button class="btn small" data-action="wf-save" ${readOnly ? "disabled" : ""}>${icon("check")}保存</button><button class="btn primary small" data-action="wf-run" ${readOnly ? "disabled" : ""}>${icon("arrow")}运行</button>`;
+    return `<button class="icon-btn" data-action="wf-export" ${uiAttr("aria-label", "导出工作流", "Export workflow")} ${uiAttr("title", "导出工作流", "Export workflow")}>${icon("download")}</button>${ws.draft.state === "DELETED"
+      ? `<button class="btn primary small" data-action="wf-restore">${icon("refresh")}${uiText("恢复工作流", "Restore workflow")}</button>`
+      : `<button class="icon-btn danger-icon" data-action="wf-delete" ${uiAttr("aria-label", "删除工作流", "Delete workflow")} ${uiAttr("title", "删除工作流", "Delete workflow")}>${icon("trash")}</button><button class="btn small" data-action="wf-archive">${ws.draft.state === "ARCHIVED" ? localLabel("恢复", "Restore") : localLabel("归档", "Archive")}</button>`}
+      <button class="btn small" data-action="wf-validate" ${readOnly ? "disabled" : ""}>${icon("shield")}${uiText("校验", "Validate")}</button><button class="btn small" data-action="wf-save" ${readOnly ? "disabled" : ""}>${icon("check")}${uiText("保存", "Save")}</button><button class="btn primary small" data-action="wf-run" ${readOnly ? "disabled" : ""}>${icon("arrow")}${uiText("运行", "Run")}</button>`;
   }
   function editor() {
     const readOnly = !editable();
-    return `<section class="wf-editor" aria-label="工作流编辑器"><header class="wf-editor-header"><div class="wf-name-wrap"><input id="wf-name" data-focus="wf-name" data-wf-meta="name" aria-label="工作流名称" maxlength="80" value="${esc(ws.draft.name)}" ${readOnly ? "readonly" : ""}><small id="wf-save-state">${ws.draft.state === "DELETED" ? `已删除 · r${ws.draft.revision}` : ws.dirty ? "有未保存的修改" : `已保存 · r${ws.draft.revision}`}</small></div><div class="wf-editor-actions">${workflowActions(readOnly)}</div></header>
-      <nav class="wf-tabs" aria-label="工作流视图"><button class="${ws.mode === "canvas" ? "active" : ""}" data-action="wf-mode" data-mode="canvas">${icon("flow")}画布</button><button class="${ws.mode === "history" ? "active" : ""}" data-action="wf-mode" data-mode="history">${icon("clock")}运行记录</button></nav>
-      ${ws.conflict ? '<div class="wf-notice error">已保存版本已更新。当前草稿保留，请导出或重新加载后合并。<button class="text-link" data-action="wf-reload">重新加载</button></div>' : ""}
+    return `<section class="wf-editor" ${uiAttr("aria-label", "工作流编辑器", "Workflow editor")}><header class="wf-editor-header"><div class="wf-name-wrap"><input id="wf-name" data-focus="wf-name" data-wf-meta="name" ${uiAttr("aria-label", "工作流名称", "Workflow name")} maxlength="80" value="${esc(ws.draft.name)}" ${readOnly ? "readonly" : ""}><small id="wf-save-state">${ws.draft.state === "DELETED" ? `${localLabel("已删除 · r", "Deleted · r")}${ws.draft.revision}` : ws.dirty ? localLabel("有未保存的修改", "Unsaved changes") : `${localLabel("已保存 · r", "Saved · r")}${ws.draft.revision}`}</small></div><div class="wf-editor-actions">${workflowActions(readOnly)}</div></header>
+      <nav class="wf-tabs" ${uiAttr("aria-label", "工作流视图", "Workflow views")}><button class="${ws.mode === "canvas" ? "active" : ""}" data-action="wf-mode" data-mode="canvas">${icon("flow")}${uiText("画布", "Canvas")}</button><button class="${ws.mode === "history" ? "active" : ""}" data-action="wf-mode" data-mode="history">${icon("clock")}${uiText("运行记录", "Run history")}</button></nav>
+      ${ws.conflict ? `<div class="wf-notice error">${uiText("已保存版本已更新。当前草稿保留，请导出或重新加载后合并。", "A newer revision is available. Export or reload before merging your draft.")}<button class="text-link" data-action="wf-reload">${uiText("重新加载", "Reload")}</button></div>` : ""}
       ${ws.mode === "canvas" ? palette() : historyStrip()}
-      <div class="wf-edit-body ${ws.inspector ? "inspector-open" : ""}">${canvas()}<aside class="wf-inspector" id="wf-inspector" aria-label="节点属性">${inspector()}</aside></div>
+      <div class="wf-edit-body ${ws.inspector ? "inspector-open" : ""}">${canvas()}<aside class="wf-inspector" id="wf-inspector" ${uiAttr("aria-label", "节点属性", "Node properties")}>${inspector()}</aside></div>
       ${ws.validation && ws.mode === "canvas" ? validation() : ""}
-      <footer class="wf-footer"><span>${icon("folder")}${esc(state.project.name)}<i>·</i>${graph()?.nodes.length || 0} 个节点<i>·</i>${graph()?.edges.length || 0} 条连线</span><span>${ws.mode === "history" ? "运行快照 · 只读" : "拖动节点 · 从输出端口连接到输入端口"}</span></footer></section>`;
+      <footer class="wf-footer"><span>${icon("folder")}${esc(state.project.name)}<i>·</i>${graph()?.nodes.length || 0}${uiText(" 个节点", " nodes")}<i>·</i>${graph()?.edges.length || 0}${uiText(" 条连线", " edges")}</span><span>${ws.mode === "history" ? localLabel("运行快照 · 只读", "Run snapshot · Read only") : localLabel("拖动节点 · 从输出端口连接到输入端口", "Drag nodes · Connect an output port to an input port")}</span></footer></section>`;
   }
   function palette() {
-    return `<div class="wf-palette"><span>添加节点</span>${Object.entries(labels).map(([kind, label]) => `<button class="wf-add-node ${kind}" data-action="wf-add-node" data-kind="${kind}" ${!editable() || (kind === "start" && ws.draft.graph.nodes.some((node) => node.type === "start")) ? "disabled" : ""}>${icon(symbols[kind])}${label}</button>`).join("")}<div class="wf-palette-end"><button class="icon-btn" data-action="wf-undo" aria-label="撤销" title="撤销 · Ctrl Z" ${!editable() || !ws.undo.length ? "disabled" : ""}>↶</button><button class="icon-btn" data-action="wf-redo" aria-label="重做" title="重做 · Ctrl Shift Z" ${!editable() || !ws.redo.length ? "disabled" : ""}>↷</button><button class="icon-btn" data-action="wf-layout" aria-label="自动布局" title="自动布局" ${!editable() ? "disabled" : ""}>${icon("grid")}</button><button class="icon-btn" data-action="wf-toggle-inspector" aria-label="切换属性面板" title="属性面板">${icon("panel")}</button></div></div>`;
+    return `<div class="wf-palette"><span>${uiText("添加节点", "Add node")}</span>${Object.entries(labels).map(([kind, label]) => `<button class="wf-add-node ${kind}" data-action="wf-add-node" data-kind="${kind}" ${!editable() || (kind === "start" && ws.draft.graph.nodes.some((node) => node.type === "start")) ? "disabled" : ""}>${icon(symbols[kind])}${label}</button>`).join("")}<div class="wf-palette-end"><button class="icon-btn" data-action="wf-undo" ${uiAttr("aria-label", "撤销", "Undo")} ${uiAttr("title", "撤销 · Ctrl Z", "Undo · Ctrl Z")} ${!editable() || !ws.undo.length ? "disabled" : ""}>↶</button><button class="icon-btn" data-action="wf-redo" ${uiAttr("aria-label", "重做", "Redo")} ${uiAttr("title", "重做 · Ctrl Shift Z", "Redo · Ctrl Shift Z")} ${!editable() || !ws.redo.length ? "disabled" : ""}>↷</button><button class="icon-btn" data-action="wf-layout" ${uiAttr("aria-label", "自动布局", "Auto layout")} ${uiAttr("title", "自动布局", "Auto layout")} ${!editable() ? "disabled" : ""}>${icon("grid")}</button><button class="icon-btn" data-action="wf-toggle-inspector" ${uiAttr("aria-label", "切换属性面板", "Toggle properties")} ${uiAttr("title", "属性面板", "Properties")}>${icon("panel")}</button></div></div>`;
   }
   function historyStrip() {
-    return `<div class="wf-history-strip"><span class="wf-run-summary">${ws.run ? `${ws.runs.length}${ws.runsMore ? "+" : ""} 个运行实例 · 当前 r${ws.run.revision}` : "还没有运行记录"}</span>
-      <div class="wf-run-selector"><label for="wf-run-choice">运行实例</label><select id="wf-run-choice" data-focus="wf-run-choice" aria-label="切换工作流运行实例">
+    return `<div class="wf-history-strip"><span class="wf-run-summary">${ws.run ? `${ws.runs.length}${ws.runsMore ? "+" : ""}${localLabel(" 个运行实例 · 当前 r", " runs · current r")}${ws.run.revision}` : localLabel("还没有运行记录", "No runs yet")}</span>
+      <div class="wf-run-selector"><label for="wf-run-choice">${uiText("运行实例", "Run instance")}</label><select id="wf-run-choice" data-focus="wf-run-choice" ${uiAttr("aria-label", "切换工作流运行实例", "Switch workflow run")}>
       ${orderedRuns(ws.runs).map((run, index) => `<option value="${esc(run.id)}" ${ws.run?.id === run.id ? "selected" : ""}>${index + 1} · ${statusText(run.state)} · r${run.revision} · ${date(run.created_at)}</option>`).join("")}</select></div>
-      ${ws.runsMore ? '<button class="btn small" data-action="wf-more-runs">更多记录</button>' : ""}<button class="icon-btn" data-action="wf-refresh-runs" aria-label="刷新运行记录">${icon("refresh")}</button>
-      ${ws.run && !done.has(ws.run.state) ? '<button class="btn small" data-action="wf-cancel-run">取消当前运行</button>' : ""}<button class="icon-btn" data-action="wf-toggle-inspector" aria-label="切换属性面板">${icon("panel")}</button></div>`;
+      ${ws.runsMore ? `<button class="btn small" data-action="wf-more-runs">${uiText("更多记录", "More runs")}</button>` : ""}<button class="icon-btn" data-action="wf-refresh-runs" ${uiAttr("aria-label", "刷新运行记录", "Refresh runs")}>${icon("refresh")}</button>
+      ${ws.run && !done.has(ws.run.state) ? `<button class="btn small" data-action="wf-cancel-run">${uiText("取消当前运行", "Cancel current run")}</button>` : ""}<button class="icon-btn" data-action="wf-toggle-inspector" ${uiAttr("aria-label", "切换属性面板", "Toggle properties")}>${icon("panel")}</button></div>`;
   }
-  const nodeBadge = value => value === "PENDING" ? '<span class="badge PENDING">等待前置</span>' : badge(value);
-  const statusText = value => ({ QUEUED: "已接受", RUNNING: "执行中", WAITING: "等待", UNCERTAIN: "待核对", CANCELLING: "正在取消", FAILING: "正在停止", SUCCEEDED: "完成", FAILED: "失败", CANCELLED: "已取消" }[value] || value);
+  const nodeBadge = value => value === "PENDING" ? `<span class="badge PENDING">${uiText("等待前置", "Waiting for predecessors")}</span>` : badge(value);
+  const statusText = value => ({ get QUEUED() { return localLabel("已接受", "Accepted"); }, get RUNNING() { return localLabel("执行中", "Running"); }, get WAITING() { return localLabel("等待", "Waiting"); }, get UNCERTAIN() { return localLabel("待核对", "Needs review"); }, get CANCELLING() { return localLabel("正在取消", "Cancelling"); }, get FAILING() { return localLabel("正在停止", "Stopping"); }, get SUCCEEDED() { return localLabel("完成", "Completed"); }, get FAILED() { return localLabel("失败", "Failed"); }, get CANCELLED() { return localLabel("已取消", "Cancelled"); } }[value] || value);
   const date = stamp => new Intl.DateTimeFormat("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(stamp));
   function libraryItem(item) {
     const activity = ws.activity.find(value => value.workflow_id === item.id), count = activity?.active_count || 0;
     return `<button class="wf-library-item ${ws.draft?.id === item.id ? "active" : ""} ${count ? "has-running" : ""} ${count > 1 ? "is-stacked" : ""}" data-action="wf-open" data-id="${esc(item.id)}">
       <span class="wf-library-symbol">${icon("flow")}</span><span><strong>${esc(ws.buffers.get(item.id)?.dirty ? ws.buffers.get(item.id).draft.name : item.name)}${ws.buffers.get(item.id)?.dirty ? '<i class="wf-dirty-dot"></i>' : ""}</strong>
-      <small>${item.state === "DELETED" ? "已删除 · " : item.state === "ARCHIVED" ? "已归档 · " : ""}r${item.revision} · ${(item.node_count ?? item.graph?.nodes.length ?? 0)} 个节点${count ? ` · ${count} 运行` : ""}</small></span>${count > 1 ? `<span class="instance-count">${count}</span>` : ""}</button>`;
+      <small>${item.state === "DELETED" ? localLabel("已删除 · ", "Deleted · ") : item.state === "ARCHIVED" ? localLabel("已归档 · ", "Archived · ") : ""}r${item.revision} · ${item.node_count ?? item.graph?.nodes.length ?? 0}${uiText(" 个节点", " nodes")}${count ? ` · ${count}${localLabel(" 运行", " Run")}` : ""}</small></span>${count > 1 ? `<span class="instance-count">${count}</span>` : ""}</button>`;
   }
 
   function canvas() {
     const current = graph();
     if (!current) return '<div class="wf-canvas"></div>';
     const view = current.viewport || { x: 0, y: 0, zoom: 1 };
-    return `<div class="wf-canvas ${ws.linking ? "connecting" : ""}" id="wf-canvas" role="region" tabindex="0" aria-label="工作流画布，拖动节点和端口进行编排"><div class="wf-world" id="wf-world"><svg class="wf-edges" width="1" height="1" aria-label="工作流连线"><defs><marker id="wf-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z"/></marker></defs><g id="wf-edge-paths">${edges()}</g><path class="wf-connection-preview" id="wf-preview"/></svg>${current.nodes.map(nodeCard).join("")}</div>
-      ${ws.linking ? '<div class="wf-connect-hint" role="status">选择目标节点的左侧输入端口 <button class="text-link" data-action="wf-stop-link">取消连线</button></div>' : ""}
-      <div class="wf-canvas-controls"><button class="icon-btn" data-action="wf-zoom-out" aria-label="缩小">−</button><span id="wf-zoom-label">${Math.round(view.zoom * 100)}%</span><button class="icon-btn" data-action="wf-zoom-in" aria-label="放大">+</button><span></span><button class="btn small" data-action="wf-fit">适应画布</button></div>${ws.mode === "history" ? `<span class="wf-canvas-caption">运行版本 r${ws.run?.revision||"—"}</span>` : ""}</div>`;
+    return `<div class="wf-canvas ${ws.linking ? "connecting" : ""}" id="wf-canvas" role="region" tabindex="0" ${uiAttr("aria-label", "工作流画布，拖动节点和端口进行编排", "Workflow canvas. Drag nodes and ports to connect them.")}><div class="wf-world" id="wf-world"><svg class="wf-edges" width="1" height="1" ${uiAttr("aria-label", "工作流连线", "Workflow edges")}><defs><marker id="wf-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z"/></marker></defs><g id="wf-edge-paths">${edges()}</g><path class="wf-connection-preview" id="wf-preview"/></svg>${current.nodes.map(nodeCard).join("")}</div>
+      ${ws.linking ? `<div class="wf-connect-hint" role="status">${uiText("选择目标节点的左侧输入端口 ", "Select the target node’s left input port ")}<button class="text-link" data-action="wf-stop-link">${uiText("取消连线", "Cancel connection")}</button></div>` : ""}
+      <div class="wf-canvas-controls"><button class="icon-btn" data-action="wf-zoom-out" ${uiAttr("aria-label", "缩小", "Zoom out")}>−</button><span id="wf-zoom-label">${Math.round(view.zoom * 100)}%</span><button class="icon-btn" data-action="wf-zoom-in" ${uiAttr("aria-label", "放大", "Zoom in")}>+</button><span></span><button class="btn small" data-action="wf-fit">${uiText("适应画布", "Fit to canvas")}</button></div>${ws.mode === "history" ? `<span class="wf-canvas-caption">${uiText("运行版本 r", "Run revision r")}${ws.run?.revision||"—"}</span>` : ""}</div>`;
   }
   function edges() {
     const current = graph();
@@ -195,16 +196,16 @@ export function createWorkflowUI({ openInput, state, escape: esc, icon, badge, m
       const start = portPoint(from, edge.branch), end = portPoint(to, "default", true), d = curve(start, end);
       const sourceState = ws.mode === "history" ? ws.run?.nodes.find((node) => node.node_id === edge.source) : null;
       const active = sourceState?.state === "SUCCEEDED" && (edge.branch === "default" || sourceState.reference?.branch === edge.branch);
-      return `<g data-edge-id="${esc(edge.id)}" class="wf-edge ${ws.edge === edge.id ? "selected" : ""} ${active ? "executed" : ""}"><path class="wf-edge-hit" d="${d}" data-action="wf-select-edge" data-id="${esc(edge.id)}"/><path class="wf-edge-line" d="${d}" marker-end="url(#wf-arrow)"/>${edge.branch && edge.branch !== "default" ? `<text x="${start.x + 26}" y="${start.y - 9}">${edge.branch === "true" ? "是" : "否"}</text>` : ""}</g>`;
+      return `<g data-edge-id="${esc(edge.id)}" class="wf-edge ${ws.edge === edge.id ? "selected" : ""} ${active ? "executed" : ""}"><path class="wf-edge-hit" d="${d}" data-action="wf-select-edge" data-id="${esc(edge.id)}"/><path class="wf-edge-line" d="${d}" marker-end="url(#wf-arrow)"/>${edge.branch && edge.branch !== "default" ? `<text x="${start.x + 26}" y="${start.y - 9}">${edge.branch === "true" ? localLabel("是", "Yes") : localLabel("否", "No")}</text>` : ""}</g>`;
     }).join("");
   }
   function summary(node) {
     const config=node.config;
-    if (node.type === "start") return "接收本次工作输入";
-    if (["agent", "map"].includes(node.type)) return (state.agents.find(agent=>agent.id===config.agent_id)?.name || config.agent_id || "选择项目内的 Agent") + (node.type === "map" ? " · 并行映射" : "");
+    if (node.type === "start") return localLabel("接收本次工作输入", "Receive input for this run");
+    if (["agent", "map"].includes(node.type)) return (state.agents.find(agent=>agent.id===config.agent_id)?.name || config.agent_id || localLabel("选择项目内的 Agent", "Select an Agent in this project")) + (node.type === "map" ? localLabel(" · 并行映射", " · Parallel map") : "");
     if (node.type === "condition") return `${displayValue(config.left)} ${operators[config.operator] || ""} ${config.operator === "truthy" ? "" : displayValue(config.right)}`;
-    if (node.type === "function") return config.name || "选择已注册的函数";
-    if (node.type === "subgraph") return config.workflow_id || "选择项目内的子图";
+    if (node.type === "function") return config.name || localLabel("选择已注册的函数", "Select a registered function");
+    if (node.type === "subgraph") return config.workflow_id || localLabel("选择项目内的子图", "Select a project subgraph");
     if (node.type === "wait") return config.prompt;
     return displayValue(node.type === "template" ? config.value : config.outputs);
   }
@@ -212,10 +213,10 @@ export function createWorkflowUI({ openInput, state, escape: esc, icon, badge, m
   function nodeCard(node) {
     const execution = ws.mode === "history" ? ws.run?.nodes.find((item) => item.node_id === node.id) : null;
     return `<article class="wf-node ${esc(node.type)} ${ws.selected === node.id ? "selected" : ""} ${execution ? esc(execution.state) : ""}" data-node-id="${esc(node.id)}" aria-label="${esc(node.title || labels[node.type])}"><button class="wf-node-head" data-action="wf-select-node" data-id="${esc(node.id)}"><span class="wf-node-symbol">${icon(symbols[node.type])}</span><strong>${esc(node.title || labels[node.type])}</strong><span class="wf-node-state" title="${esc(execution?.state || "")}">${execution?.state === "SUCCEEDED" ? icon("check") : execution?.state === "RUNNING" ? icon("activity") : ""}</span></button><p title="${esc(summary(node))}">${esc(summary(node))}</p><footer><span>${esc(node.id)}</span>${execution ? nodeBadge(execution.state) : `<span>${labels[node.type]}</span>`}</footer>
-      ${node.type !== "start" ? `<button class="wf-port input" data-action="wf-target-port" data-id="${esc(node.id)}" aria-label="${esc(node.title || labels[node.type])} 输入端口" title="输入" ${!editable() ? "disabled" : ""}></button>` : ""}
-      ${node.type !== "end" ? (node.type === "condition" ? ["true", "false"] : ["default"]).map((handle) => `<button class="wf-port output ${handle}" data-action="wf-source-port" data-id="${esc(node.id)}" data-handle="${handle}" aria-label="${esc(node.title || labels[node.type])} ${handle === "true" ? "是" : handle === "false" ? "否" : "输出"}端口" title="${handle === "true" ? "是" : handle === "false" ? "否" : "输出"}" ${!editable() ? "disabled" : ""}></button>`).join("") : ""}</article>`;
+      ${node.type !== "start" ? `<button class="wf-port input" data-action="wf-target-port" data-id="${esc(node.id)}" ${uiAttr("aria-label","{0} 输入端口","{0} input port",node.title || labels[node.type])} ${uiAttr("title", "输入", "Input")} ${!editable() ? "disabled" : ""}></button>` : ""}
+      ${node.type !== "end" ? (node.type === "condition" ? ["true", "false"] : ["default"]).map((handle) => `<button class="wf-port output ${handle}" data-action="wf-source-port" data-id="${esc(node.id)}" data-handle="${handle}" aria-label="${esc(node.title || labels[node.type])} ${handle === "true" ? localLabel("是", "Yes") : handle === "false" ? localLabel("否", "No") : localLabel("输出", "Output")}${localLabel("端口"," port")}" title="${handle === "true" ? localLabel("是", "Yes") : handle === "false" ? localLabel("否", "No") : localLabel("输出", "Output")}" ${!editable() ? "disabled" : ""}></button>`).join("") : ""}</article>`;
   }
-  const operators = { eq: "等于", ne: "不等于", contains: "包含", gt: "大于", ge: "大于等于", lt: "小于", le: "小于等于", truthy: "为真" };
+  const operators = { get eq() { return localLabel("等于", "Equals"); }, get ne() { return localLabel("不等于", "Does not equal"); }, get contains() { return localLabel("包含", "Contains"); }, get gt() { return localLabel("大于", "Greater than"); }, get ge() { return localLabel("大于等于", "Greater than or equal to"); }, get lt() { return localLabel("小于", "Less than"); }, get le() { return localLabel("小于等于", "Less than or equal to"); }, get truthy() { return localLabel("为真", "Is true"); } };
   function textField(label, field, value, { textarea = false, type = "text", hint = "" } = {}) {
     const id = `wf-config-${field}`;
     return `<label class="field">${label}${textarea ? `<textarea id="${id}" data-focus="${id}" data-wf-field="${field}">${esc(value ?? "")}</textarea>` : `<input id="${id}" data-focus="${id}" data-wf-field="${field}" type="${type}" value="${esc(value ?? "")}">`}${hint ? `<small>${hint}</small>` : ""}</label>`;
@@ -224,45 +225,45 @@ export function createWorkflowUI({ openInput, state, escape: esc, icon, badge, m
     return `<div class="field"><span>${esc(label)}</span>${valueEditor(value, "wf-" + field)}<small class="wf-field-error" id="wf-error-${field}" role="status">${esc(ws.errors[keyFor(selected(), field)] || "")}</small></div>`;
   }
   function inputFields(schema) {
-    return `<div class="wf-input-fields">${Object.entries(schema.properties || {}).map(([key, field]) => `<div class="wf-input-field"><label class="field">变量名称<input data-wf-schema="name" data-key="${esc(key)}" data-focus="wf-schema-${esc(key)}-name" value="${esc(key)}" required></label><label class="field">显示名称<input data-wf-schema="title" data-key="${esc(key)}" data-focus="wf-schema-${esc(key)}-title" value="${esc(field.title || "")}" placeholder="例如：工作目标"></label><label class="field">内容类型<select data-wf-schema="type" data-key="${esc(key)}">${Object.entries({ string: "文本", number: "数字", integer: "整数", boolean: "开关", array: "列表", object: "字段组" }).map(([type, label]) => `<option value="${type}" ${field.type === type ? "selected" : ""}>${label}</option>`).join("")}</select></label><label class="check-row"><input type="checkbox" data-wf-schema="required" data-key="${esc(key)}" ${(schema.required || []).includes(key) ? "checked" : ""}>运行前必填</label><button class="icon-btn danger-text" data-action="wf-remove-input" data-key="${esc(key)}" title="移除此变量" aria-label="移除此变量">${icon("trash")}</button></div>`).join("")}</div><button class="text-link" data-action="wf-add-input">${icon("plus")}添加输入变量</button><details class="wf-advanced"><summary>输入结构高级设置</summary>${jsonField("输入结构", "input_schema", schema)}</details>`;
+    return `<div class="wf-input-fields">${Object.entries(schema.properties || {}).map(([key, field]) => `<div class="wf-input-field"><label class="field">${uiText("变量名称", "Variable name")}<input data-wf-schema="name" data-key="${esc(key)}" data-focus="wf-schema-${esc(key)}-name" value="${esc(key)}" required></label><label class="field">${uiText("显示名称", "Display name")}<input data-wf-schema="title" data-key="${esc(key)}" data-focus="wf-schema-${esc(key)}-title" value="${esc(field.title || "")}" ${uiAttr("placeholder", "例如：工作目标", "e.g. Task objective")}></label><label class="field">${uiText("内容类型", "Content type")}<select data-wf-schema="type" data-key="${esc(key)}">${Object.entries({ get string() { return localLabel("文本", "Text"); }, get number() { return localLabel("数字", "Number"); }, get integer() { return localLabel("整数", "Integer"); }, get boolean() { return localLabel("开关", "Boolean"); }, get array() { return localLabel("列表", "List"); }, get object() { return localLabel("字段组", "Field group"); } }).map(([type, label]) => `<option value="${type}" ${field.type === type ? "selected" : ""}>${label}</option>`).join("")}</select></label><label class="check-row"><input type="checkbox" data-wf-schema="required" data-key="${esc(key)}" ${(schema.required || []).includes(key) ? "checked" : ""}>${uiText("运行前必填", "Required to run")}</label><button class="icon-btn danger-text" data-action="wf-remove-input" data-key="${esc(key)}" ${uiAttr("title", "移除此变量", "Remove variable")} ${uiAttr("aria-label", "移除此变量", "Remove variable")}>${icon("trash")}</button></div>`).join("")}</div><button class="text-link" data-action="wf-add-input">${icon("plus")}${uiText("添加输入变量", "Add input variable")}</button><details class="wf-advanced"><summary>${uiText("输入结构高级设置", "Advanced input schema")}</summary>${jsonField(localLabel("输入结构", "Input schema"), "input_schema", schema)}</details>`;
   }
   function inspector() {
     if (ws.edge) {
       const edge = graph().edges.find((item) => item.id === ws.edge);
-      return `<header><h2>连线</h2><button class="icon-btn wf-inspector-close" data-action="wf-toggle-inspector" aria-label="关闭属性面板">${icon("close")}</button></header><div class="wf-inspector-body"><p>${esc(edge?.source)} ${icon("arrow")} ${esc(edge?.target)}</p><p class="wf-muted">${edge?.branch === "true" ? "条件为是" : edge?.branch === "false" ? "条件为否" : "前置步骤完成后继续"}</p>${editable() ? `<button class="icon-btn danger-text" data-action="wf-delete-edge" data-id="${esc(ws.edge)}" title="删除连线" aria-label="删除连线">${icon("trash")}</button>` : ""}</div>`;
+      return `<header><h2>${uiText("连线", "Edge")}</h2><button class="icon-btn wf-inspector-close" data-action="wf-toggle-inspector" ${uiAttr("aria-label", "关闭属性面板", "Close properties")}>${icon("close")}</button></header><div class="wf-inspector-body"><p>${esc(edge?.source)} ${icon("arrow")} ${esc(edge?.target)}</p><p class="wf-muted">${edge?.branch === "true" ? localLabel("条件为是", "If true") : edge?.branch === "false" ? localLabel("条件为否", "If false") : localLabel("前置步骤完成后继续", "Continue after predecessors finish")}</p>${editable() ? `<button class="icon-btn danger-text" data-action="wf-delete-edge" data-id="${esc(ws.edge)}" ${uiAttr("title", "删除连线", "Delete edge")} ${uiAttr("aria-label", "删除连线", "Delete edge")}>${icon("trash")}</button>` : ""}</div>`;
     }
     const node = selected();
-    if (!node) return `<header><h2>${ws.mode === "history" ? "运行概览" : "工作流属性"}</h2></header><div class="wf-inspector-body">${ws.mode === "history" ? runOverview() : `<p class="wf-muted">选择节点配置输入和输出。可从端口拖动连线，也可使用下方表单。</p>${textField("工作流说明", "description", ws.draft.description, { textarea: true })}${connectionForm()}`}</div>`;
+    if (!node) return `<header><h2>${ws.mode === "history" ? localLabel("运行概览", "Run overview") : localLabel("工作流属性", "Workflow properties")}</h2></header><div class="wf-inspector-body">${ws.mode === "history" ? runOverview() : `<p class="wf-muted">${uiText("选择节点配置输入和输出。可从端口拖动连线，也可使用下方表单。", "Select a node to configure its inputs and outputs. Connect ports by dragging or use the form below.")}</p>${textField(uiText("工作流说明", "Workflow description"), "description", ws.draft.description, { textarea: true })}${connectionForm()}`}</div>`;
     const execution = ws.mode === "history" ? ws.run?.nodes.find((item) => item.node_id === node.id) : null;
-    return `<header><span class="wf-node-symbol ${node.type}">${icon(symbols[node.type])}</span><h2>${labels[node.type]}</h2><button class="icon-btn wf-inspector-close" data-action="wf-toggle-inspector" aria-label="关闭属性面板">${icon("close")}</button></header><div class="wf-inspector-body">${execution ? runNode(node, execution) : !editable() ? `<h3>${esc(node.title)}</h3>${content(node.config)}` : `${textField("节点名称", "title", node.title)}${configPanel(node)}${variables(node)}${connections(node)}<details class="wf-advanced"><summary>位置与连接</summary><p class="wf-node-id">节点标识 · ${esc(node.id)}</p><div class="form-grid">${textField("X", "x", node.position.x, { type: "number" })}${textField("Y", "y", node.position.y, { type: "number" })}</div>${connectionForm(node)}</details><div class="wf-node-actions"><button class="btn small" data-action="wf-duplicate" ${node.type === "start" ? "disabled" : ""}>复制节点</button><button class="icon-btn danger-text" data-action="wf-delete-node" title="删除节点" aria-label="删除节点">${icon("trash")}</button></div>`}</div>`;
+    return `<header><span class="wf-node-symbol ${node.type}">${icon(symbols[node.type])}</span><h2>${labels[node.type]}</h2><button class="icon-btn wf-inspector-close" data-action="wf-toggle-inspector" ${uiAttr("aria-label", "关闭属性面板", "Close properties")}>${icon("close")}</button></header><div class="wf-inspector-body">${execution ? runNode(node, execution) : !editable() ? `<h3>${esc(node.title)}</h3>${content(node.config)}` : `${textField(uiText("节点名称", "Node name"), "title", node.title)}${configPanel(node)}${variables(node)}${connections(node)}<details class="wf-advanced"><summary>${uiText("位置与连接", "Position and connections")}</summary><p class="wf-node-id">${uiText("节点标识 · ", "Node ID · ")}${esc(node.id)}</p><div class="form-grid">${textField("X", "x", node.position.x, { type: "number" })}${textField("Y", "y", node.position.y, { type: "number" })}</div>${connectionForm(node)}</details><div class="wf-node-actions"><button class="btn small" data-action="wf-duplicate" ${node.type === "start" ? "disabled" : ""}>${uiText("复制节点", "Duplicate node")}</button><button class="icon-btn danger-text" data-action="wf-delete-node" ${uiAttr("title", "删除节点", "Delete node")} ${uiAttr("aria-label", "删除节点", "Delete node")}>${icon("trash")}</button></div>`}</div>`;
   }
   function configPanel(node) {
     const config=node.config, schema=ws.types.find(type=>type.type===node.type)?.config_schema;
-    if(!schema) return '<p class="wf-field-error">节点配置结构尚未加载。</p>';
+    if(!schema) return `<p class="wf-field-error">${uiText("节点配置结构尚未加载。", "Node configuration schema has not loaded.")}</p>`;
     const fields=Object.entries(schema.properties||{}).map(([field,raw])=>{
       if(node.type==="start" && field==="input_schema")return inputFields(config.input_schema);
-      const spec=resolveSchema(raw,schema), title=({task:"请 Agent 完成什么",handoff:"交给下一步的内容",item_key:"每项的唯一标识",item_label:"每项的显示名称",items:"待处理的列表",input:"交给 Agent 的资料",outcome:"何时进入下一步",left:"待判断的值",right:"比较目标",operator:"判断方式",value:"生成的内容",name:"函数名称",arguments:"函数参数",workflow_id:"要运行的工作流",inputs:"传入的资料",outputs:"最终交付内容",prompt:"需要回复的问题",policy:"Agent 执行设置"})[field]||fieldLabels[field]||spec.title||field;
-      if(node.type==="wait"&&field==="mode")return `<label class="field">由谁回复<select data-wf-field="mode"><option value="human" ${config.mode!=="agent"?"selected":""}>请求用户输入</option><option value="agent" ${config.mode==="agent"?"selected":""}>等待 Agent 回复</option></select></label>`;
-      if(node.type==="wait"&&field==="recipient_consumer_id")return config.mode==="agent"?`<details class="wf-advanced" open><summary>指定回复方</summary>${textField("外部 Agent 会话标识",field,config[field],{hint:"由外部 Agent 启动时，默认等它回复。从此页面运行时，请填写外部 Agent 提供的会话标识。"})}</details>`:"";
-      if(field==="agent_id") return `<label class="field">执行 Agent<select data-wf-field="agent_id"><option value="">选择当前项目的 Agent</option>${state.agents.map(agent=>`<option value="${esc(agent.id)}" ${config.agent_id===agent.id?"selected":""}>${esc(agent.name)}</option>`).join("")}</select></label>`;
-      if(spec.enum)return `<label class="field">${esc(title)}<select data-wf-field="${esc(field)}">${spec.enum.map(value=>`<option value="${esc(value)}" ${config[field]===value?"selected":""}>${esc(field==="operator"?operators[value]:({all_succeeded:"所有项目都成功后",all_settled:"所有项目都结束后"})[value]||value)}</option>`).join("")}</select></label>`;
+      const spec=resolveSchema(raw,schema), title=({task:localLabel("请 Agent 完成什么", "What should the Agent accomplish?"),handoff:localLabel("交给下一步的内容", "Output for the next step"),item_key:localLabel("每项的唯一标识", "Unique item key"),item_label:localLabel("每项的显示名称", "Item display name"),items:localLabel("待处理的列表", "List to process"),input:localLabel("交给 Agent 的资料", "Agent input"),outcome:localLabel("何时进入下一步", "When to continue"),left:localLabel("待判断的值", "Value to evaluate"),right:localLabel("比较目标", "Comparison target"),operator:localLabel("判断方式", "Operator"),value:localLabel("生成的内容", "Generated content"),name:localLabel("函数名称", "Function name"),arguments:localLabel("函数参数", "Function arguments"),workflow_id:localLabel("要运行的工作流", "Workflow to run"),inputs:localLabel("传入的资料", "Input data"),outputs:localLabel("最终交付内容", "Final output"),prompt:localLabel("需要回复的问题", "Question to answer"),policy:localLabel("Agent 执行设置", "Agent execution settings")})[field]||fieldLabels[field]||spec.title||field;
+      if(node.type==="wait"&&field==="mode")return `<label class="field">${uiText("由谁回复", "Respondent")}<select data-wf-field="mode"><option value="human" ${config.mode!=="agent"?"selected":""} ${uiOption("请求用户输入", "Request user input")}>${localLabel("请求用户输入", "Request user input")}</option><option value="agent" ${config.mode==="agent"?"selected":""} ${uiOption("等待 Agent 回复", "Wait for an Agent reply")}>${localLabel("等待 Agent 回复", "Wait for an Agent reply")}</option></select></label>`;
+      if(node.type==="wait"&&field==="recipient_consumer_id")return config.mode==="agent"?`<details class="wf-advanced" open><summary>${uiText("指定回复方", "Specify respondent")}</summary>${textField(uiText("外部 Agent 会话标识", "External Agent conversation ID"),field,config[field],{hint:localLabel("由外部 Agent 启动时，默认等它回复。从此页面运行时，请填写外部 Agent 提供的会话标识。", "When started by an external Agent, the workflow waits for its reply by default. When running here, enter the conversation ID from the external Agent.")})}</details>`:"";
+      if(field==="agent_id") return `<label class="field">${uiText("执行 Agent", "Executing Agent")}<select data-wf-field="agent_id"><option value="" ${uiOption("选择当前项目的 Agent", "Select an Agent in this project")}>${localLabel("选择当前项目的 Agent", "Select an Agent in this project")}</option>${state.agents.map(agent=>`<option value="${esc(agent.id)}" ${config.agent_id===agent.id?"selected":""}>${esc(agent.name)}</option>`).join("")}</select></label>`;
+      if(spec.enum)return `<label class="field">${esc(title)}<select data-wf-field="${esc(field)}">${spec.enum.map(value=>`<option value="${esc(value)}" ${config[field]===value?"selected":""}>${esc(field==="operator"?operators[value]:({all_succeeded:localLabel("所有项目都成功后", "When all items succeed"),all_settled:localLabel("所有项目都结束后", "When all items finish")})[value]||value)}</option>`).join("")}</select></label>`;
       if(spec.type==="string")return textField(title,field,config[field],{textarea:["prompt","task","handoff"].includes(field)});
       if(["integer","number"].includes(spec.type))return textField(title,field,config[field],{type:"number"});
-      return field==="policy"?`<details class="wf-advanced"><summary>${esc(title)}</summary>${jsonField("执行规则",field,config[field])}</details>`:jsonField(title,field,config[field]);
+      return field==="policy"?`<details class="wf-advanced"><summary>${esc(title)}</summary>${jsonField(localLabel("执行规则", "Execution rules"),field,config[field])}</details>`:jsonField(title,field,config[field]);
     }).join("");
     const help={
-      agent:"写清任务目标和下一步需要收到的结果。需要引用前一步的资料时，展开“可用变量”。",
-      map:"列表里的每一项会单独交给 Agent。用显示名称辨认各项，用唯一标识在重复执行时对应同一项。",
-      condition:"判断成立时沿“是”继续，否则沿“否”继续。可以从可用变量中选择要比较的值。",
-      start:"这里定义用户启动工作流时要填写的资料。勾选必填后，用户需要提供该项才能开始。",
-      template:"组合文字和前面步骤的结果，生成下一步可使用的内容。",
-      function:"选择宿主已登记的函数，填写该函数需要的参数。",
-      subgraph:"运行另一个工作流，把这里指定的资料交给它。",
-      wait:"选择由谁回复，并填写具体问题。收到答复后，工作流从这一步继续。",
-      end:"选择本次运行完成时交付给用户的内容。"
+      agent:localLabel("写清任务目标和下一步需要收到的结果。需要引用前一步的资料时，展开“可用变量”。", "Describe the objective and expected output. To reference earlier steps, expand \"Available variables\"."),
+      map:localLabel("列表里的每一项会单独交给 Agent。用显示名称辨认各项，用唯一标识在重复执行时对应同一项。", "Each list item is sent separately to the Agent.. Use display names for identification and unique keys to match items across runs."),
+      condition:localLabel("判断成立时沿“是”继续，否则沿“否”继续。可以从可用变量中选择要比较的值。", "If true, follow \"Yes\"; otherwise follow \"No\". Select a value from the available variables."),
+      start:localLabel("这里定义用户启动工作流时要填写的资料。勾选必填后，用户需要提供该项才能开始。", "Define what users enter to start this workflow. Required fields must be filled before starting."),
+      template:localLabel("组合文字和前面步骤的结果，生成下一步可使用的内容。", "Combine text and earlier results for the next step."),
+      function:localLabel("选择宿主已登记的函数，填写该函数需要的参数。", "Choose a registered host function and enter its arguments."),
+      subgraph:localLabel("运行另一个工作流，把这里指定的资料交给它。", "Run another workflow with the specified input."),
+      wait:localLabel("选择由谁回复，并填写具体问题。收到答复后，工作流从这一步继续。", "Choose a respondent and enter a question. The workflow resumes here when a reply arrives."),
+      end:localLabel("选择本次运行完成时交付给用户的内容。", "Choose the output to deliver when the run completes.")
     };
-    const guidance=`<details class="wf-advanced"><summary>如何设置此步骤</summary><p class="form-hint">${help[node.type]}</p></details>`;
-    return fields + guidance + (node.type==="start" ? `<label class="field">分支失败时<select data-wf-field="failure_policy"><option value="fail_fast" ${graph().failure_policy!=="collect_independent"?"selected":""}>停止本次运行</option><option value="collect_independent" ${graph().failure_policy==="collect_independent"?"selected":""}>继续独立分支，保留各自结果</option></select></label><details class="wf-advanced"><summary>运行预算与步数</summary>${textField("图步数上限","max_steps",graph().max_steps??512,{type:"number"})}${jsonField("根预算","budget",graph().budget||{})}</details>` : `<label class="field">前置节点汇合<select data-wf-field="join"><option value="all" ${node.join!=="any"?"selected":""}>全部前置完成</option><option value="any" ${node.join==="any"?"selected":""}>任一分支到达</option></select></label>`);
+    const guidance=`<details class="wf-advanced"><summary>${uiText("如何设置此步骤", "Configure this step")}</summary><p class="form-hint">${help[node.type]}</p></details>`;
+    return fields + guidance + (node.type==="start" ? `<label class="field">${uiText("分支失败时", "On branch failure")}<select data-wf-field="failure_policy"><option value="fail_fast" ${graph().failure_policy!=="collect_independent"?"selected":""} ${uiOption("停止本次运行", "Stop this run")}>${localLabel("停止本次运行", "Stop this run")}</option><option value="collect_independent" ${graph().failure_policy==="collect_independent"?"selected":""} ${uiOption("继续独立分支，保留各自结果", "Continue independent branches and keep their results")}>${localLabel("继续独立分支，保留各自结果", "Continue independent branches and keep their results")}</option></select></label><details class="wf-advanced"><summary>${uiText("运行预算与步数", "Run budget and step limit")}</summary>${textField(uiText("图步数上限", "Maximum graph steps"),"max_steps",graph().max_steps??512,{type:"number"})}${jsonField(localLabel("根预算", "Root budget"),"budget",graph().budget||{})}</details>` : `<label class="field">${uiText("前置节点汇合", "Join predecessors")}<select data-wf-field="join"><option value="all" ${node.join!=="any"?"selected":""} ${uiOption("全部前置完成", "Wait for all predecessors")}>${localLabel("全部前置完成", "Wait for all predecessors")}</option><option value="any" ${node.join==="any"?"selected":""} ${uiOption("任一分支到达", "When any branch arrives")}>${localLabel("任一分支到达", "When any branch arrives")}</option></select></label>`);
   }
   function variables(node) {
     const upstream = new Set(), pending = [node.id];
@@ -275,37 +276,37 @@ export function createWorkflowUI({ openInput, state, escape: esc, icon, badge, m
     const refs = ["inputs", ...((names.length ? names : ["input"]).map((name) => "inputs." + name)),
       ...graph().nodes.filter((item) => upstream.has(item.id)).map((item) => `nodes.${item.id}${item.type === "agent" ? ".text" : item.type === "condition" ? ".value" : item.type === "map" ? ".outputs" : ""}`)];
     if (node.type === "map") refs.push("item", "index");
-    return `<details class="wf-variables"><summary>可用变量 <span>${refs.length}</span></summary><p class="form-hint">点击变量，插入当前输入框。</p>${refs.map((ref) => `<button class="wf-variable" data-action="wf-insert-variable" data-ref="${esc(ref)}">${esc(ref)}</button>`).join("")}</details>`;
+    return `<details class="wf-variables"><summary>${uiText("可用变量 ", "Available variables ")}<span>${refs.length}</span></summary><p class="form-hint">${uiText("点击变量，插入当前输入框。", "Click a variable to insert it into the current field.")}</p>${refs.map((ref) => `<button class="wf-variable" data-action="wf-insert-variable" data-ref="${esc(ref)}">${esc(ref)}</button>`).join("")}</details>`;
   }
   function connections(node) {
     const edges = graph().edges.filter((edge) => edge.source === node.id || edge.target === node.id);
-    return `<div class="wf-connections"><h3>连接 <span>${edges.length}</span></h3>${edges.map((edge) => `<div><span>${esc(edge.source)} → ${esc(edge.target)}${edge.branch === "true" ? " · 是" : edge.branch === "false" ? " · 否" : ""}</span><button class="icon-btn danger-text" data-action="wf-delete-edge" data-id="${esc(edge.id)}" aria-label="删除 ${esc(edge.source)} 到 ${esc(edge.target)} 的连线" title="删除连线">${icon("trash")}</button></div>`).join("") || '<p class="form-hint">还没有连接。</p>'}</div>`;
+    return `<div class="wf-connections"><h3>${uiText("连接 ", "Connections ")}<span>${edges.length}</span></h3>${edges.map((edge) => `<div><span>${esc(edge.source)} → ${esc(edge.target)}${edge.branch === "true" ? localLabel(" · 是", " · Yes") : edge.branch === "false" ? localLabel(" · 否", " · No") : ""}</span><button class="icon-btn danger-text" data-action="wf-delete-edge" data-id="${esc(edge.id)}" ${uiAttr("aria-label","删除 {0} 到 {1} 的连线","Delete edge from {0} to {1}",edge.source,edge.target)} ${uiAttr("title", "删除连线", "Delete edge")}>${icon("trash")}</button></div>`).join("") || `<p class="form-hint">${uiText("还没有连接。", "No connections yet.")}</p>`}</div>`;
   }
   function connectionForm(node) {
     const current = graph();
-    return `<div class="wf-link-form"><label class="field">从节点<select id="wf-link-source" aria-label="连线起点">${current.nodes.filter((item) => item.type !== "end").map((item) => `<option value="${esc(item.id)}" ${item.id === node?.id ? "selected" : ""}>${esc(item.title || item.id)}</option>`).join("")}</select></label><label class="field">输出端口<select id="wf-link-handle" aria-label="输出端口"><option value="default">默认输出</option><option value="true" ${node?.type === "condition" ? "selected" : ""}>是</option><option value="false">否</option></select></label><label class="field">到节点<select id="wf-link-target" aria-label="连线终点">${current.nodes.filter((item) => item.type !== "start").map((item) => `<option value="${esc(item.id)}">${esc(item.title || item.id)}</option>`).join("")}</select></label><button class="btn small" data-action="wf-connect">${icon("plus")}添加连线</button></div>`;
+    return `<div class="wf-link-form"><label class="field">${uiText("从节点", "Source node")}<select id="wf-link-source" ${uiAttr("aria-label", "连线起点", "Edge source")}>${current.nodes.filter((item) => item.type !== "end").map((item) => `<option value="${esc(item.id)}" ${item.id === node?.id ? "selected" : ""}>${esc(item.title || item.id)}</option>`).join("")}</select></label><label class="field">${uiText("输出端口", "Output port")}<select id="wf-link-handle" ${uiAttr("aria-label", "输出端口", "Output port")}><option value="default" ${uiOption("默认输出", "Default output")}>${localLabel("默认输出", "Default output")}</option><option value="true" ${node?.type === "condition" ? "selected" : ""} ${uiOption("是", "Yes")}>${localLabel("是", "Yes")}</option><option value="false" ${uiOption("否", "No")}>${localLabel("否", "No")}</option></select></label><label class="field">${uiText("到节点", "Target node")}<select id="wf-link-target" ${uiAttr("aria-label", "连线终点", "Edge target")}>${current.nodes.filter((item) => item.type !== "start").map((item) => `<option value="${esc(item.id)}">${esc(item.title || item.id)}</option>`).join("")}</select></label><button class="btn small" data-action="wf-connect">${icon("plus")}${uiText("添加连线", "Add edge")}</button></div>`;
   }
   function validation() {
     const report = ws.validation;
     const issues = [...report.errors, ...report.warnings];
-    return `<div class="wf-validation ${report.valid ? "valid" : "error"}" role="status"><div>${icon(report.valid ? "check" : "shield")}<strong>${report.valid ? "校验通过" : `${report.errors.length} 项需要调整`}</strong><button class="icon-btn" data-action="wf-dismiss-validation" aria-label="收起校验结果">${icon("close")}</button></div>${issues.length ? `<ul>${issues.map((issue) => `<li><button data-action="wf-select-issue" data-id="${esc(issue.node_id || "")}" data-edge="${esc(issue.edge_id || "")}">${esc(issue.message)}</button></li>`).join("")}</ul>` : ''}</div>`;
+    return `<div class="wf-validation ${report.valid ? "valid" : "error"}" role="status"><div>${icon(report.valid ? "check" : "shield")}<strong>${report.valid ? localLabel("校验通过", "Validation passed") : `${report.errors.length}${localLabel(" 项需要调整", " issues to resolve")}`}</strong><button class="icon-btn" data-action="wf-dismiss-validation" ${uiAttr("aria-label", "收起校验结果", "Collapse validation results")}>${icon("close")}</button></div>${issues.length ? `<ul>${issues.map((issue) => `<li><button data-action="wf-select-issue" data-id="${esc(issue.node_id || "")}" data-edge="${esc(issue.edge_id || "")}">${esc(issue.message)}</button></li>`).join("")}</ul>` : ''}</div>`;
   }
   function runOverview() {
     const run = ws.run;
-    if (!run) return '<p class="wf-muted">选择一条运行记录查看详情。</p>';
-    return `${badge(run.state)}<p class="wf-muted">r${run.revision} · ${date(run.created_at)}</p>${run.error ? `<p class="wf-field-error">${esc(run.error.safe_message)}</p>` : ""}${run.error?.code==="EXECUTION_STEP_LIMIT"?'<button class="btn" data-action="wf-resume-limit">调整步数并继续</button>':""}${run.summary_markdown ? `<div class="markdown">${markdown(run.summary_markdown)}</div>` : ""}<h3>节点进度</h3><div class="wf-run-node-list">${run.nodes.map((node) => `<button data-action="wf-select-node" data-id="${esc(node.node_id)}"><span>${esc(node.title)}</span>${nodeBadge(node.state)}</button>`).join("")}</div>`;
+    if (!run) return `<p class="wf-muted">${uiText("选择一条运行记录查看详情。", "Select a run to see its details.")}</p>`;
+    return `${badge(run.state)}<p class="wf-muted">r${run.revision} · ${date(run.created_at)}</p>${run.error ? `<p class="wf-field-error">${esc(run.error.safe_message)}</p>` : ""}${run.error?.code==="EXECUTION_STEP_LIMIT"?`<button class="btn" data-action="wf-resume-limit">${uiText("调整步数并继续", "Adjust steps and continue")}</button>`:""}${run.summary_markdown ? `<div class="markdown">${markdown(run.summary_markdown)}</div>` : ""}<h3>${uiText("节点进度", "Node progress")}</h3><div class="wf-run-node-list">${run.nodes.map((node) => `<button data-action="wf-select-node" data-id="${esc(node.node_id)}"><span>${esc(node.title)}</span>${nodeBadge(node.state)}</button>`).join("")}</div>`;
   }
   function runNode(node, execution) {
     const wait=ws.run.wait?.interrupts?.find(value=>value.node_id===node.id);
     const interrupt=wait?.kind==="input"?wait:null;
-    const waiting=interrupt?.mode==="agent"?"等待回复中":interrupt?.prompt || (wait?.kind==="runs"?"等待子任务完成":wait?.kind==="workflows"?"等待子工作流完成":"");
+    const waiting=interrupt?.mode==="agent"?localLabel("等待回复中", "Waiting for a reply"):interrupt?.prompt || (wait?.kind==="runs"?localLabel("等待子任务完成", "Waiting for child tasks"):wait?.kind==="workflows"?localLabel("等待子工作流完成", "Waiting for child workflows"):"");
     const branch=execution.reference?.branch;
     const sources=(execution.instances||[]).map(item=>{
-      const fields=[["实例",item.id],["Agent",item.agent_id],["所属主实例",item.parent_instance_id],["成员标识",item.item_key]];
-      return `<details class="wf-advanced"><summary>${esc(workflowInstanceTitle(item))} · ${item.parent_instance_id?"助手":"主实例"}</summary><dl class="v2-kv">${fields.filter(([,value])=>value!=null).map(([label,value])=>`<dt>${label}</dt><dd>${esc(value)}</dd>`).join("")}</dl>${item.active_run_id?`<button class="text-link" data-action="wf-resume-node" data-id="${esc(node.id)}" data-run-id="${esc(item.active_run_id)}">查看运行与等待</button>`:""}</details>`;
+      const fields=[[localLabel("实例", "Instance"),item.id],["Agent",item.agent_id],[localLabel("所属主实例", "Parent instance"),item.parent_instance_id],[localLabel("成员标识", "Member ID"),item.item_key]];
+      return `<details class="wf-advanced"><summary>${esc(workflowInstanceTitle(item))} · ${item.parent_instance_id?localLabel("助手", "Assistant"):localLabel("主实例", "Primary instance")}</summary><dl class="v2-kv">${fields.filter(([,value])=>value!=null).map(([label,value])=>`<dt>${label}</dt><dd>${esc(value)}</dd>`).join("")}</dl>${item.active_run_id?`<button class="text-link" data-action="wf-resume-node" data-id="${esc(node.id)}" data-run-id="${esc(item.active_run_id)}">${uiText("查看运行与等待", "View runs and waits")}</button>`:""}</details>`;
     }).join("");
-    const members=(execution.members||[]).map(member=>`<div class="wf-instance"><strong>#${member.ordinal+1}</strong> ${badge(member.state)}${member.error?`<p class="wf-field-error">${esc(member.error.safe_message||member.error.code)}</p>`:""}${member.run_id?`<button class="btn small" data-action="wf-resume-node" data-id="${esc(node.id)}" data-run-id="${esc(member.run_id)}">查看等待</button>`:""}</div>`).join("");
-    return `<h3>${esc(node.title||node.id)}</h3>${nodeBadge(execution.state)}${execution.error?`<p class="wf-field-error">${esc(execution.error.safe_message||execution.error.code)}</p>`:""}${waiting?`<p>${esc(waiting)}</p>`:""}${branch?`<p>条件结果 · ${branch==="true"?"是":"否"}</p>`:""}${execution.iteration>0?`<p>第 ${esc(execution.iteration)} 轮</p>`:""}${members}${["agent","map"].includes(node.type)?`<section><h3>节点实例 · ${esc(execution.instance_count??0)}</h3>${sources}${execution.instance_count>0&&execution.instancesCursor!==null?`<button class="text-link" data-action="wf-node-instances" data-id="${esc(node.id)}">${execution.instances?"更多实例":"查看实例"}</button>`:""}</section>`:""}${execution.membersCursor!=null?`<button class="text-link" data-action="wf-more-members" data-id="${esc(node.id)}">更多并行实例</button>`:""}${interrupt?.mode==="human"||execution.reference?.kind==="run"?`<button class="text-link" data-action="wf-resume-node" data-id="${esc(node.id)}">${interrupt?"提供输入并继续":"查看运行与等待"}</button>`:""}${execution.state==="UNCERTAIN"?'<p class="wf-notice error">需先核对原动作回执与外部结果。</p>':""}<details class="wf-advanced"><summary>节点配置</summary>${content(node.config)}</details><details class="wf-advanced"><summary>节点输出</summary>${!execution.step_id?"尚无节点输出":execution.outputLoaded?content(execution.output):`<button class="text-link" data-action="wf-read-result" data-id="${esc(node.id)}">读取该节点结果</button>`}</details>${["FAILED","UNCERTAIN"].includes(execution.state)?`<button class="btn small" data-action="wf-repair-node" data-id="${esc(node.id)}">沿原节点继续</button>`:""}<button class="text-link" data-action="wf-run-overview">查看运行概览 ${icon("arrow")}</button>`;
+    const members=(execution.members||[]).map(member=>`<div class="wf-instance"><strong>#${member.ordinal+1}</strong> ${badge(member.state)}${member.error?`<p class="wf-field-error">${esc(member.error.safe_message||member.error.code)}</p>`:""}${member.run_id?`<button class="btn small" data-action="wf-resume-node" data-id="${esc(node.id)}" data-run-id="${esc(member.run_id)}">${uiText("查看等待", "View wait")}</button>`:""}</div>`).join("");
+    return `<h3>${esc(node.title||node.id)}</h3>${nodeBadge(execution.state)}${execution.error?`<p class="wf-field-error">${esc(execution.error.safe_message||execution.error.code)}</p>`:""}${waiting?`<p>${esc(waiting)}</p>`:""}${branch?`<p>${uiText("条件结果 · ", "Condition result · ")}${branch==="true"?localLabel("是", "Yes"):localLabel("否", "No")}</p>`:""}${execution.iteration>0?`<p>${uiText("第 ", "Round ")}${esc(execution.iteration)}${uiText(" 轮", " ")}</p>`:""}${members}${["agent","map"].includes(node.type)?`<section><h3>${uiText("节点实例 · ", "Node instances · ")}${esc(execution.instance_count??0)}</h3>${sources}${execution.instance_count>0&&execution.instancesCursor!==null?`<button class="text-link" data-action="wf-node-instances" data-id="${esc(node.id)}">${execution.instances?localLabel("更多实例", "More instances"):localLabel("查看实例", "View instance")}</button>`:""}</section>`:""}${execution.membersCursor!=null?`<button class="text-link" data-action="wf-more-members" data-id="${esc(node.id)}">${uiText("更多并行实例", "More parallel instances")}</button>`:""}${interrupt?.mode==="human"||execution.reference?.kind==="run"?`<button class="text-link" data-action="wf-resume-node" data-id="${esc(node.id)}">${interrupt?localLabel("提供输入并继续", "Provide input and continue"):localLabel("查看运行与等待", "View runs and waits")}</button>`:""}${execution.state==="UNCERTAIN"?`<p class="wf-notice error">${uiText("需先核对原动作回执与外部结果。", "Verify the original receipt and external result first.")}</p>`:""}<details class="wf-advanced"><summary>${uiText("节点配置", "Node configuration")}</summary>${content(node.config)}</details><details class="wf-advanced"><summary>${uiText("节点输出", "Node output")}</summary>${!execution.step_id?localLabel("尚无节点输出", "No node output yet"):execution.outputLoaded?content(execution.output):`<button class="text-link" data-action="wf-read-result" data-id="${esc(node.id)}">${uiText("读取该节点结果", "Load node result")}</button>`}</details>${["FAILED","UNCERTAIN"].includes(execution.state)?`<button class="btn small" data-action="wf-repair-node" data-id="${esc(node.id)}">${uiText("沿原节点继续", "Resume this node")}</button>`:""}<button class="text-link" data-action="wf-run-overview">${uiText("查看运行概览 ", "View run overview ")}${icon("arrow")}</button>`;
   }
   async function inspectNode(identity, append=false) {
     const current=ws, run=ws.run, execution=run?.nodes.find(node=>node.node_id===identity);
@@ -322,20 +323,20 @@ export function createWorkflowUI({ openInput, state, escape: esc, icon, badge, m
   }
   function dialog() {
     if (!ws.dialog) return "";
-    if (ws.dialog.type === "delete") return `<div class="wf-dialog-backdrop"><section class="modal" role="dialog" aria-modal="true" aria-labelledby="wf-dialog-title"><header><h2 id="wf-dialog-title">删除工作流？</h2><button class="icon-btn" data-action="wf-close-dialog" aria-label="关闭删除确认" ${ws.dialog.pending ? "disabled" : ""}>${icon("close")}</button></header><div class="modal-content"><p>“${esc(ws.dialog.name)}”将移入工作流回收站。</p><p class="form-hint">画布和运行记录保留，可从项目工作流右上角的回收站恢复。未完成或待核对的运行会阻止删除。</p>${ws.dialog.dirty ? '<p class="form-hint">当前未保存的修改将一并丢弃。</p>' : ""}</div><footer><button class="btn" id="wf-delete-cancel" data-action="wf-close-dialog" ${ws.dialog.pending ? "disabled" : ""}>取消</button><button class="icon-btn danger-text" data-action="wf-confirm-delete" ${ws.dialog.pending ? "disabled" : ""} title="确认删除工作流" aria-label="确认删除工作流">${icon("trash")}</button></footer></section></div>`;
+    if (ws.dialog.type === "delete") return `<div class="wf-dialog-backdrop"><section class="modal" role="dialog" aria-modal="true" aria-labelledby="wf-dialog-title"><header><h2 id="wf-dialog-title">${uiText("删除工作流？", "Delete workflow?")}</h2><button class="icon-btn" data-action="wf-close-dialog" ${uiAttr("aria-label", "关闭删除确认", "Close deletion confirmation")} ${ws.dialog.pending ? "disabled" : ""}>${icon("close")}</button></header><div class="modal-content"><p>“${esc(ws.dialog.name)}${uiText("”将移入工作流回收站。", "\" will move to workflow trash.")}</p><p class="form-hint">${uiText("画布和运行记录保留，可从项目工作流右上角的回收站恢复。未完成或待核对的运行会阻止删除。", "The canvas and run history can be restored from project workflow trash. Active runs and runs awaiting review prevent deletion.")}</p>${ws.dialog.dirty ? `<p class="form-hint">${uiText("当前未保存的修改将一并丢弃。", "Unsaved changes will be discarded.")}</p>` : ""}</div><footer><button class="btn" id="wf-delete-cancel" data-action="wf-close-dialog" ${ws.dialog.pending ? "disabled" : ""}>${uiText("取消", "Cancel")}</button><button class="icon-btn danger-text" data-action="wf-confirm-delete" ${ws.dialog.pending ? "disabled" : ""} ${uiAttr("title", "确认删除工作流", "Confirm deletion")} ${uiAttr("aria-label", "确认删除工作流", "Confirm deletion")}>${icon("trash")}</button></footer></section></div>`;
     if(ws.dialog.type==="child"){
       const {child,reply}=ws.dialog, kind=child.wait?.kind;
       const actionable=child.state==="waiting"&&kind==="confirmation";
-      const prompt=child.wait?.mode==="agent"?"等待回复中":child.wait?.prompt || (child.wait?.kind==="runs"?"等待子任务完成。":"");
-      return `<div class="wf-dialog-backdrop"><section class="modal" role="dialog" aria-modal="true" aria-labelledby="wf-dialog-title"><header><h2 id="wf-dialog-title">实例运行 · ${esc(statusText(runView(child).state))}</h2></header><div class="modal-content"><p>${esc(prompt || (child.state==="needs_review"?"":"当前运行没有等待回复。"))}</p>${child.state==="needs_review"?"<p>请先核对原动作回执及外部结果。</p>":""}${child.error?`<p class="wf-field-error">${esc(child.error.safe_message||child.error.code)}</p>`:""}${actionable?`<label class="field">${kind==="confirmation"?"核对说明（可选）":"回复"}<textarea id="wf-child-reply" rows="4">${esc(reply)}</textarea></label>`:""}</div><footer><button class="btn" data-action="wf-close-dialog">关闭</button>${actionable?`<button class="btn primary" data-action="wf-confirm-child">${kind==="confirmation"?"已核对，继续运行":"回复并继续"}</button>`:""}</footer></section></div>`;
+      const prompt=child.wait?.mode==="agent"?localLabel("等待回复中", "Waiting for a reply"):child.wait?.prompt || (child.wait?.kind==="runs"?localLabel("等待子任务完成。", "Waiting for child tasks."):"");
+      return `<div class="wf-dialog-backdrop"><section class="modal" role="dialog" aria-modal="true" aria-labelledby="wf-dialog-title"><header><h2 id="wf-dialog-title">${uiText("实例运行 · ", "Instance run · ")}${esc(statusText(runView(child).state))}</h2></header><div class="modal-content"><p>${esc(prompt || (child.state==="needs_review"?"":localLabel("当前运行没有等待回复。", "This run has no pending replies.")))}</p>${child.state==="needs_review"?`<p>${uiText("请先核对原动作回执及外部结果。", "Verify the original receipt and external result first.")}</p>`:""}${child.error?`<p class="wf-field-error">${esc(child.error.safe_message||child.error.code)}</p>`:""}${actionable?`<label class="field">${kind==="confirmation"?localLabel("核对说明（可选）", "Review notes (optional)"):localLabel("回复", " reply")}<textarea id="wf-child-reply" rows="4">${esc(reply)}</textarea></label>`:""}</div><footer><button class="btn" data-action="wf-close-dialog">${uiText("关闭", "Close")}</button>${actionable?`<button class="btn primary" data-action="wf-confirm-child">${kind==="confirmation"?localLabel("已核对，继续运行", "Reviewed, continue run"):localLabel("回复并继续", "Reply and continue")}</button>`:""}</footer></section></div>`;
     }
     const resume = ws.dialog.type === "resume";
-    return `<div class="wf-dialog-backdrop"><section class="modal" role="dialog" aria-modal="true" aria-labelledby="wf-dialog-title"><header><h2 id="wf-dialog-title">${resume ? "继续等待的节点" : "运行工作流"}</h2><button class="icon-btn" data-action="wf-close-dialog" aria-label="关闭运行面板">${icon("close")}</button></header><div class="modal-content"><p>${resume ? "填写真实输入，继续当前节点。" : `${esc(ws.draft.name)} · r${ws.draft.revision}`}</p><div class="field"><span>${resume ? "补充信息" : "运行输入"}</span>${valueEditor(resume ? { input: JSON.parse(ws.dialog.input).input || "" } : JSON.parse(ws.dialog.input), "wf-run-inputs", resume ? { type: "object", properties: { input: { type: "string", title: "补充信息" } }, required: ["input"] } : ws.draft.graph.nodes.find(node => node.type === "start")?.config.input_schema)}</div>${resume?'<label class="field">本次图执行步数上限（可选）<input id="wf-resume-max-steps" type="number" min="1" max="100000" step="1" placeholder="沿用最近有效值"></label>':""}${!resume ? `<details class="wf-advanced"><summary>输入说明</summary>${schemaView(ws.draft.graph.nodes.find(node => node.type === "start")?.config.input_schema)}</details>` : ""}${ws.validation?.warnings.map((issue) => `<p class="form-hint">${esc(issue.message)}</p>`).join("") || ""}<p class="form-hint">${resume ? "沿原等待与动作回执继续；已完成的节点不会重新执行。" : "运行保留固定版本；每次运行使用独立工作空间。相关工作共用本次根预算。"}</p></div><footer><button class="btn" data-action="wf-close-dialog">取消</button><button class="btn primary" data-action="${resume ? "wf-confirm-resume" : "wf-confirm-run"}">${icon("arrow")}${resume ? "继续执行" : "开始运行"}</button></footer></section></div>`;
+    return `<div class="wf-dialog-backdrop"><section class="modal" role="dialog" aria-modal="true" aria-labelledby="wf-dialog-title"><header><h2 id="wf-dialog-title">${resume ? localLabel("继续等待的节点", "Resume waiting node") : localLabel("运行工作流", "Run workflow")}</h2><button class="icon-btn" data-action="wf-close-dialog" ${uiAttr("aria-label", "关闭运行面板", "Close run panel")}>${icon("close")}</button></header><div class="modal-content"><p>${resume ? localLabel("填写真实输入，继续当前节点。", "Provide input to resume this node.") : `${esc(ws.draft.name)} · r${ws.draft.revision}`}</p><div class="field"><span>${resume ? localLabel("补充信息", "Additional information") : localLabel("运行输入", "Run input")}</span>${valueEditor(resume ? { input: JSON.parse(ws.dialog.input).input || "" } : JSON.parse(ws.dialog.input), "wf-run-inputs", resume ? { type: "object", properties: { input: { type: "string", get title() { return localLabel("补充信息", "Additional information"); } } }, required: ["input"] } : ws.draft.graph.nodes.find(node => node.type === "start")?.config.input_schema)}</div>${resume?`<label class="field">${uiText("本次图执行步数上限（可选）", "Graph step limit (optional)")}<input id="wf-resume-max-steps" type="number" min="1" max="100000" step="1" ${uiAttr("placeholder", "沿用最近有效值", "Use the latest effective value")}></label>`:""}${!resume ? `<details class="wf-advanced"><summary>${uiText("输入说明", "Input details")}</summary>${schemaView(ws.draft.graph.nodes.find(node => node.type === "start")?.config.input_schema)}</details>` : ""}${ws.validation?.warnings.map((issue) => `<p class="form-hint">${esc(issue.message)}</p>`).join("") || ""}<p class="form-hint">${resume ? localLabel("沿原等待与动作回执继续；已完成的节点不会重新执行。", "Continue from the existing wait and action receipts. Completed nodes keep their results.") : localLabel("运行保留固定版本；每次运行使用独立工作空间。相关工作共用本次根预算。", "Each run uses a fixed revision and its own workspace. Related work shares this root budget.")}</p></div><footer><button class="btn" data-action="wf-close-dialog">${uiText("取消", "Cancel")}</button><button class="btn primary" data-action="${resume ? "wf-confirm-resume" : "wf-confirm-run"}">${icon("arrow")}${resume ? localLabel("继续执行", "Continue execution") : localLabel("开始运行", "Start run")}</button></footer></section></div>`;
   }
 
   async function save() {
     if (!ws.draft || !editable()) return;
-    if (Object.values(ws.errors).some(Boolean)) throw new Error("请先修复节点参数中的 字段错误。");
+    if (Object.values(ws.errors).some(Boolean)) throw new Error(localLabel("请先修复节点参数中的 字段错误。", "Fix the node parameter field errors first."));
     if (!ws.dirty) return ws.draft;
     const current = ws, draft = ws.draft, before = json(snapshot());
     try {
@@ -363,14 +364,14 @@ export function createWorkflowUI({ openInput, state, escape: esc, icon, badge, m
 
   function seedGraph() {
     return { format_version: 2, nodes: [
-      { id: "start", type: "start", title: "开始", position: { x: 60, y: 160 }, config: { input_schema: { type: "object", properties: { input: { type: "string", title: "工作目标" } }, required: ["input"] } } },
-      { id: "end", type: "end", title: "结束", position: { x: 420, y: 160 }, config: { outputs: { text: "{{inputs.input}}" } } },
+      { id: "start", type: "start", get title() { return localLabel("开始", "Start"); }, position: { x: 60, y: 160 }, config: { input_schema: { type: "object", properties: { input: { type: "string", get title() { return localLabel("工作目标", "Task objective"); } } }, required: ["input"] } } },
+      { id: "end", type: "end", get title() { return localLabel("结束", "End"); }, position: { x: 420, y: 160 }, config: { outputs: { text: "{{inputs.input}}" } } },
     ], edges: [{ id: "start-end", source: "start", target: "end", branch: "default" }], viewport: { x: 0, y: 0, zoom: 1 } };
   }
   async function create(imported = null) {
-    if (!ws.projectId) throw new Error("请先选择一个项目。");
+    if (!ws.projectId) throw new Error(localLabel("请先选择一个项目。", "Select a project first."));
     const current = ws;
-    if (!ws.pendingCreate) ws.pendingCreate = { project_id: ws.projectId, name: imported?.name || "未命名工作流",
+    if (!ws.pendingCreate) ws.pendingCreate = { project_id: ws.projectId, name: imported?.name || localLabel("未命名工作流", "Untitled workflow"),
       description: imported?.description || "", graph: imported?.graph || seedGraph(), workflow_id: "workflow-" + idempotency() };
     let value;
     try { value = await call("create", ws.pendingCreate); }
@@ -451,7 +452,7 @@ export function createWorkflowUI({ openInput, state, escape: esc, icon, badge, m
     if (!editable()) return;
     const error = canConnect(ws.draft.graph, source, target, handle);
     if (error) throw new Error(error);
-    if (ws.draft.graph.edges.length >= 512) throw new Error("每个工作流最多 512 条连线。");
+    if (ws.draft.graph.edges.length >= 512) throw new Error(localLabel("每个工作流最多 512 条连线。", "Workflow limit: 512 edges."));
     remember();
     ws.draft.graph.edges.push({ id: "edge-" + idempotency(), source, target, branch: handle });
     ws.linking = null;
@@ -535,9 +536,9 @@ export function createWorkflowUI({ openInput, state, escape: esc, icon, badge, m
         if (ws !== current) return;
         ws.dialog = null;
         await load(ws.projectId, true);
-        toast("工作流已移入回收站");
+        toast(localLabel("工作流已移入回收站", "Workflow moved to trash"));
       } catch (error) {
-        if (error.code === "METHOD_NOT_FOUND") throw new Error("请重启平台服务并重连 Codex MCP，以加载工作流删除能力。");
+        if (error.code === "METHOD_NOT_FOUND") throw new Error(localLabel("请重启平台服务并重连 Codex MCP，以加载工作流删除能力。", "Restart the platform and reconnect Codex MCP, to enable workflow deletion."));
         throw error;
       } finally {
         modal.pending = false;
@@ -553,9 +554,9 @@ export function createWorkflowUI({ openInput, state, escape: esc, icon, badge, m
       ws.deletedOnly = false;
       clearEditor(); use(value);
       await load(ws.projectId, true);
-      toast("工作流已恢复"); return;
+      toast(localLabel("工作流已恢复", "Workflow restored")); return;
     }
-    if (name === "wf-save") { await save(); toast("工作流已保存"); return; }
+    if (name === "wf-save") { await save(); toast(localLabel("工作流已保存", "Workflow saved")); return; }
     if (name === "wf-reload") {
       const current = ws, identity = ws.draft.id, saved = await call("get", { workflow_id: identity });
       if (ws !== current || ws.draft?.id !== identity) return;
@@ -564,7 +565,7 @@ export function createWorkflowUI({ openInput, state, escape: esc, icon, badge, m
     if (name === "wf-export") { download(); return; }
     if (name === "wf-import") { $("#wf-import-file")?.click(); return; }
     if (name === "wf-archive") {
-      if (ws.dirty && ws.mode !== "canvas") throw new Error("请先返回画布保存修改，再归档。");
+      if (ws.dirty && ws.mode !== "canvas") throw new Error(localLabel("请先返回画布保存修改，再归档。", "Return to the canvas and save changes before archiving."));
       if (editable() && ws.dirty) await save();
       const saved = await call("set_archived", { workflow_id: ws.draft.id, expected_revision: ws.draft.revision, archived: ws.draft.state !== "ARCHIVED" });
       ws.draft = clone(saved); ws.dirty = false; ws.buffers.delete(saved.id);
@@ -577,11 +578,11 @@ export function createWorkflowUI({ openInput, state, escape: esc, icon, badge, m
       return;
     }
     if (name === "wf-validate" || name === "wf-run") {
-      if (Object.values(ws.errors).some(Boolean)) throw new Error("请先修复节点参数中的 字段错误。");
+      if (Object.values(ws.errors).some(Boolean)) throw new Error(localLabel("请先修复节点参数中的 字段错误。", "Fix the node parameter field errors first."));
       const current = ws, draftId = ws.draft.id;
       if (name === "wf-run") await save();
       if (current !== ws || ws.draft.id !== draftId) return;
-      if (name === "wf-run" && ws.dirty) throw new Error("保存期间有新的修改，请保存后再运行。");
+      if (name === "wf-run" && ws.dirty) throw new Error(localLabel("保存期间有新的修改，请保存后再运行。", "Changes were made during saving. Save again before running."));
       const report = await call("validate", { project_id: ws.projectId, graph: ws.draft.graph });
       if (current !== ws || ws.draft.id !== draftId) return;
       ws.validation = report;
@@ -601,11 +602,11 @@ export function createWorkflowUI({ openInput, state, escape: esc, icon, badge, m
     if (name === "wf-confirm-run") {
       const inputs = readEditor(document.querySelector('[data-value-editor="wf-run-inputs"]'));
       ws.dialog.input = json(inputs);
-      if (!inputs || typeof inputs !== "object" || Array.isArray(inputs)) throw new Error("运行输入须为 JSON 对象。");
+      if (!inputs || typeof inputs !== "object" || Array.isArray(inputs)) throw new Error(localLabel("运行输入须为 JSON 对象。", "Run input must be a JSON object."));
       const current = ws, draftId = ws.draft.id;
       if (!ws.pendingRuns.has(draftId)) ws.pendingRuns.set(draftId, { workflow_id: draftId, inputs, idempotency_key: ws.dialog.key, expected_revision: ws.draft.revision });
       const pending = ws.pendingRuns.get(draftId);
-      if (JSON.stringify(pending.inputs) !== JSON.stringify(inputs)) throw new Error("上一次运行的结果尚未核对，请先保留原输入重试或查看运行记录。");
+      if (JSON.stringify(pending.inputs) !== JSON.stringify(inputs)) throw new Error(localLabel("上一次运行的结果尚未核对，请先保留原输入重试或查看运行记录。", "The previous run needs review. Retry with the same input or check run history."));
       let run;
       try { run = await call("run", pending); }
       catch (error) {
@@ -643,7 +644,7 @@ export function createWorkflowUI({ openInput, state, escape: esc, icon, badge, m
         return;
       }else{
         const childId=element.dataset.runId||execution.reference?.run_id;
-        if(!childId)throw new Error("此节点没有关联的运行。");
+        if(!childId)throw new Error(localLabel("此节点没有关联的运行。", "This node has no associated run."));
         const child=await rpc("runs.get",{run_id:childId});
         if(ws!==current||ws.run?.id!==run.id||ws.selected!==id)return;
         if(child.state==="waiting"&&child.wait?.kind==="input"&&child.wait.mode==="human")return openInput(child.wait.request_id);
@@ -653,7 +654,7 @@ export function createWorkflowUI({ openInput, state, escape: esc, icon, badge, m
     }
     if(name==="wf-confirm-child"){
       const dialog=ws.dialog, input=dialog.reply;
-      if(dialog.child.wait.kind==="input"&&!input.trim())throw new Error("请先填写回复。");
+      if(dialog.child.wait.kind==="input"&&!input.trim())throw new Error(localLabel("请先填写回复。", "Enter a reply first."));
       await rpc("runs.resume",{run_id:dialog.child.id,idempotency_key:dialog.key,input});
       if(ws.dialog===dialog){ws.dialog=null;await refreshLive();render();}
       return;
@@ -661,7 +662,7 @@ export function createWorkflowUI({ openInput, state, escape: esc, icon, badge, m
     if(name==="wf-confirm-resume") {
       const dialog=ws.dialog, input=readEditor(document.querySelector('[data-value-editor="wf-run-inputs"]')).input;
       const limit=document.querySelector("#wf-resume-max-steps")?.value,limits=limit?{execution_limits:{max_steps:Number(limit)}}:{};
-      if(limit&&(!Number.isInteger(Number(limit))||Number(limit)<1||Number(limit)>100000))throw new Error("步数上限应为 1 至 100000 的整数。");
+      if(limit&&(!Number.isInteger(Number(limit))||Number(limit)<1||Number(limit)>100000))throw new Error(localLabel("步数上限应为 1 至 100000 的整数。", "The step limit must be an integer from 1 to 100000."));
       const supplement=input?{input}:{};
       await call("resume",{workflow_run_id:dialog.runId,idempotency_key:dialog.key,...supplement,interrupt_id:dialog.interruptId,...limits});
       ws.dialog=null;await selectRun(dialog.runId);return;
@@ -682,7 +683,7 @@ export function createWorkflowUI({ openInput, state, escape: esc, icon, badge, m
       if (name === "wf-add-input") {
         let number = 1;
         while (schema.properties["input_" + number]) number++;
-        schema.properties["input_" + number] = { type: "string", title: "新输入" };
+        schema.properties["input_" + number] = { type: "string", get title() { return localLabel("新输入", "New input"); } };
       } else {
         delete schema.properties[element.dataset.key];
         schema.required = (schema.required || []).filter(key => key !== element.dataset.key);
@@ -692,10 +693,10 @@ export function createWorkflowUI({ openInput, state, escape: esc, icon, badge, m
     if (name === "wf-add-node" || name === "wf-duplicate") {
       const original = name === "wf-duplicate" ? selected() : null, kind = original?.type || element.dataset.kind;
       if (kind === "start" && ws.draft.graph.nodes.some((node) => node.type === "start")) return;
-      if (ws.draft.graph.nodes.length >= 128) throw new Error("每个工作流最多 128 个节点。");
+      if (ws.draft.graph.nodes.length >= 128) throw new Error(localLabel("每个工作流最多 128 个节点。", "Workflow limit: 128 nodes."));
       remember();
       const canvas = $("#wf-canvas"), view = viewport(), id = nodeIdentity(kind);
-      const node = { id, type: kind, title: original ? original.title + " 副本" : labels[kind],
+      const node = { id, type: kind, title: original ? original.title + localLabel(" 副本", " Copy") : labels[kind],
         position: original ? { x: original.position.x + 40, y: original.position.y + 150 } : {
           x: Math.round((canvas.clientWidth / 2 - view.x) / view.zoom - 108), y: Math.round((canvas.clientHeight / 2 - view.y) / view.zoom - 60) },
         config: clone(original?.config || ws.types.find((type) => type.type === kind)?.defaults || {}) };
@@ -762,7 +763,7 @@ export function createWorkflowUI({ openInput, state, escape: esc, icon, badge, m
       } else if (field === "name") {
         const name = element.value.trim();
         if (!name || (name !== key && Object.hasOwn(schema.properties, name))) {
-          ws.errors[keyFor(node, "input_schema")] = "变量名称不能为空或重复。";
+          ws.errors[keyFor(node, "input_schema")] = localLabel("变量名称不能为空或重复。", "Variable names must be unique and nonempty.");
           element.setCustomValidity(ws.errors[keyFor(node, "input_schema")]); dirty(); return;
         }
         element.setCustomValidity("");
@@ -794,10 +795,10 @@ export function createWorkflowUI({ openInput, state, escape: esc, icon, badge, m
     if (element.id === "wf-run-choice") return selectRun(element.value);
     if (element.id === "wf-import-file" && element.files?.length) {
       const file = element.files[0];
-      if (file.size > 1024 * 1024) throw new Error("工作流文件不能超过 1 MiB。");
+      if (file.size > 1024 * 1024) throw new Error(localLabel("工作流文件不能超过 1 MiB。", "The workflow file must not exceed 1 MiB."));
       let value;
-      try { value = JSON.parse(await file.text()); } catch { throw new Error("请选择有效的工作流 JSON 文件。"); }
-      if (value.format !== "oea.workflow" || value.version !== 2 || !value.graph) throw new Error("工作流文件格式或版本不支持。");
+      try { value = JSON.parse(await file.text()); } catch { throw new Error(localLabel("请选择有效的工作流 JSON 文件。", "Choose a valid workflow JSON file.")); }
+      if (value.format !== "oea.workflow" || value.version !== 2 || !value.graph) throw new Error(localLabel("工作流文件格式或版本不支持。", "Unsupported workflow file format or version."));
       await create(value); return;
     }
     if (element.dataset.wfField === "operator" || element.dataset.wfField === "agent_id") render();
@@ -911,7 +912,7 @@ export function createWorkflowUI({ openInput, state, escape: esc, icon, badge, m
       return;
     }
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
-      event.preventDefault(); save().then(() => toast("工作流已保存")).catch((error) => toast(error.message, true)); return;
+      event.preventDefault(); save().then(() => toast(localLabel("工作流已保存", "Workflow saved"))).catch((error) => toast(error.message, true)); return;
     }
     if (["INPUT", "TEXTAREA", "SELECT"].includes(event.target.tagName)) return;
     if (event.key === "Escape") { ws.linking = null; ws.selected = null; ws.edge = null; render(); return; }

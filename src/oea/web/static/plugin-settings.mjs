@@ -1,13 +1,14 @@
+import { message as uiMessage, label as languageLabel, uiText, uiAttr } from "./preferences.mjs";
 /* Global Plugins workbench directory with Installed, MCP, and Skills tabs. */
 import { $, icon, iconButton, notify, confirmRemoval } from "./ui.mjs";
 import { renderPluginDetail } from "./plugin-detail.mjs";
 import { manageMCP } from "./mcp-settings.mjs";
 import { manageSkills } from "./skill-settings.mjs";
-import { actionSheet, libraryRow, searchControl, bindSearch, pluginName } from "./library.mjs";
+import { actionSheet, libraryRow, searchControl, bindSearch, pluginDisplayName, pluginName } from "./library.mjs";
 import { bindCatalogSources, buildPlugin, manageCatalogSources, openAddPluginDialog } from "./plugin-dialogs.mjs";
 
 export { bindCatalogSources };
-export const pluginTabs = { installed: "已安装", mcp: "MCP", skills: "Skills" };
+export const pluginTabs = { get installed(){return languageLabel("已安装","Installed")}, mcp: "MCP", skills: "Skills" };
 
 export async function renderPlugins(app, root) {
   const tab = app.state.pluginTab in pluginTabs ? app.state.pluginTab : "installed";
@@ -16,18 +17,18 @@ export async function renderPlugins(app, root) {
     return;
   }
   root.className = "library-page";
-  root.innerHTML = `<section class="library"><header class="library-header"><h1>插件</h1>${tab === "installed" ? `<div class="library-tools">
-      ${searchControl("搜索插件")}
+  root.innerHTML = `<section class="library"><header class="library-header"><h1><oea-label data-ui-zh="插件" data-ui-en="Plugins">插件</oea-label></h1>${tab === "installed" ? `<div class="library-tools">
+      ${searchControl(uiMessage("搜索插件","Search plugins"))}
       <details class="entry-menu header-more-menu">
-        <summary class="icon-btn" title="更多操作" aria-label="更多操作">${icon("more")}</summary>
+        <summary class="icon-btn" ${uiAttr("title","更多操作","More actions")} ${uiAttr("aria-label","更多操作","More actions")}>${icon("more")}</summary>
         <div class="entry-menu-list">
-          <button type="button" data-sources>${icon("settings")}管理插件来源</button>
-          <button type="button" data-export-pkg>${icon("download")}导出插件包</button>
+          <button type="button" data-sources>${icon("settings")}${uiText("管理插件来源","Manage plugin sources")}</button>
+          <button type="button" data-export-pkg>${icon("download")}${uiText("导出插件包","Export plugin package")}</button>
         </div>
       </details>
-      ${iconButton("plus", "添加插件", { className: "primary", "data-path": true })}
+      ${iconButton("plus", uiMessage("添加插件","Add plugin"), { className: "primary", "data-path": true })}
     </div>` : ""}</header>
-    <nav class="v2-tabs library-tabs" aria-label="插件分类">${Object.entries(pluginTabs).map(([id, title]) => `<button class="${id === tab ? "active" : ""}" data-plugin-tab="${id}" aria-current="${id === tab ? "page" : "false"}">${title}</button>`).join("")}</nav><div data-plugin-content></div></section>`;
+    <nav class="v2-tabs library-tabs" ${uiAttr("aria-label","插件分类","Plugin category")}>${Object.entries(pluginTabs).map(([id, title]) => `<button class="${id === tab ? "active" : ""}" data-plugin-tab="${id}" aria-current="${id === tab ? "page" : "false"}">${id === "installed" ? uiText("已安装","Installed") : title}</button>`).join("")}</nav><div data-plugin-content></div></section>`;
   for (const button of root.querySelectorAll("[data-plugin-tab]")) button.onclick = () => app.navigate("plugins", { pluginTab: button.dataset.pluginTab });
   const panel = $("[data-plugin-content]", root);
   const active = () => panel.isConnected && app.state.page === "plugins" && app.state.pluginTab === tab;
@@ -58,9 +59,10 @@ export async function renderPlugins(app, root) {
   function draw() {
     panel.innerHTML = `<div class="library-grid">${rows.map((item, index) => {
       if (![pluginName(item), item.name, item.id].some(text => text.toLocaleLowerCase().includes(query))) return "";
-      return libraryRow({ index, name: pluginName(item), symbol: item.id === "agent-factory" ? "agents" : "cube", tone: item.id === "agent-factory" ? "jade" : "iris", active: item.enabled, openLabel: "打开" + pluginName(item) + "设置", state: item.enabled ? "已启用" : "已停用" });
-    }).join("") || `<div class="library-empty">${icon("plug")}<h2>${query ? "没有匹配的插件" : "暂无插件"}</h2></div>`}</div>
-    ${cursor != null ? '<button class="text-link library-next" data-more>加载更多</button>' : ""}`;
+      const name = pluginDisplayName(item);
+      return libraryRow({ index, name, symbol: item.id === "agent-factory" ? "agents" : "cube", tone: item.id === "agent-factory" ? "jade" : "iris", active: item.enabled, openLabel: uiMessage("打开"+(name.zh ?? name)+"设置","Open "+(name.en ?? name)+" settings"), state: item.enabled ? uiMessage("已启用","Enabled") : uiMessage("已停用","Disabled") });
+    }).join("") || `<div class="library-empty">${icon("plug")}<h2>${query ? uiText("没有匹配的插件","No matching plugins") : uiText("暂无插件","No plugins yet")}</h2></div>`}</div>
+    ${cursor != null ? '<button class="text-link library-next" data-more><oea-label data-ui-zh="加载更多" data-ui-en="Load more">加载更多</oea-label></button>' : ""}`;
   }
   const openSettings = item => app.navigate("plugins", { pluginId: item.id });
   bindSearch(root, value => { query = value; draw(); if (query && cursor != null) refresh(true).catch(error => notify(error.message, true)); });
@@ -79,12 +81,12 @@ export async function renderPlugins(app, root) {
       if (b.hasAttribute("data-open")) await openSettings(item);
       if (b.hasAttribute("data-options")) {
         const actions = [
-          { label: "插件设置", symbol: "settings", run: () => openSettings(item) },
-          { label: item.enabled ? "停用" : "启用", symbol: "power", run: async () => { await app.rpc("plugins.set_enabled", { plugin_id: item.id, enabled: !item.enabled, expected_revision: item.revision }); await refresh(); } },
+          { label: uiMessage("插件设置","Plugin settings"), symbol: "settings", run: () => openSettings(item) },
+          { label: item.enabled ? uiMessage("停用","Disable") : uiMessage("启用","Enable"), symbol: "power", run: async () => { await app.rpc("plugins.set_enabled", { plugin_id: item.id, enabled: !item.enabled, expected_revision: item.revision }); await refresh(); } },
         ];
-        if (item.id === "plugin-creator" && item.enabled) actions.unshift({ label: "导出插件包", symbol: "download", run: () => buildPlugin(app) });
-        if (!item.official) actions.push({ label: "移除插件", symbol: "trash", danger: true, run: () => confirmRemoval("移除插件", pluginName(item), async () => { await app.rpc("plugins.remove", { plugin_id: item.id, expected_revision: item.revision }); await refresh(); }) });
-        actionSheet(pluginName(item), actions);
+        if (item.id === "plugin-creator" && item.enabled) actions.unshift({ label: uiMessage("导出插件包","Export plugin package"), symbol: "download", run: () => buildPlugin(app) });
+        if (!item.official) actions.push({ label: uiMessage("移除插件","Remove plugin"), symbol: "trash", danger: true, run: () => confirmRemoval(uiMessage("移除插件","Remove plugin"), pluginName(item), async () => { await app.rpc("plugins.remove", { plugin_id: item.id, expected_revision: item.revision }); await refresh(); }) });
+        actionSheet(pluginDisplayName(item), actions);
       }
     } catch (error) { notify(error.message, true); } finally { b.disabled = false; }
   };

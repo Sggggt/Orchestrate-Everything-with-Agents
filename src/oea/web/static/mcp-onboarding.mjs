@@ -1,3 +1,4 @@
+import { uiText, message as uiMessage, label as languageLabel, uiAttr } from "./preferences.mjs";
 /* Upstream MCP imports and client plugin installation. */
 import { $, escape, icon, iconButton, rpc, notify, modal, element } from "./ui.mjs";
 import { FILTERS, pickPath, uiCall } from "./file-picker.mjs";
@@ -6,19 +7,19 @@ export async function showImportClients({ onImported }) {
   const content = element(`<div>
     <div data-detected-area><p class="muted-status">${icon("refresh")}</p></div>
     <div class="field">
-      <label>配置文件</label>
+      <label><oea-label data-ui-zh="配置文件" data-ui-en="Configuration file">配置文件</oea-label></label>
       <div class="path-picker">
-        <input id="client-config-path" placeholder="选择 config.toml / mcp_config.json 或粘贴路径" autocomplete="off" spellcheck="false">
-        ${iconButton("file", "选择配置文件", { id: "pick-client-cfg" })}
-        ${iconButton("search", "读取服务列表", { id: "load-client-cfg" })}
+        <input id="client-config-path" ${uiAttr("placeholder","选择 config.toml / mcp_config.json 或粘贴路径","Choose config.toml or mcp_config.json, or paste a path")} autocomplete="off" spellcheck="false">
+        ${iconButton("file", uiMessage("选择配置文件","Choose configuration file"), { id: "pick-client-cfg" })}
+        ${iconButton("search", uiMessage("读取服务列表","Read service list"), { id: "load-client-cfg" })}
       </div>
     </div>
     <div id="client-candidates"></div>
     <footer class="dialog-footer">
-      ${iconButton("upload", "导入选定工具", { id: "import-client-submit", className: "primary", disabled: true })}
+      ${iconButton("upload", uiMessage("导入选定工具","Import selected tools"), { id: "import-client-submit", className: "primary", disabled: true })}
     </footer>
   </div>`);
-  const close = modal("从其他客户端导入工具", content, { size: "medium" });
+  const close = modal(uiMessage("从其他客户端导入工具","Import tools from other clients"), content, { size: "medium" });
   const detectedArea = $("[data-detected-area]", content);
   const pathInput = $("#client-config-path", content);
   const candidatesHost = $("#client-candidates", content);
@@ -51,7 +52,7 @@ export async function showImportClients({ onImported }) {
       currentFormat = page.format || fmt;
       currentItems = page.items || [];
       if (!currentItems.length) {
-        candidatesHost.innerHTML = '<p class="quiet-state">未发现可导入的服务</p>';
+        candidatesHost.innerHTML = '<p class="quiet-state"><oea-label data-ui-zh="未发现可导入的服务" data-ui-en="No services available to import">未发现可导入的服务</oea-label></p>';
         return;
       }
       candidatesHost.innerHTML = `<div class="catalog-pick-list">${currentItems.map(item => `
@@ -61,7 +62,7 @@ export async function showImportClients({ onImported }) {
             <strong>${escape(item.name)}</strong>
             ${item.error ? `<small>${escape(item.error.message)}</small>` : ""}
           </div>
-          <span class="meta-chip ${item.registered ? "ok" : ""}">${item.registered ? "已存在" : item.importable ? (item.transport === "stdio" ? "本地" : "HTTP") : "不可用"}</span>
+          <span class="meta-chip ${item.registered ? "ok" : ""}">${item.registered ? uiText("已存在","Already exists") : item.importable ? (item.transport === "stdio" ? uiText("本地","Local") : "HTTP") : uiText("不可用","Unavailable")}</span>
         </label>`).join("")}</div>`;
       for (const box of candidatesHost.querySelectorAll("input[name=client-server]")) {
         box.onchange = () => {
@@ -78,7 +79,7 @@ export async function showImportClients({ onImported }) {
 
   async function pickConfigFile() {
     try {
-      const picked = await pickPath({ mode: "file", category: "client_config", title: "选择客户端 MCP 配置文件", filters: FILTERS.clientConfig, currentValue: pathInput.value });
+      const picked = await pickPath({ mode: "file", category: "client_config", title: languageLabel("选择客户端 MCP 配置文件","Choose client MCP configuration"), filters: FILTERS.clientConfig, currentValue: pathInput.value });
       if (!picked.cancelled) await readConfig(picked.path, "auto");
     } catch (error) { notify(error.message, true); }
   }
@@ -102,7 +103,7 @@ export async function showImportClients({ onImported }) {
       }
       await onImported();
       close();
-      notify(`已导入 ${result.imported.length} 个 MCP 工具${result.skipped.length ? `，跳过 ${result.skipped.length} 个` : ""}${result.errors.length ? `，${result.errors.length} 个失败` : ""}`);
+      notify(uiMessage(`已导入 ${result.imported.length} 个 MCP 工具${result.skipped.length ? `，跳过 ${result.skipped.length} 个` : ""}${result.errors.length ? `，${result.errors.length} 个失败` : ""}`,`Imported ${result.imported.length} MCP tools. Skipped: ${result.skipped.length}. Failed: ${result.errors.length}.`));
     } catch (error) {
       notify(error.message, true);
       importBtn.disabled = false;
@@ -133,20 +134,20 @@ export async function showImportClients({ onImported }) {
 export async function showLocalMCPConfig({ onAdded }) {
   const content = element(`<div>
     <div class="field">
-      <label>mcp.json 或所在文件夹</label>
+      <label><oea-label data-ui-zh="mcp.json 或所在文件夹" data-ui-en="mcp.json or its folder">mcp.json 或所在文件夹</oea-label></label>
       <div class="path-picker">
-        <input id="local-mcp-path" placeholder="选择文件或文件夹，或粘贴路径" autocomplete="off" spellcheck="false">
-        ${iconButton("file", "选择 mcp.json 文件", { id: "pick-mcp-file" })}
-        ${iconButton("folder", "选择包含 mcp.json 的文件夹", { id: "pick-mcp-folder" })}
-        ${iconButton("search", "读取配置预览", { id: "inspect-local-mcp" })}
+        <input id="local-mcp-path" ${uiAttr("placeholder","选择文件或文件夹，或粘贴路径","Choose a file or folder, or paste a path")} autocomplete="off" spellcheck="false">
+        ${iconButton("file", uiMessage("选择 mcp.json 文件","Choose mcp.json"), { id: "pick-mcp-file" })}
+        ${iconButton("folder", uiMessage("选择包含 mcp.json 的文件夹","Choose the folder containing mcp.json"), { id: "pick-mcp-folder" })}
+        ${iconButton("search", uiMessage("读取配置预览","Preview configuration"), { id: "inspect-local-mcp" })}
       </div>
     </div>
     <div id="local-mcp-preview"></div>
     <footer class="dialog-footer">
-      ${iconButton("check", "添加工具", { id: "confirm-local-mcp", className: "primary", disabled: true })}
+      ${iconButton("check", uiMessage("添加工具","Add tools"), { id: "confirm-local-mcp", className: "primary", disabled: true })}
     </footer>
   </div>`);
-  const close = modal("从本地配置添加工具", content, { size: "medium" });
+  const close = modal(uiMessage("从本地配置添加工具","Add tools from local configuration"), content, { size: "medium" });
   const pathInput = $("#local-mcp-path", content);
   const preview = $("#local-mcp-preview", content);
   const submitBtn = $("#confirm-local-mcp", content);
@@ -167,7 +168,7 @@ export async function showLocalMCPConfig({ onAdded }) {
         preview.innerHTML = `<div class="preview-card">
           <div class="preview-card-head">
             <div><h4>${escape(srv.name)}</h4></div>
-            <span class="meta-chip ${srv.registered ? "ok" : "accent"}">${srv.registered ? "已登记" : srv.transport === "stdio" ? "本地" : "HTTP"}</span>
+            <span class="meta-chip ${srv.registered ? "ok" : "accent"}">${srv.registered ? uiText("已登记","Registered") : srv.transport === "stdio" ? uiText("本地","Local") : "HTTP"}</span>
           </div>
           <p class="v2-muted"><code>${escape(srv.transport === "stdio" ? srv.command.join(" ") : srv.url)}</code></p>
         </div>`;
@@ -178,7 +179,7 @@ export async function showLocalMCPConfig({ onAdded }) {
           <label class="catalog-pick-item ${item.importable && !item.registered ? "selected" : ""}">
             <input type="checkbox" name="local-mcp-item" value="${escape(item.name)}" ${item.importable && !item.registered ? "checked" : ""} ${item.importable && !item.registered ? "" : "disabled"}>
             <div><strong>${escape(item.name)}</strong>${item.error ? `<small>${escape(item.error.message)}</small>` : ""}</div>
-            <span class="meta-chip ${item.registered ? "ok" : ""}">${item.registered ? "已存在" : item.importable ? "可添加" : "不可用"}</span>
+            <span class="meta-chip ${item.registered ? "ok" : ""}">${item.registered ? uiText("已存在","Already exists") : item.importable ? uiText("可添加","Available to add") : uiText("不可用","Unavailable")}</span>
           </label>`).join("")}</div>`;
         const updateCount = () => {
           submitBtn.disabled = preview.querySelectorAll("input[name=local-mcp-item]:checked").length === 0;
@@ -203,13 +204,13 @@ export async function showLocalMCPConfig({ onAdded }) {
 
   $("#pick-mcp-file", content).onclick = async () => {
     try {
-      const picked = await pickPath({ mode: "file", category: "mcp_config", title: "选择 mcp.json 文件", filters: FILTERS.mcpConfig, currentValue: pathInput.value });
+      const picked = await pickPath({ mode: "file", category: "mcp_config", title: languageLabel("选择 mcp.json 文件","Choose mcp.json"), filters: FILTERS.mcpConfig, currentValue: pathInput.value });
       if (!picked.cancelled) await inspect(picked.path);
     } catch (error) { notify(error.message, true); }
   };
   $("#pick-mcp-folder", content).onclick = async () => {
     try {
-      const picked = await pickPath({ mode: "folder", category: "mcp_config", title: "选择包含 mcp.json 的文件夹", currentValue: pathInput.value });
+      const picked = await pickPath({ mode: "folder", category: "mcp_config", title: languageLabel("选择包含 mcp.json 的文件夹","Choose the folder containing mcp.json"), currentValue: pathInput.value });
       if (!picked.cancelled) await inspect(picked.path);
     } catch (error) { notify(error.message, true); }
   };
@@ -224,13 +225,13 @@ export async function showLocalMCPConfig({ onAdded }) {
         const saved = await rpc("mcp.register_directory", { directory: directDir || inspected.directory });
         await onAdded(saved.definition.id);
         close();
-        notify(`已添加 MCP 工具「${saved.definition.name || saved.definition.id}」`);
+        notify(uiMessage(`已添加 MCP 工具「${saved.definition.name || saved.definition.id}」`,`Added MCP tool ${saved.definition.name || saved.definition.id}`));
       } else {
         const names = [...preview.querySelectorAll("input[name=local-mcp-item]:checked")].map(el => el.value);
         const result = await uiCall("/api/ui/mcp/import-client", { body: { config_path: inspected.config_path, format: "mcp_servers_json", server_names: names } });
         await onAdded(null);
         close();
-        notify(`已添加 ${result.imported.length} 个 MCP 工具`);
+        notify(uiMessage(`已添加 ${result.imported.length} 个 MCP 工具`,`Added ${result.imported.length} MCP tools`));
       }
     } catch (error) {
       notify(error.message, true);
@@ -240,14 +241,14 @@ export async function showLocalMCPConfig({ onAdded }) {
 }
 
 function confirmClientReplacement(name) {
-  const content = element(`<div><p>现有 OEA 插件或客户端配置与待安装版本不同。继续安装会先备份冲突文件。</p>
+  const content = element(`<div><p><oea-label data-ui-zh="现有 OEA 插件或客户端配置与待安装版本不同。继续安装会先备份冲突文件。" data-ui-en="The installed plugin or client configuration differs. Continuing will back up conflicting files before installation.">现有 OEA 插件或客户端配置与待安装版本不同。继续安装会先备份冲突文件。</oea-label></p>
     <footer class="dialog-footer">
-      <button type="button" class="btn" data-cancel>取消</button>
-      <button type="button" class="btn primary" data-replace>备份并替换</button>
+      <button type="button" class="btn" data-cancel><oea-label data-ui-zh="取消" data-ui-en="Cancel">取消</oea-label></button>
+      <button type="button" class="btn primary" data-replace><oea-label data-ui-zh="备份并替换" data-ui-en="Back up and replace">备份并替换</oea-label></button>
     </footer></div>`);
   return new Promise(resolve => {
     let replace = false;
-    const close = modal(`替换 ${name} 中的 OEA 插件？`, content, { size: "medium" });
+    const close = modal(uiMessage(`替换 ${name} 中的 OEA 插件？`,`Replace the OEA plugin in ${name}?`), content, { size: "medium" });
     close.onclose = () => resolve(replace);
     $("[data-cancel]", content).onclick = close;
     $("[data-replace]", content).onclick = () => { replace = true; close(); };
@@ -261,19 +262,22 @@ export function showClientInstaller() {
     ["Codex", "codex", "terminal", "iris"],
     ["Antigravity", "antigravity", "layers", "ocean"],
   ]) {
-    const label = `安装 ${name} 插件`;
+    const label = uiMessage(`安装 ${name} 插件`,`Install ${name} plugin`);
     const row = element(`<section class="client-install-row">
       <span class="library-glyph pigment-${color}">${icon(glyph)}</span><h3>${name}</h3>
       ${iconButton("download", label)}</section>`);
     const button = $("button", row);
     function setButton(symbol, title, disabled) {
       button.innerHTML = icon(symbol);
-      button.title = title;
-      button.setAttribute("aria-label", title);
+      for (const attr of ["title","aria-label"]) {
+        button.setAttribute("data-ui-"+attr+"-zh",title.zh);
+        button.setAttribute("data-ui-"+attr+"-en",title.en);
+        button.setAttribute(attr,String(title));
+      }
       button.disabled = disabled;
     }
     button.onclick = async () => {
-      setButton("clock", `正在安装 ${name} 插件`, true);
+      setButton("clock", uiMessage(`正在安装 ${name} 插件`,`Installing ${name} plugin`), true);
       button.setAttribute("aria-busy", "true");
       let installed = false;
       try {
@@ -285,13 +289,13 @@ export function showClientInstaller() {
           if (dismissed || !await confirmClientReplacement(name)) return;
           receipt = await uiCall("/api/ui/clients/install", { body: { client, replace: true } });
         }
-        if (!receipt?.installed) throw new Error("宿主未确认插件安装成功。");
+        if (!receipt?.installed) throw new Error(languageLabel("宿主未确认插件安装成功。","The host has not confirmed installation."));
         installed = true;
-        const result = receipt.reused ? `${name} 已装有此版本插件` : `${name} 插件已安装`;
+        const result = receipt.reused ? uiMessage(`${name} 已装有此版本插件`,`This plugin version is already installed in ${name}`) : uiMessage(`${name} 插件已安装`,`Installed the ${name} plugin`);
         setButton("check", result, true);
-        notify(result + (receipt.requires_client_reload ? `，请重新加载 ${name}。` : "。"));
+        notify(receipt.requires_client_reload ? uiMessage(result.zh+`，请重新加载 ${name}。`,result.en+`. Reload ${name}.`) : result);
       } catch (error) {
-        notify(error.code === "CLIENT_PROFILE_UNAVAILABLE" ? `请关闭 ${name} 后重试安装。` : error.message, true);
+        notify(error.code === "CLIENT_PROFILE_UNAVAILABLE" ? uiMessage(`请关闭 ${name} 后重试安装。`,`Close ${name} and retry installation.`) : error.message, true);
       } finally {
         button.removeAttribute("aria-busy");
         if (!installed) setButton("download", label, false);
@@ -299,6 +303,6 @@ export function showClientInstaller() {
     };
     content.append(row);
   }
-  const close = modal("安装客户端插件", content);
+  const close = modal(uiMessage("安装客户端插件","Install client plugin"), content);
   close.onclose = () => { dismissed = true; };
 }

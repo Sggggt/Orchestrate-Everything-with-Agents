@@ -1,3 +1,4 @@
+import { label as languageLabel, uiText, uiAttr, LocalizedMessage, setMessage, controls } from "./preferences.mjs";
 import { animate, reducedMotion, MODAL_IN_EASE, EXIT_EASE } from "./motion.mjs";
 export const controlProtocol="6.0";
 export const $=(selector,root=document)=>root.querySelector(selector);
@@ -63,14 +64,23 @@ const paths = {
 export const icon=name=>`<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${paths[name]||paths.agents}"/></svg>`;
 export function iconButton(name,label,{className="",type="button",...attributes}={}){
   const attrs=Object.entries(attributes).filter(([,value])=>value!==false&&value!=null).map(([key,value])=>`${key}="${escape(value===true?"":value)}"`).join(" ");
-  return `<button type="${escape(type)}" class="icon-btn ${escape(className)}" title="${escape(label)}" aria-label="${escape(label)}" ${attrs}>${icon(name)}</button>`;
+  return `<button type="${escape(type)}" class="icon-btn ${escape(className)}" ${messageAttributes(label)} ${attrs}>${icon(name)}</button>`;
 }
-export const signal=(state,label)=>`<span class="status-signal ${escape(state)}" role="img" title="${escape(label)}" aria-label="${escape(label)}"><i aria-hidden="true"></i></span>`;
+const messageAttributes=value=>value instanceof LocalizedMessage ? `${uiAttr("title",value.zh,value.en)} ${uiAttr("aria-label",value.zh,value.en)}` : `title="${escape(value)}" aria-label="${escape(value)}"`;
+export const signal=(state,label)=>`<span class="status-signal ${escape(state)}" role="img" ${messageAttributes(label)}><i aria-hidden="true"></i></span>`;
 export const hint=label=>`<span class="hint-icon" title="${escape(label)}" role="img" aria-label="${escape(label)}">${icon("info")}</span>`;
 export const stateLabel={accepted:"已接受",running:"执行中",waiting:"等待输入或依赖",completed:"交付完成",failed:"执行失败",cancelled:"已取消",needs_review:"结果待核对",skipped:"前置工作未完成"};
-export const badge=(state,node=false)=>`<span class="v2-state ${escape(state)}"><i class="dot ${escape(state)}"></i>${escape(node&&state==="completed"?"已完成":stateLabel[state]||state)}</span>`;
-export const date=value=>new Date(value).toLocaleString("zh-CN",{month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit"});
-export function notify(message,error=false) {const root=$("#toast"); root.textContent=message; root.className=error?"visible error":"visible"; clearTimeout(notify.timer); notify.timer=setTimeout(()=>root.className="",4500);}
+const englishStates={accepted:"Accepted",running:"Running",waiting:"Waiting for input or dependencies",completed:"Delivered",failed:"Failed",cancelled:"Cancelled",needs_review:"Needs review",skipped:"Prerequisite incomplete"};
+export const badge=(state,node=false)=>`<span class="v2-state ${escape(state)}"><i class="dot ${escape(state)}"></i>${stateLabel[state]?uiText(node&&state==="completed"?"已完成":stateLabel[state],node&&state==="completed"?"Completed":englishStates[state]):escape(state)}</span>`;
+const dateFormats = new Map(["zh-CN","en"].map(locale => [locale, new Intl.DateTimeFormat(locale, {
+  month:"2-digit", day:"2-digit", hour:"2-digit", minute:"2-digit",
+})]));
+export function date(value, locale=globalThis.document?.documentElement?.lang || "zh-CN") {
+  const timestamp = new Date(value);
+  return Number.isNaN(timestamp.getTime()) ? timestamp.toString() : (dateFormats.get(locale) || dateFormats.get("zh-CN")).format(timestamp);
+}
+export const dateMarkup=value=>uiText(date(value,"zh-CN"),date(value,"en"));
+export function notify(message,error=false) {const root=$("#toast"); setMessage(root,message); root.className=error?"visible error":"visible"; clearTimeout(notify.timer); notify.timer=setTimeout(()=>root.className="",4500);}
 export function consumerId() {
   try {
     let consumer = localStorage.getItem("oea-consumer");
@@ -82,12 +92,12 @@ export async function rpc(operation,params={}) {
   const consumer=consumerId();
   let response;
   try {response=await fetch("/api/rpc",{method:"POST",headers:{"Content-Type":"application/json","X-OEA-Protocol-Version":controlProtocol,"X-OEA-Consumer-ID":consumer},body:JSON.stringify({protocol_version:controlProtocol,operation,params,request_id:crypto.randomUUID()})});}
-  catch {throw new Error("连接中断。请先查询原回执，再继续原工作。");}
-  const body=await response.json(); if(body.error){const detail=body.error.details?.errors?.map(item=>item.path.join(".")+": "+item.message).join("\n");throw Object.assign(new Error(body.error.safe_message+(detail?"\n"+detail:"")),body.error);} if(!response.ok)throw new Error("本地服务暂不可用"); return body.result;
+  catch {throw new Error(languageLabel("连接中断。请先查询原回执，再继续原工作。","Connection lost. Check the original receipt before resuming."));}
+  const body=await response.json(); if(body.error){const detail=body.error.details?.errors?.map(item=>item.path.join(".")+": "+item.message).join("\n");throw Object.assign(new Error(body.error.safe_message+(detail?"\n"+detail:"")),body.error);} if(!response.ok)throw new Error(languageLabel("本地服务暂不可用","The local service is unavailable.")); return body.result;
 }
 export function element(html) {const template=document.createElement("template");template.innerHTML=html.trim();return template.content.firstElementChild;}
 export function modal(title,content,{size="default"}={}) {
-  const previous=document.activeElement, backdrop=element(`<div class="v2-dialog-backdrop"><section class="v2-drawer dialog-${escape(size)}" role="dialog" aria-modal="true" aria-label="${escape(title)}"><header><h2>${escape(title)}</h2><button class="icon-btn" aria-label="关闭" title="关闭">${icon("close")}</button></header><div class="dialog-body"></div></section></div>`);
+  const previous=document.activeElement, backdrop=element(`<div class="v2-dialog-backdrop"><section class="v2-drawer dialog-${escape(size)}" role="dialog" aria-modal="true" ${title instanceof LocalizedMessage?uiAttr("aria-label",title.zh,title.en):`aria-label="${escape(title)}"`}><header><h2>${title instanceof LocalizedMessage?uiText(title.zh,title.en):escape(title)}</h2><div class="dialog-header-actions">${controls()}<button type="button" data-dialog-close class="icon-btn" ${uiAttr("aria-label","关闭","Close")} ${uiAttr("title","关闭","Close")}>${icon("close")}</button></div></header><div class="dialog-body"></div></section></div>`);
   $(".dialog-body",backdrop).append(content);$("#modal-root").append(backdrop);
   const drawer=$(".v2-drawer",backdrop);
   animate(backdrop,[{opacity:0},{opacity:1}],{duration:220,easing:"ease-out"});
@@ -104,15 +114,15 @@ export function modal(title,content,{size="default"}={}) {
     closing=animate(backdrop,[{opacity},{opacity:0}],{duration:180,easing:"ease-in",fill:"forwards"}).finished.catch(()=>{}).then(finish);
     return closing;
   };
-  $("header button",backdrop).onclick=close;
+  $("[data-dialog-close]",backdrop).onclick=close;
   backdrop.addEventListener("pointerdown",event=>{downOnBackdrop=event.target===backdrop;});
   backdrop.addEventListener("click",event=>{if(downOnBackdrop&&event.target===backdrop)close();downOnBackdrop=false;});
   backdrop.addEventListener("keydown",event=>{if(event.key==="Escape"){event.stopPropagation();close();}if(event.key==="Tab"){const items=[...backdrop.querySelectorAll('button,input,textarea,select,a[href],summary,[tabindex]:not([tabindex="-1"])')].filter(item=>!item.disabled&&item.getClientRects().length);if(event.shiftKey&&document.activeElement===items[0]){event.preventDefault();items.at(-1)?.focus();}else if(!event.shiftKey&&document.activeElement===items.at(-1)){event.preventDefault();items[0]?.focus();}}});
-  (content.querySelector('input:not([type="hidden"]),textarea,select,[tabindex="0"]')||$("header button",backdrop))?.focus();return close;
+  (content.querySelector('input:not([type="hidden"]),textarea,select,[tabindex="0"]')||$("[data-dialog-close]",backdrop))?.focus();return close;
 }
-export function empty(title,text,action="") {return `<div class="v2-empty"><img class="brand-mark" src="/assets/mark.svg" alt=""><h2>${escape(title)}</h2>${text?`<p>${escape(text)}</p>`:""}${action}</div>`;}
+export function empty(title,text,action="") {return `<div class="v2-empty"><img class="brand-mark" src="/assets/mark.svg" alt=""><h2>${title instanceof LocalizedMessage?uiText(title.zh,title.en):escape(title)}</h2>${text?`<p>${escape(text)}</p>`:""}${action}</div>`;}
 export function confirmRemoval(title,message,action) {
-  const content=element(`<div><p>${escape(message)}</p><button type="button" class="icon-btn danger-text" data-confirm-remove title="确认删除" aria-label="确认删除">${icon("trash")}</button></div>`),close=modal(title,content);
+  const content=element(`<div><p>${message instanceof LocalizedMessage?uiText(message.zh,message.en):escape(message)}</p><button type="button" class="icon-btn danger-text" data-confirm-remove ${uiAttr("title","确认删除","Confirm deletion")} ${uiAttr("aria-label","确认删除","Confirm deletion")}>${icon("trash")}</button></div>`),close=modal(title,content);
   const button=$("[data-confirm-remove]",content);
   button.onclick=async()=>{button.disabled=true;try{await action();close();}catch(error){notify(error.message,true);button.disabled=false;}};
   return close;

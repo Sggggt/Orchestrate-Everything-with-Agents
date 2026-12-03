@@ -1,3 +1,4 @@
+import { uiText, message as uiMessage, label as languageLabel, uiOption, uiAttr } from "./preferences.mjs";
 /* Skills controller with default-global scope, optional project privacy, and guided picker. */
 import { $, escape, icon, iconButton, rpc, notify, modal, element, confirmRemoval } from "./ui.mjs";
 import { markdown } from "./markdown.mjs";
@@ -66,27 +67,27 @@ export async function manageSkills(app, root) {
         app.refreshFrame();
       }
     };
-    const showRemove = (skill, after) => confirmRemoval("删除技能", `删除 ${skill.name}`, after);
+    const showRemove = (skill, after) => confirmRemoval(uiMessage("删除技能","Delete skill"), uiMessage("删除 {0}","Delete {0}",skill.name), after);
 
     const showAdd = async openSkill => {
       const allProjects = app.state.projects || [];
       const content = element(`<div>
         <div class="field">
-          <label>SKILL.md 或技能文件夹</label>
+          <label><oea-label data-ui-zh="SKILL.md 或技能文件夹" data-ui-en="SKILL.md or skill folder">SKILL.md 或技能文件夹</oea-label></label>
           <div class="path-picker">
-            <input id="manual-skill-path" placeholder="选择文件或文件夹，或粘贴路径" autocomplete="off" spellcheck="false">
-            ${iconButton("file", "选择 SKILL.md 文件", { id: "pick-skill-file" })}
-            ${iconButton("folder", "选择技能文件夹", { id: "pick-skill-folder" })}
-            ${iconButton("search", "读取技能预览", { id: "inspect-skill-btn" })}
+            <input id="manual-skill-path" ${uiAttr("placeholder","选择文件或文件夹，或粘贴路径","Choose a file or folder, or paste a path")} autocomplete="off" spellcheck="false">
+            ${iconButton("file", uiMessage("选择 SKILL.md 文件","Choose SKILL.md"), { id: "pick-skill-file" })}
+            ${iconButton("folder", uiMessage("选择技能文件夹","Choose skill folder"), { id: "pick-skill-folder" })}
+            ${iconButton("search", uiMessage("读取技能预览","Preview skill"), { id: "inspect-skill-btn" })}
           </div>
         </div>
-        ${allProjects.length ? `<label class="field">可见范围<select id="skill-scope"><option value="">全局可见</option>${allProjects.map(p => `<option value="${escape(p.id)}">${escape(p.name)}</option>`).join("")}</select></label>` : ""}
+        ${allProjects.length ? `<label class="field"><oea-label data-ui-zh="可见范围" data-ui-en="Visibility">可见范围</oea-label><select id="skill-scope"><option value="" ${uiOption("全局可见","Globally visible")}>${uiText("全局可见","Globally visible")}</option>${allProjects.map(p => `<option value="${escape(p.id)}">${escape(p.name)}</option>`).join("")}</select></label>` : ""}
         <div id="skill-preview-box"></div>
         <footer class="dialog-footer">
-          ${iconButton("check", "添加技能", { id: "confirm-add-skill", className: "primary", disabled: true })}
+          ${iconButton("check", uiMessage("添加技能","Add skill"), { id: "confirm-add-skill", className: "primary", disabled: true })}
         </footer>
       </div>`);
-      const close = modal("添加技能", content, { size: "medium" });
+      const close = modal(uiMessage("添加技能","Add skill"), content, { size: "medium" });
       const manualInput = $("#manual-skill-path", content);
       const scopeSelect = $("#skill-scope", content);
       const previewBox = $("#skill-preview-box", content);
@@ -107,7 +108,7 @@ export async function manageSkills(app, root) {
           previewBox.innerHTML = `<div class="preview-card">
             <div class="preview-card-head">
               <div><h4>${escape(inspected.name)}</h4></div>
-              <span class="meta-chip ${inspected.registered ? "ok" : "accent"}">${inspected.registered ? "已登记" : `${files.length} 个参考文件`}</span>
+              <span class="meta-chip ${inspected.registered ? "ok" : "accent"}">${inspected.registered ? uiText("已登记","Registered") : `${files.length} ${uiText("个参考文件","reference files")}`}</span>
             </div>
             ${files.length ? `<ul class="preview-list">${files.slice(0, 12).map(f => `<li><span>${escape(f)}</span></li>`).join("")}</ul>` : ""}
           </div>`;
@@ -127,13 +128,13 @@ export async function manageSkills(app, root) {
 
       $("#pick-skill-file", content).onclick = async () => {
         try {
-          const picked = await pickPath({ mode: "file", category: "skill_dir", title: "选择 SKILL.md 文件", filters: FILTERS.skillFile, currentValue: manualInput.value });
+          const picked = await pickPath({ mode: "file", category: "skill_dir", title: languageLabel("选择 SKILL.md 文件","Choose SKILL.md"), filters: FILTERS.skillFile, currentValue: manualInput.value });
           if (!picked.cancelled) await inspect(picked.path);
         } catch (error) { notify(error.message, true); }
       };
       $("#pick-skill-folder", content).onclick = async () => {
         try {
-          const picked = await pickPath({ mode: "folder", category: "skill_dir", title: "选择技能文件夹", currentValue: manualInput.value });
+          const picked = await pickPath({ mode: "folder", category: "skill_dir", title: languageLabel("选择技能文件夹","Choose skill folder"), currentValue: manualInput.value });
           if (!picked.cancelled) await inspect(picked.path);
         } catch (error) { notify(error.message, true); }
       };
@@ -151,7 +152,7 @@ export async function manageSkills(app, root) {
           close();
           if (!chosenScope || chosenScope === projectId) await openSkill(saved.definition.id);
           else draw();
-          notify(`技能「${saved.definition.name}」已添加`);
+          notify(uiMessage(`技能「${saved.definition.name}」已添加`,`Added skill ${saved.definition.name}`));
         } catch (error) {
           notify(error.message, true);
           submitBtn.disabled = false;

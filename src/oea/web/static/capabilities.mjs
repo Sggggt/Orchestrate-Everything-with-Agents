@@ -1,13 +1,14 @@
-/* Shared capability checkbox pickers for Agent settings and Application grants. */
 import { $, element, escape } from "./ui.mjs";
+import { uiText } from "./preferences.mjs";
+/* Shared capability checkbox pickers for Agent settings and Application grants. */
 import { reveal } from "./motion.mjs";
 
 export const LOCAL_TOOLS = [
-  ["exec_command", "执行命令"],
-  ["write_stdin", "命令输入"],
-  ["apply_patch", "编辑文件"],
-  ["view_image", "查看图片"],
-  ["publish_artifact", "发布产物"],
+  ["exec_command", "执行命令","Run command"],
+  ["write_stdin", "命令输入","Send command input"],
+  ["apply_patch", "编辑文件","Edit files"],
+  ["view_image", "查看图片","View images"],
+  ["publish_artifact", "发布产物","Publish artifacts"],
 ];
 
 export const toggleItem = (items, id, enabled) => (
@@ -17,7 +18,7 @@ export const toggleItem = (items, id, enabled) => (
 export function renderCheckGrid(parent, items, selectedIds, onToggle) {
   const chosen = new Set(selectedIds || []);
   for (const item of items) {
-    const label = element(`<label class="permission-toggle"><input type="checkbox" ${chosen.has(item.id) ? "checked" : ""}>${escape(item.name)}</label>`);
+    const label = element(`<label class="permission-toggle"><input type="checkbox" ${chosen.has(item.id) ? "checked" : ""}>${item.englishName?uiText(item.name,item.englishName):escape(item.name)}</label>`);
     $("input", label).onchange = event => onToggle(item.id, event.target.checked);
     parent.append(label);
   }

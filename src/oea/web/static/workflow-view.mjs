@@ -17,3 +17,23 @@ export function workflowInstanceTitle(instance){
   if(prefix && instance.name)return instance.name.startsWith(prefix)?instance.name.slice(prefix.length):instance.name;
   return instance.node_title||instance.node_id||instance.name;
 }
+
+// Keep the canvas DOM, including partially typed fields, selections and open panels.
+export function refreshCanvasLabels(container, markup) {
+  const template = document.createElement("template");
+  template.innerHTML = markup;
+  function update(current, translated) {
+    if (!translated || current.nodeName !== translated.nodeName) return;
+    if (current.nodeType === 3) {
+      if (current.data !== translated.data) current.data = translated.data;
+      return;
+    }
+    if (current.nodeType !== 1) return;
+    for (const name of ["aria-label", "title", "placeholder", "alt"]) {
+      if (translated.hasAttribute(name)) current.setAttribute(name, translated.getAttribute(name));
+    }
+    if (current.matches("textarea,input,pre,code,[contenteditable=true]")) return;
+    current.childNodes.forEach((child, index) => update(child, translated.childNodes[index]));
+  }
+  container.childNodes.forEach((node, index) => update(node, template.content.childNodes[index]));
+}

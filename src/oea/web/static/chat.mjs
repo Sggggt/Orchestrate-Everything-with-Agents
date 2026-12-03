@@ -1,4 +1,5 @@
-import { $,escape,icon,iconButton,rpc,element,modal,notify,empty,date } from "./ui.mjs";
+import { $, dateMarkup, escape, icon, iconButton, rpc, element, modal, notify, empty } from "./ui.mjs";
+import { message as uiMessage, uiOption, uiText, label as languageLabel, uiAttr } from "./preferences.mjs";
 import { markdown } from "./markdown.mjs";
 import { mentionTargets } from "./chat-targets.mjs";
 
@@ -8,7 +9,7 @@ const nearBottom=feed=>feed.scrollHeight-feed.scrollTop-feed.clientHeight<90;
 export function disposeChat(){if(active?.onVisible){document.removeEventListener("visibilitychange",active.onVisible);document.removeEventListener("oea-modal-close",active.onVisible);}active=null;}
 export async function renderChat(app,root){
   disposeChat();
-  const s=app.state;if(!s.session){root.innerHTML=empty("暂无会话","",'<button class="btn primary" id="create-session">新建会话</button>');$("#create-session").onclick=app.createSession;active=null;return;}
+  const s=app.state;if(!s.session){root.innerHTML=empty(uiMessage("暂无会话", "No sessions yet"),"",`<button class="btn primary" id="create-session">${uiText("新建会话", "New session")}</button>`);$("#create-session").onclick=app.createSession;active=null;return;}
   const sessionId=s.session.id,projectId=s.project.id,d=draft(sessionId);
   let boardPage=await rpc("boards.list",{project_id:projectId,session_id:sessionId,limit:100});
   let general=boardPage.items.find(board=>board.scope==="session");
@@ -16,20 +17,20 @@ export async function renderChat(app,root){
   if(s.session?.id!==sessionId||s.project?.id!==projectId||s.page!=="chat")return;
   d.board_id=d.reply?.board_id||general?.id;
   root.className="panel-page collaboration-page";
-  root.innerHTML=`<div class="page-heading"><div><h1>协作群聊</h1></div><div class="v2-actions"><label class="sr-only" for="collaboration-mode">协作模式</label><select id="collaboration-mode"><option value="direct">直接管理</option><option value="collaborative">manager 协作</option></select><button class="icon-btn" id="add-instance" title="添加实例" aria-label="添加实例">${icon("plus")}</button></div></div><section class="v2-chat"><div id="message-feed" class="conversation group-conversation v2-feed" role="log" aria-label="群聊消息"></div><button id="new-messages" class="v2-new-messages" hidden></button><form id="group-composer" class="composer v2-composer"><div id="reply-strip"></div>
-    <div id="recipient-chips" aria-label="收件人"></div>
-    <label class="sr-only" for="message-content">消息正文</label>
-    <textarea id="message-content" maxlength="65536" placeholder="写消息，输入 @ 选择收件人…" required></textarea>
+  root.innerHTML=`<div class="page-heading"><div><h1>${uiText("协作群聊", "Group chat")}</h1></div><div class="v2-actions"><label class="sr-only" for="collaboration-mode">${uiText("协作模式", "Collaboration mode")}</label><select id="collaboration-mode"><option value="direct" ${uiOption("直接管理", "Direct management")}>${languageLabel("直接管理", "Direct management")}</option><option value="collaborative" ${uiOption("manager 协作", "Manager coordination")}>${languageLabel("manager 协作", "Manager coordination")}</option></select><button class="icon-btn" id="add-instance" ${uiAttr("title", "添加实例", "Add instance")} ${uiAttr("aria-label", "添加实例", "Add instance")}>${icon("plus")}</button></div></div><section class="v2-chat"><div id="message-feed" class="conversation group-conversation v2-feed" role="log" ${uiAttr("aria-label", "群聊消息", "Group messages")}></div><button id="new-messages" class="v2-new-messages" hidden></button><form id="group-composer" class="composer v2-composer"><div id="reply-strip"></div>
+    <div id="recipient-chips" ${uiAttr("aria-label", "收件人", "Recipients")}></div>
+    <label class="sr-only" for="message-content">${uiText("消息正文", "Message")}</label>
+    <textarea id="message-content" maxlength="65536" ${uiAttr("placeholder", "写消息，输入 @ 选择收件人…", "Write a message. Type @ to select a recipient…")} required></textarea>
     <div class="v2-compose-bottom"><div class="recipient-picker">
-      <button type="button" class="icon-btn mention-button" id="message-target" aria-expanded="false" aria-controls="recipient-menu" title="选择收件人" aria-label="选择收件人">@</button>
-      <div id="recipient-menu" aria-label="收件人" hidden></div>
-    </div><div class="compose-actions"><label class="notify-option"><input type="checkbox" id="notify-only">仅通知</label>
-      ${iconButton("send","发送消息",{type:"submit",className:"primary"})}</div></div></form></section>`;
+      <button type="button" class="icon-btn mention-button" id="message-target" aria-expanded="false" aria-controls="recipient-menu" ${uiAttr("title", "选择收件人", "Choose recipients")} ${uiAttr("aria-label", "选择收件人", "Choose recipients")}>@</button>
+      <div id="recipient-menu" ${uiAttr("aria-label", "收件人", "Recipients")} hidden></div>
+    </div><div class="compose-actions"><label class="notify-option"><input type="checkbox" id="notify-only">${uiText("仅通知", "Notify only")}</label>
+      ${iconButton("send",uiMessage("发送消息", "Send message"),{type:"submit",className:"primary"})}</div></div></form></section>`;
   active={app,session:s.session.id,project:s.project.id,records:[],history:false,lastMarked:0,readPositions:{}};
   active.onVisible=()=>{if(document.visibilityState==="visible"&&app.state.page==="chat"&&nearBottom($("#message-feed")))markRead(app);};
   document.addEventListener("visibilitychange",active.onVisible);document.addEventListener("oea-modal-close",active.onVisible);
   $("#collaboration-mode").value=s.session.mode;
-  $("#collaboration-mode").onchange=async event=>{try{s.session=await rpc("sessions.set_mode",{session_id:s.session.id,mode:event.target.value,expected_epoch:s.session.epoch});updateTargets();notify("协作模式已更新，已接受的实例工作保留。");}catch(error){event.target.value=s.session.mode;notify(error.message,true);}};
+  $("#collaboration-mode").onchange=async event=>{try{s.session=await rpc("sessions.set_mode",{session_id:s.session.id,mode:event.target.value,expected_epoch:s.session.epoch});updateTargets();notify(uiMessage("协作模式已更新，已接受的实例工作保留。", "Collaboration mode updated. Accepted work is preserved."));}catch(error){event.target.value=s.session.mode;notify(error.message,true);}};
   $("#add-instance").onclick=()=>addInstance(app,{onCreated:()=>renderChat(app,$("#page"))});
   const composer=$("#group-composer"), input=$("#message-content"), picker=$("#message-target"), menu=$("#recipient-menu");
   const notifyOnly=$("#notify-only");
@@ -60,7 +61,7 @@ export async function renderChat(app,root){
       group=category;
       return `${heading}<button type="button" value="${escape(item.value)}" title="${escape(item.title)}">${icon(item.kind)}<span>${escape(item.label)}</span></button>`;
     });
-    menu.innerHTML=options.join("")||'<div class="no-recipients">没有匹配的成员</div>';
+    menu.innerHTML=options.join("")||`<div class="no-recipients">${uiText("没有匹配的成员", "No matching members")}</div>`;
     menu.hidden=false;
     picker.setAttribute("aria-expanded","true");
   }
@@ -108,7 +109,7 @@ export async function renderChat(app,root){
       for(const match of d.content.matchAll(/(?<![\p{Script=Latin}\p{N}_.+-])[@＠]([^\s@＠，。！？、：；,!?;:（）()]+)/gu)){
         const targets=mentionNames.get(match[1]);
         if(!targets||targets.some(value=>recipients.has(value)))continue;
-        if(targets.length>1)throw new Error("存在同名成员，请从收件人列表中选择 "+match[1]+"。");
+        if(targets.length>1)throw new Error(languageLabel("存在同名成员，请从收件人列表中选择 ","Multiple members share that name. Choose a recipient: ")+match[1]+"。");
         recipients.add(targets[0]);
       }
       const spec={board_id:d.board_id,mentions:[...recipients].filter(id=>!id.startsWith("agent:")),content:d.content,idempotency_key:d.key};
@@ -120,8 +121,8 @@ export async function renderChat(app,root){
         if(composer.isConnected){input.value="";notifyOnly.checked=false;updateChips();updateReply();}
       }
       if(composer.isConnected){
-        if(receipt.issues?.some(issue=>issue.reason==="WORK_NOT_ACCEPTED"))notify("消息已保存，部分收件人的工作未接受。请查看消息回执。");
-        else if(receipt.issues?.length)notify("消息已保存，请查看回执中的处理结果。");
+        if(receipt.issues?.some(issue=>issue.reason==="WORK_NOT_ACCEPTED"))notify(uiMessage("消息已保存，部分收件人的工作未接受。请查看消息回执。", "Message saved. Some recipients did not accept work. See the receipt."));
+        else if(receipt.issues?.length)notify(uiMessage("消息已保存，请查看回执中的处理结果。", "Message saved. See the receipt for the outcome."));
         await loadLatest(app);
       }
     }catch(error){notify(error.message,true);}finally{button.disabled=false;}
@@ -149,22 +150,22 @@ export async function renderChat(app,root){
     const chips=$("#recipient-chips");
     chips.innerHTML=d.recipients.map((value,index)=>{
       const name=choices.find(item=>item.value===value)?.label||value;
-      return `<button type="button" data-remove-target="${index}" title="移除 ${escape(name)}" aria-label="移除 ${escape(name)}"><span>@${escape(name)}</span>${icon("close")}</button>`;
+      return `<button type="button" data-remove-target="${index}" ${uiAttr("title","移除 {0}","Remove {0}",name)} ${uiAttr("aria-label","移除 {0}","Remove {0}",name)}><span>@${escape(name)}</span>${icon("close")}</button>`;
     }).join("");
     chips.onclick=event=>{
       const button=event.target.closest("[data-remove-target]");if(!button)return;
       d.recipients.splice(Number(button.dataset.removeTarget),1);d.key=crypto.randomUUID();updateChips();
     };
   }
-  function updateReply(){$("#reply-strip").innerHTML=d.reply?`<div class="v2-reply-strip"><span>${d.reply.private?"回复私聊":"回复"}：${escape(d.reply.excerpt)}</span><button type="button" id="cancel-reply" aria-label="取消回复">${icon("close")}</button></div>`:"";if(d.reply)$("#cancel-reply").onclick=()=>{d.reply=null;d.board_id=general?.id;d.key=crypto.randomUUID();updateReply();};}
+  function updateReply(){$("#reply-strip").innerHTML=d.reply?`<div class="v2-reply-strip"><span>${d.reply.private?uiText("回复私聊", "Reply privately"):uiText("回复", "Reply")}：${escape(d.reply.excerpt)}</span><button type="button" id="cancel-reply" ${uiAttr("aria-label", "取消回复", "Cancel reply")}>${icon("close")}</button></div>`:"";if(d.reply)$("#cancel-reply").onclick=()=>{d.reply=null;d.board_id=general?.id;d.key=crypto.randomUUID();updateReply();};}
   active.updateTargets=updateTargets;
   active.reply=async message=>{d.reply={id:message.id,board_id:message.board_id,private:message.board?.scope==="inbox",excerpt:message.content.slice(0,90)};d.board_id=message.board_id;d.key=crypto.randomUUID();updateReply();$("#message-content").focus();};
 }
 
 const workIssueLabels = new Map([
-  ["SESSION_ARCHIVED","会话已归档"],
-  ["MANAGER_UNAVAILABLE","Manager 不可用"],
-  ["PERMISSION_DENIED","缺少权限"],
+  ["SESSION_ARCHIVED",["会话已归档","Session archived"]],
+  ["MANAGER_UNAVAILABLE",["Manager 不可用","Manager unavailable"]],
+  ["PERMISSION_DENIED",["缺少权限","Permission required"]],
 ]);
 
 export function recipientLabels(message,state){
@@ -172,7 +173,7 @@ export function recipientLabels(message,state){
   for(const issue of message.issues||[]){
     if(issue.field!=="mentions")continue;
     const recipient=recipients.get(issue.target)||{};
-    if(issue.reason==="WORK_NOT_ACCEPTED")recipient.workIssue=workIssueLabels.get(issue.code)||issue.code||"工作未接受";
+    if(issue.reason==="WORK_NOT_ACCEPTED")recipient.workIssue=(workIssueLabels.has(issue.code)?languageLabel(...workIssueLabels.get(issue.code)):issue.code)||languageLabel("工作未接受", "Work not accepted");
     else if(!recipients.has(issue.target))recipient.failed=true;
     recipients.set(issue.target,recipient);
   }
@@ -180,34 +181,34 @@ export function recipientLabels(message,state){
   if(message.board?.scope==="inbox"&&!recipients.get(message.board.owner_instance_id).name)recipients.get(message.board.owner_instance_id).name=message.board.owner_name;
   const unresolved=(message.issues||[]).filter(issue=>issue.field==="agent_mentions").map(({target,reason})=>{
     const name=state.agents?.find(row=>row.definition.id===target)?.definition.name||target;
-    return `@${name}（${reason==="RECIPIENT_AMBIGUOUS"?"请指定实例":reason==="SESSION_REQUIRED"?"需指定会话实例":"未送达"}）`;
+    return `@${name}（${reason==="RECIPIENT_AMBIGUOUS"?languageLabel("请指定实例", "Choose an instance"):reason==="SESSION_REQUIRED"?languageLabel("需指定会话实例", "Choose a session instance"):languageLabel("未送达", "Undelivered")}）`;
   });
-  return [message.board?.scope==="inbox"?"私聊":"群聊",...[...recipients].map(([id,value])=>"@"+(state.instances.find(item=>item.id===id)?.name||value.name||id)+(value.workIssue?`（未启动 · ${value.workIssue}）`:value.failed?"（未送达）":"")),...unresolved];
+  return [message.board?.scope==="inbox"?languageLabel("私聊", "Private chat"):languageLabel("群聊", "Group chat"),...[...recipients].map(([id,value])=>"@"+(state.instances.find(item=>item.id===id)?.name||value.name||id)+(value.workIssue?languageLabel(`（未启动 · ${value.workIssue}）`,` (not started · ${value.workIssue})`):value.failed?languageLabel("（未送达）", " (undelivered)"):"")),...unresolved];
 }
 export function messageSource(message,state){
   const source=message.source,instance=state.instances.find(value=>value.id===source.instance_id);
-  const name=source.kind==="user"?"你":source.name||instance?.name||state.agents.find(row=>row.definition.id===source.agent_id)?.definition.name||(source.kind==="leader"?"leader":"Agent");
+  const name=source.kind==="user"?languageLabel("你", "You"):source.name||instance?.name||state.agents.find(row=>row.definition.id===source.agent_id)?.definition.name||(source.kind==="leader"?"leader":"Agent");
   return {name,agentId:source.agent_id||instance?.agent_id,instanceId:source.instance_id,kind:source.kind};
 }
 function sourceAvatar(message,state){
   const source=messageSource(message,state),target=source.kind==="manager"&&source.agentId?`data-message-agent="${escape(source.agentId)}"`:source.instanceId?`data-message-instance="${escape(source.instanceId)}"`:"";
-  return target?`<button class="v2-avatar ${escape(source.kind)}" ${target} title="${source.kind==="manager"?"选择实例":"打开对话"}" aria-label="${escape(source.name)} · ${source.kind==="manager"?"选择实例":"打开对话"}">${escape(source.name.slice(0,1))}</button>`:`<span class="v2-avatar ${escape(source.kind)}">${escape(source.name.slice(0,1))}</span>`;
+  return target?`<button class="v2-avatar ${escape(source.kind)}" ${target} title="${source.kind==="manager"?languageLabel("选择实例", "Choose instance"):languageLabel("打开对话", "Open conversation")}" aria-label="${escape(source.name)} · ${source.kind==="manager"?languageLabel("选择实例", "Choose instance"):languageLabel("打开对话", "Open conversation")}">${escape(source.name.slice(0,1))}</button>`:`<span class="v2-avatar ${escape(source.kind)}">${escape(source.name.slice(0,1))}</span>`;
 }
 function renderMembers(app){const s=app.state,root=$("#members");if(!root)return;root.innerHTML=s.instances.map(value=>`<div class="v2-member"><span class="v2-avatar">${escape(value.name.slice(0,1))}</span><strong>${escape(value.name)}</strong></div>`).join("");}
 async function loadLatest(app){if(!active||app.state.page!=="chat"||!$("#message-feed"))return;const view=active;const page=await rpc("messages.list",{session_id:view.session,project_id:view.project,order:"desc",limit:100});if(active!==view||app.state.page!=="chat")return;view.latestPosition=page.items[0]?.position||0;view.records=page.items.reverse();view.hasOlder=page.cursor!=null;view.history=false;renderFeed(app,true);await markRead(app);}
 function renderFeed(app,bottom=false){const feed=$("#message-feed");if(!feed||!active)return;const scroll=feed.scrollTop;const s=app.state;
-  feed.innerHTML=`${active.records.length?'<p><button class="btn" id="older-messages">查看更早消息</button></p>':empty("暂无留言","")}${active.records.map(message=>{const source=message.source,{name}=messageSource(message,s);const deliveries=message.deliveries||[],issues=message.issues||[];return `<article class="v2-message ${escape(source.kind)}">${sourceAvatar(message,s)}<div class="v2-message-main"><div class="v2-message-meta"><strong>${escape(name)}</strong><time>${date(message.created_at)}</time></div><div class="message-recipients">${recipientLabels(message,s).map(label=>`<span>${escape(label)}</span>`).join("")}</div>${message.reply_to?'<div class="v2-muted">↳ 关联原讨论</div>':""}<div class="v2-bubble markdown">${markdown(message.content)}</div><div class="v2-message-foot"><span>通知 ${deliveries.length} · 已读 ${deliveries.filter(item=>item.read_at).length}${issues.length?" · 回执问题 "+issues.length:""}</span><button data-reply="${escape(message.id)}" title="答复" aria-label="答复">${icon("reply")}</button><button data-receipt="${escape(message.id)}" title="消息回执" aria-label="消息回执">${icon("list")}</button></div></div></article>`;}).join("")}`;
+  feed.innerHTML=`${active.records.length?`<p><button class="btn" id="older-messages">${uiText("查看更早消息", "View earlier messages")}</button></p>`:empty(uiMessage("暂无留言", "No messages yet"),"")}${active.records.map(message=>{const source=message.source,{name}=messageSource(message,s);const deliveries=message.deliveries||[],issues=message.issues||[];return `<article class="v2-message ${escape(source.kind)}">${sourceAvatar(message,s)}<div class="v2-message-main"><div class="v2-message-meta"><strong>${escape(name)}</strong><time>${dateMarkup(message.created_at)}</time></div><div class="message-recipients">${recipientLabels(message,s).map(label=>`<span>${escape(label)}</span>`).join("")}</div>${message.reply_to?`<div class="v2-muted">${uiText("↳ 关联原讨论", "↳ Original discussion")}</div>`:""}<div class="v2-bubble markdown">${markdown(message.content)}</div><div class="v2-message-foot"><span>${uiText("通知", "Notify")} ${deliveries.length} ${uiText("· 已读","· Read")} ${deliveries.filter(item=>item.read_at).length}${issues.length?languageLabel(" · 回执问题 "," · receipt issues: ")+issues.length:""}</span><button data-reply="${escape(message.id)}" ${uiAttr("title", "答复", "Reply")} ${uiAttr("aria-label", "答复", "Reply")}>${icon("reply")}</button><button data-receipt="${escape(message.id)}" ${uiAttr("title", "消息回执", "Message receipt")} ${uiAttr("aria-label", "消息回执", "Message receipt")}>${icon("list")}</button></div></div></article>`;}).join("")}`;
   for(const button of feed.querySelectorAll("[data-message-agent]"))button.onclick=()=>app.openAgent(button.dataset.messageAgent,{choose:true});
   for(const button of feed.querySelectorAll("[data-message-instance]"))button.onclick=()=>app.openInstance(button.dataset.messageInstance).catch(error=>notify(error.message,true));
   if(!active.hasOlder)$("#older-messages",feed)?.parentElement.remove();
-  feed.querySelectorAll(".v2-message-foot").forEach((footer,index)=>{const stamp=document.createElement("span");stamp.className="v2-read-state";stamp.dataset.readPosition=String(active.records[index].position);stamp.dataset.readBoard=active.records[index].board_id;stamp.title="当前浏览器的用户阅读位置，与 Agent 阅读或工作完成分别记录。";footer.append(stamp);});
+  feed.querySelectorAll(".v2-message-foot").forEach((footer,index)=>{const stamp=document.createElement("span");stamp.className="v2-read-state";stamp.dataset.readPosition=String(active.records[index].position);stamp.dataset.readBoard=active.records[index].board_id;stamp.title=languageLabel("当前浏览器的用户阅读位置，与 Agent 阅读或工作完成分别记录。", "Your reading position in this browser is tracked separately from agent reads and task completion.");footer.append(stamp);});
   updateReadStamps();
   if(bottom)feed.scrollTop=feed.scrollHeight;else feed.scrollTop=scroll;
   for(const button of feed.querySelectorAll("[data-reply]"))button.onclick=()=>active.reply(active.records.find(value=>value.id===button.dataset.reply));
-  for(const button of feed.querySelectorAll("[data-receipt]"))button.onclick=async()=>{try{const receipt=await rpc("messages.get",{message_id:button.dataset.receipt,project_id:s.project.id});modal("消息回执",element(`<div><pre class="v2-pre">${escape(JSON.stringify(receipt,null,2))}</pre></div>`));}catch(error){notify(error.message,true);}};
-  if($("#older-messages"))$("#older-messages").onclick=async event=>{const view=active,control=event.currentTarget;control.disabled=true;try{const page=await rpc("messages.list",{session_id:view.session,project_id:view.project,order:"desc",before:view.records[0].position,limit:250});if(active!==view)return;if(!page.items.length){view.hasOlder=false;renderFeed(app);notify("已到最早的消息。");return;}view.records=page.items.reverse();view.hasOlder=page.cursor!=null;view.history=true;renderFeed(app);feed.scrollTop=0;const button=$("#new-messages");button.hidden=false;button.textContent="返回最新消息";}catch(error){notify(error.message,true);}finally{control.disabled=false;}};
+  for(const button of feed.querySelectorAll("[data-receipt]"))button.onclick=async()=>{try{const receipt=await rpc("messages.get",{message_id:button.dataset.receipt,project_id:s.project.id});modal(uiMessage("消息回执", "Message receipt"),element(`<div><pre class="v2-pre">${escape(JSON.stringify(receipt,null,2))}</pre></div>`));}catch(error){notify(error.message,true);}};
+  if($("#older-messages"))$("#older-messages").onclick=async event=>{const view=active,control=event.currentTarget;control.disabled=true;try{const page=await rpc("messages.list",{session_id:view.session,project_id:view.project,order:"desc",before:view.records[0].position,limit:250});if(active!==view)return;if(!page.items.length){view.hasOlder=false;renderFeed(app);notify(uiMessage("已到最早的消息。", "You’ve reached the first message."));return;}view.records=page.items.reverse();view.hasOlder=page.cursor!=null;view.history=true;renderFeed(app);feed.scrollTop=0;const button=$("#new-messages");button.hidden=false;button.textContent=languageLabel("返回最新消息", "Jump to latest");}catch(error){notify(error.message,true);}finally{control.disabled=false;}};
 }
-function updateReadStamps(){if(!active)return;for(const stamp of document.querySelectorAll("[data-read-position]"))stamp.textContent=Number(stamp.dataset.readPosition)<=(active.readPositions[stamp.dataset.readBoard]||0)?"我已读":"未标记已读";}
+function updateReadStamps(){if(!active)return;for(const stamp of document.querySelectorAll("[data-read-position]"))stamp.textContent=Number(stamp.dataset.readPosition)<=(active.readPositions[stamp.dataset.readBoard]||0)?languageLabel("我已读", "Read"):languageLabel("未标记已读", "Unread");}
 async function markRead(app){
   if(!active||active.history||!active.records.length||app.state.page!=="chat"||document.visibilityState!=="visible"||$(".v2-dialog-backdrop,.modal-backdrop")||!$("#message-feed"))return;
   const view=active,position=view.records.at(-1).position;if(position<=view.lastMarked)return;view.lastMarked=position;
@@ -225,7 +226,7 @@ export async function refreshChat(app){
     const changes=new Map(page.items.map(value=>[value.id,value]));view.records=view.records.map(value=>changes.get(value.id)||value);renderFeed(app);
     const unread=await rpc("messages.unread",{board_id:null,session_id:view.session,consumer_id:localStorage.getItem("oea-consumer"),project_id:view.project});
     if(active!==view||app.state.page!=="chat")return;view.readPositions=unread.positions;updateReadStamps();
-    const button=$("#new-messages");button.hidden=!unread.count&&!view.history;button.textContent=view.history?"返回最新消息":unread.count+" 条未读消息";
+    const button=$("#new-messages");button.hidden=!unread.count&&!view.history;button.textContent=view.history?languageLabel("返回最新消息", "Jump to latest"):unread.count+languageLabel(" 条未读消息"," unread messages");
   }
   view.updateTargets?.();const mode=$("#collaboration-mode");if(mode)mode.value=app.state.session.mode;
 }
@@ -233,8 +234,8 @@ export function addInstance(app,{agentId=null,onCreated}={}){
   const s=app.state,session=s.session,page=s.page;
   if(!session){app.createSession();return;}
   const agents=s.agents.map(row=>row.definition).filter(agent=>agent.enabled&&(!agentId||agent.id===agentId));
-  if(!agents.length){notify("当前没有可添加实例的 Agent。",true);return;}
-  const content=element(`<form><div class="field"><label for="instance-agent">Agent</label><select id="instance-agent" ${agentId?"disabled":""}>${agents.map(agent=>`<option value="${escape(agent.id)}">${escape(agent.name)}</option>`).join("")}</select></div><div class="field" data-instance-role hidden><label for="instance-role">角色</label><select id="instance-role"><option value="main">主 Agent</option><option value="manager">manager</option></select></div><div class="field"><label for="instance-name">实例名称</label><input id="instance-name" required maxlength="256" placeholder="例如：文档审阅 01"></div><p><button class="btn primary">添加实例</button></p></form>`);
+  if(!agents.length){notify(uiMessage("当前没有可添加实例的 Agent。", "No agents are available for a new instance."),true);return;}
+  const content=element(`<form><div class="field"><label for="instance-agent">Agent</label><select id="instance-agent" ${agentId?"disabled":""}>${agents.map(agent=>`<option value="${escape(agent.id)}">${escape(agent.name)}</option>`).join("")}</select></div><div class="field" data-instance-role hidden><label for="instance-role">${uiText("角色", "Role")}</label><select id="instance-role"><option value="main" ${uiOption("主 Agent", "Lead agent")}>${languageLabel("主 Agent", "Lead agent")}</option><option value="manager">manager</option></select></div><div class="field"><label for="instance-name">${uiText("实例名称", "Instance name")}</label><input id="instance-name" required maxlength="256" ${uiAttr("placeholder", "例如：文档审阅 01", "e.g. Document reviewer 01")}></div><p><button class="btn primary">${uiText("添加实例", "Add instance")}</button></p></form>`);
   const agent=$("#instance-agent",content),role=$("#instance-role",content),roleField=$("[data-instance-role]",content);
   const updateRole=()=>{
     roleField.hidden=session.mode!=="collaborative";
@@ -244,7 +245,7 @@ export function addInstance(app,{agentId=null,onCreated}={}){
     if(roleField.hidden||managerOption.disabled)role.value="main";
   };
   agent.onchange=updateRole;updateRole();
-  const close=modal("添加工作实例",content);
+  const close=modal(uiMessage("添加工作实例", "Add work instance"),content);
   if(agentId)$("#instance-name",content).focus();
   content.onsubmit=async event=>{
     event.preventDefault();

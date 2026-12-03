@@ -28,16 +28,16 @@
 .icon-btn .icon { width:18px; height:18px; flex-shrink:0; }
 .icon-btn:hover:not(:disabled) { background:var(--accent-soft); color:var(--accent); transform:translateY(-1px); box-shadow:none; }
 .icon-btn:active:not(:disabled) { transform:scale(.94); }
-.icon-btn.primary { background:var(--accent); color:#fff; }
-.icon-btn.primary:hover:not(:disabled) { background:var(--accent-dark); color:#fff; }
-.icon-btn.danger-text:hover:not(:disabled) { background:#fff0f2; color:#b23d54; }
+.icon-btn.primary { background:var(--accent); color:var(--night-on-solid, #fff); }
+.icon-btn.primary:hover:not(:disabled) { background:var(--accent-dark); color:var(--night-on-solid, #fff); }
+.icon-btn.danger-text:hover:not(:disabled) { background:var(--night-rose-soft, #fff0f2); color:var(--night-rose, #b23d54); }
 .icon-btn:disabled { opacity:.35; cursor:not-allowed; }
 .icon-btn:focus-visible,.architecture-stage:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
 .v2-actions { gap:6px; }
 .v2-drawer .btn,.settings-form .btn { border-color:transparent; background:transparent; box-shadow:none; }
-.v2-drawer .btn.primary,.settings-form .btn.primary { background:var(--accent); color:white; }
+.v2-drawer .btn.primary,.settings-form .btn.primary { background:var(--accent); color:var(--night-on-solid, white); }
 .v2-drawer .btn:hover:not(:disabled),.settings-form .btn:hover:not(:disabled) { background:var(--accent-soft); color:var(--accent-dark); box-shadow:none; }
-.v2-drawer { border-radius:16px; border:1px solid #e4e7ee; box-shadow:0 24px 80px #20273828; will-change:transform,opacity; }
+.v2-drawer { border-radius:16px; border:1px solid var(--night-line, #e4e7ee); box-shadow:0 24px 80px #20273828; will-change:transform,opacity; }
 .v2-dialog-backdrop { background:#20273836; backdrop-filter:blur(6px); will-change:opacity; }
 .v2-dialog-backdrop.is-closing { pointer-events:none; }
 .v2-drawer>header { padding:18px 22px; }
@@ -47,13 +47,13 @@
 .v2-drawer .instance-option { padding:16px 0; }
 .v2-drawer .instance-option:hover { background:var(--soft); }
 .v2-state { background:none!important; border:0; border-radius:0; padding:0; }
-.status-signal { display:inline-flex; align-items:center; justify-content:center; width:12px; height:16px; vertical-align:middle; flex-shrink:0; color:#9aa2b2; }
+.status-signal { display:inline-flex; align-items:center; justify-content:center; width:12px; height:16px; vertical-align:middle; flex-shrink:0; color:var(--night-blue, #9aa2b2); }
 .status-signal i { width:6px; height:6px; border-radius:50%; background:currentColor; }
 .status-signal.online,.status-signal.idle,.status-signal.completed { color:var(--green); }
 .status-signal.configured,.status-signal.running,.status-signal.accepted { color:var(--accent); }
-.status-signal.pending,.status-signal.waiting,.status-signal.intent,.status-signal.dispatched,.status-signal.reserved { color:#bb8a30; }
-.status-signal.failed,.status-signal.needs_review { color:#c05769; }
-.hint-icon { display:inline-flex; width:20px; height:20px; align-items:center; justify-content:center; color:#8a93a4; vertical-align:middle; }
+.status-signal.pending,.status-signal.waiting,.status-signal.intent,.status-signal.dispatched,.status-signal.reserved { color:var(--night-amber, #bb8a30); }
+.status-signal.failed,.status-signal.needs_review { color:var(--night-rose, #c05769); }
+.hint-icon { display:inline-flex; width:20px; height:20px; align-items:center; justify-content:center; color:var(--night-blue, #8a93a4); vertical-align:middle; }
 .hint-icon .icon { width:15px; height:15px; }
 .settings-signals { display:flex; gap:8px; align-items:center; min-height:20px; }
 .signal-label { max-width:300px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; color:var(--muted); }
@@ -81,12 +81,12 @@
 .architecture-preview { margin:20px 0 26px; }
 .architecture-stages { align-items:center; gap:14px; }
 .architecture-stage { flex:0 1 auto; display:grid; justify-items:center; gap:9px; min-width:70px; padding:6px; border:0; border-radius:0; background:transparent; color:var(--muted); font-size:12px; transition:color 160ms; }
-.stage-symbol { display:grid; place-items:center; width:40px; height:40px; border:1px solid var(--line); border-radius:50%; background:#fff; transition:background-color 180ms,border-color 180ms,transform 180ms var(--motion-ease); }
+.stage-symbol { display:grid; place-items:center; width:40px; height:40px; border:1px solid var(--line); border-radius:50%; background:var(--night-paper, #fff); transition:background-color 180ms,border-color 180ms,transform 180ms var(--motion-ease); }
 .architecture-stage .icon { width:19px; height:19px; }
 .architecture-stage.selected { background:none; border:0; color:var(--accent); }
-.architecture-stage.selected .stage-symbol { border-color:#cec4f8; background:var(--accent-soft); }
+.architecture-stage.selected .stage-symbol { border-color:var(--night-violet-line, #cec4f8); background:var(--accent-soft); }
 .architecture-stage:hover .stage-symbol { transform:translateY(-2px); border-color:var(--accent); }
-.architecture-arrow { margin-top:-22px; font-size:18px; color:#a5adbc; }
+.architecture-arrow { margin-top:-22px; font-size:18px; color:var(--night-blue, #a5adbc); }
 .architecture-legend { display:flex; align-self:flex-start; gap:5px; margin:16px 0 0 auto; }
 .architecture-description.sr-only { padding:0; margin:-1px; min-height:0; }
 .architecture-candidate { padding-top:20px; }
@@ -132,7 +132,7 @@
 .agent-description:empty { display:none; }
 .connection { gap:0; }.connection-text { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0); }
 .top-actions .connection { width:24px; height:24px; justify-content:center; }
-.connection .dot.offline { background:#c05769; }.connection .dot.connecting { background:#bb8a30; }
+.connection .dot.offline { background:var(--night-rose, #c05769); }.connection .dot.connecting { background:var(--night-amber, #bb8a30); }
 
 :root {
   --select-chevron:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2368758b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");

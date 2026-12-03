@@ -1,3 +1,4 @@
+import { label as languageLabel, uiText } from "./preferences.mjs";
 import { icon, notify } from "./ui.mjs";
 import { pickPath } from "./file-picker.mjs";
 
@@ -21,6 +22,27 @@ export const labels = {
   ,outputs:"业务输出",input:"工作输入",agent_id:"Agent 能力标识",items:"映射列表",outcome:"结果策略",left:"左值",operator:"比较方式",right:"右值",value:"值",arguments:"函数参数",workflow_id:"子图标识",inputs:"子图输入",prompt:"等待提示"
 };
 Object.assign(labels,{summary_model:"独立摘要模型（可选）",summary:"摘要生成",thinking:"思考模式",max_attempts:"摘要尝试总上限",pricing:"计费价格",usage_format:"供应商用量格式",input_per_million:"非缓存输入 / 百万 token",output_per_million:"输出 / 百万 token",cache_read_per_million:"缓存读取 / 百万 token",cache_write_per_million:"缓存写入 / 百万 token",cache_upper_bound_per_million:"缓存未知时的保守单价上界",sandbox:"沙箱后端",network:"沙箱网络",command_output_bytes:"每路命令输出保留上限（字节）",command_inline_bytes:"命令内联输出上限（字节）"});
+const englishTitles = {
+  id: "ID", description: "Responsibilities", base_url: "API URL", credential_ref: "Credential reference", loading: "Tool schema loading",
+  system: "Responsibilities and system instructions", agent_md: "Agent instructions", context_window_tokens: "Model context window (tokens)",
+  max_output_tokens: "Maximum output tokens per call", token_parameter: "Provider output parameter", functions: "Python function tools",
+  mcp: "MCP service bindings", required: "Required before execution", pressure: "Memory update threshold", recent_turns: "Recent message groups",
+  project: "Project source directory", work: "Instance workspace root", references: "Read-only reference directories", inherit_project: "Inherit project environment",
+  program: "Executable and arguments", delivery: "Delivery requirements", min_artifacts: "Minimum artifact count", output_schema: "Output JSON Schema",
+  max_total_input_tokens: "Total input limit including cached tokens (optional)", max_uncached_input_tokens: "Uncached input limit (optional)",
+  max_cost: "Cost limit (estimated reservation)", max_output_tokens_budget: "Total output token limit", max_stalled_model_calls: "Maximum model calls without new evidence",
+  departments: "Allowed partner agent IDs", can_request: "Allow requests to partners", context: "Context and memory", execution: "Execution and delivery",
+  max_steps: "Maximum workflow steps (optional)", environment_refs: "Environment secret references", header_refs: "HTTP header secret references",
+  revision: "Skill revision (blank for latest)", graph: "Execution graph", graph_version: "Code graph version", cwd: "Working directory", url: "Service URL",
+  summary_model: "Separate summary model (optional)", summary: "Summary generation", thinking: "Thinking mode", usage_format: "Provider usage format",
+  cache_upper_bound_per_million: "Maximum price per million tokens with unknown cache status", sandbox: "Sandbox backend", network: "Sandbox network access",
+  command_output_bytes: "Retained command output per stream (bytes)", command_inline_bytes: "Inline command output limit (bytes)"
+};
+function bindAttribute(node, name, zh, en) {
+  node.setAttribute(name, languageLabel(zh,en));
+  node.setAttribute("data-ui-"+name+"-zh",zh);
+  node.setAttribute("data-ui-"+name+"-en",en);
+}
 const copy = value => structuredClone(value);
 export function resolveSchema(schema, root) {
   let value = schema;
@@ -49,25 +71,29 @@ export function setAt(object,path,value) {
   for (const key of keys) { owner[key] ??= {}; owner=owner[key]; }
   owner[last]=value;
 }
-export function formField({schema,root,get,set,name,path=[],changed=()=>{},basic=null}) {
+export function formField({schema,root,get,set,name,path=[],changed=()=>{},basic=null, entryNumber=null}) {
   const spec=resolveSchema(schema,root), box=document.createElement("div"), title=(name==="max_output_tokens" && path.includes("budget")?labels.max_output_tokens_budget:labels[name])||(/[^\w]/.test(name)?name:spec.title||name);
   box.className="field schema-field";
-  const label=document.createElement("label"); label.textContent=title;
+  const key = name === "max_output_tokens" && path.includes("budget") ? "max_output_tokens_budget" : name;
+  const englishTitle = labels[key] ? (englishTitles[key] || key.replaceAll("_", " ").replace(/^./, value => value.toUpperCase())) : title;
+  const suffix = entryNumber === null ? "" : " " + entryNumber;
+  const titleMarkup = uiText(title + suffix, englishTitle + suffix);
+  const label=document.createElement("label"); label.innerHTML=titleMarkup;
   const identity="field-"+crypto.randomUUID(); label.htmlFor=identity; box.append(label);
   let value=get();
   if (value===undefined) value=defaults(schema,root);
   const update=value=>{set(value); changed();};
   if (spec.type==="object" && spec.properties) {
     box.className="schema-object";
-    const heading=document.createElement("h3"); heading.textContent=title; box.replaceChildren(heading);
+    const heading=document.createElement("h3"); heading.innerHTML=titleMarkup; box.replaceChildren(heading);
     if (spec.nullable) {
       const toggle=document.createElement("input"); toggle.type="checkbox"; toggle.checked=value!==null;
-      const caption=document.createElement("label"); caption.className="toggle-row"; caption.append(toggle,document.createTextNode("启用独立配置")); box.append(caption);
+      const caption=document.createElement("label"); caption.className="toggle-row"; caption.innerHTML=uiText("启用独立配置","Enable separate configuration"); caption.prepend(toggle); box.append(caption);
       toggle.addEventListener("change",()=>{const enabled=Object.fromEntries(Object.entries(spec).filter(([key])=>key!=="default")); update(toggle.checked?defaults({...enabled,nullable:false},root):null); box.replaceWith(formField({schema,root,get,set,name,path,changed,basic}));});
       if (value===null) return box;
     }
     const grid=document.createElement("div"); grid.className="form-grid";
-    const advanced=document.createElement("details"); advanced.className="schema-advanced"; advanced.innerHTML="<summary>高级参数</summary>";
+    const advanced=document.createElement("details"); advanced.className="schema-advanced"; advanced.innerHTML=`<summary><oea-label data-ui-zh="高级参数" data-ui-en="Advanced settings">高级参数</oea-label></summary>`;
     const extra=document.createElement("div"); extra.className="form-grid"; advanced.append(extra);
     for (const [key, child] of Object.entries(spec.properties)) {
       const field=formField({schema:child,root,get:()=>get()?.[key],set:item=>{const current=copy(get()||{}); current[key]=item; set(current);},name:key,path:[...path,key],changed,basic:key==="model"?["base_url","model","credential_ref"]:null});
@@ -89,11 +115,11 @@ export function formField({schema,root,get,set,name,path=[],changed=()=>{},basic
     if (item.type==="object" && item.properties) {
       const entries=document.createElement("div"); entries.className="schema-entries";
       (value||[]).forEach((entry,index)=>{
-        const card=formField({schema:spec.items,root,get:()=>get()?.[index],set:item=>{const next=copy(get()||[]); next[index]=item; set(next);},name:labels[name]+" "+(index+1),path:[...path,index],changed});
-        const remove=document.createElement("button"); remove.type="button"; remove.className="icon-btn danger-text"; remove.innerHTML=icon("trash"); remove.title="移除此项"; remove.setAttribute("aria-label","移除此项");
+        const card=formField({schema:spec.items,root,get:()=>get()?.[index],set:item=>{const next=copy(get()||[]); next[index]=item; set(next);},name,entryNumber:index+1,path:[...path,index],changed});
+        const remove=document.createElement("button"); remove.type="button"; remove.className="icon-btn danger-text"; remove.innerHTML=icon("trash"); for (const attr of ["title","aria-label"]) bindAttribute(remove,attr,"移除此项","Remove item");
         remove.addEventListener("click",()=>{update((get()||[]).filter((_,i)=>i!==index)); box.replaceWith(formField({schema,root,get,set,name,path,changed}));}); card.append(remove); entries.append(card);
       });
-      const add=document.createElement("button"); add.type="button"; add.className="btn btn-small"; add.textContent="添加 "+title;
+      const add=document.createElement("button"); add.type="button"; add.className="btn btn-small"; add.innerHTML=uiText("添加 "+title,"Add "+englishTitle);
       add.addEventListener("click",()=>{update([...(get()||[]),defaults(spec.items,root)]); box.replaceWith(formField({schema,root,get,set,name,path,changed}));});
       box.append(entries,add); return box;
     }
@@ -101,7 +127,7 @@ export function formField({schema,root,get,set,name,path=[],changed=()=>{},basic
   let input;
   if (spec.enum || spec.const!==undefined) {
     input=document.createElement("select");
-    for (const choice of [...(spec.nullable?[null]:[]),...(spec.enum||[spec.const])]) {const option=document.createElement("option"); option.value=choice??""; option.textContent=choice??"未设置"; input.append(option);}
+    for (const choice of [...(spec.nullable?[null]:[]),...(spec.enum||[spec.const])]) {const option=document.createElement("option"); option.value=choice??""; option.textContent=choice??languageLabel("未设置","Unset"); if(choice==null){option.dataset.uiZh="未设置";option.dataset.uiEn="Unset";} input.append(option);}
     input.value=value??""; input.addEventListener("change",()=>update(input.value||null));
   } else if (spec.type==="boolean") {
     input=document.createElement("input"); input.type="checkbox"; input.checked=!!value; input.addEventListener("change",()=>update(input.checked));
@@ -119,22 +145,22 @@ export function formField({schema,root,get,set,name,path=[],changed=()=>{},basic
     if (spec.maxLength) input.maxLength=spec.maxLength;
     input.addEventListener("input",()=>{
       try {const next=json?(input.value.trim()?JSON.parse(input.value):null):array?input.value.split("\n").map(item=>item.trim()).filter(Boolean):input.value|| (spec.nullable?null:""); input.setCustomValidity(""); update(next);}
-      catch {input.setCustomValidity("请输入有效的 JSON");}
+      catch {input.setCustomValidity(languageLabel("请输入有效的 JSON","Enter valid JSON"));}
     });
-    if (array) {input.placeholder="每行一项"; input.title="每行一项";}
-    if (name==="credential_ref") input.placeholder="env:MODEL_API_KEY 或已保存的 vault: 引用";
+    if (array) {for(const attr of ["placeholder","title"]) bindAttribute(input,attr,"每行一项","One item per line");}
+    if (name==="credential_ref") bindAttribute(input,"placeholder","env:MODEL_API_KEY 或已保存的 vault: 引用","env:MODEL_API_KEY or a saved vault: reference");
   }
   input.id=identity;
   if (spec.description) {const hint=document.createElement("span"); hint.className="hint-icon"; hint.title=spec.description; hint.setAttribute("role","img"); hint.setAttribute("aria-label",spec.description); hint.innerHTML=icon("info"); label.append(hint);}
   if (FOLDER_FIELDS.has(name) && input.tagName==="INPUT" && input.type==="text") {
     const wrap=document.createElement("div"); wrap.className="path-picker";
-    const pickBtn=document.createElement("button"); pickBtn.type="button"; pickBtn.className="icon-btn"; pickBtn.title="选择"+title; pickBtn.setAttribute("aria-label","选择"+title); pickBtn.innerHTML=icon("folder");
-    pickBtn.addEventListener("click",async()=>{pickBtn.disabled=true;try{const picked=await pickPath({mode:"folder",category:"workspace_dir",title:"选择"+title,currentValue:input.value});if(!picked.cancelled){input.value=picked.path;input.dispatchEvent(new Event("input",{bubbles:true}));}}catch(error){notify(error.message,true);}finally{pickBtn.disabled=false;}});
+    const pickBtn=document.createElement("button"); pickBtn.type="button"; pickBtn.className="icon-btn"; for(const attr of ["title","aria-label"]) bindAttribute(pickBtn,attr,"选择"+title,"Choose "+englishTitle); pickBtn.innerHTML=icon("folder");
+    pickBtn.addEventListener("click",async()=>{pickBtn.disabled=true;try{const picked=await pickPath({mode:"folder",category:"workspace_dir",title:languageLabel("选择"+title,"Choose "+englishTitle),currentValue:input.value});if(!picked.cancelled){input.value=picked.path;input.dispatchEvent(new Event("input",{bubbles:true}));}}catch(error){notify(error.message,true);}finally{pickBtn.disabled=false;}});
     wrap.append(input,pickBtn); box.append(wrap); return box;
   }
   if (FOLDER_LIST_FIELDS.has(name) && input.tagName==="TEXTAREA") {
-    const pickBtn=document.createElement("button"); pickBtn.type="button"; pickBtn.className="icon-btn"; pickBtn.title="选择并添加"+title; pickBtn.setAttribute("aria-label","选择并添加"+title); pickBtn.style.marginTop="4px"; pickBtn.innerHTML=icon("folder");
-    pickBtn.addEventListener("click",async()=>{pickBtn.disabled=true;try{const picked=await pickPath({mode:"folder",category:"workspace_dir",title:"选择"+title});if(!picked.cancelled){const existing=input.value.split("\n").map(v=>v.trim()).filter(Boolean);if(!existing.includes(picked.path)){existing.push(picked.path);input.value=existing.join("\n");input.dispatchEvent(new Event("input",{bubbles:true}));}}}catch(error){notify(error.message,true);}finally{pickBtn.disabled=false;}});
+    const pickBtn=document.createElement("button"); pickBtn.type="button"; pickBtn.className="icon-btn"; for(const attr of ["title","aria-label"]) bindAttribute(pickBtn,attr,"选择并添加"+title,"Choose and add "+englishTitle); pickBtn.style.marginTop="4px"; pickBtn.innerHTML=icon("folder");
+    pickBtn.addEventListener("click",async()=>{pickBtn.disabled=true;try{const picked=await pickPath({mode:"folder",category:"workspace_dir",title:languageLabel("选择"+title,"Choose "+englishTitle)});if(!picked.cancelled){const existing=input.value.split("\n").map(v=>v.trim()).filter(Boolean);if(!existing.includes(picked.path)){existing.push(picked.path);input.value=existing.join("\n");input.dispatchEvent(new Event("input",{bubbles:true}));}}}catch(error){notify(error.message,true);}finally{pickBtn.disabled=false;}});
     box.append(input,pickBtn); return box;
   }
   box.append(input); return box;

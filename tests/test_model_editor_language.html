@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>Model editor language switch</title>
+<main id="app"><div id="box"></div></main><div id="modal-root"></div><output id="result">Pending</output>
+<script type="module">
+import { renderBox } from "../src/oea/web/static/api-box.mjs";
+import { switchPreference } from "../src/oea/web/static/preferences.mjs";
+
+const select = selector => document.querySelector(selector);
+function equal(actual, expected) {
+  if (actual !== expected) throw new Error(`Expected ${expected}, received ${actual}`);
+}
+try {
+  const item = { id: "model", model_id: "upstream", name: "Preview model", model: {}, enabled: true };
+  await renderBox({ state: { page: "api-box" }, rpc: async () => ({ items: [item], cursor: null }) }, select("#box"));
+  select("[data-open]").click();
+  const editor = select('[name="displayName"]');
+  editor.value = "Unsaved 别名";
+  equal(select('[role="dialog"] h2').textContent, "Edit model · Preview model");
+  equal(select("[data-fetch-models]").title, "Fetch available models");
+  equal(select("[data-library-search]").placeholder, "Search models");
+  switchPreference({ dataset: { preference: "language" } });
+  equal(select('[role="dialog"] h2').textContent, "编辑模型 · Preview model");
+  equal(select('[role="dialog"]').getAttribute("aria-label"), "编辑模型 · Preview model");
+  equal(select("[data-fetch-models]").title, "读取可用模型列表");
+  equal(select('[role="dialog"] [type="submit"]').title, "保存修改");
+  equal(select("[data-library-search]").placeholder, "搜索模型");
+  equal(select("[data-add]").title, "连接模型 API");
+  equal(select('[name="displayName"]'), editor);
+  equal(editor.value, "Unsaved 别名");
+  for (const node of document.querySelectorAll("[data-ui-en]")) equal(node.textContent, node.dataset.uiZh);
+  for (const attr of ["title", "aria-label", "placeholder"]) {
+    for (const node of document.querySelectorAll(`[data-ui-${attr}-zh]`)) {
+      equal(node.getAttribute(attr), node.getAttribute(`data-ui-${attr}-zh`));
+    }
+  }
+  select("#result").textContent = "PASS";
+} catch (error) {
+  select("#result").textContent = error.stack;
+}
+</script>

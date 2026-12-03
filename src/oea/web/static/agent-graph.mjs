@@ -1,22 +1,23 @@
+import { label as localLabel, uiAttr } from "./preferences.mjs";
 // Agent declarations remain the source of truth. These functions only edit geometry and declarations.
 export const WIDTH=224, HEIGHT=112;
 export const copy=value=>structuredClone(value);
 export const nodeKinds={
-  prepare:["准备输入","file","执行","装配任务、权限与上下文"],
-  model:["模型决策","spark","执行","根据指令选择工具、等待或交付"],
-  tools:["执行工具","terminal","执行","执行模型选择的获准工具"],
-  observe:["观察结果","eye","执行","读取工具结果并继续或等待"],
-  recover_context:["恢复上下文","refresh","执行","沿原调用恢复上下文窗口"],
-  deliver:["交付结果","check","执行","保存完整结果并结束执行"],
-  set:["设置状态","sliders","数据","写入声明的状态字段"],
-  condition:["条件分支","branch","控制","判断状态并选择真或假分支"],
-  function:["Python 函数","code","数据","调用宿主已注册的纯函数"],
-  remember:["保存记忆","book","数据","把模型输出保存为上下文引用"],
-  dispatch:["并行分发","flow","控制","对数组执行独立纯计算并汇合"],
-  subgraph:["子图","flow","控制","进入独立状态与映射的嵌套图"],
-  wait:["等待输入","clock","控制","持久挂起，收到输入后沿原运行继续"]
+  get prepare() { return [localLabel("准备输入", "Prepare input"),"file",localLabel("执行", "Execution"),localLabel("装配任务、权限与上下文", "Assemble tasks, permissions and context")]; },
+  get model() { return [localLabel("模型决策", "Model decision"),"spark",localLabel("执行", "Execution"),localLabel("根据指令选择工具、等待或交付", "Choose tools, wait or deliver according to instructions")]; },
+  get tools() { return [localLabel("执行工具", "Execute tools"),"terminal",localLabel("执行", "Execution"),localLabel("执行模型选择的获准工具", "Run permitted tools chosen by the model")]; },
+  get observe() { return [localLabel("观察结果", "Observe result"),"eye",localLabel("执行", "Execution"),localLabel("读取工具结果并继续或等待", "Read tool results and continue or wait")]; },
+  get recover_context() { return [localLabel("恢复上下文", "Recover context"),"refresh",localLabel("执行", "Execution"),localLabel("沿原调用恢复上下文窗口", "Restore the context window for the original call")]; },
+  get deliver() { return [localLabel("交付结果", "Deliver result"),"check",localLabel("执行", "Execution"),localLabel("保存完整结果并结束执行", "Save the full result and end execution")]; },
+  get set() { return [localLabel("设置状态", "Set state"),"sliders",localLabel("数据", "Data"),localLabel("写入声明的状态字段", "Write declared state fields")]; },
+  get condition() { return [localLabel("条件分支", "Condition"),"branch",localLabel("控制", "Control"),localLabel("判断状态并选择真或假分支", "Evaluate state and choose the true or false branch")]; },
+  get function() { return [localLabel("Python 函数", "Python function"),"code",localLabel("数据", "Data"),localLabel("调用宿主已注册的纯函数", "Call a registered pure host function")]; },
+  get remember() { return [localLabel("保存记忆", "Save memory"),"book",localLabel("数据", "Data"),localLabel("把模型输出保存为上下文引用", "Store the model output as a context reference")]; },
+  get dispatch() { return [localLabel("并行分发", "Parallel dispatch"),"flow",localLabel("控制", "Control"),localLabel("对数组执行独立纯计算并汇合", "Process array items independently and join their results")]; },
+  get subgraph() { return [localLabel("子图", "Subgraph"),"flow",localLabel("控制", "Control"),localLabel("进入独立状态与映射的嵌套图", "Enter a nested graph with independent state and mappings")]; },
+  get wait() { return [localLabel("等待输入", "Wait for input"),"clock",localLabel("控制", "Control"),localLabel("持久挂起，收到输入后沿原运行继续", "Suspend and resume the same run when input arrives")]; }
 };
-export const branchLabels={default:"下一步",true:"是",false:"否",tools:"工具",deliver:"交付",wait:"等待",recover_context:"恢复",model:"继续"};
+export const branchLabels={get default() { return localLabel("下一步", "Next"); },get true() { return localLabel("是", "Yes"); },get false() { return localLabel("否", "No"); },get tools() { return localLabel("工具", "Tools"); },get deliver() { return localLabel("交付", "Deliver"); },get wait() { return localLabel("等待", "Wait"); },get recover_context() { return localLabel("恢复", "Recover"); },get model() { return localLabel("继续", "Continue"); }};
 export function portsFor(node,graph){
   if(node.type==="deliver")return [];
   if(node.type==="condition")return ["true","false"];
@@ -68,8 +69,8 @@ export function edgeShape(edge,graph){const from=graph.nodes.find(n=>n.id===edge
 export function edgePath(edge,graph){return edgeShape(edge,graph).path;}
 export function connect(graph,source,target,branch="default",id=crypto.randomUUID()){
   const from=graph.nodes.find(n=>n.id===source),to=graph.nodes.find(n=>n.id===target);
-  if(!from||!to)throw new Error("连线节点不存在");
-  if(!portsFor(from,graph).includes(branch))throw new Error("请选择正确的输出端口");
+  if(!from||!to)throw new Error(localLabel("连线节点不存在", "Connection node does not exist"));
+  if(!portsFor(from,graph).includes(branch))throw new Error(localLabel("请选择正确的输出端口", "Choose a valid output port"));
   if(graph.edges.some(e=>e.source===source&&e.target===target&&e.branch===branch))return graph;
   const result=copy(graph);
   if(["condition","model","observe"].includes(from.type))result.edges=result.edges.filter(e=>e.source!==source||e.branch!==branch);
@@ -84,5 +85,5 @@ export function duplicate(graph,ids,offset={x:48,y:48}){
 export function deleteSelection(graph,ids,edgeId=null){const result=copy(graph),selected=new Set(ids);result.nodes=result.nodes.filter(n=>!selected.has(n.id));result.edges=result.edges.filter(e=>e.id!==edgeId&&!selected.has(e.source)&&!selected.has(e.target));if(selected.has(result.entry))result.entry=result.nodes[0]?.id||"";return result;}
 export function thumbnail(value,escape){
   const graph=ensureLayout(value||blankGraph()),b=bounds(graph);
-  return `<svg class="ag-thumbnail" viewBox="${b.x} ${b.y} ${b.width} ${b.height}" role="img" aria-label="Agent 节点画布预览"><g class="ag-links">${graph.edges.map(edge=>{const shape=edgeShape(edge,graph);return `<path class="ag-edge-line" d="${shape.path}"/><path class="ag-edge-arrow" d="${shape.arrow}"/>`;}).join("")}</g>${graph.nodes.map(node=>`<g transform="translate(${node.position.x} ${node.position.y})"><rect width="${WIDTH}" height="${HEIGHT}" rx="12" class="ag-mini-node"/><rect width="5" height="${HEIGHT-24}" x="0" y="12" rx="2" class="ag-mini-accent"/><text x="18" y="43">${escape((node.title||nodeKinds[node.type]?.[0]||node.id).slice(0,18))}</text><text x="18" y="74" class="ag-mini-type">${escape(nodeKinds[node.type]?.[0]||"Python 节点")}</text></g>`).join("")}</svg>`;
+  return `<svg class="ag-thumbnail" viewBox="${b.x} ${b.y} ${b.width} ${b.height}" role="img" ${uiAttr("aria-label", "Agent 节点画布预览", "Agent  node canvas preview")}><g class="ag-links">${graph.edges.map(edge=>{const shape=edgeShape(edge,graph);return `<path class="ag-edge-line" d="${shape.path}"/><path class="ag-edge-arrow" d="${shape.arrow}"/>`;}).join("")}</g>${graph.nodes.map(node=>`<g transform="translate(${node.position.x} ${node.position.y})"><rect width="${WIDTH}" height="${HEIGHT}" rx="12" class="ag-mini-node"/><rect width="5" height="${HEIGHT-24}" x="0" y="12" rx="2" class="ag-mini-accent"/><text x="18" y="43">${escape((node.title||nodeKinds[node.type]?.[0]||node.id).slice(0,18))}</text><text x="18" y="74" class="ag-mini-type">${escape(nodeKinds[node.type]?.[0]||localLabel("Python 节点", "Python node"))}</text></g>`).join("")}</svg>`;
 }

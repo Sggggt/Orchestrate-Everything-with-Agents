@@ -1,3 +1,5 @@
+import { localizedAttr } from "./library.mjs";
+import { message as uiMessage, label as languageLabel, uiText, uiAttr, uiOption } from "./preferences.mjs";
 import { createLaunchEditor } from "./launch.mjs";
 import { content, schemaView, valueEditor, readEditor } from "./presentation.mjs";
 
@@ -39,11 +41,11 @@ export function createMCPDirectory({ state, escape, icon, badge, markdown, rpc, 
   const draftFor = value => ({ ...value, env_text: "", headers_text: "", allowed_text: (value.allowed_tools || []).join("\n") });
   const defaultMcp = () => draftFor({ id: "", name: "", description: "", transport: "stdio", command: "", args: [], cwd: "", url: "", enabled: true, expose_to_controller: true, session_scope: "consumer", allowed_tools: null, timeout_seconds: 120, environment: {}, environment_refs: {}, header_refs: {}, revision: 0 });
   const tabs = (items, current, action) =>
-    `<nav class="profile-tabs" aria-label="配置分页">${items.map(([key, title, symbol]) => `<button type="button" class="profile-tab ${current === key ? "active" : ""}" data-action="${action}" data-tab="${key}" data-focus="${action}-${key}" aria-current="${current === key ? "page" : "false"}">${icon(symbol)}${title}</button>`).join("")}</nav>`;
+    `<nav class="profile-tabs" ${uiAttr("aria-label","配置分页","Configuration tabs")}>${items.map(([key, title, symbol]) => `<button type="button" class="profile-tab ${current === key ? "active" : ""}" data-action="${action}" data-tab="${key}" data-focus="${action}-${key}" aria-current="${current === key ? "page" : "false"}">${icon(symbol)}${title}</button>`).join("")}</nav>`;
   const input = (label, name, value, { type = "text", full = false, hint = "", placeholder = "", readonly = false } = {}) =>
-    `<label class="field ${full ? "full" : ""}">${label}<input data-mcp="${name}" data-focus="mcp-${name}" type="${type}" value="${escape(value ?? "")}" placeholder="${escape(placeholder)}" ${readonly ? "readonly" : ""} ${["id", "name"].includes(name) ? "required" : ""}>${hint ? `<span class="hint-icon" role="img" title="${escape(hint)}" aria-label="${escape(hint)}">${icon("info")}</span>` : ""}</label>`;
+    `<label class="field ${full ? "full" : ""}">${label}<input data-mcp="${name}" data-focus="mcp-${name}" type="${type}" value="${escape(value ?? "")}" ${localizedAttr("placeholder",placeholder)} ${readonly ? "readonly" : ""} ${["id", "name"].includes(name) ? "required" : ""}>${hint ? `<span class="hint-icon" role="img" ${localizedAttr("title",hint)} ${localizedAttr("aria-label",hint)}>${icon("info")}</span>` : ""}</label>`;
   const textarea = (label, name, value, hint = "", extra = "") =>
-    `<label class="field full">${label}<textarea class="code-editor ${extra}" data-mcp="${name}" data-focus="mcp-${name}" spellcheck="false">${escape(value || "")}</textarea>${hint ? `<span class="hint-icon" role="img" title="${escape(hint)}" aria-label="${escape(hint)}">${icon("info")}</span>` : ""}</label>`;
+    `<label class="field full">${label}<textarea class="code-editor ${extra}" data-mcp="${name}" data-focus="mcp-${name}" spellcheck="false">${escape(value || "")}</textarea>${hint ? `<span class="hint-icon" role="img" ${localizedAttr("title",hint)} ${localizedAttr("aria-label",hint)}>${icon("info")}</span>` : ""}</label>`;
 
   function mcpCards() {
     const query = state.mcpQuery.trim().toLocaleLowerCase();
@@ -51,35 +53,35 @@ export function createMCPDirectory({ state, escape, icon, badge, markdown, rpc, 
     return items.length ? `<div class="library-grid mcp-grid">${items.map(s => `<article class="library-row">
       <button class="library-entry mcp-name" data-action="mcp-select" data-id="${escape(s.id)}">
         <span class="library-glyph pigment-ocean">${icon(s.transport === "stdio" ? "terminal" : "external")}</span>
-        <span class="library-entry-text"><strong>${escape(s.name)}</strong>${s.tool_count != null ? `<span class="row-subtext">${s.tool_count} 个可用工具</span>` : ""}</span></button>
-      <span class="library-indicator ${s.status === "CONNECTED" ? "is-ready" : ""}" role="img" title="${s.status === "CONNECTED" ? "已连接" : "未连接"}" aria-label="${s.status === "CONNECTED" ? "已连接" : "未连接"}"></span>
-      <details class="entry-menu"><summary aria-label="${escape(s.name)} · 更多操作">${icon("more")}</summary><div class="entry-menu-list mcp-card-actions">
-        <button data-action="mcp-select" data-id="${escape(s.id)}" title="管理服务">${icon("settings")}管理服务</button>
-        <button data-action="mcp-connect" data-id="${escape(s.id)}" ${!s.enabled || state.mcpPending === s.id ? "disabled" : ""}>${icon("refresh")}检查连接</button>
-        <button class="danger-text" data-action="mcp-remove" data-id="${escape(s.id)}" title="删除 ${escape(s.name)}" aria-label="删除 ${escape(s.name)}">${icon("trash")}删除</button></div></details></article>`).join("")}</div>`
-      : `<div class="library-empty">${icon("plug")}<h2>${query ? "没有匹配的 MCP 工具" : "暂无 MCP 工具"}</h2></div>`;
+        <span class="library-entry-text"><strong>${escape(s.name)}</strong>${s.tool_count != null ? `<span class="row-subtext">${s.tool_count}${uiText(" 个可用工具"," available tools")}</span>` : ""}</span></button>
+      <span class="library-indicator ${s.status === "CONNECTED" ? "is-ready" : ""}" role="img" ${s.status === "CONNECTED" ? uiAttr("title","已连接","Connected") : uiAttr("title","未连接","Disconnected")} ${s.status === "CONNECTED" ? uiAttr("aria-label","已连接","Connected") : uiAttr("aria-label","未连接","Disconnected")}></span>
+      <details class="entry-menu"><summary ${uiAttr("aria-label","{0} · 更多操作","{0} · More actions",s.name)}>${icon("more")}</summary><div class="entry-menu-list mcp-card-actions">
+        <button data-action="mcp-select" data-id="${escape(s.id)}" ${uiAttr("title","管理服务","Manage service")}>${icon("settings")}${uiText("管理服务","Manage service")}</button>
+        <button data-action="mcp-connect" data-id="${escape(s.id)}" ${!s.enabled || state.mcpPending === s.id ? "disabled" : ""}>${icon("refresh")}<oea-label data-ui-zh="检查连接" data-ui-en="Test connection">检查连接</oea-label></button>
+        <button class="danger-text" data-action="mcp-remove" data-id="${escape(s.id)}" ${uiAttr("title","删除 {0}","Delete {0}",s.name)} ${uiAttr("aria-label","删除 {0}","Delete {0}",s.name)}>${icon("trash")}<oea-label data-ui-zh="删除" data-ui-en="Delete">删除</oea-label></button></div></details></article>`).join("")}</div>`
+      : `<div class="library-empty">${icon("plug")}<h2>${query ? uiText("没有匹配的 MCP 工具","No matching MCP tools") : uiText("暂无 MCP 工具","No MCP tools yet")}</h2></div>`;
   }
 
   function mcpPage() {
     if (state.mcpDraft) return mcpEditor();
-    return `<section class="integration-directory"><header class="directory-bar"><h2>MCP 工具</h2><div class="library-tools">
-      <label class="library-search">${icon("search")}<input type="search" id="mcp-search" data-focus="mcp-search" aria-label="搜索 MCP 服务" placeholder="搜索工具" value="${escape(state.mcpQuery)}"></label>
-      <button type="button" class="icon-btn" data-action="mcp-import" title="从其他客户端导入工具" aria-label="从其他客户端导入工具">${icon("upload")}</button>
-      <button type="button" class="icon-btn" data-action="mcp-local-config" title="从本地配置添加工具" aria-label="从本地配置添加工具">${icon("folder")}</button>
-      <button type="button" class="icon-btn" data-action="mcp-install-integration" title="安装客户端插件" aria-label="安装客户端插件">${icon("link")}</button>
-      <button type="button" class="icon-btn primary" data-action="mcp-new" title="手动添加工具" aria-label="手动添加工具">${icon("plus")}</button>
+    return `<section class="integration-directory"><header class="directory-bar"><h2><oea-label data-ui-zh="MCP 工具" data-ui-en="MCP tools">MCP 工具</oea-label></h2><div class="library-tools">
+      <label class="library-search">${icon("search")}<input type="search" id="mcp-search" data-focus="mcp-search" ${uiAttr("aria-label","搜索 MCP 服务","Search MCP services")} ${uiAttr("placeholder","搜索工具","Search tools")} value="${escape(state.mcpQuery)}"></label>
+      <button type="button" class="icon-btn" data-action="mcp-import" ${uiAttr("title","从其他客户端导入工具","Import tools from other clients")} ${uiAttr("aria-label","从其他客户端导入工具","Import tools from other clients")}>${icon("upload")}</button>
+      <button type="button" class="icon-btn" data-action="mcp-local-config" ${uiAttr("title","从本地配置添加工具","Add tools from local configuration")} ${uiAttr("aria-label","从本地配置添加工具","Add tools from local configuration")}>${icon("folder")}</button>
+      <button type="button" class="icon-btn" data-action="mcp-install-integration" ${uiAttr("title","安装客户端插件","Install client plugin")} ${uiAttr("aria-label","安装客户端插件","Install client plugin")}>${icon("link")}</button>
+      <button type="button" class="icon-btn primary" data-action="mcp-new" ${uiAttr("title","手动添加工具","Add a tool manually")} ${uiAttr("aria-label","手动添加工具","Add a tool manually")}>${icon("plus")}</button>
       </div></header>
-      <div id="mcp-cards">${mcpCards()}</div>${state.mcpCursor != null ? '<button class="text-link" data-action="mcp-load-more">加载更多</button>' : ""}</section>`;
+      <div id="mcp-cards">${mcpCards()}</div>${state.mcpCursor != null ? '<button class="text-link" data-action="mcp-load-more"><oea-label data-ui-zh="加载更多" data-ui-en="Load more">加载更多</oea-label></button>' : ""}</section>`;
   }
 
   function mcpEditor() {
     const d = state.mcpDraft, saved = state.mcpDetail;
     const contentHtml = state.mcpTab === "tools" ? mcpTools() : state.mcpTab === "calls" ? mcpHistory() : mcpConnectionForm(d, saved);
-    return `<section class="panel-page mcp-page"><button class="text-link back-link" data-action="mcp-home">← 返回工具目录</button><div class="page-heading"><div><h1>${escape(state.mcpId ? d.name : "添加 MCP 工具")}</h1><p>${state.mcpId ? `${escape(d.id)} · ${d.transport === "stdio" ? "本地进程" : "HTTP 服务"}` : ""}</p></div>${state.mcpId ? `<div class="heading-actions">${badge(saved?.status || "DISCONNECTED")}<button type="button" class="icon-btn" data-action="mcp-connect" data-id="${escape(state.mcpId)}" title="${state.mcpPending ? "正在检查连接…" : "检查连接"}" aria-label="${state.mcpPending ? "正在检查连接…" : "检查连接"}" ${!d.enabled || state.mcpPending ? "disabled" : ""}>${icon("refresh")}</button></div>` : ""}</div>${tabs(
+    return `<section class="panel-page mcp-page"><button class="text-link back-link" data-action="mcp-home"><oea-label data-ui-zh="← 返回工具目录" data-ui-en="← Back to tools">← 返回工具目录</oea-label></button><div class="page-heading"><div><h1>${state.mcpId ? escape(d.name) : uiText("添加 MCP 工具","Add MCP tool")}</h1><p>${state.mcpId ? `${escape(d.id)} · ${d.transport === "stdio" ? uiText("本地进程","Local process") : uiText("HTTP 服务","HTTP service")}` : ""}</p></div>${state.mcpId ? `<div class="heading-actions">${badge(saved?.status || "DISCONNECTED")}<button type="button" class="icon-btn" data-action="mcp-connect" data-id="${escape(state.mcpId)}" ${state.mcpPending ? uiAttr("title","正在检查连接…","Testing connection…") : uiAttr("title","检查连接","Test connection")} ${state.mcpPending ? uiAttr("aria-label","正在检查连接…","Testing connection…") : uiAttr("aria-label","检查连接","Test connection")} ${!d.enabled || state.mcpPending ? "disabled" : ""}>${icon("refresh")}</button></div>` : ""}</div>${tabs(
       [
-        ["connection", "连接配置", "settings"],
-        ["tools", `可用工具 ${saved?.tool_count || 0}`, "plug"],
-        ["calls", "调用记录", "activity"],
+        ["connection", uiText("连接配置","Connection settings"), "settings"],
+        ["tools", uiText("可用工具 {0}","Available tools {0}",saved?.tool_count || 0), "plug"],
+        ["calls", uiText("调用记录","Call history"), "activity"],
       ],
       state.mcpTab,
       "mcp-tab",
@@ -87,58 +89,58 @@ export function createMCPDirectory({ state, escape, icon, badge, markdown, rpc, 
   }
 
   function mcpConnectionForm(d, saved) {
-    const cwdField = `<div class="field full"><label>工作目录（可选）</label><div class="path-picker"><input data-mcp="cwd" data-focus="mcp-cwd" type="text" value="${escape(d.cwd ?? "")}" placeholder="点击右侧图标选择文件夹，或粘贴路径">${pickFolder ? `<button type="button" class="icon-btn" data-action="mcp-pick-cwd" title="选择工作目录" aria-label="选择工作目录">${icon("folder")}</button>` : ""}</div></div>`;
+    const cwdField = `<div class="field full"><label><oea-label data-ui-zh="工作目录（可选）" data-ui-en="Working directory (optional)">工作目录（可选）</oea-label></label><div class="path-picker"><input data-mcp="cwd" data-focus="mcp-cwd" type="text" value="${escape(d.cwd ?? "")}" ${uiAttr("placeholder","点击右侧图标选择文件夹，或粘贴路径","Choose a folder or paste its path")}>${pickFolder ? `<button type="button" class="icon-btn" data-action="mcp-pick-cwd" ${uiAttr("title","选择工作目录","Choose working directory")} ${uiAttr("aria-label","选择工作目录","Choose working directory")}>${icon("folder")}</button>` : ""}</div></div>`;
     return `<form id="mcp-form" class="integration-form">
       <section class="form-section">
-        <h3>基本信息与连接方式</h3>
+        <h3><oea-label data-ui-zh="基本信息与连接方式" data-ui-en="Service details and connection">基本信息与连接方式</oea-label></h3>
         <div class="form-grid">
-          ${input("显示名称", "name", d.name, { placeholder: "例如：文档工具" })}
-          ${input("服务 ID", "id", d.id, { placeholder: "小写字母、数字和连字符", readonly: !!state.mcpId })}
-          ${input("服务描述", "description", d.description, { full: true, placeholder: "这个工具提供什么能力？" })}
-          <label class="field">连接方式<select data-mcp="transport" data-focus="mcp-transport"><option value="stdio" ${d.transport === "stdio" ? "selected" : ""}>STDIO · 本地服务</option><option value="streamable_http" ${d.transport === "streamable_http" ? "selected" : ""}>Streamable HTTP</option></select></label>
-          <label class="field">会话共享方式<select data-mcp="session_scope" data-focus="mcp-session_scope"><option value="consumer" ${d.session_scope === "consumer" ? "selected" : ""}>按调用方隔离（推荐）</option><option value="shared" ${d.session_scope === "shared" ? "selected" : ""}>共享同一个会话</option></select></label>
+          ${input(uiText("显示名称","Display name"), "name", d.name, { placeholder: uiMessage("例如：文档工具","e.g. Document tools") })}
+          ${input(uiText("服务 ID","Service ID"), "id", d.id, { placeholder: uiMessage("小写字母、数字和连字符","Lowercase letters, digits and hyphens"), readonly: !!state.mcpId })}
+          ${input(uiText("服务描述","Service description"), "description", d.description, { full: true, placeholder: uiMessage("这个工具提供什么能力？","What does this tool do?") })}
+          <label class="field"><oea-label data-ui-zh="连接方式" data-ui-en="Connection type">连接方式</oea-label><select data-mcp="transport" data-focus="mcp-transport"><option value="stdio" ${d.transport === "stdio" ? "selected" : ""} ${uiOption("STDIO · 本地服务","STDIO · Local service")}>${uiText("STDIO · 本地服务","STDIO · Local service")}</option><option value="streamable_http" ${d.transport === "streamable_http" ? "selected" : ""}>Streamable HTTP</option></select></label>
+          <label class="field"><oea-label data-ui-zh="会话共享方式" data-ui-en="Session sharing">会话共享方式</oea-label><select data-mcp="session_scope" data-focus="mcp-session_scope"><option value="consumer" ${d.session_scope === "consumer" ? "selected" : ""} ${uiOption("按调用方隔离（推荐）","Separate session per caller (recommended)")}>${uiText("按调用方隔离（推荐）","Separate session per caller (recommended)")}</option><option value="shared" ${d.session_scope === "shared" ? "selected" : ""} ${uiOption("共享同一个会话","Share one session")}>${uiText("共享同一个会话","Share one session")}</option></select></label>
         </div>
       </section>
       <section class="form-section">
-        <h3>${d.transport === "stdio" ? "运行目录与认证" : "连接地址与认证"}</h3>
+        <h3>${d.transport === "stdio" ? uiText("运行目录与认证","Working directory and credentials") : uiText("连接地址与认证","Endpoint and credentials")}</h3>
         <div class="form-grid">
           ${d.transport === "stdio"
-            ? `${cwdField}<div class="field full"><span>环境变量（可选）</span><small>${saved?.env_keys?.length ? "已保存：" + escape(saved.env_keys.join("、")) + "。" : ""}留空保留当前认证</small>${valueEditor(JSON.parse(d.env_text || "{}"), "mcp-env", { type: "object", additionalProperties: { type: "string", writeOnly: true } })}</div>`
-            : `${input("MCP 服务 URL", "url", d.url, { full: true, type: "url", placeholder: "https://your-service/mcp" })}<div class="field full"><span>认证及请求头（可选）</span><small>${saved?.header_keys?.length ? "已保存：" + escape(saved.header_keys.join("、")) + "。" : ""}留空保留当前认证</small>${valueEditor(JSON.parse(d.headers_text || "{}"), "mcp-headers", { type: "object", additionalProperties: { type: "string", writeOnly: true } })}</div>`}
+            ? `${cwdField}<div class="field full"><span><oea-label data-ui-zh="环境变量（可选）" data-ui-en="Environment variables (optional)">环境变量（可选）</oea-label></span><small>${saved?.env_keys?.length ? uiText("已保存：","Saved: ") + escape(saved.env_keys.join("、")) + "。" : ""}${uiText("留空保留当前认证","Leave blank to keep current credentials")}</small>${valueEditor(JSON.parse(d.env_text || "{}"), "mcp-env", { type: "object", additionalProperties: { type: "string", writeOnly: true } })}</div>`
+            : `${input(uiText("MCP 服务 URL","MCP service URL"), "url", d.url, { full: true, type: "url", placeholder: "https://your-service/mcp" })}<div class="field full"><span><oea-label data-ui-zh="认证及请求头（可选）" data-ui-en="Authentication and headers (optional)">认证及请求头（可选）</oea-label></span><small>${saved?.header_keys?.length ? uiText("已保存：","Saved: ") + escape(saved.header_keys.join("、")) + "。" : ""}${uiText("留空保留当前认证","Leave blank to keep current credentials")}</small>${valueEditor(JSON.parse(d.headers_text || "{}"), "mcp-headers", { type: "object", additionalProperties: { type: "string", writeOnly: true } })}</div>`}
         </div>
       </section>
       ${d.transport === "stdio" ? launch.panel(d) : ""}
       <details class="form-section form-advanced">
-        <summary>访问与运行高级设置</summary>
+        <summary><oea-label data-ui-zh="访问与运行高级设置" data-ui-en="Advanced access and execution settings">访问与运行高级设置</oea-label></summary>
         <div class="form-grid">
-          ${input("工具调用超时（秒）", "timeout_seconds", d.timeout_seconds, { type: "number" })}
-          ${textarea("工具允许列表（可选）", "allowed_text", d.allowed_text, "每行一个原始工具名称；留空表示允许服务发现的全部工具。Agent 还可以选择更小的工具范围。")}
+          ${input(uiText("工具调用超时（秒）","Tool call timeout (seconds)"), "timeout_seconds", d.timeout_seconds, { type: "number" })}
+          ${textarea(uiText("工具允许列表（可选）","Allowed tools (optional)"), "allowed_text", d.allowed_text, uiMessage("每行一个原始工具名称；留空表示允许服务发现的全部工具。Agent 还可以选择更小的工具范围。","Enter one original tool name per line. Leave blank to allow all discovered tools. Agents can select a smaller set."))}
         </div>
-        <label class="toggle-row"><span>启用服务</span><input type="checkbox" data-mcp="enabled" ${d.enabled ? "checked" : ""}></label>
-        <label class="toggle-row"><span>允许外部控制端调用</span><input type="checkbox" data-mcp="expose_to_controller" ${d.expose_to_controller ? "checked" : ""}></label>
+        <label class="toggle-row"><span><oea-label data-ui-zh="启用服务" data-ui-en="Enable service">启用服务</oea-label></span><input type="checkbox" data-mcp="enabled" ${d.enabled ? "checked" : ""}></label>
+        <label class="toggle-row"><span><oea-label data-ui-zh="允许外部控制端调用" data-ui-en="Allow external controllers">允许外部控制端调用</oea-label></span><input type="checkbox" data-mcp="expose_to_controller" ${d.expose_to_controller ? "checked" : ""}></label>
       </details>
       <footer class="settings-footer">
-        <div class="inline-actions">${state.mcpId ? `<button type="button" class="icon-btn" data-action="mcp-disconnect" data-id="${escape(state.mcpId)}" title="断开连接" aria-label="断开连接">${icon("unlink")}</button><button type="button" class="icon-btn" data-action="mcp-credential" title="设置认证" aria-label="设置认证">${icon("lock")}</button><button type="button" class="icon-btn danger-text" data-action="mcp-remove" title="删除 MCP 服务" aria-label="删除 MCP 服务">${icon("trash")}</button>` : ""}</div>
-        <button class="icon-btn primary" type="submit" title="${state.mcpSaving ? "正在保存…" : "保存配置"}" aria-label="${state.mcpSaving ? "正在保存…" : "保存配置"}" ${state.mcpSaving ? "disabled" : ""}>${icon("check")}</button>
+        <div class="inline-actions">${state.mcpId ? `<button type="button" class="icon-btn" data-action="mcp-disconnect" data-id="${escape(state.mcpId)}" ${uiAttr("title","断开连接","Disconnect")} ${uiAttr("aria-label","断开连接","Disconnect")}>${icon("unlink")}</button><button type="button" class="icon-btn" data-action="mcp-credential" ${uiAttr("title","设置认证","Configure authentication")} ${uiAttr("aria-label","设置认证","Configure authentication")}>${icon("lock")}</button><button type="button" class="icon-btn danger-text" data-action="mcp-remove" ${uiAttr("title","删除 MCP 服务","Delete MCP service")} ${uiAttr("aria-label","删除 MCP 服务","Delete MCP service")}>${icon("trash")}</button>` : ""}</div>
+        <button class="icon-btn primary" type="submit" ${state.mcpSaving ? uiAttr("title","正在保存…","Saving…") : uiAttr("title","保存配置","Save settings")} ${state.mcpSaving ? uiAttr("aria-label","正在保存…","Saving…") : uiAttr("aria-label","保存配置","Save settings")} ${state.mcpSaving ? "disabled" : ""}>${icon("check")}</button>
       </footer>
     </form>`;
   }
 
   function mcpTools() {
     const tools = state.mcpDetail?.catalog?.tools || [];
-    if (!state.mcpId) return '<div class="empty"><h3>先保存连接配置</h3></div>';
-    return `<div class="section-heading"><h2>可用工具 <span class="section-count">${tools.length}</span></h2><button type="button" class="icon-btn" data-action="mcp-connect" data-id="${escape(state.mcpId)}" title="刷新工具" aria-label="刷新工具" ${state.mcpPending ? "disabled" : ""}>${icon("refresh")}</button></div>${
+    if (!state.mcpId) return '<div class="empty"><h3><oea-label data-ui-zh="先保存连接配置" data-ui-en="Save the connection settings first">先保存连接配置</oea-label></h3></div>';
+    return `<div class="section-heading"><h2>${uiText("可用工具","Available tools")} <span class="section-count">${tools.length}</span></h2><button type="button" class="icon-btn" data-action="mcp-connect" data-id="${escape(state.mcpId)}" ${uiAttr("title","刷新工具","Refresh tools")} ${uiAttr("aria-label","刷新工具","Refresh tools")} ${state.mcpPending ? "disabled" : ""}>${icon("refresh")}</button></div>${
       tools.length
         ? `<div class="tool-catalog">${tools.map(t => {
           const allowed = state.mcpDetail.allowed_tools == null || state.mcpDetail.allowed_tools.includes(t.name);
-          return `<article class="tool-card"><div class="tool-card-head"><span class="tool-symbol">${icon("terminal")}</span><h3>${escape(t.name)}</h3><span class="badge ${allowed ? "" : "DISABLED"}">${!allowed ? "未开放" : t.annotations?.readOnlyHint ? "只读提示" : "可执行"}</span><button type="button" class="icon-btn" data-action="mcp-test-tool" data-tool="${escape(t.name)}" title="试运行" aria-label="试运行 ${escape(t.name)}" ${!allowed || !state.mcpDetail.expose_to_controller ? "disabled" : ""}>${icon("arrow")}</button></div>${content(t.description || "此工具未提供描述。")}<details><summary>参数协议</summary>${schemaView(t.inputSchema || {})}</details></article>`;
+          return `<article class="tool-card"><div class="tool-card-head"><span class="tool-symbol">${icon("terminal")}</span><h3>${escape(t.name)}</h3><span class="badge ${allowed ? "" : "DISABLED"}">${!allowed ? uiText("未开放","Unavailable") : t.annotations?.readOnlyHint ? uiText("只读提示","Read-only hint") : uiText("可执行","Executable")}</span><button type="button" class="icon-btn" data-action="mcp-test-tool" data-tool="${escape(t.name)}" ${uiAttr("title","试运行","Trial run")} ${uiAttr("aria-label","试运行 {0}","Try {0}",t.name)} ${!allowed || !state.mcpDetail.expose_to_controller ? "disabled" : ""}>${icon("arrow")}</button></div>${t.description ? content(t.description) : uiText("此工具未提供描述。","This tool has no description.")}<details><summary><oea-label data-ui-zh="参数协议" data-ui-en="Parameter schema">参数协议</oea-label></summary>${schemaView(t.inputSchema || {})}</details></article>`;
         }).join("")}</div>`
-        : `<div class="empty">${icon("plug")}<h3>工具会在检查连接后出现在这里</h3></div>`
+        : `<div class="empty">${icon("plug")}<h3><oea-label data-ui-zh="工具会在检查连接后出现在这里" data-ui-en="Test the connection to see available tools">工具会在检查连接后出现在这里</oea-label></h3></div>`
     }`;
   }
 
   function mcpHistory() {
-    return `<div class="section-heading"><h2>最近调用</h2><button class="icon-btn" data-action="mcp-refresh-calls" title="刷新" aria-label="刷新">${icon("refresh")}</button></div>${state.mcpCalls.length ? `<div class="mcp-history">${state.mcpCalls.map(c => `<article><span class="tool-symbol">${icon("terminal")}</span><div><strong>${escape(c.tool_name)}</strong><small>${escape(c.consumer_id)}</small>${c.error ? `<small class="danger-text">${escape(c.error.code)}</small>` : ""}</div>${badge(c.state)}<span class="call-duration">${c.duration_ms == null ? "执行中" : c.duration_ms + " ms"}<small>${time(c.started_at)}</small></span></article>`).join("")}</div>` : `<div class="empty">${icon("activity")}<h3>暂无调用</h3></div>`}${state.mcpCallsCursor != null ? '<button class="btn load-more" data-action="mcp-more-calls">加载更早的调用</button>' : ""}`;
+    return `<div class="section-heading"><h2><oea-label data-ui-zh="最近调用" data-ui-en="Recent calls">最近调用</oea-label></h2><button class="icon-btn" data-action="mcp-refresh-calls" ${uiAttr("title","刷新","Refresh")} ${uiAttr("aria-label","刷新","Refresh")}>${icon("refresh")}</button></div>${state.mcpCalls.length ? `<div class="mcp-history">${state.mcpCalls.map(c => `<article><span class="tool-symbol">${icon("terminal")}</span><div><strong>${escape(c.tool_name)}</strong><small>${escape(c.consumer_id)}</small>${c.error ? `<small class="danger-text">${escape(c.error.code)}</small>` : ""}</div>${badge(c.state)}<span class="call-duration">${c.duration_ms == null ? uiText("执行中","Running") : c.duration_ms + " ms"}<small>${time(c.started_at)}</small></span></article>`).join("")}</div>` : `<div class="empty">${icon("activity")}<h3><oea-label data-ui-zh="暂无调用" data-ui-en="No calls yet">暂无调用</oea-label></h3></div>`}${state.mcpCallsCursor != null ? '<button class="btn load-more" data-action="mcp-more-calls"><oea-label data-ui-zh="加载更早的调用" data-ui-en="Load earlier calls">加载更早的调用</oea-label></button>' : ""}`;
   }
 
   async function select(id) {
@@ -203,7 +205,7 @@ export function createMCPDirectory({ state, escape, icon, badge, markdown, rpc, 
     if (name === "mcp-local-config" && showLocalConfig) await showLocalConfig();
     if (name === "mcp-remove") {
       const saved = server(id) || (state.mcpDetail?.id === id ? state.mcpDetail : null);
-      if (!saved) throw new Error("服务目录已变化，请重新加载。");
+      if (!saved) throw new Error(languageLabel("服务目录已变化，请重新加载。","The service directory has changed. Reload it."));
       showRemove(saved, async () => {
         if (state.mcpId === id) { state.mcpEpoch++; state.mcpDraft = null; state.mcpDetail = null; state.mcpId = null; }
         await loadBootstrap();
@@ -212,7 +214,7 @@ export function createMCPDirectory({ state, escape, icon, badge, markdown, rpc, 
     }
     if (name === "mcp-connect") {
       if (state.mcpPending) return;
-      if (state.mcpId === id && state.mcpDirty) throw new Error("请先保存连接配置，再检查连接。");
+      if (state.mcpId === id && state.mcpDirty) throw new Error(languageLabel("请先保存连接配置，再检查连接。","Save the connection settings before testing."));
       state.mcpPending = id; render();
       try {
         await call("discover", { server_id: id });
@@ -224,7 +226,7 @@ export function createMCPDirectory({ state, escape, icon, badge, markdown, rpc, 
           state.mcpDetail = detail;
           count = detail.catalog.tools.length;
         }
-        toast(count == null ? "连接正常，工具列表已刷新" : `连接正常，共发现 ${count} 个可用工具`);
+        toast(count == null ? uiMessage("连接正常，工具列表已刷新","Connected. Tool list refreshed.") : uiMessage(`连接正常，共发现 ${count} 个可用工具`,`Connected. Found ${count} tools.`));
       } finally { state.mcpPending = null; render(); }
     }
     if (name === "mcp-disconnect") {
@@ -232,11 +234,11 @@ export function createMCPDirectory({ state, escape, icon, badge, markdown, rpc, 
       await loadBootstrap();
       if (state.mcpId === id) state.mcpDetail = view(await call("inspect", { server_id: id }));
       render();
-      toast("连接已断开；后续调用会按需重新连接");
+      toast(uiMessage("连接已断开；后续调用会按需重新连接","Disconnected. Future calls will reconnect as needed."));
     }
     if (name === "mcp-test-tool") {
       const tool = state.mcpDetail?.catalog?.tools?.find(value => value.name === element.dataset.tool);
-      if (!tool) throw new Error("请先刷新工具。");
+      if (!tool) throw new Error(languageLabel("请先刷新工具。","Refresh the tools first."));
       await showToolTrial(state.mcpId, tool);
     }
     if (name === "mcp-credential") await showCredential(state.mcpDetail, async () => { await select(id); await loadBootstrap(); });
@@ -267,7 +269,7 @@ export function createMCPDirectory({ state, escape, icon, badge, markdown, rpc, 
       state.mcpDirectory = "";
       await loadBootstrap();
       render();
-      toast("MCP 工具已添加");
+      toast(uiMessage("MCP 工具已添加","MCP tool added"));
       return;
     }
     if (event.target.id !== "mcp-form" || state.mcpSaving) return;
@@ -294,7 +296,7 @@ export function createMCPDirectory({ state, escape, icon, badge, markdown, rpc, 
     };
     const field = draft.transport === "stdio" ? "mcp-env" : "mcp-headers", editor = document.querySelector('[data-value-editor="' + field + '"]');
     const credentials = editor ? readEditor(editor) : {};
-    if (Object.values(credentials).some(value => typeof value !== "string")) throw new Error("凭据名称和值都需要是文本。");
+    if (Object.values(credentials).some(value => typeof value !== "string")) throw new Error(languageLabel("凭据名称和值都需要是文本。","Credential names and values must be text."));
     state.mcpSaving = true; render();
     try {
       let saved = await call("save", { definition, expected_revision: draft.revision || 0 });
@@ -304,7 +306,7 @@ export function createMCPDirectory({ state, escape, icon, badge, markdown, rpc, 
       }
       if (state.mcpDraft === draft) await select(definition.id);
       await loadBootstrap();
-      toast("MCP 工具配置已保存，可点击「检查连接」验证");
+      toast(uiMessage("MCP 工具配置已保存，可点击「检查连接」验证","MCP tool settings saved. Select Test connection to verify."));
     } finally { state.mcpSaving = false; render(); }
   }
 

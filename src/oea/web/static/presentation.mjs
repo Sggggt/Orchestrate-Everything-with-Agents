@@ -1,8 +1,10 @@
+import { uiOption, uiText, label as languageLabel, uiAttr } from "./preferences.mjs";
 import { icon } from "./ui.mjs";
 import { markdown } from "./markdown.mjs";
 
 const escape = value => String(value ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const typeOf = value => value === null ? "null" : Array.isArray(value) ? "array" : typeof value;
+const typeNames = {string:"Text",number:"Number",integer:"Integer",boolean:"Toggle",object:"Object",array:"List",null:"Null"};
 const names = { string: "文本", number: "数字", integer: "整数", boolean: "开关", object: "字段组", array: "列表", null: "空值" };
 
 export function compactTitle(value) {
@@ -21,20 +23,20 @@ export function content(value) {
     }
     return `<div class="markdown">${markdown(value)}</div>`;
   }
-  if (value == null) return '<span class="value-empty">未提供</span>';
-  if (Array.isArray(value)) return value.length ? `<ol class="value-list">${value.map(item => `<li>${content(item)}</li>`).join("")}</ol>` : '<span class="value-empty">暂无项目</span>';
-  if (typeof value === "object") return Object.keys(value).length ? `<dl class="value-fields">${Object.entries(value).map(([key, item]) => `<div><dt>${escape(key)}</dt><dd>${content(item)}</dd></div>`).join("")}</dl>` : '<span class="value-empty">暂无字段</span>';
-  return `<span>${typeof value === "boolean" ? (value ? "是" : "否") : escape(value)}</span>`;
+  if (value == null) return `<span class="value-empty">${uiText("未提供", "Not provided")}</span>`;
+  if (Array.isArray(value)) return value.length ? `<ol class="value-list">${value.map(item => `<li>${content(item)}</li>`).join("")}</ol>` : `<span class="value-empty">${uiText("暂无项目", "No items")}</span>`;
+  if (typeof value === "object") return Object.keys(value).length ? `<dl class="value-fields">${Object.entries(value).map(([key, item]) => `<div><dt>${escape(key)}</dt><dd>${content(item)}</dd></div>`).join("")}</dl>` : `<span class="value-empty">${uiText("暂无字段", "No fields")}</span>`;
+  return `<span>${typeof value === "boolean" ? (value ? uiText("是", "Yes") : uiText("否", "No")) : escape(value)}</span>`;
 }
 
 export function schemaView(schema = {}) {
   const required = schema.required || [];
-  return `<div class="schema-fields">${Object.entries(schema.properties || {}).map(([key, field]) => `<div><strong>${escape(field.title || key)}</strong><code>${escape(key)}</code><span>${escape(names[field.type] || field.type || "任意类型")}${required.includes(key) ? " · 必填" : " · 可选"}</span>${field.description ? content(field.description) : ""}${field.enum ? `<small>可选值：${field.enum.map(escape).join("、")}</small>` : ""}${field.properties ? schemaView(field) : ""}</div>`).join("") || '<p class="form-hint">未声明固定参数，可按服务协议添加字段。</p>'}</div>`;
+  return `<div class="schema-fields">${Object.entries(schema.properties || {}).map(([key, field]) => `<div><strong>${escape(field.title || key)}</strong><code>${escape(key)}</code><span>${names[field.type]?uiText(names[field.type],typeNames[field.type]):escape(field.type||languageLabel("任意类型","Any type"))}${required.includes(key) ? uiText(" · 必填"," · Required") : uiText(" · 可选"," · Optional")}</span>${field.description ? content(field.description) : ""}${field.enum ? `<small>${uiText("可选值：", "Allowed values:")}${field.enum.map(escape).join("、")}</small>` : ""}${field.properties ? schemaView(field) : ""}</div>`).join("") || `<p class="form-hint">${uiText("未声明固定参数，可按服务协议添加字段。", "No fixed parameters. Add fields according to the service protocol.")}</p>`}</div>`;
 }
 
 export function toolResult(result) {
   if (result.structured_content != null) return content(result.structured_content);
-  return (result.content || []).map(block => block.type === "text" ? content(block.text) : block.type === "image" && /^image\/(png|jpeg|webp|gif)$/.test(block.mimeType) ? `<img class="result-image" src="data:${block.mimeType};base64,${escape(block.data)}" alt="工具返回的图片">` : content(block)).join("") || content(result);
+  return (result.content || []).map(block => block.type === "text" ? content(block.text) : block.type === "image" && /^image\/(png|jpeg|webp|gif)$/.test(block.mimeType) ? `<img class="result-image" src="data:${block.mimeType};base64,${escape(block.data)}" ${uiAttr("alt","工具返回的图片","Image returned by the tool")}>` : content(block)).join("") || content(result);
 }
 
 export function schemaDefaults(schema = {}) {
@@ -56,17 +58,17 @@ function editorNode(value, schema, focus) {
   let body;
   if (group) {
     const entries = type === "array" ? value.map((item, index) => [String(index), item]) : Object.entries(value || {});
-    body = `<div class="value-entries">${entries.map(([key, item]) => entry(key, item, schema?.properties?.[key] || (type === "array" ? schema?.items : schema?.additionalProperties), focus + "-" + key, type, schema?.required?.includes(key), Boolean(schema?.properties?.[key]))).join("")}</div>${schema?.properties ? `<select data-value-choice aria-label="选择要添加的参数"><option value="">选择参数</option>${Object.entries(schema.properties).map(([key, field]) => `<option value="${escape(JSON.stringify({ key, field, required: schema.required?.includes(key) }))}">${escape(field.title || key)}</option>`).join("")}</select>` : ""}<button type="button" class="text-link" data-value-add>＋ ${type === "array" ? "添加一项" : "添加字段"}</button>`;
+    body = `<div class="value-entries">${entries.map(([key, item]) => entry(key, item, schema?.properties?.[key] || (type === "array" ? schema?.items : schema?.additionalProperties), focus + "-" + key, type, schema?.required?.includes(key), Boolean(schema?.properties?.[key]))).join("")}</div>${schema?.properties ? `<select data-value-choice ${uiAttr("aria-label", "选择要添加的参数", "Choose a parameter")}><option value="" ${uiOption("选择参数", "Choose parameter")}>${languageLabel("选择参数", "Choose parameter")}</option>${Object.entries(schema.properties).map(([key, field]) => `<option value="${escape(JSON.stringify({ key, field, required: schema.required?.includes(key) }))}">${escape(field.title || key)}</option>`).join("")}</select>` : ""}<button type="button" class="text-link" data-value-add>＋ ${type === "array" ? uiText("添加一项", "Add item") : uiText("添加字段", "Add field")}</button>`;
   } else if (schema?.enum) body = `<select data-value-input data-focus="${escape(focus)}">${schema.enum.map(item => `<option value="${escape(JSON.stringify(item))}" ${item === value ? "selected" : ""}>${escape(item)}</option>`).join("")}</select>`;
-  else if (type === "boolean") body = `<label class="check-row"><input data-value-input data-focus="${escape(focus)}" type="checkbox" ${value ? "checked" : ""}>启用</label>`;
-  else if (type === "null") body = '<span class="value-empty">空值</span>';
-  else if (schema?.writeOnly) body = `<input type="password" data-value-input data-focus="${escape(focus)}" aria-label="敏感值" autocomplete="new-password" value="${escape(value)}">`;
-  else body = `<${type === "string" ? "textarea" : "input"} data-value-input data-focus="${escape(focus)}" aria-label="${escape(schema?.title || "字段内容")}" ${type === "string" ? 'rows="2"' : `type="number" step="${type === "integer" ? "1" : "any"}" value="${escape(value)}"`} ${schema?.minimum !== undefined ? `min="${escape(schema.minimum)}"` : ""} ${schema?.maximum !== undefined ? `max="${escape(schema.maximum)}"` : ""}>${type === "string" ? escape(value) + "</textarea>" : ""}`;
+  else if (type === "boolean") body = `<label class="check-row"><input data-value-input data-focus="${escape(focus)}" type="checkbox" ${value ? "checked" : ""}>${uiText("启用", "Enable")}</label>`;
+  else if (type === "null") body = `<span class="value-empty">${uiText("空值", "Null")}</span>`;
+  else if (schema?.writeOnly) body = `<input type="password" data-value-input data-focus="${escape(focus)}" ${uiAttr("aria-label", "敏感值", "Sensitive value")} autocomplete="new-password" value="${escape(value)}">`;
+  else body = `<${type === "string" ? "textarea" : "input"} data-value-input data-focus="${escape(focus)}" aria-label="${escape(schema?.title || languageLabel("字段内容", "Field value"))}" ${type === "string" ? 'rows="2"' : `type="number" step="${type === "integer" ? "1" : "any"}" value="${escape(value)}"`} ${schema?.minimum !== undefined ? `min="${escape(schema.minimum)}"` : ""} ${schema?.maximum !== undefined ? `max="${escape(schema.maximum)}"` : ""}>${type === "string" ? escape(value) + "</textarea>" : ""}`;
   const childSchema = schema?.items || (typeof schema?.additionalProperties === "object" ? schema.additionalProperties : null);
-  return `<div class="value-node" data-value-type="${escape(type)}" data-value-focus="${escape(focus)}" ${childSchema ? `data-value-child-schema="${escape(JSON.stringify(childSchema))}"` : ""} ${schema?.enum ? 'data-value-enum="true"' : ""}><div class="value-node-toolbar">${declaredType || schema?.enum ? `<span>${escape(names[type] || type)}</span>` : `<select data-value-kind aria-label="字段类型">${Object.entries(names).filter(([key]) => key !== "integer").map(([key, label]) => `<option value="${key}" ${key === type ? "selected" : ""}>${label}</option>`).join("")}</select>`}</div>${body}</div>`;
+  return `<div class="value-node" data-value-type="${escape(type)}" data-value-focus="${escape(focus)}" ${childSchema ? `data-value-child-schema="${escape(JSON.stringify(childSchema))}"` : ""} ${schema?.enum ? 'data-value-enum="true"' : ""}><div class="value-node-toolbar">${declaredType || schema?.enum ? `<span>${names[type]?uiText(names[type],typeNames[type]):escape(type)}</span>` : `<select data-value-kind ${uiAttr("aria-label", "字段类型", "Field type")}>${Object.entries(names).filter(([key]) => key !== "integer").map(([key, label]) => `<option value="${key}" ${key === type ? "selected" : ""} ${uiOption(label,typeNames[key])}>${languageLabel(label,typeNames[key])}</option>`).join("")}</select>`}</div>${body}</div>`;
 }
 function entry(key, value, schema, focus, parent, required = false, fixed = false) {
-  return `<div class="value-entry">${parent === "object" ? `<label class="value-key">${schema?.title ? `<span>${escape(schema.title)}</span>` : ""}<input data-value-key aria-label="字段名称" data-focus="${escape(focus)}-key" value="${escape(key)}" ${fixed ? "readonly" : ""} required>${required ? '<small>必填</small>' : ""}</label>` : '<span class="value-item-label">列表项</span>'}${schema?.description ? `<div class="form-hint">${content(schema.description)}</div>` : ""}${editorNode(value, schema, focus)}${required ? "" : `<button type="button" class="icon-btn danger-text" data-value-remove title="移除此字段" aria-label="移除此字段">${icon("trash")}</button>`}</div>`;
+  return `<div class="value-entry">${parent === "object" ? `<label class="value-key">${schema?.title ? `<span>${escape(schema.title)}</span>` : ""}<input data-value-key ${uiAttr("aria-label", "字段名称", "Field name")} data-focus="${escape(focus)}-key" value="${escape(key)}" ${fixed ? "readonly" : ""} required>${required ? `<small>${uiText("必填", "Required")}</small>` : ""}</label>` : `<span class="value-item-label">${uiText("列表项", "List item")}</span>`}${schema?.description ? `<div class="form-hint">${content(schema.description)}</div>` : ""}${editorNode(value, schema, focus)}${required ? "" : `<button type="button" class="icon-btn danger-text" data-value-remove ${uiAttr("title", "移除此字段", "Remove field")} ${uiAttr("aria-label", "移除此字段", "Remove field")}>${icon("trash")}</button>`}</div>`;
 }
 export function readEditor(root) {
   const node = root.matches(".value-node") ? root : root.querySelector(":scope > .value-node");
@@ -76,7 +78,7 @@ export function readEditor(root) {
     if (type === "array") return entries.map(item => readEditor(item));
     const pairs = entries.map(item => [item.querySelector(":scope > .value-key input").value, readEditor(item)]);
     const keys = pairs.map(([key]) => key);
-    if (keys.some(key => !key.trim()) || new Set(keys).size !== keys.length) throw new Error("字段名称不能为空或重复。");
+    if (keys.some(key => !key.trim()) || new Set(keys).size !== keys.length) throw new Error(languageLabel("字段名称不能为空或重复。", "Enter a unique field name."));
     return Object.fromEntries(pairs);
   }
   const input = node.querySelector("[data-value-input]");
@@ -84,7 +86,7 @@ export function readEditor(root) {
   if (type === "null") return null;
   if (type === "boolean") return input.checked;
   if (["number", "integer"].includes(type)) {
-    if (!input.value.trim() || !input.checkValidity()) throw new Error("请填写有效数字。");
+    if (!input.value.trim() || !input.checkValidity()) throw new Error(languageLabel("请填写有效数字。", "Enter a valid number."));
     return Number(input.value);
   }
   return input.value;

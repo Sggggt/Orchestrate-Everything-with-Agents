@@ -1,3 +1,4 @@
+import { label } from "./preferences.mjs";
 /* Browser-owned system dialogs for file uploads and exported content. */
 
 const cancelled = error => error?.name === "AbortError";
@@ -6,7 +7,7 @@ export async function chooseBrowserFile({ accept = ".zip", id = "oea-upload" } =
   if (globalThis.showOpenFilePicker) {
     try {
       const [handle] = await globalThis.showOpenFilePicker({ id, multiple: false,
-        types: [{ description: "插件压缩包", accept: { "application/zip": [accept] } }] });
+        types: [{ description: label("插件压缩包","Plugin archive"), accept: { "application/zip": [accept] } }] });
       return await handle.getFile();
     } catch (error) { if (cancelled(error)) return null; throw error; }
   }
@@ -31,7 +32,7 @@ export async function prepareBrowserSave({ filename, mime = "application/json", 
   let handle;
   try {
     handle = await globalThis.showSaveFilePicker({ id, suggestedName: filename,
-      types: [{ description: extension === ".zip" ? "插件压缩包" : "连接配置", accept: { [mime]: [extension] } }] });
+      types: [{ description: extension === ".zip" ? label("插件压缩包","Plugin archive") : label("连接配置","Connection configuration"), accept: { [mime]: [extension] } }] });
   } catch (error) { if (cancelled(error)) return null; throw error; }
   return { filename: handle.name, write: async blob => {
     const stream = await handle.createWritable();

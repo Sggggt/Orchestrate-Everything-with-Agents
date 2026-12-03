@@ -1,3 +1,4 @@
+import { uiText, label as languageLabel, uiAttr } from "./preferences.mjs";
 import {escape,icon} from "./ui.mjs";
 import {content} from "./presentation.mjs";
 
@@ -9,7 +10,7 @@ export function handoffContent(output,projectId){
   if(!output||typeof output!=="object"||Array.isArray(output))return content(output);
   if(Array.isArray(output.outputs)&&Object.keys(output).length===1){
     return output.outputs.length?output.outputs.map((member,index)=>
-      `<article><h4>第 ${index+1} 项</h4>${handoffContent(member,projectId)}</article>`).join(""):content([]);
+      `<article><h4>${uiText("第 {0} 项","Item {0}",index+1)}</h4>${handoffContent(member,projectId)}</article>`).join(""):content([]);
   }
   if(!Object.hasOwn(output,"run_id")||!Object.hasOwn(output,"state")||
     !(Object.hasOwn(output,"text")||Object.hasOwn(output,"error")||Object.hasOwn(output,"instance_id")))return content(output);
@@ -19,7 +20,7 @@ export function handoffContent(output,projectId){
   const hasData=data!=null&&(typeof data!=="object"||Object.keys(data).length>0);
   const body=[text?`<div class="markdown">${markdown(text)}</div>`:"",hasData?content(data):"",
     files.length?`<ul>${files.join("")}</ul>`:"",error?content(error):"",Object.keys(extra).length?content(extra):""].join("");
-  return body||content(({completed:"已完成，未提供交接内容",failed:"执行失败",cancelled:"已取消",skipped:"未执行"})[state]||state);
+  return body||content(({completed:languageLabel("已完成，未提供交接内容", "Completed without a handoff"),failed:languageLabel("执行失败", "Failed"),cancelled:languageLabel("已取消", "Cancelled"),skipped:languageLabel("未执行", "Not started")})[state]||state);
 }
 
 export function humanRequests(state){
@@ -52,7 +53,7 @@ export async function renderInputPanel(app,root,request){
   state.inputDrafts??=new Map();
   const draft=state.inputDrafts.get(request.id)||{text:"",key:crypto.randomUUID()};
   state.inputDrafts.set(request.id,draft);
-  root.innerHTML=`<form class="human-input-panel"><header>${icon("mail")}<strong>等待你回复</strong></header>${request.workflow_run_id?`<p class="input-source">${escape([request.workflow_name,request.node_title].filter(Boolean).join(" · "))}</p>`:""}${detail.handoff?.length?`<section><h3>上一步的交接</h3>${detail.handoff.map(item=>`<article><h4>${escape(item.title||item.node_id)}</h4>${handoffContent(item.result.output,project_id)}</article>`).join("")}</section>`:""}<label><span>${escape(detail.prompt||request.prompt)}</span><textarea rows="3" required placeholder="输入你的回复…">${escape(draft.text)}</textarea></label><footer><button class="btn primary" type="submit">回复并继续 ${icon("arrow")}</button></footer></form>`;
+  root.innerHTML=`<form class="human-input-panel"><header>${icon("mail")}<strong>${uiText("等待你回复", "Awaiting your reply")}</strong></header>${request.workflow_run_id?`<p class="input-source">${escape([request.workflow_name,request.node_title].filter(Boolean).join(" · "))}</p>`:""}${detail.handoff?.length?`<section><h3>${uiText("上一步的交接", "Previous step handoff")}</h3>${detail.handoff.map(item=>`<article><h4>${escape(item.title||item.node_id)}</h4>${handoffContent(item.result.output,project_id)}</article>`).join("")}</section>`:""}<label><span>${escape(detail.prompt||request.prompt)}</span><textarea rows="3" required ${uiAttr("placeholder", "输入你的回复…", "Write your reply…")}>${escape(draft.text)}</textarea></label><footer><button class="btn primary" type="submit">${uiText("回复并继续", "Reply and continue")} ${icon("arrow")}</button></footer></form>`;
   const form=root.querySelector("form"),editor=form.querySelector("textarea"),button=form.querySelector("button");
   editor.oninput=()=>{draft.text=editor.value;draft.key=crypto.randomUUID();};
   form.onsubmit=async event=>{

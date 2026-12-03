@@ -38,7 +38,7 @@ test("client plugin installation", async t => {
       const close = () => { dialogs.pop(); close.onclose?.(); };
       return close;
     },
-    notify(message, error = false) { notices.push({ message, error }); },
+    notify(message, error = false) { notices.push({ message: String(message), error }); },
   };
   t.after(() => { hooks.deregister(); delete globalThis.__installerUI; });
   const { showClientInstaller } = await import("../src/oea/web/static/mcp-onboarding.mjs");

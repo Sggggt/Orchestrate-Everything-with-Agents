@@ -1,3 +1,4 @@
+import { message as uiMessage, label as languageLabel, uiText } from "./preferences.mjs";
 /* Application management view: organize around which Agents each software can use. */
 import { $, escape, icon, iconButton, element, modal, notify, date, confirmRemoval } from "./ui.mjs";
 import { uiCall } from "./file-picker.mjs";
@@ -71,18 +72,18 @@ export async function manageApplications(app, root) {
       const cls = live.status === "verified" ? "ok" : live.status === "pending_grant" || live.status === "pending_connection" ? "warn" : "";
       return `<span class="meta-chip ${cls}">${escape(live.label)}</span>`;
     }
-    if (item.removed) return '<span class="meta-chip">已删除</span>';
-    if (!item.enabled) return '<span class="meta-chip">已停用</span>';
-    return '<span class="meta-chip warn">待验证</span>';
+    if (item.removed) return '<span class="meta-chip"><oea-label data-ui-zh="已删除" data-ui-en="Deleted">已删除</oea-label></span>';
+    if (!item.enabled) return '<span class="meta-chip"><oea-label data-ui-zh="已停用" data-ui-en="Disabled">已停用</oea-label></span>';
+    return '<span class="meta-chip warn"><oea-label data-ui-zh="待验证" data-ui-en="Pending verification">待验证</oea-label></span>';
   }
 
   function draw() {
     if (!active()) return;
     root.className = "applications-page";
     if (!applications.length) {
-      root.innerHTML = `<section class="library"><header class="library-header"><h1>应用接入</h1></header>
+      root.innerHTML = `<section class="library"><header class="library-header"><h1><oea-label data-ui-zh="应用接入" data-ui-en="Applications">应用接入</oea-label></h1></header>
         <div class="library-empty application-empty"><span class="library-glyph pigment-ocean">${icon("plug")}</span>
-          <h2>暂无应用</h2><button class="btn primary" data-new>${icon("plus")}接入应用</button></div></section>`;
+          <h2><oea-label data-ui-zh="暂无应用" data-ui-en="No applications yet">暂无应用</oea-label></h2><button class="btn primary" data-new>${icon("plus")}${uiText("接入应用","Connect application")}</button></div></section>`;
       $("[data-new]", root).onclick = create;
       return;
     }
@@ -90,16 +91,16 @@ export async function manageApplications(app, root) {
     const savedConfigPath = selected ? rememberedAppConfigPath(selected.id) : "";
 
     root.innerHTML = `<div class="page-heading">
-        <div><h1>应用接入</h1></div>
-        <div class="v2-actions">${iconButton("plus", "接入应用", { className: "primary", "data-new": true })}</div>
+        <div><h1><oea-label data-ui-zh="应用接入" data-ui-en="Applications">应用接入</oea-label></h1></div>
+        <div class="v2-actions">${iconButton("plus", uiMessage("接入应用","Connect application"), { className: "primary", "data-new": true })}</div>
       </div>
       <div class="application-layout">
         <aside class="application-list">
           ${applications.map(item => `<button class="application-item ${selected?.id === item.id ? "active" : ""}" data-select="${escape(item.id)}">
             <strong>${escape(item.name)}</strong>
             ${statusChip(item)}
-          </button>`).join("") || '<p class="quiet-state">暂无应用</p>'}
-          ${cursor != null ? '<button class="text-link" data-more>加载更多</button>' : ""}
+          </button>`).join("") || '<p class="quiet-state"><oea-label data-ui-zh="暂无应用" data-ui-en="No applications yet">暂无应用</oea-label></p>'}
+          ${cursor != null ? '<button class="text-link" data-more><oea-label data-ui-zh="加载更多" data-ui-en="Load more">加载更多</oea-label></button>' : ""}
         </aside>
         <section class="application-detail">
           ${selected ? `<div class="v2-panel">
@@ -111,23 +112,23 @@ export async function manageApplications(app, root) {
                 </div>
               </div>
               <div class="v2-actions">
-                ${iconButton("shield", "验证接入", { "data-verify": true, disabled: selected.removed })}
-                ${iconButton("key", "更换接入密钥", { "data-rotate": true, disabled: selected.removed })}
-                ${iconButton("power", selected.enabled ? "停用应用" : "启用应用", { "data-toggle": true, disabled: selected.removed })}
-                ${iconButton("trash", "删除应用", { className: "danger-text", "data-remove": true, disabled: selected.removed })}
+                ${iconButton("shield", uiMessage("验证接入","Verify connection"), { "data-verify": true, disabled: selected.removed })}
+                ${iconButton("key", uiMessage("更换接入密钥","Rotate access key"), { "data-rotate": true, disabled: selected.removed })}
+                ${iconButton("power", selected.enabled ? uiMessage("停用应用","Disable application") : uiMessage("启用应用","Enable application"), { "data-toggle": true, disabled: selected.removed })}
+                ${iconButton("trash", uiMessage("删除应用","Delete application"), { className: "danger-text", "data-remove": true, disabled: selected.removed })}
               </div>
             </div>
             ${live?.issues?.length ? `<div class="integration-error">${live.issues.map(escape).join("；")}</div>` : ""}
             <dl class="v2-kv">
-              <dt>应用 ID</dt><dd><code>${escape(selected.id)}</code></dd>
-              <dt>接入地址</dt><dd><code>${escape(live?.oap_url || "/api/oap/v1")}</code></dd>
-              ${live?.last_connected_at ? `<dt>最近连接</dt><dd>${escape(date(live.last_connected_at))}</dd>` : ""}
-              ${savedConfigPath ? `<dt>配置文件</dt><dd><code>${escape(savedConfigPath)}</code></dd>` : ""}
+              <dt><oea-label data-ui-zh="应用 ID" data-ui-en="Application ID">应用 ID</oea-label></dt><dd><code>${escape(selected.id)}</code></dd>
+              <dt><oea-label data-ui-zh="接入地址" data-ui-en="Endpoint">接入地址</oea-label></dt><dd><code>${escape(live?.oap_url || "/api/oap/v1")}</code></dd>
+              ${live?.last_connected_at ? `<dt><oea-label data-ui-zh="最近连接" data-ui-en="Last connected">最近连接</oea-label></dt><dd>${escape(date(live.last_connected_at))}</dd>` : ""}
+              ${savedConfigPath ? `<dt><oea-label data-ui-zh="配置文件" data-ui-en="Configuration file">配置文件</oea-label></dt><dd><code>${escape(savedConfigPath)}</code></dd>` : ""}
             </dl>
           </div>
           <div class="section-heading">
-            <h2>可使用的 Agent</h2>
-            ${iconButton("plus", "选择可使用的 Agent", { className: "primary", "data-bind": true, disabled: selected.removed })}
+            <h2><oea-label data-ui-zh="可使用的 Agent" data-ui-en="Available agents">可使用的 Agent</oea-label></h2>
+            ${iconButton("plus", uiMessage("选择可使用的 Agent","Choose available agents"), { className: "primary", "data-bind": true, disabled: selected.removed })}
           </div>
           <div class="application-bindings">${bindings.map(item => {
             const agentName = app.state.agents.find(row => row.definition.id === item.agent_id)?.definition.name || item.agent_id;
@@ -140,17 +141,17 @@ export async function manageApplications(app, root) {
             return `<article class="v2-panel">
               <div class="space-after-none section-heading">
                 <div><h3>${escape(agentName)}</h3></div>
-                ${iconButton("sliders", "调整可用能力", { "data-edit": item.id, disabled: selected.removed })}
+                ${iconButton("sliders", uiMessage("调整可用能力","Edit capabilities"), { "data-edit": item.id, disabled: selected.removed })}
               </div>
               <div class="app-capability-summary">
-                <div>${icon("plug")}<span>${item.grant.model ? "模型" : "无模型"} · ${localCount} 工具 · ${mcpCount} MCP · ${skillCount} 技能</span></div>
-                <div>${icon("book")}<span>${refCount} 只读目录${item.grant.agent_md ? " + AGENT.md" : ""}</span></div>
-                <div>${icon("folder")}<span>${writeCount} 可写目录</span></div>
-                <div>${icon("globe")}<span>${allowNet ? "允许联网" : "禁止联网"}</span></div>
+                <div>${icon("plug")}<span>${item.grant.model ? uiText("模型","Model") : uiText("无模型","No model")} · ${localCount} ${uiText("工具","tools")} · ${mcpCount} MCP · ${skillCount} ${uiText("技能","skills")}</span></div>
+                <div>${icon("book")}<span>${refCount} ${uiText("只读目录","read-only directories")}${item.grant.agent_md ? " + AGENT.md" : ""}</span></div>
+                <div>${icon("folder")}<span>${writeCount} ${uiText("可写目录","writable directories")}</span></div>
+                <div>${icon("globe")}<span>${allowNet ? uiText("允许联网","Allow network access") : uiText("禁止联网","Block network access")}</span></div>
               </div>
             </article>`;
-          }).join("") || '<p class="quiet-state">尚未开放 Agent</p>'}</div>
-          ${bindingCursor != null ? '<button class="text-link" data-more-bindings>加载更多</button>' : ""}` : ""}
+          }).join("") || '<p class="quiet-state"><oea-label data-ui-zh="尚未开放 Agent" data-ui-en="No agents available yet">尚未开放 Agent</oea-label></p>'}</div>
+          ${bindingCursor != null ? '<button class="text-link" data-more-bindings><oea-label data-ui-zh="加载更多" data-ui-en="Load more">加载更多</oea-label></button>' : ""}` : ""}
         </section>
       </div>`;
 
@@ -169,9 +170,9 @@ export async function manageApplications(app, root) {
       const info = await loadStatus(selected.id, { loud: true });
       draw();
       if (!info) return;
-      if (info.status === "verified") notify(`已验证接入（${info.enabled_bindings} 个 Agent）`);
-      else if (info.status === "pending_grant") notify("待授权：请先选择 Agent", true);
-      else if (info.status === "pending_connection") notify("待应用连接");
+      if (info.status === "verified") notify(uiMessage(`已验证接入（${info.enabled_bindings} 个 Agent）`,`Connection verified (${info.enabled_bindings} agents)`));
+      else if (info.status === "pending_grant") notify(uiMessage("待授权：请先选择 Agent","Authorization required. Choose an agent."), true);
+      else if (info.status === "pending_connection") notify(uiMessage("待应用连接","Waiting for application connection"));
       else notify(info.label, true);
     });
     $("[data-toggle]", root).onclick = () => perform(async () => {
@@ -180,10 +181,10 @@ export async function manageApplications(app, root) {
     });
     $("[data-remove]", root).onclick = () => {
       const target = selected;
-      confirmRemoval("删除应用", `删除 ${target.name}`, async () => {
+      confirmRemoval(uiMessage("删除应用","Delete application"), uiMessage(`删除 ${target.name}`,`Delete ${target.name}`), async () => {
         await app.rpc("applications.remove", { app_id: target.id, expected_revision: target.revision });
         await load();
-        notify("应用已删除");
+        notify(uiMessage("应用已删除","Application deleted"));
       });
     };
     $("[data-rotate]", root).onclick = () => rotateKey(selected);
@@ -195,11 +196,11 @@ export async function manageApplications(app, root) {
   function rotateKey(item) {
     const savedConfigPath = rememberedAppConfigPath(item.id);
     const content = element(`<div>
-      ${savedConfigPath ? `<label class="permission-toggle"><input type="checkbox" id="sync-app-config" checked><span>同步更新 <code>${escape(savedConfigPath)}</code></span></label>` : ""}
-      <footer class="dialog-footer">${iconButton("key", "确认更换接入密钥", { className: "primary", "data-confirm-rotate": true })}</footer>
+      ${savedConfigPath ? `<label class="permission-toggle"><input type="checkbox" id="sync-app-config" checked><span>${uiText("同步更新","Also update")} <code>${escape(savedConfigPath)}</code></span></label>` : ""}
+      <footer class="dialog-footer">${iconButton("key", uiMessage("确认更换接入密钥","Confirm key rotation"), { className: "primary", "data-confirm-rotate": true })}</footer>
     </div>`);
     let cleanup = null;
-    const close = modal(`更换接入密钥 · ${item.name}`, content, { size: "medium" });
+    const close = modal(uiMessage(`更换接入密钥 · ${item.name}`,`Rotate access key · ${item.name}`), content, { size: "medium" });
     close.onclose = () => { cleanup?.(); };
 
     $("[data-confirm-rotate]", content).onclick = () => perform(async () => {
@@ -209,15 +210,15 @@ export async function manageApplications(app, root) {
       try {
         const value = await app.rpc("applications.rotate_credential", { app_id: item.id, expected_revision: item.revision });
         await load();
-        let heading = "已生成新接入密钥";
+        let heading = uiMessage("已生成新接入密钥","New access key generated");
         if (syncChecked && savedConfigPath) {
           const payload = buildConnectionPayload(value.application, value.credential, bindings, app.state.agents || []);
           try {
             await uiCall("/api/ui/applications/write-config", { body: { target_path: savedConfigPath, config: payload } });
-            heading = "已更换密钥并同步配置";
+            heading = uiMessage("已更换密钥并同步配置","Access key rotated and configuration synced");
           } catch (error) { notify(error.message, true); }
         }
-        content.innerHTML = `<div data-next-conn></div><footer class="dialog-footer">${iconButton("check", "完成", { className: "primary", "data-close-rotate": true })}</footer>`;
+        content.innerHTML = `<div data-next-conn></div><footer class="dialog-footer">${iconButton("check", uiMessage("完成","Done"), { className: "primary", "data-close-rotate": true })}</footer>`;
         cleanup = renderConnectionActions($("[data-next-conn]", content), {
           appRecord: value.application,
           credential: value.credential,
@@ -242,20 +243,20 @@ export async function manageApplications(app, root) {
 
     const content = element(`<form>
       <div class="space-after-medium compact-form-grid">
-        <label class="field">可使用的 Agent<select id="binding-agent" ${saved ? "disabled" : ""}>${options.map(agent => `<option value="${escape(agent.id)}" ${agent.id === definition.agent_id ? "selected" : ""}>${escape(agent.name)}</option>`).join("")}</select></label>
-        <div class="field"><label>状态</label><label class="space-before-note permission-toggle"><input type="checkbox" id="binding-enabled" ${definition.enabled ? "checked" : ""}><span>启用</span></label></div>
+        <label class="field"><oea-label data-ui-zh="可使用的 Agent" data-ui-en="Available agents">可使用的 Agent</oea-label><select id="binding-agent" ${saved ? "disabled" : ""}>${options.map(agent => `<option value="${escape(agent.id)}" ${agent.id === definition.agent_id ? "selected" : ""}>${escape(agent.name)}</option>`).join("")}</select></label>
+        <div class="field"><label><oea-label data-ui-zh="状态" data-ui-en="Status">状态</oea-label></label><label class="space-before-note permission-toggle"><input type="checkbox" id="binding-enabled" ${definition.enabled ? "checked" : ""}><span><oea-label data-ui-zh="启用" data-ui-en="Enabled">启用</oea-label></span></label></div>
       </div>
       <div data-grant></div>
-      <footer class="dialog-footer">${iconButton("check", "保存可用能力", { type: "submit", className: "primary" })}</footer>
+      <footer class="dialog-footer">${iconButton("check", uiMessage("保存可用能力","Save capabilities"), { type: "submit", className: "primary" })}</footer>
     </form>`);
     $("[data-grant]", content).append(buildCapabilityEditor(definition.grant, { mcpServers: app.state.mcp || [], skills: app.state.skills || [] }));
-    const close = modal(saved ? "调整可用能力" : "选择可使用的 Agent", content, { size: "wide" });
+    const close = modal(saved ? uiMessage("调整可用能力","Edit capabilities") : uiMessage("选择可使用的 Agent","Choose available agents"), content, { size: "wide" });
     content.onsubmit = event => {
       event.preventDefault();
       perform(async () => {
         definition.agent_id = $("#binding-agent", content).value;
         definition.enabled = $("#binding-enabled", content).checked;
-        if (!definition.agent_id) throw new Error("请先在项目中创建一个 Agent");
+        if (!definition.agent_id) throw new Error(languageLabel("请先在项目中创建一个 Agent","Create an agent in the project first"));
         const button = $('button[type="submit"]', content);
         button.disabled = true;
         try {
@@ -263,7 +264,7 @@ export async function manageApplications(app, root) {
           await close();
           await Promise.all([loadBindings(), loadStatus(selected.id)]);
           draw();
-          notify("已保存");
+          notify(uiMessage("已保存","Saved"));
         } finally { button.disabled = false; }
       });
     };

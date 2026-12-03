@@ -1,3 +1,4 @@
+import { label } from "./preferences.mjs";
 // Pure canvas geometry and editing constraints. Runtime validation is authoritative.
 export const NODE_WIDTH = 216;
 export const NODE_HEIGHT = 120;
@@ -16,10 +17,10 @@ export function curve(from, to) {
 
 export function canConnect(graph, source, target, handle = "default") {
   const from = graph.nodes.find((node) => node.id === source), to = graph.nodes.find((node) => node.id === target);
-  if (!from || !to) return "连线节点不存在。";
-  if (from.type === "end" || to.type === "start") return "开始节点不能有输入，结束节点不能有输出。";
-  if ((from.type === "condition" && !["true", "false"].includes(handle)) || (from.type !== "condition" && handle !== "default")) return "请选择正确的输出端口。";
-  if (graph.edges.some((edge) => edge.source === source && edge.target === target && (edge.branch || "default") === handle)) return "这两个端口已连接。";
+  if (!from || !to) return label("连线节点不存在。", "The connection node does not exist.");
+  if (from.type === "end" || to.type === "start") return label("开始节点不能有输入，结束节点不能有输出。", "Start nodes cannot have inputs, and end nodes cannot have outputs.");
+  if ((from.type === "condition" && !["true", "false"].includes(handle)) || (from.type !== "condition" && handle !== "default")) return label("请选择正确的输出端口。", "Choose a valid output port.");
+  if (graph.edges.some((edge) => edge.source === source && edge.target === target && (edge.branch || "default") === handle)) return label("这两个端口已连接。", "These ports are already connected.");
   return "";
 }
 

@@ -1,3 +1,4 @@
+import { message as uiMessage, label, uiText, uiOption, uiAttr } from "./preferences.mjs";
 import { $, element, escape, icon, iconButton, modal, notify, confirmRemoval } from "./ui.mjs";
 import { actionSheet, glyph, searchControl, bindSearch } from "./library.mjs";
 import { uiCall } from "./file-picker.mjs";
@@ -7,9 +8,9 @@ const PROVIDERS = [
   { id: "anthropic", name: "Anthropic", protocol: "anthropic", base_url: "https://api.anthropic.com/v1", desc: "Claude Messages" },
   { id: "deepseek", name: "DeepSeek", protocol: "openai", base_url: "https://api.deepseek.com/v1", desc: "OpenAI 兼容" },
   { id: "openrouter", name: "OpenRouter", protocol: "openai", base_url: "https://openrouter.ai/api/v1", desc: "多模型网关" },
-  { id: "ollama", name: "Ollama 本地", protocol: "openai", base_url: "http://127.0.0.1:11434/v1", desc: "本机模型服务" },
-  { id: "custom-openai", name: "自定义 OpenAI", protocol: "openai", base_url: "", desc: "OpenAI 兼容协议" },
-  { id: "custom-anthropic", name: "自定义 Anthropic", protocol: "anthropic", base_url: "", desc: "Anthropic 协议" },
+  { id: "ollama", name: "Ollama 本地", en: "Local Ollama", protocol: "openai", base_url: "http://127.0.0.1:11434/v1", desc: "本机模型服务" },
+  { id: "custom-openai", name: "自定义 OpenAI", en: "Custom OpenAI", protocol: "openai", base_url: "", desc: "OpenAI 兼容协议" },
+  { id: "custom-anthropic", name: "自定义 Anthropic", en: "Custom Anthropic", protocol: "anthropic", base_url: "", desc: "Anthropic 协议" },
 ];
 
 export async function listChoices(app, operation, params = {}) {
@@ -23,10 +24,10 @@ export async function listChoices(app, operation, params = {}) {
   return items;
 }
 
-export function modelOptions(items, selected, placeholder = "请选择模型") {
-  const options = [`<option value="">${escape(placeholder)}</option>`];
+export function modelOptions(items, selected, placeholder = null) {
+  const options = [`<option value="" ${placeholder == null ? uiOption("请选择模型","Choose a model") : ""}>${escape(placeholder ?? label("请选择模型","Choose a model"))}</option>`];
   if (selected && !items.some(item => item.id === selected)) {
-    options.push(`<option selected disabled value="${escape(selected)}">当前模型不可用 · ${escape(selected)}</option>`);
+    options.push(`<option selected disabled value="${escape(selected)}" ${uiOption("当前模型不可用 · {0}", "Model unavailable · {0}",selected)}>${label("当前模型不可用","Model unavailable")} · ${escape(selected)}</option>`);
   }
   for (const item of items) {
     options.push(`<option value="${escape(item.id)}" ${item.id === selected ? "selected" : ""}>${escape(item.name)}${item.model_id && item.model_id !== item.name ? " · " + escape(item.model_id) : ""}</option>`);
@@ -46,15 +47,15 @@ function cleanNumber(raw, integer = false) {
   const text = String(raw ?? "").trim();
   if (!text) return null;
   const num = Number(text);
-  if (!Number.isFinite(num)) throw new Error("请填写有效数字。");
-  if (integer && !Number.isInteger(num)) throw new Error("请填写整数。");
+  if (!Number.isFinite(num)) throw new Error(label("请填写有效数字。", "Enter a valid number."));
+  if (integer && !Number.isInteger(num)) throw new Error(label("请填写整数。", "Enter a whole number."));
   return num;
 }
 
 export function modelPriceValue(raw) {
   const text = String(raw ?? "").trim();
   if (!text) return null;
-  if (!Number.isFinite(Number(text)) || Number(text) < 0) throw new Error("请填写非负价格。");
+  if (!Number.isFinite(Number(text)) || Number(text) < 0) throw new Error(label("请填写非负价格。", "Enter a nonnegative price."));
   return text;
 }
 
@@ -82,74 +83,74 @@ function editModel(app, item, refresh) {
   let fetchedModels = [];
 
   const form = element(`<form class="api-connect-form">
-    ${item ? "" : `<div class="field"><label>服务商或协议模板</label><div class="provider-grid" data-providers>${PROVIDERS.map(p => `<button type="button" class="provider-card ${p.id === activeProvider ? "active" : ""}" data-provider="${p.id}"><strong>${escape(p.name)}</strong></button>`).join("")}</div></div>`}
+    ${item ? "" : `<div class="field"><label><oea-label data-ui-zh="服务商或协议模板" data-ui-en="Provider or protocol template">服务商或协议模板</oea-label></label><div class="provider-grid" data-providers>${PROVIDERS.map(p => `<button type="button" class="provider-card ${p.id === activeProvider ? "active" : ""}" data-provider="${p.id}"><strong>${p.en ? uiText(p.name,p.en) : escape(p.name)}</strong></button>`).join("")}</div></div>`}
     <div class="compact-form-grid">
-      <label class="field">API 协议<select name="protocol">
+      <label class="field"><oea-label data-ui-zh="API 协议" data-ui-en="API protocol">API 协议</oea-label><select name="protocol">
         <option value="openai" ${currentModel.protocol !== "anthropic" ? "selected" : ""}>OpenAI Chat Completions</option>
         <option value="anthropic" ${currentModel.protocol === "anthropic" ? "selected" : ""}>Anthropic Messages</option>
       </select></label>
-      <label class="field">API 地址<input name="endpoint" type="url" required placeholder="https://api.openai.com/v1" value="${escape(currentModel.base_url || "")}"></label>
+      <label class="field"><oea-label data-ui-zh="API 地址" data-ui-en="API URL">API 地址</oea-label><input name="endpoint" type="url" required placeholder="https://api.openai.com/v1" value="${escape(currentModel.base_url || "")}"></label>
     </div>
     <div class="field">
-      <label>API 密钥${item?.has_credential ? "（地址和协议不变时，留空保持原密钥）" : "（本机加密保存）"}</label>
+      <label>${item?.has_credential ? uiText("API 密钥（地址和协议不变时，留空保持原密钥）","API key (leave blank to keep the key if the URL and protocol stay the same)") : uiText("API 密钥（本机加密保存）","API key (encrypted on this device)")}</label>
       <div class="path-picker">
-        <input name="apiKey" type="password" autocomplete="new-password" placeholder="${item?.has_credential ? "已保存密钥，如需更换请在此输入新密钥" : "粘贴服务商 API Key（本地模型可留空）"}">
-        ${iconButton("refresh", "读取可用模型列表", { "data-fetch-models": true })}
+        <input name="apiKey" type="password" autocomplete="new-password" ${item?.has_credential ? uiAttr("placeholder","已保存密钥，如需更换请在此输入新密钥","Enter a new key to replace the saved key") : uiAttr("placeholder","粘贴服务商 API Key（本地模型可留空）","Paste an API key (optional for local models)")}>
+        ${iconButton("refresh", uiMessage("读取可用模型列表", "Fetch available models"), { "data-fetch-models": true })}
       </div>
     </div>
     <div data-fetched-models></div>
     <div class="compact-form-grid">
-      <label class="field">上游模型 ID<input name="upstream" required placeholder="例如 gpt-4.1、claude-sonnet-4-5" value="${escape(item?.model_id || "")}"></label>
-      <label class="field">显示名称（别名）<input name="displayName" required maxlength="80" placeholder="用于工作台展示的名称" value="${escape(item?.name || "")}"></label>
+      <label class="field"><oea-label data-ui-zh="上游模型 ID" data-ui-en="Provider model ID">上游模型 ID</oea-label><input name="upstream" required ${uiAttr("placeholder","例如 gpt-4.1、claude-sonnet-4-5","e.g. gpt-4.1 or claude-sonnet-4-5")} value="${escape(item?.model_id || "")}"></label>
+      <label class="field"><oea-label data-ui-zh="显示名称（别名）" data-ui-en="Display name (alias)">显示名称（别名）</oea-label><input name="displayName" required maxlength="80" ${uiAttr("placeholder","用于工作台展示的名称","Name shown in the workbench")} value="${escape(item?.name || "")}"></label>
     </div>
 
     <details class="advanced-panel">
-      <summary>高级参数：生成设置、上下文窗口与计费价格</summary>
+      <summary><oea-label data-ui-zh="高级参数：生成设置、上下文窗口与计费价格" data-ui-en="Generation, context window and pricing">高级参数：生成设置、上下文窗口与计费价格</oea-label></summary>
       <div class="compact-form-grid">
-        <label class="field">温度（0–2，留空默认）<input name="temperature" type="number" step="any" min="0" max="2" value="${currentModel.temperature ?? ""}" placeholder="默认"></label>
-        <label class="field">单次最大输出 token<input name="max_output_tokens" type="number" min="1" max="131072" value="${currentModel.max_output_tokens ?? 4096}"></label>
-        <label class="field">推理强度<select name="reasoning_effort">
-          <option value="" ${!currentModel.reasoning_effort ? "selected" : ""}>默认不设置</option>
+        <label class="field"><oea-label data-ui-zh="温度（0–2，留空默认）" data-ui-en="Temperature (0–2, blank for default)">温度（0–2，留空默认）</oea-label><input name="temperature" type="number" step="any" min="0" max="2" value="${currentModel.temperature ?? ""}" ${uiAttr("placeholder","默认","Default")}></label>
+        <label class="field"><oea-label data-ui-zh="单次最大输出 token" data-ui-en="Maximum output tokens per request">单次最大输出 token</oea-label><input name="max_output_tokens" type="number" min="1" max="131072" value="${currentModel.max_output_tokens ?? 4096}"></label>
+        <label class="field"><oea-label data-ui-zh="推理强度" data-ui-en="Reasoning effort">推理强度</oea-label><select name="reasoning_effort">
+          <option value="" ${!currentModel.reasoning_effort ? "selected" : ""} ${uiOption("默认不设置","Unset by default")}>${uiText("默认不设置","Unset by default")}</option>
           ${["none", "minimal", "low", "medium", "high", "xhigh", "max"].map(v => `<option value="${v}" ${currentModel.reasoning_effort === v ? "selected" : ""}>${v}</option>`).join("")}
         </select></label>
-        <label class="field">思考模式<select name="thinking">
-          <option value="" ${!currentModel.thinking ? "selected" : ""}>默认不设置</option>
-          <option value="enabled" ${currentModel.thinking === "enabled" ? "selected" : ""}>启用 (enabled)</option>
-          <option value="disabled" ${currentModel.thinking === "disabled" ? "selected" : ""}>关闭 (disabled)</option>
+        <label class="field"><oea-label data-ui-zh="思考模式" data-ui-en="Thinking mode">思考模式</oea-label><select name="thinking">
+          <option value="" ${!currentModel.thinking ? "selected" : ""} ${uiOption("默认不设置","Unset by default")}>${uiText("默认不设置","Unset by default")}</option>
+          <option value="enabled" ${currentModel.thinking === "enabled" ? "selected" : ""} ${uiOption("启用 (enabled)","On (enabled)")}>${uiText("启用 (enabled)","On (enabled)")}</option>
+          <option value="disabled" ${currentModel.thinking === "disabled" ? "selected" : ""} ${uiOption("关闭 (disabled)","Off (disabled)")}>${uiText("关闭 (disabled)","Off (disabled)")}</option>
         </select></label>
-        <label class="field">请求超时（秒）<input name="timeout_seconds" type="number" step="any" min="1" max="3600" value="${currentModel.timeout_seconds ?? 120}"></label>
-        <label class="field" data-token-param-wrap>输出上限参数名<select name="token_parameter">
+        <label class="field"><oea-label data-ui-zh="请求超时（秒）" data-ui-en="Request timeout (seconds)">请求超时（秒）</oea-label><input name="timeout_seconds" type="number" step="any" min="1" max="3600" value="${currentModel.timeout_seconds ?? 120}"></label>
+        <label class="field" data-token-param-wrap><oea-label data-ui-zh="输出上限参数名" data-ui-en="Output limit parameter">输出上限参数名</oea-label><select name="token_parameter">
           <option value="max_completion_tokens" ${currentModel.token_parameter !== "max_tokens" ? "selected" : ""}>max_completion_tokens</option>
           <option value="max_tokens" ${currentModel.token_parameter === "max_tokens" ? "selected" : ""}>max_tokens</option>
         </select></label>
-        <label class="field full">模型上下文窗口 token（未知请留空，系统不自动猜测）<input name="context_window_tokens" type="number" min="1024" value="${currentModel.context_window_tokens ?? ""}" placeholder="留空表示未知"></label>
+        <label class="field full"><oea-label data-ui-zh="模型上下文窗口 token（未知请留空，系统不自动猜测）" data-ui-en="Context window in tokens (leave blank if unknown)">模型上下文窗口 token（未知请留空，系统不自动猜测）</oea-label><input name="context_window_tokens" type="number" min="1024" value="${currentModel.context_window_tokens ?? ""}" ${uiAttr("placeholder","留空表示未知","Leave blank if unknown")}></label>
       </div>
 
       <div class="developer-disclosure">
-        <label class="form-note-after permission-toggle"><input type="checkbox" name="hasPricing" ${hasPricing ? "checked" : ""}><span>配置计费价格（未知请留空，不自动猜测）</span></label>
+        <label class="form-note-after permission-toggle"><input type="checkbox" name="hasPricing" ${hasPricing ? "checked" : ""}><span><oea-label data-ui-zh="配置计费价格（未知请留空，不自动猜测）" data-ui-en="Pricing (leave blank if unknown)">配置计费价格（未知请留空，不自动猜测）</oea-label></span></label>
         <div class="compact-form-grid" data-pricing-fields ${hasPricing ? "" : "hidden"}>
-          <label class="field">币种（3位代码）<input name="pricing_currency" maxlength="3" placeholder="USD" value="${escape(pricing?.currency || "USD")}"></label>
-          <label class="field">价格版本说明<input name="pricing_revision" placeholder="例如 2026-01" value="${escape(pricing?.revision || "")}"></label>
-          <label class="field">非缓存输入 / 百万 token<input name="pricing_input" type="number" step="any" min="0" value="${pricing?.input_per_million ?? ""}" placeholder="例如 2.5"></label>
-          <label class="field">输出 / 百万 token<input name="pricing_output" type="number" step="any" min="0" value="${pricing?.output_per_million ?? ""}" placeholder="例如 10"></label>
-          <label class="field">缓存读取 / 百万 token（可选）<input name="pricing_cache_read" type="number" step="any" min="0" value="${pricing?.cache_read_per_million ?? ""}" placeholder="留空表示未知"></label>
-          <label class="field">缓存写入 / 百万 token（可选）<input name="pricing_cache_write" type="number" step="any" min="0" value="${pricing?.cache_write_per_million ?? ""}" placeholder="留空表示未知"></label>
-          <label class="field full">缓存未知保守上界 / 百万 token（可选）<input name="pricing_cache_upper" type="number" step="any" min="0" value="${pricing?.cache_upper_bound_per_million ?? ""}" placeholder="留空不设置"></label>
+          <label class="field"><oea-label data-ui-zh="币种（3位代码）" data-ui-en="Currency (3-letter code)">币种（3位代码）</oea-label><input name="pricing_currency" maxlength="3" placeholder="USD" value="${escape(pricing?.currency || "USD")}"></label>
+          <label class="field"><oea-label data-ui-zh="价格版本说明" data-ui-en="Pricing version">价格版本说明</oea-label><input name="pricing_revision" ${uiAttr("placeholder","例如 2026-01","e.g. 2026-01")} value="${escape(pricing?.revision || "")}"></label>
+          <label class="field"><oea-label data-ui-zh="非缓存输入 / 百万 token" data-ui-en="Uncached input per million tokens">非缓存输入 / 百万 token</oea-label><input name="pricing_input" type="number" step="any" min="0" value="${pricing?.input_per_million ?? ""}" ${uiAttr("placeholder","例如 2.5","e.g. 2.5")}></label>
+          <label class="field"><oea-label data-ui-zh="输出 / 百万 token" data-ui-en="Output per million tokens">输出 / 百万 token</oea-label><input name="pricing_output" type="number" step="any" min="0" value="${pricing?.output_per_million ?? ""}" ${uiAttr("placeholder","例如 10","e.g. 10")}></label>
+          <label class="field"><oea-label data-ui-zh="缓存读取 / 百万 token（可选）" data-ui-en="Cache reads per million tokens (optional)">缓存读取 / 百万 token（可选）</oea-label><input name="pricing_cache_read" type="number" step="any" min="0" value="${pricing?.cache_read_per_million ?? ""}" ${uiAttr("placeholder","留空表示未知","Leave blank if unknown")}></label>
+          <label class="field"><oea-label data-ui-zh="缓存写入 / 百万 token（可选）" data-ui-en="Cache writes per million tokens (optional)">缓存写入 / 百万 token（可选）</oea-label><input name="pricing_cache_write" type="number" step="any" min="0" value="${pricing?.cache_write_per_million ?? ""}" ${uiAttr("placeholder","留空表示未知","Leave blank if unknown")}></label>
+          <label class="field full"><oea-label data-ui-zh="缓存未知保守上界 / 百万 token（可选）" data-ui-en="Maximum unknown cache cost per million tokens (optional)">缓存未知保守上界 / 百万 token（可选）</oea-label><input name="pricing_cache_upper" type="number" step="any" min="0" value="${pricing?.cache_upper_bound_per_million ?? ""}" ${uiAttr("placeholder","留空不设置","Leave blank to omit")}></label>
         </div>
       </div>
 
       <details class="developer-disclosure" data-json-disclosure>
-        <summary>使用 JSON 编辑高级参数（高级入口）</summary>
-        <label class="field-tight field">模型参数 JSON<textarea name="advanced" class="code-editor" rows="8">${escape(JSON.stringify(extractAdvanced(currentModel), null, 2))}</textarea></label>
+        <summary><oea-label data-ui-zh="使用 JSON 编辑高级参数（高级入口）" data-ui-en="Edit advanced settings as JSON">使用 JSON 编辑高级参数（高级入口）</oea-label></summary>
+        <label class="field-tight field"><oea-label data-ui-zh="模型参数 JSON" data-ui-en="Model parameters (JSON)">模型参数 JSON</oea-label><textarea name="advanced" class="code-editor" rows="8">${escape(JSON.stringify(extractAdvanced(currentModel), null, 2))}</textarea></label>
       </details>
     </details>
 
     <footer class="dialog-footer">
-      ${iconButton("check", item ? "保存修改" : "保存模型连接", { type: "submit", className: "primary" })}
+      ${iconButton("check", item ? uiMessage("保存修改", "Save changes") : uiMessage("保存模型连接", "Save model connection"), { type: "submit", className: "primary" })}
     </footer>
   </form>`);
 
-  const close = modal(item ? `编辑模型 · ${item.name}` : "连接模型 API", form, { size: "medium" });
+  const close = modal(item ? uiMessage("编辑模型 · {0}","Edit model · {0}",item.name) : uiMessage("连接模型 API", "Connect a model API"), form, { size: "medium" });
   const keyInput = form.elements.apiKey;
   close.onclose = () => { keyInput.value = ""; };
 
@@ -180,9 +181,9 @@ function editModel(app, item, refresh) {
       const revision = (fields.pricing_revision.value || "").trim();
       const inputPrice = modelPriceValue(fields.pricing_input.value);
       const outputPrice = modelPriceValue(fields.pricing_output.value);
-      if (!/^[A-Z]{3}$/.test(currency)) throw new Error("计费币种请填写 3 位大写字母代码（例如 USD、CNY）。");
-      if (!revision) throw new Error("请填写价格版本说明（例如 2026-01）。");
-      if (inputPrice === null || outputPrice === null) throw new Error("启用计费价格时，请填写非缓存输入和输出单价；未知价格请取消勾选。");
+      if (!/^[A-Z]{3}$/.test(currency)) throw new Error(label("计费币种请填写 3 位大写字母代码（例如 USD、CNY）。", "Enter a three-letter uppercase currency code, such as USD or CNY."));
+      if (!revision) throw new Error(label("请填写价格版本说明（例如 2026-01）。", "Enter a pricing version, such as 2026-01."));
+      if (inputPrice === null || outputPrice === null) throw new Error(label("启用计费价格时，请填写非缓存输入和输出单价；未知价格请取消勾选。", "Enter input and output prices or turn off pricing if unknown."));
       const priceObj = { currency, revision, input_per_million: inputPrice, output_per_million: outputPrice };
       const cr = modelPriceValue(fields.pricing_cache_read.value);
       const cw = modelPriceValue(fields.pricing_cache_write.value);
@@ -240,7 +241,7 @@ function editModel(app, item, refresh) {
           <span>${escape(m.id)}</span>
           <small>${escape(m.name !== m.id ? m.name : m.owned_by || "")}</small>
         </button>`).join("")
-      : '<p class="inset-small quiet-state">无匹配模型</p>';
+      : '<p class="inset-small quiet-state"><oea-label data-ui-zh="无匹配模型" data-ui-en="No matching models">无匹配模型</oea-label></p>';
     for (const btn of list.querySelectorAll("[data-choose-upstream]")) {
       btn.onclick = () => {
         fields.upstream.value = btn.dataset.chooseUpstream;
@@ -256,7 +257,7 @@ function editModel(app, item, refresh) {
   $("[data-fetch-models]", form).onclick = async () => {
     const btn = $("[data-fetch-models]", form);
     const endpoint = fields.endpoint.value.trim();
-    if (!endpoint) { notify("请先填写 API 地址。", true); fields.endpoint.focus(); return; }
+    if (!endpoint) { notify(uiMessage("请先填写 API 地址。", "Enter the API URL first."), true); fields.endpoint.focus(); return; }
     btn.disabled = true;
     fetchedHost.innerHTML = `<p class="muted-status">${icon("refresh")}</p>`;
     try {
@@ -270,13 +271,13 @@ function editModel(app, item, refresh) {
       });
       fetchedModels = res.items || [];
       if (!fetchedModels.length) {
-        fetchedHost.innerHTML = `<div class="boundary-note">${icon("info")}<span>未返回可选模型</span></div>`;
+        fetchedHost.innerHTML = `<div class="boundary-note">${icon("info")}<span><oea-label data-ui-zh="未返回可选模型" data-ui-en="No models returned">未返回可选模型</oea-label></span></div>`;
         return;
       }
       fetchedHost.innerHTML = `<div class="model-pick-box">
         <div class="field-tight section-heading">
           <small class="v2-muted">${fetchedModels.length}</small>
-          <label class="search-compact library-search">${icon("search")}<input type="search" data-model-filter placeholder="筛选模型"></label>
+          <label class="search-compact library-search">${icon("search")}<input type="search" data-model-filter ${uiAttr("placeholder","筛选模型","Filter models")}></label>
         </div>
         <div class="model-pick-list" data-model-pick-list></div>
       </div>`;
@@ -298,7 +299,7 @@ function editModel(app, item, refresh) {
       if (jsonDirty) {
         advancedObj = JSON.parse(fields.advanced.value || "{}");
         if (!advancedObj || Array.isArray(advancedObj) || typeof advancedObj !== "object" || "credential_ref" in advancedObj) {
-          throw new Error("请填写非秘密模型参数对象。");
+          throw new Error(label("请填写非秘密模型参数对象。", "Enter a model parameter object without secrets."));
         }
       } else {
         advancedObj = buildAdvancedFromForm();
@@ -325,7 +326,7 @@ function editModel(app, item, refresh) {
       }
       close();
       await refresh();
-      notify(`已保存模型「${saved.name}」的连接配置${newKey ? "，密钥已加密保存" : ""}。`);
+      notify(uiMessage(`已保存模型「${saved.name}」的连接配置${newKey ? "，密钥已加密保存" : ""}。`, `Saved the connection for ${saved.name}.${newKey ? " The key was encrypted." : ""}`));
     } catch (error) {
       notify(error.message, true);
     } finally {
@@ -335,8 +336,8 @@ function editModel(app, item, refresh) {
 }
 
 function setCredential(app, item, refresh) {
-  const form = element(`<form><label class="field">新密钥<input type="password" required autocomplete="new-password" placeholder="粘贴新的 API Key"></label><footer class="dialog-footer">${iconButton("check", "保存密钥", { type: "submit", className: "primary" })}</footer></form>`);
-  const close = modal(`更新密钥 · ${item.name}`, form);
+  const form = element(`<form><label class="field"><oea-label data-ui-zh="新密钥" data-ui-en="New key">新密钥</oea-label><input type="password" required autocomplete="new-password" ${uiAttr("placeholder","粘贴新的 API Key","Paste the new API key")}></label><footer class="dialog-footer">${iconButton("check", uiMessage("保存密钥", "Save key"), { type: "submit", className: "primary" })}</footer></form>`);
+  const close = modal(uiMessage("更新密钥 · {0}","Update key · {0}",item.name), form);
   const input = $("input", form);
   close.onclose = () => { input.value = ""; };
   form.onsubmit = async event => {
@@ -347,15 +348,15 @@ function setCredential(app, item, refresh) {
       await app.rpc("models.set_credential", { model_ref: item.id, value: input.value, expected_revision: item.revision });
       close();
       await refresh();
-      notify(`已更新「${item.name}」的密钥。`);
+      notify(uiMessage(`已更新「${item.name}」的密钥。`, `Updated the key for ${item.name}.`));
     } catch (error) { notify(error.message, true); } finally { button.disabled = false; }
   };
 }
 
 function probe(app, item) {
   const session = app.state.session;
-  const form = element(`<form><label class="field">探测使用的 Agent<select required>${app.state.agents.map(row => `<option value="${escape(row.definition.id)}">${escape(row.definition.name)}</option>`).join("")}</select></label><p class="v2-muted">会话 · ${escape(session.name)}</p><div role="status"></div><footer class="dialog-footer">${iconButton("activity", "测试连接", { type: "submit", className: "primary" })}</footer></form>`);
-  modal(`测试连接 · ${item.name}`, form);
+  const form = element(`<form><label class="field"><oea-label data-ui-zh="探测使用的 Agent" data-ui-en="Agent for connection test">探测使用的 Agent</oea-label><select required>${app.state.agents.map(row => `<option value="${escape(row.definition.id)}">${escape(row.definition.name)}</option>`).join("")}</select></label><p class="v2-muted">${uiText("会话 · {0}","Session · {0}",session.name)}</p><div role="status"></div><footer class="dialog-footer">${iconButton("activity", uiMessage("测试连接", "Test connection"), { type: "submit", className: "primary" })}</footer></form>`);
+  modal(uiMessage("测试连接 · {0}","Test connection · {0}",item.name), form);
   const key = crypto.randomUUID();
   let run = null;
   form.onsubmit = async event => {
@@ -364,14 +365,18 @@ function probe(app, item) {
     button.disabled = true; agent.disabled = true;
     try {
       run ??= await app.rpc("models.probe", { model_ref: item.id, agent_id: agent.value, session_id: session.id, idempotency_key: key });
-      status.textContent = "已提交探测 · " + run.id;
+      status.innerHTML = uiText("已提交探测 · {0}","Test submitted · {0}",run.id);
       await app.rpc("runs.result", { run_id: run.id, timeout: 30 });
-      status.textContent = "模型已正常响应 · " + run.id;
+      status.innerHTML = uiText("模型已正常响应 · {0}","Model responded · {0}",run.id);
       button.hidden = true;
     } catch (error) {
       status.textContent = error.message;
-      button.title = run ? "查看探测结果" : "重试";
-      button.setAttribute("aria-label", button.title);
+      const action = run ? uiMessage("查看探测结果", "View test result") : uiMessage("重试", "Retry");
+      for (const attr of ["title","aria-label"]) {
+        button.setAttribute("data-ui-"+attr+"-zh", action.zh);
+        button.setAttribute("data-ui-"+attr+"-en", action.en);
+        button.setAttribute(attr, String(action));
+      }
     } finally { button.disabled = false; }
   };
 }
@@ -380,7 +385,7 @@ export async function renderBox(app, root) {
   let rows = [], query = "", request = 0;
   const current = () => root.isConnected && app.state.page === "api-box" && app.onBoxEvent === refresh;
   root.className = "library-page";
-  root.innerHTML = `<section class="library"><header class="library-header"><h1>API Box</h1><div class="library-tools">${searchControl("搜索模型")}${iconButton("plus", "连接模型 API", { className: "primary", "data-add": true })}</div></header><div class="library-grid" data-model-list></div></section>`;
+  root.innerHTML = `<section class="library"><header class="library-header"><h1>API Box</h1><div class="library-tools">${searchControl(uiMessage("搜索模型", "Search models"))}${iconButton("plus", uiMessage("连接模型 API", "Connect a model API"), { className: "primary", "data-add": true })}</div></header><div class="library-grid" data-model-list></div></section>`;
   const list = $("[data-model-list]", root);
   let cursor = null;
 
@@ -388,19 +393,19 @@ export async function renderBox(app, root) {
     list.innerHTML = rows.map((item, index) => {
       if (!(item.name.toLocaleLowerCase().includes(query) || item.model_id.toLocaleLowerCase().includes(query))) return "";
       const proto = item.model?.protocol === "anthropic" ? "Anthropic" : "OpenAI";
-      const sub = `${item.model_id} · ${proto} · ${item.has_credential ? "已配密钥" : "无密钥"}`;
+      const sub = uiText(item.has_credential ? "{0} · {1} · 已配密钥" : "{0} · {1} · 无密钥", item.has_credential ? "{0} · {1} · Key configured" : "{0} · {1} · No key", item.model_id, proto);
       return `<article class="library-row" data-row="${index}">
-        <button type="button" class="library-entry" data-open title="编辑 ${escape(item.name)}">
+        <button type="button" class="library-entry" data-open ${uiAttr("title","编辑 {0}","Edit {0}",item.name)}>
           ${glyph(item.name, "chip", item.model?.protocol === "anthropic" ? "ochre" : "iris")}
-          <span class="library-entry-text"><strong>${escape(item.name)}</strong><span class="row-subtext">${escape(sub)}</span></span>
+          <span class="library-entry-text"><strong>${escape(item.name)}</strong><span class="row-subtext">${sub}</span></span>
         </button>
-        <button type="button" class="inline-switch" role="switch" aria-checked="${item.enabled}" aria-label="${item.enabled ? "停用" : "启用"} ${escape(item.name)}" title="${item.enabled ? "已启用，点击停用" : "已停用，点击启用"}" data-toggle-model>
+        <button type="button" class="inline-switch" role="switch" aria-checked="${item.enabled}" ${uiAttr("aria-label", item.enabled?"停用 {0}":"启用 {0}",item.enabled?"Disable {0}":"Enable {0}",item.name)} ${item.enabled?uiAttr("title","已启用，点击停用","Enabled. Click to disable."):uiAttr("title","已停用，点击启用","Disabled. Click to enable.")} data-toggle-model>
           <span aria-hidden="true"></span>
         </button>
-        <button type="button" class="icon-btn" data-options title="${escape(item.name)} · 更多操作" aria-label="${escape(item.name)} · 更多操作">${icon("more")}</button>
+        <button type="button" class="icon-btn" data-options ${uiAttr("title","{0} · 更多操作","{0} · More actions",item.name)} ${uiAttr("aria-label","{0} · 更多操作","{0} · More actions",item.name)}>${icon("more")}</button>
       </article>`;
-    }).join("") || `<div class="library-empty">${icon("chip")}<h2>${query ? "没有匹配的模型" : "暂无模型连接"}</h2>${query ? "" : iconButton("plus", "连接模型 API", { className: "primary", "data-add": true })}</div>`;
-    if (cursor != null) list.insertAdjacentHTML("beforeend", '<button class="text-link library-next" data-more>加载更多</button>');
+    }).join("") || `<div class="library-empty">${icon("chip")}<h2>${query ? uiText("没有匹配的模型","No matching models") : uiText("暂无模型连接","No model connections yet")}</h2>${query ? "" : iconButton("plus", uiMessage("连接模型 API", "Connect a model API"), { className: "primary", "data-add": true })}</div>`;
+    if (cursor != null) list.insertAdjacentHTML("beforeend", '<button class="text-link library-next" data-more><oea-label data-ui-zh="加载更多" data-ui-en="Load more">加载更多</oea-label></button>');
   }
 
   async function load(more = false) {
@@ -434,10 +439,10 @@ export async function renderBox(app, root) {
     }
     if (button.hasAttribute("data-options") && item) {
       actionSheet(item.name, [
-        { label: "编辑模型连接", symbol: "edit", run: () => editModel(app, item, refresh) },
-        { label: "更新密钥", symbol: "key", run: () => setCredential(app, item, refresh) },
-        { label: "测试连接", symbol: "activity", disabled: !item.enabled || !app.state.session || !app.state.agents.length, run: () => probe(app, item) },
-        { label: "删除模型", symbol: "trash", danger: true, run: () => confirmRemoval("删除模型", `删除 ${item.name} 后，现有引用需要重新选择。`, async () => { await app.rpc("models.remove", { model_ref: item.id, expected_revision: item.revision }); await refresh(); }) },
+        { label: uiMessage("编辑模型连接", "Edit model connection"), symbol: "edit", run: () => editModel(app, item, refresh) },
+        { label: uiMessage("更新密钥", "Update key"), symbol: "key", run: () => setCredential(app, item, refresh) },
+        { label: uiMessage("测试连接", "Test connection"), symbol: "activity", disabled: !item.enabled || !app.state.session || !app.state.agents.length, run: () => probe(app, item) },
+        { label: uiMessage("删除模型", "Delete model"), symbol: "trash", danger: true, run: () => confirmRemoval(uiMessage("删除模型", "Delete model"), uiMessage(`删除 ${item.name} 后，现有引用需要重新选择。`,`After deleting ${item.name}, select a new model wherever it is referenced.`), async () => { await app.rpc("models.remove", { model_ref: item.id, expected_revision: item.revision }); await refresh(); }) },
       ]);
     }
   };
