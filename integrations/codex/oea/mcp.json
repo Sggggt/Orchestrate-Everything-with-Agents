@@ -9,7 +9,8 @@
       ],
       "env": {
         "PYTHONDONTWRITEBYTECODE": "1",
-        "PYTHONUTF8": "1"
+        "PYTHONUTF8": "1",
+        "OEA_CLIENT_PRODUCT": "Codex"
       }
     }
   }

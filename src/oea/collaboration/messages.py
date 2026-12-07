@@ -7,6 +7,7 @@ from typing import Literal
 from oea.catalog.service import need
 from oea.catalog import reading
 from oea.collaboration.boards import Boards
+from oea.collaboration.external_agents import ExternalAgents
 from oea.contracts.configuration import AgentDefinition, RunConfiguration, manager_snapshot
 from oea.contracts.domain import MessageSpec, RunSpec
 from oea.contracts.errors import RuntimeFault, require
@@ -92,6 +93,11 @@ class Messages:
         previous = one(db, "SELECT * FROM messages WHERE board_id=? AND idempotency_key=?", (spec.board_id, spec.idempotency_key))
         if previous:
             require(previous["input_hash"] == fingerprint, "IDEMPOTENCY_CONFLICT", "Message key has different content or ownership")
+            caller = operation_context.get() or {}
+            prior_origin = json.loads(previous["source_json"])
+            if not source and caller.get("consumer_id") and not caller.get("user_initiated") and prior_origin.get("registration_no"):
+                account = ExternalAgents.logged_in(db, required=True)
+                require(account["registration_no"] == prior_origin["registration_no"], "IDEMPOTENCY_CONFLICT", "Message key belongs to another registered external identity")
             if source:
                 recipients = rows(db, "SELECT i.agent_id FROM deliveries d JOIN instances i ON i.id=d.instance_id WHERE d.message_id=?", (previous["id"],))
                 require(all(item["agent_id"] in source[2] for item in recipients), "PERMISSION_DENIED", "An original recipient is no longer reachable")
@@ -99,8 +105,16 @@ class Messages:
         identity = new_id("message")
         context = operation_context.get() or {}
         origin = ({"kind": "user", "name": "user"} if context.get("user_initiated") else {
-            "kind": "leader", "name": self.host.redact(context.get("agent_name") or "leader"), "consumer_id": context.get("consumer_id")}) if not source else {
+            "kind": "external", "name": self.host.redact(context.get("agent_name") or "External Agent"), "consumer_id": context.get("consumer_id")}) if not source else {
             "kind": "instance", "instance_id": source[1]["id"], "name": source[1]["name"], "agent_id": source[1]["agent_id"], "run_id": source[0]["id"]}
+        if origin["kind"] == "external" and origin.get("consumer_id"):
+            account = ExternalAgents.logged_in(db, required=board["scope"] == "session")
+            if account:
+                origin.update(registration_no=account["registration_no"], product=account["product"], name=account["name"])
+            if board["scope"] == "session":
+                member = one(db, "SELECT id FROM external_members WHERE session_id=? AND registration_no=? AND is_alias=0 AND left_at IS NULL", (board["session_id"], account["registration_no"]))
+                require(member is not None, "EXTERNAL_MEMBER_REQUIRED", "Explicitly join this chat with members.join before sending")
+                origin["member_id"] = member["id"]
         db.execute("INSERT INTO messages(id,project_id,session_id,board_id,source_json,body,root_run_id,root_workflow_run_id,idempotency_key,input_hash,created_at,notify_only) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
             (identity, board["project_id"], board["session_id"], board["id"], encode(origin), self.host.redact(spec.content),
              source[0]["root_run_id"] if source else None, source[0]["root_workflow_run_id"] if source else None, spec.idempotency_key, fingerprint, now_ms(), int(spec.notify_only)))
@@ -164,11 +178,23 @@ class Messages:
                 db.execute("INSERT OR IGNORE INTO context_grants VALUES(?,?,?)", (reference, target, identity))
             if not spec.notify_only:
                 self._start_recipient(db, identity, target, source, accepted_artifacts, issues)
+        participant_count, participant_ids = 0, set()
+        for target in dict.fromkeys(spec.external_mentions):
+            recipient = one(db, "SELECT m.id,m.name FROM external_members m JOIN external_members target ON target.registration_no=m.registration_no AND target.session_id=m.session_id WHERE target.id=? AND m.session_id=? AND m.is_alias=0 AND m.left_at IS NULL", (target, board["session_id"]))
+            if board["scope"] != "session" or source and source[1]["purpose"] != "work" or not recipient:
+                issues.append({"field": "external_mentions", "target": target, "reason": "NOT_DELIVERED"})
+                continue
+            if recipient["id"] in participant_ids:
+                continue
+            participant_ids.add(recipient["id"])
+            db.execute("INSERT INTO participant_deliveries(message_id,member_id,kind,name,delivered_at) VALUES(?,?,?,?,?)",
+                       (identity, recipient["id"], "external", recipient["name"], now_ms()))
+            participant_count += 1
         if origin["kind"] == "user" and targets:
             db.executemany("UPDATE instances SET human_participated=1 WHERE id=? AND purpose='work'", ((target,) for target in targets))
         self.host.inputs.receive(db, need(db, "messages", identity))
         db.execute("UPDATE messages SET issues_json=? WHERE id=?", (encode(issues), identity))
-        event(db, "message.accepted", project_id=board["project_id"], session_id=board["session_id"], data={"message_id": identity, "board_id": board["id"], "notification_count": len(targets)})
+        event(db, "message.accepted", project_id=board["project_id"], session_id=board["session_id"], data={"message_id": identity, "board_id": board["id"], "notification_count": len(targets) + participant_count})
         return need(db, "messages", identity), False
 
     def _start_recipient(self, db, message_id, instance_id, source, artifact_ids, issues):
@@ -205,7 +231,8 @@ class Messages:
 
     def receipt(self, db, row):
         identity = row["id"]
-        return self._view(row) | {"deliveries": rows(db, "SELECT d.*,i.name AS instance_name FROM deliveries d JOIN instances i ON i.id=d.instance_id WHERE d.message_id=? ORDER BY d.rowid", (identity,)),
+        return self._view(row) | {"deliveries": [value | {"kind": "instance"} for value in rows(db, "SELECT d.*,i.name AS instance_name FROM deliveries d JOIN instances i ON i.id=d.instance_id WHERE d.message_id=? ORDER BY d.rowid", (identity,))]
+            + [value | {"instance_id": None, "run_id": None} for value in rows(db, "SELECT d.*,e.registration_no FROM participant_deliveries d LEFT JOIN external_members e ON e.id=d.member_id WHERE d.message_id=? ORDER BY d.rowid", (identity,))],
             "context_refs": [item["source_id"] for item in rows(db, "SELECT source_id FROM message_context_refs WHERE message_id=?", (identity,))],
             "artifact_ids": [item["artifact_id"] for item in rows(db, "SELECT artifact_id FROM message_artifacts WHERE message_id=?", (identity,))]}
 

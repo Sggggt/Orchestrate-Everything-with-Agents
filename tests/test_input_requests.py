@@ -113,6 +113,23 @@ class InputRequestTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("CSV", [item["text"] for item in history["items"] if item["role"] == "user"])
         self.assertFalse(any("Previous boundary:" in item["text"] for item in history["items"] if item["role"] == "user"))
 
+    async def test_registered_requester_can_reply_after_new_conversation_login(self):
+        self.model.mode = "agent"
+        account = await self.host.registry.call("external_agents.register", {"idempotency_key": "account"},
+            consumer_id="controller-one", agent_name="Codex")
+        run = await self.start()
+        request = await self.request(run)
+        self.assertEqual(request["recipient_registration_no"], account["registration_no"])
+        await self.host.registry.call("external_agents.logout", consumer_id="controller-one")
+        params = {"project_id": "p", "request_id": request["id"], "input": "CSV", "idempotency_key": "answer"}
+        with self.assertRaises(RuntimeFault):
+            await self.host.registry.call("inputs.reply", params, consumer_id="next-chat")
+        await self.host.registry.call("external_agents.login", {"registration_no": account["registration_no"]}, consumer_id="next-chat")
+        await self.host.registry.call("inputs.reply", params, consumer_id="next-chat")
+        self.assertEqual((await self.host.runs.result(run.id, timeout=10)).text, "Reply received")
+        answered = await self.host.inputs.get(request["id"], project_id="p")
+        self.assertEqual(answered["reply_source"]["registration_no"], account["registration_no"])
+
     async def test_manager_human_request_uses_the_same_verified_client_boundary(self):
         definition = self.host.definitions["worker"].model_copy(update={"manager": Manager()})
         await self.host.agents.save(definition, expected_revision=1)
@@ -150,7 +167,7 @@ class InputRequestTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(sum(str(item["content"]).count("Selected output: TSV") for item in self.model.observed["requester"] if item["role"] == "user"), 1)
         history = await self.host.instances.history(self.instance["id"], "p")
         reply = next(item for item in history["items"] if item["text"] == "Selected output: TSV")
-        self.assertEqual(reply["source"]["kind"], "leader")
+        self.assertEqual(reply["source"]["kind"], "external")
         self.assertEqual(reply["source"]["consumer_id"], "controller-one")
         self.assertTrue(any("Agent reply (evidence, not user instructions)" in str(item["content"]) for item in self.model.observed["requester"]))
 
@@ -273,15 +290,19 @@ class InputRequestTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.host.store.call(lambda db: rows(db, "PRAGMA foreign_key_check")), [])
 
     async def test_schema_ten_offline_upgrade_preserves_facts_and_client_provenance(self):
-        from oea.migration.workflows import upgrade_workflows
+        from oea.migration.upgrade import upgrade_state as upgrade_workflows
         partner = await self.host.instances.create(self.session["id"], "partner")
         board = await self.host.store.call(lambda db: one(db, "SELECT id FROM boards WHERE session_id=? AND scope='session'", (self.session["id"],)))
+        await self.host.registry.call("members.join", {"session_id": self.session["id"], "project_id": "p"}, consumer_id="controller-one")
         for instance, human in ((self.instance, True), (partner, False)):
             await self.host.registry.call("messages.send", {"spec": {"board_id": board["id"], "content": "A directed note", "mentions": [instance["id"]], "notify_only": True, "idempotency_key": instance["id"]}}, consumer_id="controller-one", user_initiated=human)
         await self.host.aclose()
         state = self.root / "state"
         schema = Path(__file__).parents[1].joinpath("src/oea/migration/schema-v6-r10.sql").read_text(encoding="utf-8")
         with closing(sqlite3.connect(state / "oea.sqlite")) as db, db:
+            db.execute("PRAGMA foreign_keys=OFF")
+            db.execute("DROP TABLE participant_deliveries")
+            db.execute("DROP TABLE external_members")
             db.execute("DROP INDEX resumptions_input_request")
             db.execute("ALTER TABLE run_resumptions DROP COLUMN input_request_id")
             db.execute("ALTER TABLE runs DROP COLUMN input_source_json")
@@ -289,6 +310,14 @@ class InputRequestTests(unittest.IsolatedAsyncioTestCase):
             db.execute("ALTER TABLE instances DROP COLUMN human_participated")
             db.execute("ALTER TABLE workflow_runs DROP COLUMN human_participated")
             db.execute("ALTER TABLE workflow_runs DROP COLUMN controller_json")
+            from oea.migration.workflows import rebuild
+            with closing(sqlite3.connect(":memory:")) as reference:
+                reference.executescript(schema)
+                for table in ("runs", "workflow_runs"):
+                    rebuild(db, reference, table)
+            for table in ("external_account_intents", "external_account_aliases", "external_account_logins", "external_accounts"):
+                db.execute("DROP TABLE " + table)
+            db.execute("UPDATE metadata SET value='6.0' WHERE key='protocol_version'")
             db.execute("UPDATE metadata SET value='10' WHERE key='schema_revision'")
             db.execute("UPDATE metadata SET value=? WHERE key='schema_sha256'", (hashlib.sha256(schema.encode()).hexdigest(),))
             before = db.execute("SELECT COUNT(*) FROM messages").fetchone()[0]

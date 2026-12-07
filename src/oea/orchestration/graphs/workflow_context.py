@@ -463,10 +463,10 @@ class WorkflowContext:
         handoff = [{"node_id": identity, "title": self.nodes[identity].title or identity, "step_id": reference,
             "version": state["versions"][identity]} for identity, reference in self.input_refs(node, state).items()]
         def request(db):
-            recipient = arguments["recipient_consumer_id"] or json.loads(need(db, "workflow_runs", self.run["id"])["controller_json"]).get("consumer_id")
+            recipient = None if node.config.recipient_registration_no else arguments["recipient_consumer_id"] or json.loads(need(db, "workflow_runs", self.run["id"])["controller_json"]).get("consumer_id")
             return self.host.inputs._open(db, owner_key=step["id"], project_id=self.service.project_id(self.run),
                 session_id=self.run["session_id"], workflow_run_id=self.run["id"], node_id=node.id, step_id=step["id"],
-                mode=node.config.mode, prompt=arguments["prompt"], recipient_consumer_id=recipient if node.config.mode == "agent" else None, handoff=handoff)
+                mode=node.config.mode, prompt=arguments["prompt"], recipient_consumer_id=recipient if node.config.mode == "agent" else None, recipient_registration_no=node.config.recipient_registration_no, handoff=handoff)
         saved = await self.host.store.call(request, transaction=True)
         step["input_wait"] = {"kind": "input", "mode": saved["mode"], "prompt": saved["prompt"], "request_id": saved["id"], "node_id": node.id, "step_id": step["id"]}
         await self.save(node, step, "waiting", {"kind": "input_wait", "request_id": saved["id"]})

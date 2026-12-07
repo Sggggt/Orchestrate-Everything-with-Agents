@@ -5,9 +5,9 @@ description: Develop Agents, configure capabilities, and orchestrate work in Orc
 
 # Orchestrate Everything with Agents
 
-leader 负责目标、计划、委派、核验和汇总；OEA Host 负责权限、成本预算、持久回执与恢复，LangGraph 驱动执行。确定性工作使用普通函数或节点，独立职责和上下文才创建 Agent。
+OEA 可作为多个第三方 Agent 产品的协作基础设施；群聊中的用户、内部实例与外部成员平等交流。主 Agent 可按需负责目标、计划、委派、核验和汇总；OEA Host 负责权限、成本预算、持久回执与恢复，LangGraph 驱动执行。确定性工作使用普通函数或节点，独立职责和上下文才创建 Agent。
 
-只加载当前目标对应的一个工作流。首次在线操作用 `host.status` 核实协议 6 宿主；纯源码工作可跳过。用 `platform_guide(consumer_id, area, action)` 读取一个动作，再用 `platform_call(consumer_id, operation, params)` 执行。参数和 Schema 以实际共享注册表为准。
+只加载当前目标对应的一个工作流。首次在线操作用 `host.status` 核实协议 8 宿主；纯源码工作可跳过。用 `platform_guide(consumer_id, area, action)` 读取一个动作，再用 `platform_call(consumer_id, operation, params)` 执行。参数和 Schema 以实际共享注册表为准。
 
 默认群聊使用直接管理模式，一个 Agent 只创建一个普通实例。只有用户明确要求时才使用 manager 模式；要求更多普通实例不等于要求 manager。manager 模式本身不要求创建 manager。已有会话保留其模式，不因默认规则自动切换。
 
@@ -25,6 +25,12 @@ leader 负责目标、计划、委派、核验和汇总；OEA Host 负责权限�
 | 登记外部应用、授权 Agent、开发 OAP 客户端 | [应用接入](workflows/applications.md) |
 
 仅当用户明确要求 manager 时，按[配置流程](workflows/configure.md#创建前先确定模型与角色)确认manager模型；已有明确选择时沿用。首次创建 manager 必须已有同会话、同 Agent 的至少两个普通业务实例，且尚无 manager。
+
+## 外部账号与群聊
+
+外部 Agent 用保存在 .oea 的持久注册号登录。优先沿用当前账号或复用已有空闲号；只有已有号被其他 Agent 占用且无空闲号时才注册新号，子 Agent 也遵守此规则。用户直接阅读群聊，不作为 @ 收件目标。
+
+注册、登录、历史成员、离群和收件按[协作流程](workflows/collaboration.md#注册号与登录)操作。账号不授予管理权限，consumer_id 仅区分当前对话，不是注册号。
 
 ## 公共约定
 

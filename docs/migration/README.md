@@ -1,6 +1,6 @@
-# Offline migration to protocol 6
+# Offline migration to protocol 8
 
-Offline conversion reads a stopped source. Protocol-four state can use a separate target or the backed-up [in-place manager-role upgrade to schema 11](#manager-roles). Earlier formats use a separate target. Normal startup accepts only the current protocol and schema; it never migrates a database or selects an old execution path.
+Offline conversion reads a stopped source. Protocol-four state can use a separate target or the backed-up [in-place upgrade to schema 13](#manager-roles). Earlier formats use a separate target. Normal startup accepts only the current protocol and schema; it never migrates a database or selects an old execution path.
 
 ```console
 oea migrate --source /path/to/old-state
@@ -58,7 +58,7 @@ OEA 3.4.7 uses state schema revision 5 to record instance removal while retainin
 
 ## OEA 4.0 API Box upgrade
 
-OEA 4.0 introduced control protocol 4.0 and schema revision 6. The current conversion chain first imports the API Box, then produces protocol 6.0 and schema 11. Main, summary and manager model settings and credentials remain distinct. Definitions retain model references; original Run configurations and receipts are archived. Compatible ordinary graph positions require explicit continuation. Retired manager and older unsupported execution versions remain readable, without replay.
+OEA 4.0 introduced control protocol 4.0 and schema revision 6. The current conversion chain first imports the API Box, then produces protocol 8.0 and schema 13. Main, summary and manager model settings and credentials remain distinct. Definitions retain model references; original Run configurations and receipts are archived. Compatible ordinary graph positions require explicit continuation. Retired manager and older unsupported execution versions remain readable, without replay.
 
 Conversion verifies record counts, references, artifact hashes, credentials and source stability before marking the new target usable. Only credentials without retained references are removed from the new vault; MCP credentials, pending actions and source backups remain. Budgets and usage are unchanged. After verifying the target, update the matching runtime, switch the data entry explicitly and reconnect control MCP clients. A source checkout is not a published installation package.
 
@@ -100,3 +100,15 @@ Install matching product/native 4.3.0 and reconnect protocol-six clients after c
 ### Reply requests in schema revision 11
 
 Product 4.3.0 and control protocol 6.0 remain unchanged. Revision 11 adds durable reply requests and direct-human participation facts. Protocol-six revision-10 state also requires the existing stopped, backed-up offline upgrade. Original Run IDs, receipts, checkpoints, contexts, budgets and secrets are retained. Only saved real-client provenance establishes prior human participation. Install the matching 4.3.0 package after offline conversion.
+
+## External chat members in 4.4.0
+
+Control protocol 8.0 and schema 13 add registered external accounts, explicit external members and durable external deliveries. Protocol-seven/schema-12 state also requires this upgrade. Stop the original Host, confirm shutdown, then use `oea upgrade-state --in-place` to inspect. Apply with `--backup-dir /path/to/new-backup --apply`, or choose a new `--target`. Protocol-four/five/six/seven state uses the same offline chain; normal startup never upgrades state.
+
+Original message bodies, names, consumer identities, read positions, accepted work, graph checkpoints, receipts, directory bindings and budgets remain. Historical leader sources become external sources, never human sources; structured historical external group sources are imported into registered membership, with explicit exits retained. Compatible protocol-six and protocol-seven execution records advance to the current wire contract without replaying work or changing graph identity. Earlier unsupported execution boundaries retain their review state. Existing private storage stays in its original location for an in-place upgrade.
+
+Install the matching product and genuinely compiled native component, restart the original Host and verify HTTP/MCP and installation versions. Update third-party client MCP/Skill packages and official plugin revisions, then verify actual loading separately from file installation. No public release or automatic external model wakeup is part of this change.
+
+## Registered external accounts in 4.4.0
+
+Registration numbers are persisted in the existing OEA environment. Login occupancy belongs to the SDK/MCP connection and remains separate from group membership and management authorization. The converter retains original membership/read facts as aliases; known product identities share one historical registered account, and explicit exits remain visible without receiving new deliveries. See [registered external identities](../collaboration.md#registered-external-identities).

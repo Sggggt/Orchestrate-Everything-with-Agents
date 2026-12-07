@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import sqlite3
 
-from oea.contracts.configuration import PROTOCOL_VERSION
+PROTOCOL_VERSION = "6.0"
 from oea.contracts.errors import require
 from oea.migration.source import file_sha256
 from oea.migration.state import upgrade_snapshot

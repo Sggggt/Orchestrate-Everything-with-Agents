@@ -51,6 +51,33 @@ class MessageTests(unittest.IsolatedAsyncioTestCase):
     def spec(self, key, content="Information", **options):
         return MessageSpec(board_id=options.pop("board_id", self.board), content=content, idempotency_key=key, notify_only=options.pop("notify_only", True), **options)
 
+    async def test_internal_agent_discovers_and_notifies_external_member(self):
+        member = await self.host.registry.call("members.join", {"session_id": self.session["id"], "project_id": "p"}, consumer_id="external-chat", agent_name="Example Agent")
+        run = await self.active()
+        members = await self.host.tools.invoke(run.id, "list_members", {"kind": "external"}, "external-members")
+        self.assertEqual(members["items"][0]["id"], member["id"])
+        receipt = await self.host.tools.invoke(run.id, "send_message", {"board_id": self.board, "external_mentions": [member["id"]],
+            "content": "Review is ready", "idempotency_key": "external-review"}, "external-review")
+        self.assertEqual({delivery["kind"] for delivery in receipt["deliveries"]}, {"external"})
+        inbox = await self.host.registry.call("members.inbox", {"session_id": self.session["id"], "project_id": "p"}, consumer_id="external-chat")
+        self.assertEqual(inbox["items"][0]["source"]["instance_id"], self.instance["id"])
+        self.assertEqual(await self.host.store.call(lambda db: one(db, "SELECT COUNT(*) AS n FROM runs")["n"]), 1)
+
+    async def test_external_reply_route_does_not_promote_private_or_direct_work_to_group_chat(self):
+        member = await self.host.registry.call("members.join", {"session_id": self.session["id"], "project_id": "p"}, consumer_id="external-chat", agent_name="Example Agent")
+        direct = await self.host.registry.call("runs.submit", {"spec": RunSpec(instance_id=self.instance["id"], input="Private direct work", idempotency_key="direct-route").model_dump(mode="json")}, consumer_id="external-chat")
+        private = await self.host.registry.call("messages.send", {"spec": self.spec("private-route", board_id=self.inbox, notify_only=False).model_dump(mode="json")}, consumer_id="external-chat")
+        third = await self.host.instances.create(self.session["id"], "worker", name="third")
+        shared = await self.host.registry.call("messages.send", {"spec": self.spec("group-route", mentions=(third["id"],), notify_only=False).model_dump(mode="json")}, consumer_id="external-chat")
+        for identity, grouped in ((direct.id, False), (private["deliveries"][0]["run_id"], False), (shared["deliveries"][0]["run_id"], True)):
+            contacts = await self.host.store.call(lambda db: self.host.inputs.contacts(db, one(db, "SELECT * FROM runs WHERE id=?", (identity,))))
+            requester = contacts["requester"]
+            if grouped:
+                self.assertEqual((requester["member_id"], requester["reply_board_id"]), (member["id"], self.board))
+            else:
+                self.assertNotIn("reply_board_id", requester)
+                self.assertNotIn("member_id", requester)
+
     async def active(self, instance=None, key="work"):
         self.model.started.clear()
         run = await self.host.runs.submit(RunSpec(instance_id=(instance or self.instance)["id"], input="Perform authorized work", idempotency_key=key))

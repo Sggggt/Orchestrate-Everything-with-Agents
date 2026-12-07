@@ -69,9 +69,39 @@ class HTTPTests(unittest.IsolatedAsyncioTestCase):
         instance = await self.client.call("instances.create", {"session_id": session["id"], "agent_id": "review"})
         return session, instance
 
+    async def test_external_account_connection_close_reuses_number_and_retains_offline_delivery(self):
+        session, _ = await self.seed()
+        scope = {"session_id": session["id"], "project_id": "p"}
+        board = next(row["id"] for row in (await self.client.call("boards.list", scope))["items"] if row["scope"] == "session")
+        await self.client.call("members.join", scope, agent_name="Antigravity")
+        async with PlatformClient(self.client.url, self.app.state.token, transport=self.transport,
+                                  consumer_id="first-chat", agent_name="Codex") as peer:
+            member = await peer.call("members.join", scope)
+        sent = await self.client.call("messages.send", {"spec": {"board_id": board, "content": "Offline delivery",
+            "external_mentions": [member["id"]], "idempotency_key": "offline"}})
+        self.assertIsNone(sent["deliveries"][0]["run_id"])
+        async with PlatformClient(self.client.url, self.app.state.token, transport=self.transport,
+                                  consumer_id="next-chat", agent_name="Codex") as peer:
+            accounts = await peer.call("external_agents.list")
+            self.assertEqual(len(accounts["items"]), 1)
+            self.assertFalse(accounts["items"][0]["occupied"])
+            await peer.call("external_agents.login", {"registration_no": member["registration_no"]})
+            inbox = await peer.call("members.inbox", scope)
+            self.assertEqual([row["id"] for row in inbox["items"]], [sent["id"]])
+            self.assertEqual((await peer.call("members.join", scope))["id"], member["id"])
+            await peer.call("members.leave", scope)
+        listed = await self.client.call("members.list", scope)
+        self.assertEqual(len(listed["items"]), 2)
+        self.assertFalse(next(row for row in listed["items"] if row["id"] == member["id"])["can_notify"])
+        rejected = await self.client.call("messages.send", {"spec": {"board_id": board, "content": "After exit",
+            "external_mentions": [member["id"]], "idempotency_key": "after-exit"}})
+        self.assertEqual(rejected["deliveries"], [])
+        self.assertTrue(rejected["issues"])
+
     async def test_directed_message_defaults_and_original_receipt_share_http_service(self):
         session, instance = await self.seed()
         board = next(item for item in (await self.client.call("boards.list", {"project_id": "p", "session_id": session["id"]}))["items"] if item["scope"] == "session")
+        await self.client.call("members.join", {"session_id": session["id"], "project_id": "p"})
         base = {"board_id": board["id"], "content": "Review the request", "mentions": [instance["id"]]}
         notice = await self.client.call("messages.send", {"spec": base | {"notify_only": True, "idempotency_key": "notice"}})
         self.assertIsNone(notice["deliveries"][0]["run_id"])
@@ -206,14 +236,15 @@ class HTTPTests(unittest.IsolatedAsyncioTestCase):
         def params(key):
             return {"spec": {"board_id": board, "content": key, "idempotency_key": key}}
 
+        member = await self.client.call("members.join", {"session_id": session["id"], "project_id": "p"})
         for name in (None, "external-agent", "leader", "user"):
             external = await self.client.call("messages.send", params("external-" + str(name)), agent_name=name)
-            self.assertEqual(external["source"], {"kind": "leader", "name": name or "leader", "consumer_id": self.client.consumer_id})
+            self.assertEqual(external["source"], {"kind": "external", "name": "External Agent", "product": "External Agent", "registration_no": member["registration_no"], "consumer_id": self.client.consumer_id, "member_id": member["id"]})
 
         async with httpx.AsyncClient(transport=self.transport, base_url=self.client.url) as browser:
             ticket = parse_qs(urlsplit(await self.client.browser_url()).fragment)["oea-login"][0]
             await browser.post("/api/browser-login/redeem", json={"ticket": ticket})
-            body = {"protocol_version": "6.0", "operation": "messages.send", "params": params("browser"), "request_id": "browser-send"}
+            body = {"protocol_version": "8.0", "operation": "messages.send", "params": params("browser"), "request_id": "browser-send"}
             sent = (await browser.post("/api/rpc", json=body)).json()["result"]
             self.assertEqual(sent["source"], {"kind": "user", "name": "user"})
             replay = (await browser.post("/api/rpc", json=body)).json()["result"]
@@ -221,8 +252,8 @@ class HTTPTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(replay["source"], sent["source"])
             body["params"] = params("bearer-with-cookie")
             external = (await browser.post("/api/rpc", json=body,
-                headers={"Authorization": "Bearer " + self.app.state.token})).json()["result"]
-            self.assertEqual(external["source"]["kind"], "leader")
+                headers={"Authorization": "Bearer " + self.app.state.token, "X-OEA-Consumer-ID": self.client.consumer_id, "X-OEA-Connection-ID": self.client.connection_id})).json()["result"]
+            self.assertEqual(external["source"]["kind"], "external")
 
         spoofed = await self.client.client.post("/api/rpc", json=body | {"user_initiated": True})
         self.assertEqual(spoofed.json()["error"]["code"], "INVALID_REQUEST")

@@ -6,7 +6,7 @@ The workbench groups installed plugins, standalone MCP and standalone Skills und
 
 Wrapping a third-party MCP never edits its original configuration or remote server. Existing registrations may be referenced. Editing a referenced connection through a plugin creates a plugin-owned copy and changes only that binding. Removing a plugin retains independently registered components and original files.
 
-Authenticated external controllers manage plugins through the same typed operations as the browser. The control MCP remains an external client connection exposing `platform_guide` and `platform_call`; do not register it as an upstream business MCP. Exact parameters are discoverable from the shared registry.
+Authenticated external Agents manage plugins through the same typed operations as the browser. The control MCP remains an external client connection exposing `platform_guide` and `platform_call`; do not register it as an upstream business MCP. Exact parameters are discoverable from the shared registry.
 
 Models, probes, plugins and created Agents use the existing Run budget and child-work inheritance. Plugins introduce no budget, quota or scheduling mechanism.
 

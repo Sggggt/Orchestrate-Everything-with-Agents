@@ -186,6 +186,11 @@ class Runs:
             input_origin = {"kind": "workflow", "name": "工作流", "workflow_run_id": instance["workflow_run_id"], "node_id": instance["workflow_node_id"]}
         else:
             input_origin = self.host.inputs.reply_origin(caller)
+        if input_origin.get("kind") == "external" and not input_origin.get("registration_no"):
+            number = self.host.inputs.registration(db, caller)
+            if number:
+                account = one(db, "SELECT * FROM external_accounts WHERE registration_no=?", (number,))
+                input_origin.update(registration_no=number, name=account["name"], product=account["product"])
         input_origin = self.host.inputs.reply_route(db, input_origin)
         db.execute("INSERT INTO runs(id,instance_id,root_run_id,root_workflow_run_id,parent_run_id,workflow_run_id,budget_id,state,input_json,idempotency_key,input_hash,model_role,created_at,updated_at,config_json,source_message_id) VALUES(?,?,?,?,?,?,?,'accepted',?,?,?,?,?,?,?,?)",
                    (identity, spec.instance_id, root_run_id, root_workflow_run_id, spec.parent_run_id, workflow_run_id, budget_id,

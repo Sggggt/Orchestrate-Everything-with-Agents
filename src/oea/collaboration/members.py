@@ -1,0 +1,113 @@
+"""Explicit external chat membership and durable non-instance recipients."""
+
+from oea.catalog.service import need
+from oea.collaboration.external_agents import ExternalAgents
+from oea.contracts.errors import require
+from oea.interfaces.registry import operation_context
+from oea.storage.persistence import event, new_id, now_ms, one, rows
+
+
+class Members:
+    def __init__(self, host):
+        self.host = host
+
+    @staticmethod
+    def scope(db, session_id, project_id):
+        session = need(db, "sessions", session_id)
+        require(session["project_id"] == project_id and session["source"] == "platform",
+                "PERMISSION_DENIED", "Choose a platform chat in this project")
+        return session
+
+    @staticmethod
+    def view(row):
+        return {key: row[key] for key in ("id", "session_id", "name", "joined_at", "left_at", "registration_no")} | {
+            "kind": "external", "can_notify": row["left_at"] is None, "can_assign": False}
+
+    @staticmethod
+    def page(db, session_id, project_id, cursor=0, limit=25):
+        Members.scope(db, session_id, project_id)
+        require(0 <= cursor < 2**63 and 1 <= limit <= 100, "INVALID_REQUEST", "Read a bounded member page")
+        values = rows(db, "SELECT * FROM external_members WHERE session_id=? AND is_alias=0 AND position>? ORDER BY position LIMIT ?",
+                      (session_id, cursor, limit + 1))
+        return {"items": [Members.view(row) for row in values[:limit]],
+                "cursor": values[limit - 1]["position"] if len(values) > limit else None}
+
+    async def list(self, session_id: str, project_id: str, cursor: int = 0, limit: int = 25):
+        """List joined external chat members; names grant no authority."""
+        return await self.host.store.call(lambda db: self.page(db, session_id, project_id, cursor, limit))
+
+    async def join(self, session_id: str, project_id: str):
+        """Explicitly join this chat as the current external conversation; reconnects reuse its member."""
+        def write(db):
+            session = self.scope(db, session_id, project_id)
+            require(not session["archived"], "SESSION_ARCHIVED", "Restore the chat before joining")
+            account = self.host.external_agents.acquire(db, allow_register=True)
+            number, name = account["registration_no"], account["name"]
+            prior = one(db, "SELECT * FROM external_members WHERE session_id=? AND registration_no=? AND is_alias=0", (session_id, number))
+            if prior and prior["left_at"] is None and prior["name"] == name:
+                return self.view(prior)
+            if prior:
+                db.execute("UPDATE external_members SET name=?,left_at=NULL WHERE id=?", (name, prior["id"]))
+                identity = prior["id"]
+            else:
+                identity = new_id("member")
+                db.execute("INSERT INTO external_members(id,project_id,session_id,consumer_id,name,joined_at,registration_no) VALUES(?,?,?,?,?,?,?)",
+                           (identity, project_id, session_id, new_id("identity"), name, now_ms(), number))
+            event(db, "member.joined", project_id=project_id, session_id=session_id, data={"member_id": identity})
+            return self.view(need(db, "external_members", identity))
+        result = await self.host.store.call(write, transaction=True)
+        self.host.notify()
+        return result
+
+    async def leave(self, session_id: str, project_id: str):
+        """Leave this chat; stop new deliveries while retaining history and unread receipts."""
+        def write(db):
+            self.scope(db, session_id, project_id)
+            account = ExternalAgents.logged_in(db, required=True)
+            member = one(db, "SELECT * FROM external_members WHERE session_id=? AND registration_no=? AND is_alias=0", (session_id, account["registration_no"]))
+            require(member is not None, "NOT_FOUND", "This conversation has not joined the chat")
+            if member["left_at"] is None:
+                db.execute("UPDATE external_members SET left_at=? WHERE id=?", (now_ms(), member["id"]))
+                event(db, "member.left", project_id=project_id, session_id=session_id, data={"member_id": member["id"]})
+            return self.view(need(db, "external_members", member["id"]))
+        result = await self.host.store.call(write, transaction=True)
+        self.host.notify()
+        return result
+
+    def own(self, db, session_id, project_id):
+        self.scope(db, session_id, project_id)
+        account = ExternalAgents.logged_in(db, required=True)
+        member = one(db, "SELECT * FROM external_members WHERE session_id=? AND registration_no=? AND is_alias=0", (session_id, account["registration_no"]))
+        require(member is not None, "EXTERNAL_MEMBER_REQUIRED", "Explicitly join this chat first")
+        return member
+
+    async def inbox(self, session_id: str, project_id: str, after: int | None = None, limit: int = 25):
+        """Read this external conversation's directed messages; reading does not mark them read."""
+        require(after is None or 0 <= after < 2**63, "INVALID_REQUEST", "Use a saved message position")
+        require(1 <= limit <= 100, "INVALID_REQUEST", "Read a bounded inbox page")
+        def read(db):
+            member = self.own(db, session_id, project_id)
+            position = member["read_position"] if after is None else after
+            values = rows(db, "SELECT DISTINCT m.* FROM messages m JOIN participant_deliveries d ON d.message_id=m.id JOIN external_members e ON e.id=d.member_id WHERE e.registration_no=? AND e.session_id=? AND m.session_id=? AND m.position>? AND (?=0 OR d.read_at IS NULL) ORDER BY m.position LIMIT ?",
+                          (member["registration_no"], session_id, session_id, position, int(after is None), limit + 1))
+            return {"member_id": member["id"], "items": [self.host.messages.receipt(db, row) for row in values[:limit]],
+                    "cursor": values[limit - 1]["position"] if len(values) > limit else None,
+                    "next_position": values[min(limit, len(values)) - 1]["position"] if values else position,
+                    "read_position": member["read_position"]}
+        return await self.host.store.call(read, transaction="read")
+
+    async def mark_read(self, session_id: str, project_id: str, position: int):
+        """Acknowledge this member's delivered message position without claiming work completion."""
+        require(0 <= position < 2**63, "INVALID_REQUEST", "Use a delivered message position")
+        def write(db):
+            member = self.own(db, session_id, project_id)
+            require(position == 0 or one(db, "SELECT 1 FROM participant_deliveries d JOIN messages m ON m.id=d.message_id JOIN external_members e ON e.id=d.member_id WHERE e.registration_no=? AND m.session_id=? AND m.position=?",
+                    (member["registration_no"], session_id, position)), "INVALID_REQUEST", "Position is not a delivery to this member")
+            db.execute("UPDATE external_members SET read_position=MAX(read_position,?) WHERE id=?", (position, member["id"]))
+            db.execute("UPDATE participant_deliveries SET read_at=COALESCE(read_at,?) WHERE member_id IN (SELECT id FROM external_members WHERE registration_no=? AND session_id=?) AND message_id IN (SELECT id FROM messages WHERE session_id=? AND position<=?)",
+                       (now_ms(), member["registration_no"], session_id, session_id, position))
+            event(db, "member.read", project_id=project_id, session_id=session_id, data={"member_id": member["id"], "position": position})
+            return {"member_id": member["id"], "position": max(position, member["read_position"])}
+        result = await self.host.store.call(write, transaction=True)
+        self.host.notify()
+        return result

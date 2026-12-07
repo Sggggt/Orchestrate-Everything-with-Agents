@@ -255,7 +255,7 @@ async function scheduleRefresh(fact){
     return;
   }
   if(fact.kind.startsWith("workflow.")){app.onWorkflowEvent?.(fact);app.onWorkflowRunEvent?.(fact);return;}
-  if(!["message.","run.","instance.","session.","artifact."].some(prefix=>fact.kind.startsWith(prefix)))return;
+  if(!["message.","member.","run.","instance.","session.","artifact."].some(prefix=>fact.kind.startsWith(prefix)))return;
   if(fact.kind.startsWith("session."))sessionsChanged=true;
   const s=app.state;
   if(fact.session_id===s.session?.id){

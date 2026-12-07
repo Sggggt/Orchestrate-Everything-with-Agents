@@ -69,4 +69,4 @@ Cross-module calls use explicit Python objects and injected services; callable H
 
 Frontend server cards and details allow removal without connecting or reading the source directory. External MCP uses the same remove operation. The mcp.saved event carries removed, allowing the frontend to close the removed editor and refresh discovery. Repeated removal accepts the original or resulting revision. Referencing Agent configurations remain for explicit user adjustment.
 
-Reply requests retain control protocol 6.0: inputs.list/get/reply supervises original requests. wait_for_input explicitly selects human or agent mode; sender provenance and direct-human eligibility are enforced by the host, including program and custom-graph suspensions. See [reply semantics](../collaboration.md#reply-requests-and-tool-choice).
+Reply requests retain control protocol 8.0: inputs.list/get/reply supervises original requests. wait_for_input explicitly selects human or agent mode; sender provenance and direct-human eligibility are enforced by the host, including program and custom-graph suspensions. See [reply semantics](../collaboration.md#reply-requests-and-tool-choice).

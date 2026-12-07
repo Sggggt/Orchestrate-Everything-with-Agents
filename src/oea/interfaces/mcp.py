@@ -1,6 +1,7 @@
 """Two compact control tools connected to an existing OEA host."""
 
 from contextlib import asynccontextmanager
+import os
 
 from mcp.server.fastmcp import Context, FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
@@ -25,7 +26,7 @@ def create_server(data_dir=None, *, client_factory=None):
             require(0 < len(consumer_id) <= 128, "INVALID_REQUEST", "Use one stable conversation consumer identity")
             client = context.request_context.lifespan_context["client"]
             initialized = context.session.client_params
-            name = initialized.clientInfo.name if initialized else None
+            name = os.environ.get("OEA_CLIENT_PRODUCT") or (initialized.clientInfo.name if initialized else None)
             return await client.call(operation, params, compact=True, consumer_id=consumer_id, agent_name=name)
         except RuntimeFault as error:
             raise ToolError(encode({"error": error.as_dict()})) from None

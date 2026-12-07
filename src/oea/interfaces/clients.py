@@ -84,6 +84,7 @@ def install_integration(client: str, *, data_dir: Path | None = None, replace: b
         if client == "codex" else Path.home() / ".gemini" / "config"
     )
     entry = _runtime_entry(data)
+    entry["env"]["OEA_CLIENT_PRODUCT"] = "Codex" if client == "codex" else "Antigravity"
     identity = new_id("integration")
     client_backup = profile / ".oea-backups" / identity
     source_backup = application / "backups" / "client-plugins" / identity

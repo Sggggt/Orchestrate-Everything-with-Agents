@@ -146,7 +146,7 @@ def compile_architecture(graph, checkpointer, *, functions=None, scope="root", c
                         scoped = {**scoped, "response_id": scoped[node.config["response_field"]]}
                     output = {} if node.type == "deliver" and scope != "root" else await getattr(context, method)(scoped)
                 elif node.type == "wait":
-                    waiting = scoped.get("wait") or {"kind": "input", "mode": node.config.get("mode", "human"), "prompt": node.config.get("prompt") or "Provide input to continue", "recipient_consumer_id": node.config.get("recipient_consumer_id")}
+                    waiting = scoped.get("wait") or {"kind": "input", "mode": node.config.get("mode", "human"), "prompt": node.config.get("prompt") or "Provide input to continue", "recipient_consumer_id": node.config.get("recipient_consumer_id"), "recipient_registration_no": node.config.get("recipient_registration_no")}
                     output = await context.apply_reply(scoped, interrupt(waiting))
                 elif node.type == "condition":
                     left = scoped.get(node.config["field"])

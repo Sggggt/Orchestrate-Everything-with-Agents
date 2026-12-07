@@ -1,6 +1,6 @@
 import { label as languageLabel, uiText, uiAttr, LocalizedMessage, setMessage, controls } from "./preferences.mjs";
 import { animate, reducedMotion, MODAL_IN_EASE, EXIT_EASE } from "./motion.mjs";
-export const controlProtocol="6.0";
+export const controlProtocol="8.0";
 export const $=(selector,root=document)=>root.querySelector(selector);
 export const escape=(value="")=>String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
 const paths = {

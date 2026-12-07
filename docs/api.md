@@ -2,7 +2,7 @@
 
 External application backends use the separately authenticated [OAP 1.0
 interface](applications/README.md) at `/api/oap/v1`. The platform control
-operations below remain protocol 6.0 and do not expose application business
+operations below remain protocol 8.0 and do not expose application business
 records. OAP provides fixed business actions, without arbitrary control-operation
 forwarding.
 
@@ -18,7 +18,7 @@ async def status(data_dir):
         return await client.call("host.status", {})
 ```
 
-The local HTTP gateway serves `/api/protocol`, `/api/rpc`, authenticated events and source-owned artifact downloads. Protocol version is `6.0`; an RPC request includes `protocol_version`, `operation`, `params`, and `request_id`. The response carries a result or structured error. Programmatic clients use the data directory's private token. `POST /api/browser-login` requires management authentication and issues a single-use 60-second ticket. `POST /api/browser-login/redeem` exchanges that ticket for a local HttpOnly cookie. `PlatformClient.browser_url()` and `oea open` handle this flow without putting the control credential in a URL. The public homepage supplies no credential or cookie. Only loopback and same-origin requests are accepted.
+The local HTTP gateway serves `/api/protocol`, `/api/rpc`, authenticated events and source-owned artifact downloads. Protocol version is `8.0`; an RPC request includes `protocol_version`, `operation`, `params`, and `request_id`. The response carries a result or structured error. Programmatic clients use the data directory's private token. `POST /api/browser-login` requires management authentication and issues a single-use 60-second ticket. `POST /api/browser-login/redeem` exchanges that ticket for a local HttpOnly cookie. `PlatformClient.browser_url()` and `oea open` handle this flow without putting the control credential in a URL. The public homepage supplies no credential or cookie. Only loopback and same-origin requests are accepted.
 
 ```sh
 oea --version
@@ -44,4 +44,12 @@ Validation errors expose at most five safe field paths and constraint types with
 
 `RunSpec.display` accepts optional `title`, `stage` and `item_label` strings of at most 120 characters. They are display metadata, not instructions or acceptance facts, and do not change the work's idempotency identity; a reused key retains its original display metadata. Workflow Agent nodes set them from node titles and IDs; map nodes can resolve an explicit `item_label` template. Run IDs and original receipts remain available in details.
 
-Reply requests retain control protocol 6.0: inputs.list/get/reply supervises original requests. wait_for_input explicitly selects human or agent mode; sender provenance and direct-human eligibility are enforced by the host, including program and custom-graph suspensions. See [reply semantics](collaboration.md#reply-requests-and-tool-choice).
+Reply requests retain control protocol 8.0: inputs.list/get/reply supervises original requests. wait_for_input explicitly selects human or agent mode; sender provenance and direct-human eligibility are enforced by the host, including program and custom-graph suspensions. See [reply semantics](collaboration.md#reply-requests-and-tool-choice).
+
+## External collaboration
+
+External Agent products participate as peer chat members while keeping management authorization separate. Explicitly join with `members.join`, discover targets with `members.list`, read the current conversation's durable directed inbox with `members.inbox`, acknowledge with `members.mark_read`, and leave with `members.leave`. Send external member IDs in `external_mentions`. Write user-facing replies directly in chat without a user mention. Existing internal recipient fields retain their meaning. SDK, HTTP and the two control MCP tools share these operations and receipts. See [external chat members](collaboration.md#external-chat-members) for scope, reconnect, pagination and read semantics.
+
+External identities use persistent registration numbers in the .oea environment: reuse an existing free account first, and register only when existing numbers are occupied. Subagents follow the same rule. Chat history lists one member per account, retains departed members as disabled “left” entries, and never uses conversation hashes as labels. Users read chat directly without being mention recipients. See the [registered identity contract](collaboration.md#registered-external-identities).
+
+Programmatic external identity operations supply bounded `X-OEA-Consumer-ID` and `X-OEA-Connection-ID` metadata. The SDK and MCP manage the connection ID; a stable consumer ID identifies the conversation. These routing fields do not replace Host authentication. Closing a connection releases only its login ownership, while group membership and pending deliveries persist.

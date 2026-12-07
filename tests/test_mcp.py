@@ -24,6 +24,24 @@ def value(result):
 
 
 class MCPTests(unittest.IsolatedAsyncioTestCase):
+    async def test_external_chat_delivery_uses_shared_operations_and_original_consumer(self):
+        await self.host.projects.create("Example", project_id="p")
+        session = await self.host.sessions.create("p")
+        params = {"session_id": session["id"], "project_id": "p"}
+        board = next(item["id"] for item in (await self.host.boards.list(**params))["items"] if item["scope"] == "session")
+        async with self.connected():
+            a = value(await self.call("members.join", params))
+            b = value(await self.call("members.join", params, consumer="conversation-b"))
+            self.assertNotEqual(a["id"], b["id"])
+            self.assertEqual(b["name"], "example-agent")
+            sent = value(await self.call("messages.send", {"spec": {"board_id": board, "content": "Review this change", "external_mentions": [b["id"]], "idempotency_key": "to-peer"}}))
+            self.assertEqual(sent["issues"], [])
+            inbox = value(await self.call("members.inbox", params, consumer="conversation-b"))
+            self.assertEqual(inbox["items"][0]["id"], sent["id"])
+            self.assertEqual(value(await self.call("members.inbox", params))["items"], [])
+            await self.call("members.mark_read", {**params, "position": inbox["next_position"]}, consumer="conversation-b")
+            self.assertEqual(value(await self.call("members.inbox", params, consumer="conversation-b"))["items"], [])
+
     async def test_application_management_schema_and_business_scope_share_the_control_boundary(self):
         from oea import AgentDefinition, ApplicationBinding
         from oea.contracts.applications import ApplicationRun, ConversationCreate
@@ -223,8 +241,9 @@ class MCPTests(unittest.IsolatedAsyncioTestCase):
         instance = await self.host.instances.create(session["id"], "worker", name="one")
         async with self.connected():
             boards = value(await self.call("boards.list", {"project_id": "p", "session_id": session["id"]}))
+            await self.call("members.join", {"project_id": "p", "session_id": session["id"]})
             message = value(await self.call("messages.send", {"spec": {"board_id": boards["items"][0]["id"], "mentions": [instance["id"]], "content": "Information", "idempotency_key": "message"}}))
-        self.assertEqual(message["source"]["kind"], "leader")
+        self.assertEqual(message["source"]["kind"], "external")
         self.assertEqual(message["source"]["name"], "example-agent")
 
     async def test_large_write_reply_is_read_by_reference_without_repeating_the_write(self):

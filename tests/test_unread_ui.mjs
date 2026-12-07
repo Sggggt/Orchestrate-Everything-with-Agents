@@ -19,15 +19,15 @@ test("unread badges are separate from Agent state and use full aggregate counts"
  assert.equal(unreadBadge(0),"");
 });
 test("message labels use the accepted external name or exact instance identity",()=>{
- assert.equal(messageSource({source:{kind:"leader",name:"codex"}},state).name,"codex");
- assert.equal(messageSource({source:{kind:"leader"}},state).name,"leader");
+ assert.equal(messageSource({source:{kind:"external",name:"codex"}},state).name,"codex");
+ assert.equal(messageSource({source:{kind:"external"}},state).name,"外部 Agent");
  assert.equal(messageSource({source:{kind:"instance",instance_id:"i"}},state).instanceId,"i");
  assert.equal(messageSource({source:{kind:"manager",instance_id:"i",agent_id:"worker"}},state).agentId,"worker");
 });
 
 test("only explicit user sources use the user message presentation",()=>{
  assert.deepEqual(messageSource({source:{kind:"user",name:"user"}},state),{name:"你",agentId:undefined,instanceId:undefined,kind:"user"});
- for(const source of [{kind:"leader"},{kind:"leader",name:"leader"},{kind:"leader",name:"user"},{kind:"leader",name:"external-agent"},{kind:"instance",instance_id:"i"},{kind:"manager",instance_id:"i"}]){
+ for(const source of [{kind:"external"},{kind:"external",name:"leader"},{kind:"external",name:"user"},{kind:"external",name:"external-agent"},{kind:"instance",instance_id:"i"},{kind:"manager",instance_id:"i"}]){
   assert.notEqual(messageSource({source},state).kind,"user");
  }
 });
@@ -58,4 +58,8 @@ test("only human requests highlight tabs and a workflow request retains its own 
  assert.match(frame,/data-input-request="workflow"/);
  assert.match(frame,/审阅结果/);
  assert.doesNotMatch(frame,/data-input-request="human"|agent-only/);
+});
+
+test("external receipts stay distinct and legacy user targets are hidden",()=>{
+ assert.deepEqual(recipientLabels({deliveries:[{kind:"external",member_id:"a",instance_id:null,name:"Codex"},{kind:"external",member_id:"b",instance_id:null,name:"Antigravity"},{kind:"user",member_id:"user",instance_id:null,name:"User"}]},state),["群聊","@Codex","@Antigravity"]);
 });

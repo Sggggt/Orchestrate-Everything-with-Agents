@@ -1,8 +1,8 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "oea",
-  "version": "4.3.2",
-  "description": "Configure and coordinate local OEA Agents with the control MCP and reusable Skills.",
+  "version": "4.4.0",
+  "description": "Collaboration infrastructure for third-party Agent products, with local OEA execution and separately authorized management.",
   "author": {
     "name": "OEA contributors",
     "url": "https://github.com/Sggggt/Orchestrate-Everything-with-Agents"
@@ -20,8 +20,8 @@
     "com.openai": {
       "interface": {
         "displayName": "OEA",
-        "shortDescription": "Configure and coordinate local Agents",
-        "longDescription": "Configure and coordinate local OEA Agents with the control MCP and reusable Skills.",
+        "shortDescription": "Connect Agent products and local Agents",
+        "longDescription": "Collaboration infrastructure for third-party Agent products, with local OEA execution and separately authorized management.",
         "developerName": "OEA contributors",
         "category": "Developer Tools",
         "websiteURL": "https://github.com/Sggggt/Orchestrate-Everything-with-Agents",

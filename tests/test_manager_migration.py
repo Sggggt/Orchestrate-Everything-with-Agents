@@ -56,7 +56,7 @@ class ManagerMigrationTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(applied["schema_changed"])
             self.assertEqual((target / "graphs.sqlite").read_bytes(), (source / "graphs.sqlite").read_bytes())
             with closing(sqlite3.connect(target / "oea.sqlite")) as db:
-                self.assertEqual(dict(db.execute("SELECT key,value FROM metadata"))["protocol_version"], "6.0")
+                self.assertEqual(dict(db.execute("SELECT key,value FROM metadata"))["protocol_version"], "8.0")
                 self.assertEqual(db.execute("SELECT purpose FROM instances WHERE id='probe'").fetchone()[0], "model_probe")
                 self.assertIsNone(db.execute("SELECT active_run_id FROM instances WHERE id='manager'").fetchone()[0])
                 state, version, config = db.execute("SELECT state,execution_version,config_json FROM runs WHERE id='manager-run'").fetchone()

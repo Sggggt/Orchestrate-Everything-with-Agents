@@ -12,7 +12,7 @@ TABLES = ("runs", "workflow_runs")
 
 def reference(protocol="4.0", *, schema_revision=None):
     db = sqlite3.connect(":memory:")
-    db.executescript(Path(__file__).parents[1].joinpath("migration/schema-v6-r10.sql" if protocol == "6.0" and schema_revision == "10" else "storage/schema-v6.sql" if protocol == "6.0" else "migration/schema-v5.sql" if protocol == "5.0" else "storage/schema-v4.sql").read_text(encoding="utf-8"))
+    db.executescript(Path(__file__).parents[1].joinpath("storage/schema-v8.sql" if protocol == "8.0" else "storage/schema-v7.sql" if protocol == "7.0" else "migration/schema-v6-r10.sql" if protocol == "6.0" and schema_revision == "10" else "storage/schema-v6.sql" if protocol == "6.0" else "migration/schema-v5.sql" if protocol == "5.0" else "storage/schema-v4.sql").read_text(encoding="utf-8"))
     return db
 
 
@@ -39,7 +39,7 @@ def execution_repairs(db, *, protocol=None):
                     valid = valid and name == "handled_at"
                 else:
                     valid = valid and prior[1:4] == row[1:4] and prior[5] == row[5]
-                    valid = valid and (prior[4] == row[4] or name == "execution_version" and prior[4] in {"'3.0'", "'4.0'", "'5.0'"})
+                    valid = valid and (prior[4] == row[4] or name == "execution_version" and prior[4] in {"'3.0'", "'4.0'", "'5.0'", "'6.0'", "'7.0'"})
             require(valid, "SCHEMA_MISMATCH", "Execution table has an unrecognized structure; retain the original state",
                     details={"table": table})
             repairs.append(table)

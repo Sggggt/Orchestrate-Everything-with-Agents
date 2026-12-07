@@ -39,6 +39,7 @@ class WaitConfig(Configuration):
     mode: Literal["human", "agent"] = "human"
     prompt: str = ""
     recipient_consumer_id: str | None = Field(default=None, min_length=1, max_length=128)
+    recipient_registration_no: int | None = Field(default=None, gt=0)
 
 
 class RememberConfig(Configuration):

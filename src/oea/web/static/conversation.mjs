@@ -55,7 +55,7 @@ export function conversationItemHTML(item){
   if(item.kind==="activity")return `<details class="conversation-activity"><summary>${icon("terminal")}<span>${uiText("执行活动", "Execution activity")}${item.entries.length>1?uiText(" · {0} 轮"," · {0} rounds",item.entries.length):""}</span>${icon("chevron")}</summary><div class="activity-receipts">${item.entries.filter(entry=>entry.action_id).map(entry=>`<div class="activity-receipt" data-activity="${escape(entry.action_id)}"><button class="text-link" data-original-action="${escape(entry.action_id)}">${uiText("查看调用记录", "View call history")}</button></div>`).join("")}</div></details>`;
   const entry=item.entry,source=entry.source;
   const fromUser=item.kind==="user"&&(!source?.kind||source.kind==="user");
-  const sourceLabels={leader:["外部 Agent","External agent"],instance:["协作 Agent","Collaborating agent"],application:["应用","Application"],workflow:["工作流","Workflow"]};
+  const sourceLabels={external:["外部 Agent","External agent"],instance:["协作 Agent","Collaborating agent"],application:["应用","Application"],workflow:["工作流","Workflow"]};
   const sender=fromUser?uiText("你 ·","You ·"):source?.name?escape(source.name)+" ·":sourceLabels[source?.kind]?uiText(...sourceLabels[source.kind])+" ·":"";
   return `<article class="conversation-message ${fromUser?"from-user":"from-agent"}">${sender?`<div class="conversation-time">${sender} ${dateMarkup(entry.created_at)}</div>`:""}<div class="message-text">${markdown(entry.text)}</div>${integrityLabel(entry.integrity)?`<small class="content-integrity">${integrityLabel(entry.integrity)}</small>`:""}</article>`;
 }

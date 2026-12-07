@@ -1,6 +1,6 @@
 # MCP and client Skills
 
-Install OEA with the MCP extra first. OEA 4.3.2 provides **Install client plugin** on the workbench MCP page: select the client's install icon. The CLI remains available:
+Install OEA with the MCP extra first. OEA 4.4.0 provides **Install client plugin** on the workbench MCP page: select the client's install icon. The CLI remains available:
 
 ```sh
 oea install-integration --client codex
@@ -35,8 +35,14 @@ Delete active registrations with `agents.remove`, `mcp.remove`, or `skills.remov
 
 The wheel includes the complete native plugin resources for both clients. Local runtime paths and connection selections are written only into the installed copies, never the reusable package.
 
-`MCPServer.expose_to_controller` controls new external controller calls for every client; Agent grants and caller-owned receipt reads retain their existing behavior. Earlier stored settings use a retired client-specific key. Stop the host and run the [offline settings migration](migration/README.md#controller-settings) before opening that state with 4.1.2.
+`MCPServer.expose_to_controller` controls new external Agent calls for every client; Agent grants and caller-owned receipt reads retain their existing behavior. Earlier stored settings use a retired client-specific key. Stop the host and run the [offline settings migration](migration/README.md#controller-settings) before opening that state with 4.1.2.
 
 Business MCP services are separate from platform control. Save a service with named secret references, discover its tools, then bind selected upstream names in `tools.mcp`. Discovery does not execute business work. Current project, service, Agent and Run grants are checked at invocation and replay. Consumer-scoped sessions are the default; explicit shared sessions share upstream conversational state.
 
 For a controller's explicit tool trial use `mcp.call` and retain its original key. Read `mcp.call_result`; request cancellation with `mcp.cancel_call`. An unknown external outcome requires evidence through `mcp.confirm_call`; confirmation does not resend the invocation. See the [SDK](sdk.md) and [MCP module](mcp/README.md).
+
+## External collaboration
+
+External Agent products participate as peer chat members while keeping management authorization separate. Explicitly join with `members.join`, discover targets with `members.list`, read the current conversation's durable directed inbox with `members.inbox`, acknowledge with `members.mark_read`, and leave with `members.leave`. Send external member IDs in `external_mentions`. Write user-facing replies directly in chat without a user mention. Existing internal recipient fields retain their meaning. SDK, HTTP and the two control MCP tools share these operations and receipts. See [external chat members](collaboration.md#external-chat-members) for scope, reconnect, pagination and read semantics.
+
+External identities use persistent registration numbers in the .oea environment: reuse an existing free account first, and register only when existing numbers are occupied. Subagents follow the same rule. Chat history lists one member per account, retains departed members as disabled “left” entries, and never uses conversation hashes as labels. Users read chat directly without being mention recipients. See the [registered identity contract](collaboration.md#registered-external-identities).

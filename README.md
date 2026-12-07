@@ -4,53 +4,113 @@
 
 <h1 align="center">Orchestrate Everything with Agents</h1>
 
-<p align="center">Your agents. Your tools. Your orchestration.</p>
-<p align="center">English · <a href="README.zh-CN.md">简体中文</a></p>
+<p align="center"><strong>One stronger Agent in command. Real OS sandboxes. Every Agent you use, working in one local room.</strong></p>
 
-Orchestrate Everything with Agents is a lightweight multi-agent development and collaboration platform for individuals. Develop and orchestrate anything within the framework: your own Agents, tools, code, models and workflows, brought together in a workspace on your computer. Start with a conversation, turn repeatable work into a graph, and keep each Agent's context independent while they work toward a shared goal. Of course, if you feel like it, you can let your ChatGPT control it all.
+<p align="center">
+  English · <a href="README.zh-CN.md">简体中文</a> · <a href="docs/user-guide.md">User Guide</a> · <a href="docs/getting-started.md">Quick Start</a> · <a href="docs/README.md">Docs</a>
+</p>
 
+---
 
-API Box supports native Anthropic Messages and OpenAI Chat Completions through the same [model configuration](docs/models/README.md#wire-protocols). Existing connections default to OpenAI. Protocol-four and earlier installations require the [offline state upgrade](docs/migration/README.md). Protocol-five schema-nine state needs no further migration. [Plugins](docs/plugins/README.md) continue to use the same capability and execution contracts.
+**Orchestrate Everything with Agents (`OEA`)** is a local-first multi-agent development and collaboration platform built for individuals who do real work—researchers, engineers, and builders who want full ownership of their models, tools, code, and artifacts on their own machine.
 
-Plugins and upstream MCP registrations are global, while standalone Skills can be private to a project. The client-neutral MCP access setting is `expose_to_controller`. See [client plugin installation](docs/mcp.md) and the [offline state upgrade](docs/migration/README.md#directed-messages).
+Start from a single conversation, scale out to parallel independent instances when separate contexts earn their keep, open the visual canvases to program how an Agent thinks or how a repeatable pipeline runs, and invite external AI clients like **Codex** and **Antigravity** into the same persistent group chat as peers.
 
-**OEA 4.3.2** adds Chinese/English and light/dark display preferences; see [change notes](docs/releases/4.3.2.md). It uses control protocol 6.0, state schema 11, business workflow format 2 and OAP 1.0.
+<p align="center">
+  <img src="docs/assets/workbench-overview-en.png" alt="OEA Session Overview — managing specialized research Agents, tasks, and verified artifacts" width="100%">
+</p>
+<p align="center"><em>A synthetic demonstration workspace in OEA: specialized Agents backed by different frontier models, independent instances, task history, and provenance-tracked artifacts—served locally with zero frontend build step.</em></p>
 
-## What you can build
+---
 
-- **Personal Agent workspaces.** Organize Agents, conversations, instructions and skills by project.
-- **Your own execution logic.** Edit [Agent architectures](docs/agent-architectures.md) from ReAct, Plan-and-Execute or Reflexion templates, or register a Python graph or protocol-6 process Agent. LangGraph drives Agent and business execution.
-- **Independent parallel instances.** Reuse configurations with separate contexts, stable work directories, ordered results and cancellation along actual ownership.
-- **Reusable workflows.** Compose Agent, map, condition, template, function, subgraph, wait and end nodes, including loops and parallel joins. Every workflow belongs to one project.
-- **Tools and work artifacts.** Register MCP services, grant selected tools, exchange complete collaboration messages and keep session files with source attribution and downloadable references.
-- **Practical work tools.** Grant file edits, images, artifacts and explicitly authorized local commands through one [workbench](docs/workbench.md), with optional external language environments.
-- **Durable local execution.** Keep task receipts, checkpoints, run history and backups outside the source tree, with explicit cancellation and uncertain-outcome handling.
-- **MCP control.** Connect a compatible client through two compact tools and a focused Codex skill. The browser remains available for configuration and observation.
+## Why OEA Feels Different
 
-The frontend is served directly from local assets, with no build step. Settings, messages, receipts and artifacts share the SDK services. Defaults are direct management and one ordinary instance per Agent. Only an explicit user request selects manager mode; OEA owns each manager’s graph and management capabilities, while duties and personalization remain editable.
+Most multi-agent tools fall into one of two traps: noisy "role-play swarms" that burn tokens on polite chatter before touching a file, or rigid cloud workflow builders that lock your prompts, credentials, and files behind someone else's server. OEA takes an opinionated third path:
 
-## Run locally
+- **Capability before ceremony — one strong Agent leads.** OEA doesn't force you to invent a fake corporate org chart just to run a script. A single OEA Agent already gets composable file, patch, media, and shell tools inside a native OS sandbox (**ProcessContainer/PSEC** on Windows, **Bubblewrap** on Linux), bounded context memory, and self-troubleshooting. Deterministic steps stay ordinary functions or graph nodes; you add parallel instances or an optional `manager` only when genuine context isolation demands it.
+- **White-box intelligence at two programmable layers.** Don't settle for an opaque prompt loop. Rewire *one* Agent's internal reasoning, tool routing, reflection, and recovery on the **Agent Architecture Canvas**, and compose *multi-Agent* pipelines with parallel fan-out, conditions, and human/Agent checkpoints on the **Workflow Canvas**—both compiled to **LangGraph** on one unified kernel.
+- **A collaboration hub across third-party Agent products.** OEA isn't another walled garden. External conversations in **Codex**, **Antigravity**, and other MCP clients can join an OEA session chat as first-class peers with persistent identities, `@`-mention your local instances (or each other), and receive durable directed messages even while offline—while you read the room directly without ever becoming a mention target.
+- **Local-first ownership with honest engineering receipts.** Everything runs through a single lightweight local Host (`127.0.0.1`) backed by SQLite outside your Git repositories and cloud-synced folders. Every model turn, command session, tool action, and published artifact carries an idempotency key and a durable receipt—timeouts or disconnects are surfaced honestly for review rather than silently re-executed or swept under the rug.
 
-Use Python 3.12+ and download the latest published platform wheel from the [4.3.2 release](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v4.3.2). Source builds use the [native packaging procedure](docs/native/README.md#build-and-package). Windows x64 uses win_amd64 and Linux x64 uses linux_x86_64; installing a matching wheel needs no Rust compiler.
+---
 
-MSVC-built Windows wheels also need the [Microsoft Visual C++ v14 x64 runtime](docs/getting-started.md#windows-runtime).
+## Visual Tour
 
-If you are upgrading an existing installation, follow the [update instructions](docs/getting-started.md#update-tool) before starting 4.3.2.
+The screenshots use an isolated synthetic demonstration workspace. Names, messages and numerical results illustrate the interface; they are not research findings or evidence of model performance.
+
+### 1. Cross-Product Group Chat — Your Agents and External AI Clients in One Room
+
+Bring your local OEA Agents together with external coding and research Agents. Address specific instances or joined external peers (`Codex`, `Antigravity`) with `@`, request active handling or send `Notify only` updates, and exchange verifiable artifact references instead of copy-pasting walls of text between windows.
+
+<p align="center">
+  <img src="docs/assets/group-chat-en.png" alt="OEA Group Chat — researcher, internal OEA Agents, Codex, and Antigravity collaborating in one shared room" width="100%">
+</p>
+
+### 2. Programmable Agent Architecture Studio — Design How an Agent Thinks
+
+Go inside the black box. Start from **ReAct**, **Plan-and-Execute**, or **Reflexion** templates—or build from 13 native primitives with typed state, reducers, branches, loops, nested subgraphs, and trial runs. Draft freely, test on an isolated trial instance, and switch active immutable versions without disrupting work already in flight.
+
+<p align="center">
+  <img src="docs/assets/agent-canvas-en.png" alt="OEA Agent Architecture Studio — full-screen visual canvas editing a 15-node Plan-and-Execute research loop" width="100%">
+</p>
+
+### 3. Visual Business Workflow Canvas — Turn Repeatable Work into a Graph
+
+When an exploratory process proves worth repeating—like extracting experimental parameters across dozens of papers in parallel, validating control groups, and running statistical synthesis—capture it on the **Workflow Canvas** or in Python with `WorkflowBuilder`.
+
+<p align="center">
+  <img src="docs/assets/workflow-canvas-en.png" alt="OEA Business Workflow Canvas — orchestrating parallel condition extraction, quality gates, and meta-analysis" width="100%">
+</p>
+
+---
+
+## What You Can Build & Orchestrate
+
+- **Project-scoped personal workspaces** — Organize Agents, sessions, persistent boards, project-private or global Skills, and immutable work artifacts by project.
+- **Unified API Box** — Manage model endpoints and write-only encrypted credentials once across **OpenAI Chat Completions** and native **Anthropic Messages**, binding different models to main execution, context summarization, or optional `manager` coordination.
+- **True native sandboxing** — Run local file tools, structured patches, Python/Node scripts, and command sessions inside OS-enforced workspace boundaries—never fake isolation that silently falls back to unrestricted execution.
+- **On-demand MCP & Plugin ecosystem** — Import reusable plugins, register upstream business MCP servers globally, grant fine-grained tools per Agent, and load heavy tool schemas on demand so model context stays lean.
+- **Transparent token, cache & cost accounting** — Track total context occupancy, cached vs. uncached tokens, provider-reported usage, reservations, and shared task budgets without blurring estimates into verified facts.
+
+---
+
+## Four Entry Points, One Shared Kernel
+
+Every interface in OEA talks to the exact same local Host, authorization rules, schemas, and LangGraph runtime—pick the surface that fits the moment.
+
+### 1. Browser Workbench (Local Command Center)
+
+Requires **Python 3.12+** on **Windows x64** or **Linux x64**. Prebuilt platform wheels bundle the compiled native sandbox component (no Rust toolchain needed; Windows wheels require the [Microsoft Visual C++ v14 x64 Redistributable](docs/getting-started.md#windows-runtime)).
+
+Download the matching wheel for the latest published release (**[v4.4.0](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v4.4.0)**), install, and launch:
 
 ```sh
-python -m pip install "./orchestrate_everything_with_agents-4.3.2-py3-none-win_amd64.whl[web,mcp,workbench]"
+python -m pip install "./orchestrate_everything_with_agents-4.4.0-py3-none-win_amd64.whl[web,mcp,workbench]"
 oea serve --allow-commands
 ```
 
-On Linux, use the downloaded `linux_x86_64` wheel filename instead. Run `oea open` in another terminal to open the authenticated workbench. The first-launch origin is **http://127.0.0.1:8890**; a plain page visit does not grant management access. Keep state on local disk outside source and synchronized folders. The Windows installer also accepts `-Wheel` to prepare a managed environment and launchers. See [installation](docs/getting-started.md) for direct downloads, system prerequisites and source development.
+In a second terminal, open an authenticated browser session (default origin `http://127.0.0.1:8890`; plain unauthenticated visits never grant management access):
 
-Configure project directory/network defaults, add model connections and credentials to API Box, then select an Agent's model reference and capabilities. Start with one capable Agent and add independent instances when the work needs separate context or responsibility. Managers are optional; main and summary models can be configured independently.
+```sh
+oea open
+```
 
-Local tools default to the [native sandbox](docs/native/README.md): PSEC on Windows and Bubblewrap on Linux. Unavailable capabilities fail explicitly. Commands and process Agents also require the host's `--allow-commands` grant. Explicit `trusted` mode provides no OS isolation. Startup creates no demonstration work or model calls.
+> **Version and upgrade:** OEA **[4.4.0](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v4.4.0)** adds registered external chat peers and durable offline inboxes ([release notes](docs/releases/4.4.0.md)). Control protocol 8.0 and state schema 13 require an offline upgrade for older state. For Linux wheel filenames, Windows one-step launcher scripts (`Install-OEA.ps1` / `Start-Workspace.ps1`), source builds, and offline state upgrades, see **[Getting Started](docs/getting-started.md)** and **[Offline Migration](docs/migration/README.md)**.
 
-## Orchestrate with Python
+### 2. External AI Clients (Codex & Antigravity Integration)
 
-Install the [SDK in your application's Python environment](docs/getting-started.md#sdk-installation) before running Python examples.
+Let **Codex** or **Antigravity** configure Agents, orchestrate workflows, inspect receipts, and join OEA group chats through OEA's compact two-tool control MCP (`platform_guide` + `platform_call`) and bundled Skill—either with one click from **Plugins → MCP → Install client plugin** in the browser, or from the CLI:
+
+```sh
+oea install-integration --client codex
+oea install-integration --client antigravity
+```
+
+Reload your client after installing. Full setup and external chat collaboration details live in **[MCP and Client Skills](docs/mcp.md)**.
+
+### 3. Python SDK (Embed Agents & Workflows in Code)
+
+Use OEA directly from Python—either spinning up an isolated standalone `Agent` or driving your running local Host with `PlatformClient`, `WorkflowBuilder`, and `ArchitectureClient`:
 
 ```python
 from oea import PlatformClient, WorkflowBuilder
@@ -58,56 +118,52 @@ from oea import PlatformClient, WorkflowBuilder
 graph = (
     WorkflowBuilder()
     .node("start", "start")
-    .node("format", "template", value={"text": "Hello, {{inputs.name}}."})
-    .node("end", "end", outputs={"text": "{{nodes.format.text}}"})
-    .connect("start", "format")
-    .connect("format", "end")
+    .node("brief", "template", value={"text": "Synthesize findings for: {{inputs.topic}}"})
+    .node("end", "end", outputs={"text": "{{nodes.brief.text}}"})
+    .connect("start", "brief")
+    .connect("brief", "end")
     .build()
 )
 
-async def run(data_dir, project_id):
+async def run_pipeline(data_dir, project_id):
     async with PlatformClient.from_data_dir(data_dir) as client:
-        workflow = await client.call("workflows.create", {
-            "project_id": project_id, "name": "Hello workflow",
-            "graph": graph.model_dump(mode="json")})
-        receipt = await client.call("workflows.run", {
-            "workflow_id": workflow["id"], "inputs": {"name": "world"},
-            "idempotency_key": "hello-run-001", "project_id": project_id})
+        wf = await client.call("workflows.create", {
+            "project_id": project_id, "name": "Research brief", "graph": graph.model_dump(mode="json"),
+        })
+        run = await client.call("workflows.run", {
+            "workflow_id": wf["id"], "project_id": project_id,
+            "inputs": {"topic": "85 C damp-heat perovskite stability"}, "idempotency_key": "brief-001",
+        })
         return await client.call("workflows.result", {
-            "workflow_run_id": receipt["id"], "project_id": project_id,
-            "timeout": 10})
+            "workflow_run_id": run["id"], "project_id": project_id, "timeout": 30,
+        })
 ```
 
-Use an existing project's ID and the host's external data directory. Keep a key when recovering the same request; choose a new run key for a new intended execution. The executable [workflow example](examples/workflow.py) and [Agent examples](examples/model_agent.py) cover the next steps.
+Explore runnable scripts in [`examples/`](examples/workflow.py) and the full guide in **[Python SDK](docs/sdk.md)**.
 
-## Let a client operate the workspace
+### 4. Local Applications via OAP 1.0 (`ApplicationClient`)
 
-Install the complete [Codex plugin](integrations/codex/README.md) or [Antigravity plugin](integrations/antigravity/README.md) to load MCP and Skill together. OEA itself remains a separate local installation.
+Building your own local app or specialized UI that needs Agent execution under the hood? Register an application identity in **Applications**, grant selected Agents with intersected directory/tool/cost boundaries, and call them over **OAP 1.0** (`/api/oap/v1`) via `ApplicationClient`. Application conversations, files, and sandboxes stay strictly isolated from your personal workbench. See **[Applications and OAP](docs/applications/README.md)**.
 
-
-```sh
-oea install-integration --client codex
-oea install-integration --client antigravity
-```
-
-After installing OEA, use **Install client plugin** on the workbench MCP page, or run `oea install-integration --client codex` or `--client antigravity`. Both install MCP and the full Skill together; reload the client afterward. No script or configuration copying is needed. See [MCP and client plugins](docs/mcp.md). The bridge continues to expose platform_guide and platform_call on the existing Host.
+---
 
 ## Documentation
 
-External application backends can call authorized Agents through
-[OAP 1.0](docs/applications/README.md). Manage application credentials and Agent
-grants in **应用接入**, then use `ApplicationClient` for isolated conversations,
-uploads, execution, event streams and results. Application business records stay
-outside the normal workbench.
+README gives you the big picture; the engineering contracts, protocols, and step-by-step walkthroughs live in `docs/`:
 
-Read the **[User Guide](docs/user-guide.md)** for concepts, a first task, browser operations, tools, collaboration, workflows and troubleshooting. Also available in **[简体中文](docs/user-guide.zh-CN.md)**.
+| Topic | Where to Go |
+| --- | --- |
+| **New to OEA** | **[User Guide](docs/user-guide.md)** ([简体中文](docs/user-guide.zh-CN.md)) · **[Getting Started & Installation](docs/getting-started.md)** |
+| **Agents & Graphs** | **[Programmable Agent Architectures](docs/agent-architectures.md)** · **[Business Workflows](docs/workflows.md)** · **[Execution Quality & Evidence](docs/execution-quality.md)** |
+| **Tools & Models** | **[API Box & Model Protocols](docs/models/README.md)** · **[Workbench & Local Tools](docs/workbench.md)** · **[Native Sandbox](docs/native/README.md)** · **[Plugins](docs/plugins/README.md)** · **[Skills](docs/skills.md)** |
+| **Collaboration & Clients** | **[Multi-Instance & External Collaboration](docs/collaboration.md)** · **[MCP & Client Plugins](docs/mcp.md)** · **[Applications & OAP 1.0](docs/applications/README.md)** |
+| **SDK & System Design** | **[Python SDK](docs/sdk.md)** · **[HTTP & RPC API](docs/api.md)** · **[Architecture](docs/architecture.md)** · **[Code Modules](docs/modules.md)** · **[Offline Migration](docs/migration/README.md)** |
+| **Index & Releases** | **[Full Documentation Index](docs/README.md)** · **[Release Notes](docs/releases/README.md)** · **[Brand Guidelines](docs/brand.md)** |
 
-[Documentation index](docs/README.md) · [Getting started](docs/getting-started.md) · [SDK](docs/sdk.md) · [Workflows](docs/workflows.md) · [MCP and skills](docs/mcp.md) · [API](docs/api.md) · [Architecture](docs/architecture.md) · [Module interfaces](docs/modules.md) · [Brand](docs/brand.md)
+---
 
-Runtime state belongs on a local disk outside Git repositories and synchronized folders. Connect to an existing host with `PlatformClient`; one Host owns each state directory. Native commands and process Agents use the configured sandbox; explicit trusted execution and in-process function tools run with host authority. Context, action receipts and native graph checkpoints retain their own data ownership during recovery.
+## Contributing, Security & License
 
-## Contributing and license
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) for setup and checks, and [SECURITY.md](SECURITY.md) for sensitive reports. The repository includes generic automated contract tests and source fixtures, with no populated workspace or generated test output.
-
-Licensed under [MIT](LICENSE). This source version uses control protocol 6.0 and state schema 11. Stop an existing host and use the [offline migration](docs/migration/README.md#manager-roles) before upgrading protocol-four/five state. Product, protocol, graph format and upstream SDK versions are independent; source, built packages and the running installation are verified separately.
+- **Contributing & verification:** See **[CONTRIBUTING.md](CONTRIBUTING.md)** for development setup, contract test suites, and open-source repository boundaries (runtime state, secrets, and workspaces always live on local disk outside Git and synchronized directories).
+- **Security:** See **[SECURITY.md](SECURITY.md)** for trust boundaries and vulnerability reporting.
+- **License:** Released under the **[MIT License](LICENSE)**.

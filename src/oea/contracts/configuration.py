@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-PROTOCOL_VERSION = "6.0"
+PROTOCOL_VERSION = "8.0"
 MANAGER_TOOL_NAMES = frozenset({
     "agent_cards", "list_instances", "create_instance", "assign_work", "inspect_work", "wait_for_runs",
     "list_members", "list_boards", "read_messages", "send_message", "request_cancel", "report_issue",

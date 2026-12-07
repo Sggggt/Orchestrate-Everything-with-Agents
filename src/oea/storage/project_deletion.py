@@ -94,6 +94,8 @@ def delete_project(db, project_id: str, confirm_name: str, key_hash: str, input_
         "DELETE FROM tool_intents WHERE project_id=:project_id",
         "DELETE FROM context_sources WHERE project_id=:project_id",
         f"DELETE FROM run_resumptions WHERE run_id IN ({RUNS})",
+        f"DELETE FROM participant_deliveries WHERE message_id IN ({MESSAGES})",
+        "DELETE FROM external_members WHERE project_id=:project_id",
         "DELETE FROM messages WHERE project_id=:project_id",
         "DELETE FROM boards WHERE project_id=:project_id",
         f"DELETE FROM architecture_steps WHERE run_id IN ({RUNS})",

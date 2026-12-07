@@ -272,7 +272,7 @@ class Workflows:
             from oea.interfaces.registry import operation_context
             origin = operation_context.get() or {}
             inherited_controller = json.loads(parent["controller_json"]).get("consumer_id") if parent else (origin.get("consumer_id") if not origin.get("user_initiated") else None)
-            require(inherited_controller or not any(node.type == "wait" and node.config.mode == "agent" and not node.config.recipient_consumer_id for node in graph.nodes), "EXTERNAL_REPLY_TARGET_REQUIRED", "Set an external Agent consumer ID on the reply-wait node when this workflow has no external initiating controller")
+            require(inherited_controller or not any(node.type == "wait" and node.config.mode == "agent" and not node.config.recipient_consumer_id and not node.config.recipient_registration_no for node in graph.nodes), "EXTERNAL_REPLY_TARGET_REQUIRED", "Set an external Agent consumer ID on the reply-wait node when this workflow has no external initiating controller")
             if parent:
                 require(parent["cancel_requested_at"] is None and parent["state"] in {"accepted", "running", "waiting"}, "WORKFLOW_CANCELLED", "Parent workflow cannot accept this child")
                 require(budget_id in {None, parent["budget_id"]}, "BUDGET_MISMATCH", "Subgraph inherits its root cost budget")

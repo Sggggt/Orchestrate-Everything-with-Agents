@@ -19,10 +19,10 @@ SCHEMAS = {
     "assign_work": schema({"instance_id": STRING, "input": {"oneOf": [{"type": "string"}, {"type": "object"}]}, "artifact_ids": {"type": "array", "items": STRING, "maxItems": 32, "uniqueItems": True}, "idempotency_key": {**STRING, "maxLength": 128}}, ["instance_id", "input", "idempotency_key"]),
     "inspect_work": schema({"run_id": STRING}, ["run_id"]),
     "wait_for_runs": schema({"run_ids": RUNS, "policy": {"enum": ["all_succeeded", "all_settled"]}}, ["run_ids"]),
-    "list_members": schema({"cursor": {"type": "integer", "minimum": 0}, "limit": {"type": "integer", "minimum": 1, "maximum": 100}}, []),
+    "list_members": schema({"kind": {"enum": ["instance", "external"], "default": "instance"}, "cursor": {"type": "integer", "minimum": 0}, "limit": {"type": "integer", "minimum": 1, "maximum": 100}}, []),
     "list_boards": schema({"cursor": {"type": "integer", "minimum": 0}, "limit": {"type": "integer", "minimum": 1, "maximum": 100}}, []),
     "read_messages": schema({"board_id": STRING, "after": {"type": "integer", "minimum": 0}, "limit": {"type": "integer", "minimum": 1, "maximum": 100}}, ["board_id"]),
-    "send_message": schema({"board_id": STRING, "mentions": {"type": "array", "items": STRING, "maxItems": 256, "description": "Exact recipient instance IDs."},
+    "send_message": schema({"board_id": STRING, "external_mentions": {"type": "array", "items": STRING, "maxItems": 256}, "mentions": {"type": "array", "items": STRING, "maxItems": 256, "description": "Exact recipient instance IDs."},
         "notify_only": {"type": "boolean", "default": False, "description": "Only notify; do not start idle recipients."},
         "agent_mentions": {"type": "array", "items": STRING, "maxItems": 256, "description": "Agent IDs addressing their manager in collaborative mode only. No manager means not delivered; ordinary instances are not a fallback."}, "content": {**STRING, "maxLength": 65536},
         "reply_to": {**STRING, "description": "Original message ID for a linked reply. Combine with mentions or agent_mentions when the other party must receive it; this field alone sends no notification."}, "topic_id": STRING, "context_refs": {"type": "array", "items": STRING, "maxItems": 128},
@@ -38,10 +38,10 @@ DESCRIPTIONS = {
     "assign_work": "Assign a distinct goal to a reachable ordinary instance or granted partner; node work targets only its auxiliary family. Preserve the key when reading back an accepted assignment; all costs inherit this root intent.",
     "inspect_work": "Read related run state, actions, partial artifacts and complete delivery. Reading does not submit work.",
     "wait_for_runs": "Suspend this graph until the listed related work has actual terminal receipts. Unknown outcomes require explicit inspection.",
-    "list_members": "List stable identities, names, reachable inboxes and communication scope. This does not create managers or other instances.",
+    "list_members": "List chat members by kind: instance (default) or external. External IDs are for external_mentions. Users read chat directly without a mention target. This grants no authority.",
     "list_boards": "List shared boards and private inboxes with current explicit read access.",
     "read_messages": "Read original board entries incrementally using a durable instance cursor. Explicit after can reread history. Reading never starts work.",
-    "send_message": "Address ordinary instances with mentions, or a manager with agent_mentions in collaborative mode. Textual @ alone sends no notification. For a directed reply combine reply_to and recipient fields. Busy recipients receive context; idle recipients start work unless notify_only=true. Check deliveries, run_id and issues.",
+    "send_message": "Address ordinary instances with mentions, or a manager with agent_mentions in collaborative mode. external_mentions targets joined external member IDs; users read chat directly without mentions. External deliveries never start model work. Textual @ alone sends no notification. For a directed reply combine reply_to and recipient fields. Busy internal recipients receive context; idle internal recipients start work unless notify_only=true. Check deliveries, run_id and issues.",
     "request_cancel": "Request cancellation within this root work's ownership and current partner grant; returns actual stop observations.",
     "report_issue": "Record a problem or evidence for the controller without triggering another model discussion.",
 }
@@ -140,6 +140,10 @@ class Coordination:
                         "skills": [{"id": skill.id, "required": skill.required} for skill in value.skills], "manager_configured": value.manager is not None})
                 return {"cards": cards}
             if name == "list_members":
+                if args.get("kind", "instance") != "instance":
+                    require(instance["purpose"] == "work", "PERMISSION_DENIED", "Workflow members cannot enter platform chat")
+                    page = self.host.members.page(db, instance["session_id"], instance["project_id"], args.get("cursor", 0), args.get("limit", 25))
+                    return page
                 limit, cursor = args.get("limit", 25), args.get("cursor", 0)
                 values = rows(db, "SELECT i.rowid AS position,i.id,i.name,i.agent_id,i.role,b.id AS inbox_board_id FROM instances i JOIN agent_definitions a ON a.id=i.agent_id LEFT JOIN boards b ON b.owner_instance_id=i.id AND b.scope='inbox' WHERE i.session_id=? AND i.agent_id IN (" + ",".join("?" for _ in departments) + ") AND i.removed_at IS NULL AND i.purpose='work' AND (i.role='main' OR (json_type(a.config_json,'$.manager')='object' AND EXISTS(SELECT 1 FROM sessions s WHERE s.id=i.session_id AND s.mode='collaborative'))) AND json_extract(a.config_json,'$.enabled')=1 AND i.rowid>? ORDER BY i.rowid LIMIT ?", (instance["session_id"], *departments, cursor, limit + 1))
                 return {"items": [value | {"can_notify": True, "can_assign": actor[3] and value["id"] != instance["id"], "inbox_readable": bool(one(db, "SELECT 1 FROM board_readers WHERE board_id=? AND instance_id=?", (value["inbox_board_id"], instance["id"])))} for value in values[:limit]],

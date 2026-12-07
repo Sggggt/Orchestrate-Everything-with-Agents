@@ -28,9 +28,9 @@ Execute the configured node task with the inherited Agent capabilities and assig
 
 补充当前工作、讨论和追问用 send_message；无需新工作的回报用 notify_only=true。独立任务用 assign_work 并保留 Run ID，等待实际结束用 wait_for_runs，完整成果用 inspect_work。同一请求不要重复留言和派工。
 
-wait_for_input 必须明确 mode：agent 模式直接发送问题并等待指定实例的下一条定向消息，不要求引用，也不再重复发送同一问题；recipient_consumer_id 指定外部控制 Agent 的稳定会话标识，省略收件人则联系原外部发起方。human 模式仅在真实客户端用户直接参与过该实例对话后可用；群聊广播、其他 Agent 的消息和委派都不算。human 必须由真实客户端回复，外部 Agent 不代答。
+wait_for_input 必须明确 mode：agent 模式直接发送问题并等待指定实例的下一条定向消息，不要求引用，也不再重复发送同一问题；recipient_consumer_id 指定外部 Agent 的稳定会话标识，省略收件人则联系原外部发起方。human 模式仅在真实客户端用户直接参与过该实例对话后可用；群聊广播、其他 Agent 的消息和委派都不算。human 必须由真实客户端回复，外部 Agent 不代答。
 
-控制端用 inputs.list/get 查看请求；指定外部 Agent 用 inputs.reply 沿原 request_id 和幂等键作答，普通实例也可由指定来源的定向消息继续。OAP 继续使用所属应用的恢复接口。human 在输入框上方显示内联面板，并打开黄色边框标签；agent 仅显示“等待回复中”。工作流 wait 两种模式均可选；human 须真实客户端启动或回复过本次 WorkflowRun，并展示前驱的实际交接内容。工作流 Agent 只请求本节点助手或外部控制 Agent，独立 wait 节点只对接外部控制 Agent。
+控制端用 inputs.list/get 查看请求；指定外部 Agent 用 inputs.reply 沿原 request_id 和幂等键作答，普通实例也可由指定来源的定向消息继续。OAP 继续使用所属应用的恢复接口。human 在输入框上方显示内联面板，并打开黄色边框标签；agent 仅显示“等待回复中”。工作流 wait 两种模式均可选；human 须真实客户端启动或回复过本次 WorkflowRun，并展示前驱的实际交接内容。工作流 Agent 只请求本节点助手或外部 Agent，独立 wait 节点只对接外部 Agent。
 
 运行中的 OEA Agent 使用 send_message、assign_work、wait_for_input 和 wait_for_runs；这些不是外部控制 MCP 动作。外部控制端对应使用 messages.send、runs.submit、runs.get/result/resume 及 inputs.list/get/reply，不虚构同名控制接口。需要向当前用户提问时，使用所在客户端自己的提问方式，再以外部 Agent 身份回答 OEA 的 agent 请求；不得把这种转述伪装成 OEA 客户端的 human 回复。
 

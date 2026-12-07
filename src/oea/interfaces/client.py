@@ -1,4 +1,4 @@
-"""Client for an existing protocol-6 host; never starts another host."""
+"""Client for an existing protocol-8 host; never starts another host."""
 
 import asyncio
 import hashlib
@@ -25,6 +25,8 @@ class PlatformClient:
         self.agent_name = agent_name
         self.transport, self.client, self.loop = transport, None, None
         self.opened = False
+        self.connection_id = new_id("connection")
+        self.external_used = False
 
     @classmethod
     def from_data_dir(cls, data_dir=None, **options):
@@ -46,12 +48,12 @@ class PlatformClient:
         self.loop = asyncio.get_running_loop()
         self.client = httpx.AsyncClient(base_url=self.url, follow_redirects=False, trust_env=False, transport=self.transport,
             headers={"Authorization": "Bearer " + self.token, "X-OEA-Protocol-Version": PROTOCOL_VERSION,
-                     "X-OEA-Consumer-ID": self.consumer_id},
+                     "X-OEA-Consumer-ID": self.consumer_id, "X-OEA-Connection-ID": self.connection_id},
             limits=httpx.Limits(max_connections=None, max_keepalive_connections=16))
         try:
             response = await self.client.get("/api/protocol", timeout=10)
             response.raise_for_status()
-            require(response.json().get("protocol_version") == PROTOCOL_VERSION, "PROTOCOL_MISMATCH", "This client requires an OEA protocol-6 host; migrate and connect explicitly")
+            require(response.json().get("protocol_version") == PROTOCOL_VERSION, "PROTOCOL_MISMATCH", "This client requires an OEA protocol-8 host; migrate and connect explicitly")
         except BaseException:
             await self.client.aclose()
             self.client = None
@@ -74,6 +76,8 @@ class PlatformClient:
         require(value.get("protocol_version") == PROTOCOL_VERSION, "PROTOCOL_MISMATCH", "Host response uses another protocol")
         if value.get("error"):
             raise RuntimeFault(**value["error"])
+        if operation in {"members.join", "external_agents.login", "external_agents.register"}:
+            self.external_used = True
         require("result" in value, "PROTOCOL_ERROR", "Host response has no operation result")
         return value["result"]
 
@@ -157,10 +161,16 @@ class PlatformClient:
                                     {"project_id":project_id,"run_id":run_id})
 
     async def aclose(self):
-        if self.client is not None:
-            await self.client.aclose()
-            self.client = None
-        self.opened = False
+        try:
+            if self.opened and self.external_used:
+                await self.call("external_agents.disconnect")
+        finally:
+            if self.client is not None:
+                await self.client.aclose()
+                self.client = None
+            self.opened = False
+            self.external_used = False
+
 
 
 __all__ = ["PlatformClient", "RuntimeFault"]

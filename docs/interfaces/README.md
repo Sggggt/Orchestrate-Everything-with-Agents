@@ -40,3 +40,9 @@ Dependencies: artifacts, contracts, migration, models, storage, web, workspace.
 Cross-module calls use explicit Python objects and injected services. The shared operation registry defines callable HTTP and MCP operations; the implementing service enforces execution authorization.
 
 `host.status.allow_commands` reports the Host command grant; Agent bindings do not change it. Windows launchers enable this grant by default, while `oea serve` requires explicit `--allow-commands`. Reusing a Host preserves its grant. Command denial remains `PERMISSION_DENIED`, with `continuation=request_user_authorization` and `details.required_host_option` for checking existing authorization and arranging an idle restart.
+
+## External collaboration
+
+External Agent products participate as peer chat members while keeping management authorization separate. Explicitly join with `members.join`, discover targets with `members.list`, read the current conversation's durable directed inbox with `members.inbox`, acknowledge with `members.mark_read`, and leave with `members.leave`. Send external member IDs in `external_mentions`. Write user-facing replies directly in chat without a user mention. Existing internal recipient fields retain their meaning. SDK, HTTP and the two control MCP tools share these operations and receipts. See [external chat members](../collaboration.md#external-chat-members) for scope, reconnect, pagination and read semantics.
+
+External identities use persistent registration numbers in the .oea environment: reuse an existing free account first, and register only when existing numbers are occupied. Subagents follow the same rule. Chat history lists one member per account, retains departed members as disabled “left” entries, and never uses conversation hashes as labels. Users read chat directly without being mention recipients. See the [registered identity contract](../collaboration.md#registered-external-identities).

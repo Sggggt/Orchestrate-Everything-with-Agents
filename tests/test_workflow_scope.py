@@ -265,4 +265,7 @@ class WorkflowScopeTests(unittest.IsolatedAsyncioTestCase):
 
     @unittest.skipUnless(os.environ.get("OEA_TEST_NATIVE_COMPONENT"), "Native workflow artifact integration")
     async def test_native_artifact_handoff_uses_workflow_private_directories(self):
-        await self.artifact_handoff("native")
+        from pathlib import Path
+        from unittest.mock import patch
+        with patch("oea.workspace.native.executable", return_value=Path(os.environ["OEA_TEST_NATIVE_COMPONENT"])):
+            await self.artifact_handoff("native")

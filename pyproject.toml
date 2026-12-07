@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "orchestrate-everything-with-agents"
-version = "4.3.2"
-description = "A lightweight personal platform for developing, orchestrating and collaborating with agents"
+version = "4.4.0"
+description = "A lightweight personal Agent platform and collaboration infrastructure for third-party Agent products"
 readme = "README.md"
 requires-python = ">=3.12"
 license = "MIT"

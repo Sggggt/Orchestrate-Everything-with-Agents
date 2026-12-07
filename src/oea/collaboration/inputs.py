@@ -19,6 +19,16 @@ class Inputs:
         self.host = host
 
     @staticmethod
+    def registration(db, source):
+        if source.get("kind") == "external" and source.get("registration_no"):
+            return source["registration_no"]
+        if source.get("kind") or source.get("user_initiated") or not source.get("consumer_id"):
+            return None
+        consumer = source["consumer_id"]
+        login = one(db, "SELECT registration_no FROM external_account_logins WHERE consumer_id=? AND connection_id=?", (consumer, source.get("connection_id") or "sdk:" + consumer))
+        return login["registration_no"] if login else None
+
+    @staticmethod
     def eligible(db, instance=None, workflow=None):
         if workflow:
             return bool(need(db, "workflow_runs", workflow)["human_participated"])
@@ -30,7 +40,7 @@ class Inputs:
     def controller(db, run, source=None):
         if source is None:
             source = json.loads(need(db, "messages", run["source_message_id"])["source_json"]) if run.get("source_message_id") else json.loads(run.get("input_source_json") or "{}")
-        if source.get("kind") == "leader" and source.get("consumer_id"):
+        if source.get("kind") == "external" and source.get("consumer_id"):
             return source["consumer_id"]
         if run.get("root_workflow_run_id"):
             owner = need(db, "workflow_runs", run["root_workflow_run_id"])
@@ -38,7 +48,7 @@ class Inputs:
         owner = run.get("root_run_id") or run["id"]
         root = need(db, "runs", owner)
         accepted_source = json.loads(root.get("input_source_json") or "{}")
-        if accepted_source.get("kind") == "leader" and accepted_source.get("consumer_id"):
+        if accepted_source.get("kind") == "external" and accepted_source.get("consumer_id"):
             return accepted_source["consumer_id"]
         if accepted_source.get("kind") == "user":
             return None
@@ -66,8 +76,12 @@ class Inputs:
         if not requester and parent:
             owner = need(db, "instances", parent["instance_id"])
             requester = self.reply_route(db, {"kind": "instance", "instance_id": owner["id"], "agent_id": owner["agent_id"], "name": owner["name"]})
-        if requester and requester.get("kind") == "leader" and not requester.get("consumer_id"):
+        if requester and requester.get("kind") == "external" and not requester.get("consumer_id"):
             requester = None
+        if requester and requester.get("kind") == "external" and requester.get("consumer_id") and message:
+            target = one(db, "SELECT m.id,b.id AS reply_board_id FROM external_members m JOIN boards b ON b.session_id=m.session_id AND b.scope='session' WHERE b.id=? AND m.registration_no=? AND m.is_alias=0 AND m.left_at IS NULL", (message["board_id"], requester.get("registration_no")))
+            if target:
+                requester.update(member_id=target["id"], reply_board_id=target["reply_board_id"])
         if requester and message:
             requester.update(message_id=message["id"], request_board_id=message["board_id"])
         return {"controller_consumer_id": self.controller(db, run, origin), "requester": requester,
@@ -75,19 +89,20 @@ class Inputs:
 
     def _open(self, db, *, owner_key, project_id, session_id, mode, prompt, run_id=None,
               instance_id=None, workflow_run_id=None, node_id=None, step_id=None,
-              recipient_instance_id=None, recipient_consumer_id=None, handoff=()):
+              recipient_instance_id=None, recipient_consumer_id=None, recipient_registration_no=None, handoff=()):
         require(mode in {"human", "agent"}, "INVALID_REQUEST", "Choose human or agent reply mode explicitly")
         require(isinstance(prompt, str) and 0 < len(prompt) <= 1024, "INVALID_REQUEST", "Supply a concise input request")
         instance = need(db, "instances", instance_id) if instance_id else None
         if mode == "human":
-            require(not recipient_instance_id and not recipient_consumer_id, "INVALID_REQUEST", "Human requests have no Agent recipient")
+            require(not recipient_instance_id and not recipient_consumer_id and recipient_registration_no is None, "INVALID_REQUEST", "Human requests have no Agent recipient")
             require(self.eligible(db, instance, workflow_run_id), "HUMAN_NOT_PARTICIPATING",
                     "No real client user has directly participated in this conversation; request an Agent reply instead")
         else:
-            require(recipient_consumer_id is None or isinstance(recipient_consumer_id, str) and 0 < len(recipient_consumer_id) <= 128, "INVALID_REQUEST", "Use the external controller's bounded consumer ID")
-            require(bool(recipient_instance_id) != bool(recipient_consumer_id), "INVALID_REQUEST", "Choose one reply instance or external consumer")
+            require(recipient_consumer_id is None or isinstance(recipient_consumer_id, str) and 0 < len(recipient_consumer_id) <= 128, "INVALID_REQUEST", "Use the external Agent's bounded consumer ID")
+            require(sum((bool(recipient_instance_id), bool(recipient_consumer_id), recipient_registration_no is not None)) == 1, "INVALID_REQUEST", "Choose one instance, external account, or conversation")
+            require(recipient_registration_no is None or recipient_registration_no > 0 and one(db, "SELECT 1 FROM external_accounts WHERE registration_no=?", (recipient_registration_no,)), "INVALID_REQUEST", "Use a registered external account number")
             if recipient_instance_id:
-                require(instance is not None, "PERMISSION_DENIED", "A standalone workflow wait addresses an external controller")
+                require(instance is not None, "PERMISSION_DENIED", "A standalone workflow wait addresses an external Agent")
                 target = need(db, "instances", recipient_instance_id)
                 require(target["id"] != instance_id, "INVALID_REQUEST", "Do not request a reply from yourself")
                 if instance["purpose"] == "workflow":
@@ -95,16 +110,26 @@ class Inputs:
                     require(same_node(instance, target) and (target["parent_instance_id"] is not None or instance["parent_instance_id"] is not None),
                             "PERMISSION_DENIED", "Workflow requests remain within this node's auxiliary family")
         fingerprint = hashlib.sha256(encode({"mode": mode, "prompt": prompt,
-            "recipient_instance_id": recipient_instance_id, "recipient_consumer_id": recipient_consumer_id,
+            "recipient_instance_id": recipient_instance_id, "recipient_consumer_id": recipient_consumer_id, **({"recipient_registration_no": recipient_registration_no} if recipient_registration_no is not None else {}),
             "handoff": handoff}).encode()).hexdigest()
         previous = one(db, "SELECT * FROM input_requests WHERE owner_key=?", (owner_key,))
         if previous:
             require(previous["input_hash"] == fingerprint, "IDEMPOTENCY_CONFLICT", "Input request changed at its saved boundary")
             return previous
+        if mode == "agent" and recipient_consumer_id and need(db, "sessions", session_id)["source"] != "application":
+            alias = one(db, "SELECT registration_no FROM external_account_aliases WHERE consumer_id=?", (recipient_consumer_id,))
+            if alias:
+                recipient_registration_no = alias["registration_no"]
+            if run_id:
+                run = need(db, "runs", run_id)
+                owner = need(db, "runs", run["root_run_id"]) if run["root_run_id"] else run
+                origin = json.loads(need(db, "messages", owner["source_message_id"])["source_json"]) if owner.get("source_message_id") else json.loads(owner.get("input_source_json") or "{}")
+                if origin.get("consumer_id") == recipient_consumer_id and origin.get("registration_no"):
+                    recipient_registration_no = origin["registration_no"]
         identity = new_id("input")
-        db.execute("INSERT INTO input_requests(id,project_id,session_id,instance_id,run_id,workflow_run_id,node_id,step_id,owner_key,mode,prompt,recipient_instance_id,recipient_consumer_id,handoff_json,input_hash,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        db.execute("INSERT INTO input_requests(id,project_id,session_id,instance_id,run_id,workflow_run_id,node_id,step_id,owner_key,mode,prompt,recipient_instance_id,recipient_consumer_id,handoff_json,input_hash,created_at,updated_at,recipient_registration_no) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (identity, project_id, session_id, instance_id, run_id, workflow_run_id, node_id, step_id, owner_key,
-             mode, self.host.redact(prompt), recipient_instance_id, recipient_consumer_id, encode(handoff), fingerprint, now_ms(), now_ms()))
+             mode, self.host.redact(prompt), recipient_instance_id, recipient_consumer_id, encode(handoff), fingerprint, now_ms(), now_ms(), recipient_registration_no))
         if recipient_instance_id:
             board = one(db, "SELECT id FROM boards WHERE owner_instance_id=? AND scope='inbox'", (recipient_instance_id,))
             message, _ = self.host.messages._send(db, MessageSpec(board_id=board["id"], content=prompt,
@@ -113,7 +138,7 @@ class Inputs:
             if instance["purpose"] == "workflow":
                 busy = one(db, "SELECT 1 FROM runs WHERE instance_id=? AND (state IN ('accepted','running','waiting') OR stopped_at IS NULL) LIMIT 1", (recipient_instance_id,))
                 if not busy:
-                    require(target["parent_instance_id"] is not None, "RECIPIENT_NOT_RUNNING", "The owning node has ended; contact its external controller")
+                    require(target["parent_instance_id"] is not None, "RECIPIENT_NOT_RUNNING", "The owning node has ended; contact its external Agent")
                     context = self.host.active[run_id]
                     context.check_tool_policy("assign_work")
                     self.host.coordination.check(db, run_id, "assign_work", {"instance_id": recipient_instance_id})
@@ -129,7 +154,7 @@ class Inputs:
     async def wait(self, context, args, *, action_id):
         try:
             if context.scope.source == "application":
-                require(not args.get("recipient_instance_id") and args.get("recipient_consumer_id") in {None, context.scope.app_id}, "PERMISSION_DENIED", "Application input returns only to its owning application")
+                require(not args.get("recipient_registration_no") and not args.get("recipient_instance_id") and args.get("recipient_consumer_id") in {None, context.scope.app_id}, "PERMISSION_DENIED", "Application input returns only to its owning application")
             if args.get("recipient_instance_id"):
                 await self.host.authorize(context.run["id"], "send_message")
         except RuntimeFault as error:
@@ -137,12 +162,12 @@ class Inputs:
         def open_request(db):
             instance = need(db, "instances", context.instance["id"])
             recipient = args.get("recipient_consumer_id")
-            if args["mode"] == "agent" and not args.get("recipient_instance_id") and not recipient:
+            if args["mode"] == "agent" and not args.get("recipient_instance_id") and not recipient and not args.get("recipient_registration_no"):
                 recipient = context.scope.app_id if context.scope.source == "application" else self.controller(db, context.run)
             request = self._open(db, owner_key=action_id, project_id=instance["project_id"], session_id=instance["session_id"],
                 run_id=context.run["id"], instance_id=instance["id"], workflow_run_id=instance["workflow_run_id"],
                 node_id=instance["workflow_node_id"], mode=args["mode"], prompt=args["prompt"],
-                recipient_instance_id=args.get("recipient_instance_id"), recipient_consumer_id=recipient)
+                recipient_instance_id=args.get("recipient_instance_id"), recipient_consumer_id=recipient, recipient_registration_no=args.get("recipient_registration_no"))
             result = {"wait": {"kind": "input", "mode": request["mode"], "prompt": request["prompt"], "request_id": request["id"]}}
             if request["request_message_id"]:
                 result.update(request_message_id=request["request_message_id"], deliveries=self.host.messages.receipt(db, need(db, "messages", request["request_message_id"]))["deliveries"])
@@ -181,13 +206,13 @@ class Inputs:
             mode = wait.get("mode", "human")
             scope = self.host.applications.scope(db, instance["session_id"])
             external = scope.app_id if scope.source == "application" else self.controller(db, run)
-            require(scope.source != "application" or not wait.get("recipient_instance_id") and wait.get("recipient_consumer_id") in {None, external}, "PERMISSION_DENIED", "Application input returns to its own application")
+            require(scope.source != "application" or not wait.get("recipient_registration_no") and not wait.get("recipient_instance_id") and wait.get("recipient_consumer_id") in {None, external}, "PERMISSION_DENIED", "Application input returns to its own application")
             request = self._open(db, owner_key="interrupt:" + run_id + ":" + wait["interrupt_id"],
                 project_id=instance["project_id"], session_id=instance["session_id"], run_id=run_id,
                 instance_id=instance["id"], workflow_run_id=instance["workflow_run_id"], node_id=instance["workflow_node_id"],
                 mode=mode, prompt=wait.get("prompt") or "Provide input to continue",
                 recipient_instance_id=wait.get("recipient_instance_id"),
-                recipient_consumer_id=wait.get("recipient_consumer_id") or (external if mode == "agent" and not wait.get("recipient_instance_id") else None))
+                recipient_consumer_id=wait.get("recipient_consumer_id") or (external if mode == "agent" and not wait.get("recipient_instance_id") and not wait.get("recipient_registration_no") else None), recipient_registration_no=wait.get("recipient_registration_no"))
             return {**wait, "mode": mode, "request_id": request["id"]}
         result = await self.host.store.call(prepare, transaction=True)
         if not wait.get("request_id"):
@@ -204,7 +229,7 @@ class Inputs:
         instance = need(db, "instances", request["instance_id"]) if request["instance_id"] else None
         workflow = one(db, "SELECT w.id,w.name,r.graph_json FROM workflow_runs r JOIN workflows w ON w.id=r.workflow_id WHERE r.id=?", (request["workflow_run_id"],)) if request["workflow_run_id"] else None
         node = next((n for n in json.loads(workflow["graph_json"])["nodes"] if n["id"] == request["node_id"]), {}) if workflow else {}
-        return {key: request[key] for key in ("id", "project_id", "session_id", "instance_id", "run_id", "workflow_run_id", "node_id", "mode", "prompt", "state", "recipient_instance_id", "recipient_consumer_id", "request_message_id", "created_at", "updated_at")} | {
+        return {key: request[key] for key in ("id", "project_id", "session_id", "instance_id", "run_id", "workflow_run_id", "node_id", "mode", "prompt", "state", "recipient_instance_id", "recipient_consumer_id", "recipient_registration_no", "request_message_id", "created_at", "updated_at")} | {
             "agent_id": instance["agent_id"] if instance else None, "instance_name": instance["name"] if instance else None,
             "workflow_id": workflow["id"] if workflow else None, "workflow_name": workflow["name"] if workflow else None,
             "node_title": node.get("title") or request["node_id"], "handoff": json.loads(request["handoff_json"])}
@@ -240,7 +265,7 @@ class Inputs:
         if source.get("application_id"):
             return {"kind": "application", "application_id": source["application_id"]}
         name = source.get("agent_name") or source.get("name")
-        return {"kind": "leader", "consumer_id": source.get("consumer_id"), "name": name if name and name != "leader" else "外部 Agent"}
+        return {"kind": "external", "consumer_id": source.get("consumer_id"), "name": name if name and name != "external" else "外部 Agent", **({"registration_no": source["registration_no"], "product": source.get("product")} if source.get("registration_no") else {})}
 
     def record_reply(self, db, request, value, *, source=None, key=None):
         source = source or operation_context.get() or {}
@@ -250,9 +275,15 @@ class Inputs:
                 require(source.get("user_initiated") or source.get("kind") == "user", "PERMISSION_DENIED", "This input requires a real client user's reply")
             elif request["recipient_instance_id"]:
                 require(source.get("kind") == "instance" and source.get("instance_id") == request["recipient_instance_id"], "PERMISSION_DENIED", "Reply must come from the requested instance")
+            elif request.get("recipient_registration_no"):
+                require(not source.get("user_initiated") and self.registration(db, source) == request["recipient_registration_no"], "PERMISSION_DENIED", "Reply must come from the registered external account")
             else:
                 require(not source.get("user_initiated") and (source.get("consumer_id") == request["recipient_consumer_id"]
-                        or source.get("application_id") == request["recipient_consumer_id"]), "PERMISSION_DENIED", "Reply must come from the requested external controller")
+                        or source.get("application_id") == request["recipient_consumer_id"]), "PERMISSION_DENIED", "Reply must come from the requested external Agent")
+        number = self.registration(db, source)
+        if number and not source.get("registration_no"):
+            account = one(db, "SELECT * FROM external_accounts WHERE registration_no=?", (number,))
+            source = {**source, "registration_no": number, "name": account["name"], "product": account["product"]}
         encoded = encode(self.host.redact(value))
         require(len(encoded.encode()) <= 1024 * 1024, "INVALID_REQUEST", "Reply with large files by reference")
         if request["state"] == "answered":
@@ -288,7 +319,7 @@ class Inputs:
     def receive(self, db, message):
         """A directed message from the selected sender can answer an armed wait."""
         source = json.loads(message["source_json"])
-        for request in rows(db, "SELECT q.* FROM input_requests q JOIN deliveries d ON d.instance_id=q.instance_id JOIN runs r ON r.id=q.run_id WHERE r.state IN ('accepted','running','waiting') AND r.cancel_requested_at IS NULL AND d.message_id=? AND q.state='pending' AND q.created_at<=? AND (q.mode='human' AND ?='user' OR q.mode='agent' AND (q.recipient_instance_id=? OR q.recipient_consumer_id=?)) ORDER BY q.rowid", (message["id"], message["created_at"], source.get("kind"), source.get("instance_id"), source.get("consumer_id"))):
+        for request in rows(db, "SELECT q.* FROM input_requests q JOIN deliveries d ON d.instance_id=q.instance_id JOIN runs r ON r.id=q.run_id WHERE r.state IN ('accepted','running','waiting') AND r.cancel_requested_at IS NULL AND d.message_id=? AND q.state='pending' AND q.created_at<=? AND (q.mode='human' AND ?='user' OR q.mode='agent' AND (q.recipient_instance_id=? OR q.recipient_registration_no=? OR q.recipient_registration_no IS NULL AND q.recipient_consumer_id=?)) ORDER BY q.rowid", (message["id"], message["created_at"], source.get("kind"), source.get("instance_id"), source.get("registration_no"), source.get("consumer_id"))):
             if request["request_message_id"] == message["id"]:
                 continue
             if source.get("kind") == "instance":

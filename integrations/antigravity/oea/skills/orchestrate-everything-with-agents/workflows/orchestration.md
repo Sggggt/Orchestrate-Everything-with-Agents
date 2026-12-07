@@ -7,7 +7,7 @@
 5. map 使用 Send 与有序结果；item_key（例如 {{item.id}}）标识跨轮同一业务项，item_label 只显示。稳定键重复在派工前报错；无键时每次激活的成员独立，恢复沿原回执，不按序号或内容哈希猜业务身份。
 6. 条件使用 true/false，固定边使用 default；并行汇合 join=all，替代路径与循环入口 join=any。函数保持确定性，副作用进入 Agent 获准工具。
 7. 已授权工厂可创建本节点助手；助手与工作流实例都不参与普通群聊，manager 看不到且创建门槛不计入它们。父子派工、等待与必要私信只在实际节点归属内进行；私信只通知，新增助手任务用 assign_work，收齐所需成果且辅助执行真实结束后交接。
-8. 用 get_run/inspect/node_result/members/instances 读取真实状态和完整证据；总览通过 instances.directory 提供用户监督，不能据此给 manager 授权。继续排除 OAP 实例。输入请求用 inputs.list/get/reply 沿原边界处理，human 由真实客户端回复，agent 由指定外部控制 Agent 回复；取消与实际停止分别核对，未知动作保留 needs_review，不从 start 重建重放。
+8. 用 get_run/inspect/node_result/members/instances 读取真实状态和完整证据；总览通过 instances.directory 提供用户监督，不能据此给 manager 授权。继续排除 OAP 实例。输入请求用 inputs.list/get/reply 沿原边界处理，human 由真实客户端回复，agent 由指定外部 Agent 回复；取消与实际停止分别核对，未知动作保留 needs_review，不从 start 重建重放。
 
 固定系统规则与按配置装载的权限用法不可外改；节点任务和交接要求是可编辑内容，上游正文始终是带来源版本的输入证据。整体运行、节点、激活、工具尝试和业务验收分别读取。
 

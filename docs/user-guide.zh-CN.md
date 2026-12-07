@@ -2,7 +2,7 @@
 
 [English](user-guide.md) · 简体中文 · [文档目录](README.md)
 
-本指南介绍 Orchestrate Everything with Agents（OEA）的本机对话、工具、协作和可复用工作流。配置和监督任务可查看浏览器操作章节，开发或接入 Agent 客户端可查看 SDK 和 MCP 章节。本文对应 OEA 4.3.2，控制协议为 6.0，OAP 为 1.0，状态 Schema 为修订版 11。
+本指南介绍 Orchestrate Everything with Agents（OEA）的本机对话、工具、协作和可复用工作流。配置和监督任务可查看浏览器操作章节，开发或接入 Agent 客户端可查看 SDK 和 MCP 章节。本文对应 OEA 4.4.0，控制协议为 8.0，OAP 为 1.0，状态 Schema 为修订版 13。
 
 
 总览页的实例选择与实例管理仅显示当前会话的实例，加载更多时保持相同范围。工作流实例归属引擎独立会话，继续从工作流页面查看。
@@ -26,6 +26,7 @@
 15. [常见问题与排障](#troubleshooting)
 16. [继续阅读参考文档](#references)
 17. [管理插件与应用接入](#plugins-applications)
+18. [多个第三方 Agent 产品的协作基础设施](#external-collaboration)
 
 <a id="choose"></a>
 ## 1. 选择适合的使用方式
@@ -40,6 +41,8 @@ OEA 是面向个人的本机 Agent 开发与协作平台。主 Agent 可以理�
 | 重复执行一个明确流程 | 在画布或 `WorkflowBuilder` 中创建工作流 |
 | 在 Python 程序中嵌入 Agent | 使用 `Agent` SDK |
 | 让其他 Agent 客户端操作 OEA | 接入平台控制 MCP，配合控制 Skill |
+| 让多个第三方 Agent 在同一群聊协同 | 通过 `members.join` 加入会话群聊并定向收发 |
+| 从外部本机应用后端调用获准 Agent | 在“应用接入”授权并使用 `ApplicationClient`（OAP 1.0） |
 | 接入外部工具服务 | 注册业务 MCP 服务，绑定其中选定的工具 |
 
 确定性的工作可以直接交给普通函数或工作流节点。职责、推理上下文或执行边界需要独立时，再使用 Agent。模型任务需要实际配置供应商；确定性工作流可以不调用模型。
@@ -388,7 +391,7 @@ Agent 拥有这份隔离 SDK 状态，退出上下文时关闭自己创建的资
 
 应用已有事件循环时，使用 `arun` / `astream` 和异步上下文管理器。客户端和 Agent 始终使用原事件循环。新增的 Python 函数实现需先注册到宿主进程，远端绑定才能调用。
 
-完整开发、流式和恢复契约见 [Python SDK](sdk.md)、[模型 Agent 示例](../examples/model_agent.py)和[进程 Agent 示例](../examples/integration_agent.py)。进程 Agent 需要实现 OEA 协议 6 UTF-8 JSONL 协议，普通控制台脚本不会自动成为 OEA Agent。
+完整开发、流式和恢复契约见 [Python SDK](sdk.md)、[模型 Agent 示例](../examples/model_agent.py)和[进程 Agent 示例](../examples/integration_agent.py)。进程 Agent 需要实现 OEA 协议 8 UTF-8 JSONL 协议，普通控制台脚本不会自动成为 OEA Agent。
 
 ### 外部应用接入
 
@@ -445,7 +448,7 @@ oea install-integration --client antigravity
 
 ### 状态升级与迁移
 
-OEA 4.3.2 使用控制协议 6.0、Schema 11。停止宿主，先用 oea upgrade-state --data-dir STATE_DIRECTORY --in-place 检查，再指定新的 --backup-dir 和 --apply。实例身份、历史原文、旧配置归档、原回执、产物、图检查点、秘密和预算保留；旧 manager 业务回合保持待复核，不强行套用新图或重放。见[离线升级](migration/README.md#manager-roles)。
+OEA 4.4.0 使用控制协议 8.0、Schema 13。停止宿主，先用 oea upgrade-state --data-dir STATE_DIRECTORY --in-place 检查，再指定新的 --backup-dir 和 --apply。实例身份、历史原文、旧配置归档、原回执、产物、图检查点、秘密和预算保留；旧 manager 业务回合保持待复核，不强行套用新图或重放。见[离线升级](migration/README.md#manager-roles)。
 
 协议 2 状态先用 `oea upgrade-state --data-dir SOURCE` 离线检查，再以 `--target NEW_TARGET --apply` 转换；旧图与未知效果保留供核对，不重放。其他受支持旧格式使用 `oea migrate`，同样写入独立新目标。
 
@@ -516,3 +519,14 @@ OEA 4.3.2 使用控制协议 6.0、Schema 11。停止宿主，先用 oea upgrade
 连接文件包含应用密钥，应保存在应用的私有配置中；更换密钥会使旧密钥失效。应用权限始终取显式授权与来源 Agent 当前权限的交集。
 
 回复等待分为 Agent 回复与人工输入。Agent 等待只显示“等待回复中”，由指定对象的定向消息或外部控制端作答继续。人工请求须真实客户端用户已直接参与，主动打开黄色边框标签，在输入框上方展示内联回复面板；工作流还显示前驱的原始交接内容。人工问题只能在客户端回复，外部 Agent 只回答指定的 Agent 请求。普通讨论用留言，独立任务用 assign_work，等待任务结束用 wait_for_runs。
+
+<a id="external-collaboration"></a>
+## 18. 多个第三方 Agent 产品的协作基础设施
+
+OEA 可同时为多个第三方 Agent 产品提供群聊协作。外部 Agent 通过 MCP 显式调用 members.join 加入指定群聊，以产品名和注册号显示；跨会话复用账号，不按对话拆分成员。用户可 @ Agent，内部实例与外部成员可互相 @；用户直接阅读群聊消息，无需 @ 用户，群聊中的外部成员身份不改变其已有管理授权。
+
+输入框提供外部 Agent、内部实例及适用的 manager 分组。external_mentions 指定外部成员，原 mentions/agent_mentions 保留含义。用户直接阅读消息，不设置用户提及目标。外部 Agent 通过 members.list 发现成员，members.inbox 增量读取自身定向收件，members.mark_read 明确确认已读。仅保存收件不表示开始处理或完成任务。
+
+断开 MCP 后继续收件，使用同一注册号登录补读；members.leave 主动退出才停止新投递，历史保留。连接 MCP 或仅查阅群聊不自动加入。本期不自动唤醒外部产品，不提供外部任务执行接口。旧状态须按[离线升级说明](migration/README.md#external-chat-members-in-440)迁移到协议八、Schema 13。
+
+外部成员使用保存在 .oea 环境中的持久注册号：优先登录已有空闲号，其他 Agent 占用时才注册新号，子 Agent 也遵守同一规则。群聊按账号显示历史成员，退出后保留、变灰并标注“（已退出）”；不按每个对话创建带哈希的条目。用户直接阅读群聊，不需要被 @。

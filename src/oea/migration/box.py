@@ -41,7 +41,7 @@ def chain(convert, source, *, target=None, apply=False):
     # The old converter writes directly to the explicitly selected, previously
     # absent target. Its existing partial-target diagnostics remain available.
     previous = convert(source, target=destination, apply=True)
-    if previous.get("format_version") == "6.0":
+    if previous.get("format_version") == "8.0":
         return previous
     with tempfile.TemporaryDirectory(prefix="oea-finalize-", dir=destination.parent) as temporary:
         temporary = Path(temporary).resolve()

@@ -8,10 +8,12 @@ CORE = (
 )
 
 MESSAGE_RULES = (
-    "mentions targets instance IDs; agent_mentions targets only an existing manager in collaborative mode, without fallback. "
-    "Text @ and reply_to alone never notify. A quoted reply needs reply_to plus recipients in the same call. "
-    "notify_only=False starts idle work or updates busy context; True only notifies. Check deliveries/issues/run_id, not just read status. "
-    "Only the selected sender's directed message answers an armed Agent-reply wait; human waits require client replies. Return answers through requester.reply_board_id; quote only on the same readable board."
+    "mentions targets instances; agent_mentions only existing collaborative managers, without fallback. "
+    "external_mentions uses IDs from list_members(kind=external). Users read chat directly. External delivery never starts Runs. "
+    "Text @ and reply_to alone never notify; quote with recipients and check deliveries/issues/run_id. "
+    "notify_only=False starts idle internal work or updates busy context; True only notifies. "
+    "Only the selected sender answers an Agent wait; human waits require client replies. "
+    "Reply via requester.reply_board_id and its instance_id or member_id; quote only on the same readable board."
 )
 
 
@@ -64,7 +66,7 @@ TOOL_RULES = {
     "inspect_work": "inspect_work reads related Run status, receipts and complete results without submitting work.",
     "wait_for_runs": "wait_for_runs persists a graph wait for related work; inspect unknown outcomes instead of polling models.",
     "request_cancel": "request_cancel requires root ownership; read access grants no unrelated or ancestor cancellation.",
-    "wait_for_input": "Agent mode sends its own question: do not send it twice. Select recipient_instance_id or recipient_consumer_id (default originating controller). Human mode needs human_input_allowed=True and client reply. Retain this Run/budget; task termination uses wait_for_runs.",
+    "wait_for_input": "Agent mode sends its own question: do not send twice. Select recipient_instance_id, recipient_registration_no or recipient_consumer_id (default external requester). Human mode needs human_input_allowed=True and client reply. Retain Run/budget; task termination uses wait_for_runs.",
     "plugin_options": "plugin_options discovers currently granted plugin components and creation choices; discovery and packaging are not verified execution.",
     "create_agent": "create_agent saves a project Agent within the configured model/plugin/partner/recursive creation grant. Use the original receipt after uncertainty; do not create an administrator client.",
     "build_plugin": "build_plugin creates a local reference package from granted components with a stable key; portable export remains an authorized controller operation.",
@@ -76,7 +78,7 @@ WORKFLOW_TOOL_RULES = {
     "assign_work": "assign_work accepts auxiliary work only within this node/member family and the original budget; retain the accepted Run and intent key.",
     "inspect_work": "inspect_work reads this node's work or handed-off predecessor business results/artifacts; it does not grant predecessor private traces.",
     "send_message": "send_message only notifies this node family's private inboxes. For an instance requester, use its host-provided reply_board_id and instance_id when returning an answer. Use exact mentions; when quoting, include reply_to in the same call, then inspect deliveries/issues. Use assign_work for new tasks.",
-    "wait_for_input": "wait_for_input(mode='agent') asks only a node-owned auxiliary or the external controller, never ordinary chat, managers or another node. The tool sends the question itself; do not duplicate it through send_message. The selected sender's directed message continues the saved Run. Mode='human' needs real-client participation in this WorkflowRun; no participation means no user interruption. Use wait_for_runs for auxiliary task completion, not for a conversational reply.",
+    "wait_for_input": "wait_for_input(mode='agent') asks only a node-owned auxiliary or the external Agent, never ordinary chat, managers or another node. The tool sends the question itself; do not duplicate it through send_message. The selected sender's directed message continues the saved Run. Mode='human' needs real-client participation in this WorkflowRun; no participation means no user interruption. Use wait_for_runs for auxiliary task completion, not for a conversational reply.",
 }
 
 

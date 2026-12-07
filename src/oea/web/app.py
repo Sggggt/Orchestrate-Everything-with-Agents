@@ -115,7 +115,7 @@ def create_app(state_dir=None, *, host=None, allow_commands=False, client_url=No
             if not token or not hmac.compare_digest(token.encode("utf-8"), provided.encode("utf-8")):
                 return JSONResponse(envelope(error={"code": "PERMISSION_DENIED", "safe_message": "Local client authentication required"}), status_code=401)
             if request.headers.get("X-OEA-Protocol-Version", PROTOCOL_VERSION) != PROTOCOL_VERSION:
-                return JSONResponse(envelope(error={"code": "PROTOCOL_MISMATCH", "safe_message": "Use an OEA protocol-6 client"}), status_code=409)
+                return JSONResponse(envelope(error={"code": "PROTOCOL_MISMATCH", "safe_message": "Use an OEA protocol-8 client"}), status_code=409)
         response = await call_next(request)
         response.headers.update({"X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "Cache-Control": "no-store",
             "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"})
@@ -167,7 +167,7 @@ def create_app(state_dir=None, *, host=None, allow_commands=False, client_url=No
             consumer = request.headers.get("X-OEA-Consumer-ID", "browser")
             require(0 < len(consumer) <= 128 and 0 < len(call.request_id) <= 256, "INVALID_REQUEST", "Use bounded request and consumer identities")
             value = await app.state.host.registry.call(call.operation, call.params, correlation_id=call.request_id, consumer_id=consumer,
-                agent_name=call.agent_name, user_initiated=not bool(request.headers.get("authorization")))
+                agent_name=call.agent_name, user_initiated=not bool(request.headers.get("authorization")), connection_id=request.headers.get("X-OEA-Connection-ID"))
             result = value.model_dump(mode="json") if hasattr(value, "model_dump") else value
             encoded = encode(result)
             if call.compact and call.operation != "results.read" and len(encoded.encode("utf-8")) > app.state.host.results.inline_bytes:

@@ -70,6 +70,10 @@ class Host:
         self.applications = Applications(self)
         self.oap = ApplicationBusiness(self)
         self.messages, self.boards = Messages(self), Boards(self)
+        from oea.collaboration.members import Members
+        self.members = Members(self)
+        from oea.collaboration.external_agents import ExternalAgents
+        self.external_agents = ExternalAgents(self)
         from oea.collaboration.inputs import Inputs
         self.inputs = Inputs(self)
         self.coordination, self.dependencies = Coordination(self), RunDependencies(self)
@@ -105,7 +109,9 @@ class Host:
             self.tools.register(BuiltinTool(self, name))
         for name in sorted(COORDINATION_TOOLS):
             self.tools.register(CoordinationTool(self, name))
-        for area, service, names in (("inputs", self.inputs, ("list", "get", "reply")),
+        for area, service, names in (("external_agents", self.external_agents, ("register", "login", "logout", "disconnect", "list")),
+                                     ("members", self.members, ("join", "leave", "list", "inbox", "mark_read")),
+                                     ("inputs", self.inputs, ("list", "get", "reply")),
                                      ("projects", self.projects, ("create", "get", "list", "update", "delete")),
                                      ("agents", self.agents, ("save", "get", "list", "schema", "check", "probe", "remove", "set_model", "create")),
                                      ("sessions", self.sessions, ("create", "get", "list", "update", "set_archived", "set_mode", "summary", "unread")),
@@ -116,7 +122,7 @@ class Host:
                                      ("boards", self.boards, ("create", "get", "list", "set_reader")),
                                      ("budgets", self.budgets, ("create", "get"))):
             for name in names:
-                self.registry.register(area + "." + name, getattr(service, name), read_only=name in {"get", "list", "directory", "instances", "schema", "check", "inspect", "action", "command", "attempts", "response", "result", "for_run", "read", "node_types", "get_run", "list_runs", "node_result", "members", "summary", "history", "message", "validate", "activity", "get_upload", "unread", "candidates", "candidate"})
+                self.registry.register(area + "." + name, getattr(service, name), read_only=name in {"get", "list", "directory", "instances", "schema", "check", "inspect", "action", "command", "attempts", "response", "result", "for_run", "read", "node_types", "get_run", "list_runs", "node_result", "members", "summary", "history", "message", "validate", "activity", "get_upload", "unread", "candidates", "candidate", "inbox"})
         for name in ("send", "get", "list", "mark_read", "unread"):
             self.registry.register("messages." + name, getattr(self.messages, name), read_only=name in {"get", "list", "unread"})
         for name in ("create", "get", "list", "rotate_credential", "set_enabled", "remove", "bind", "bindings"):
@@ -151,6 +157,7 @@ class Host:
         self.lock.acquire()
         try:
             await self.store.open()
+            await self.external_agents.open()
             self.vault = SecretVault(self.root)
             if self.model_api is None:
                 self.model_api = ModelAPI(self.transport, secret=self.secret, redact=self.redact)

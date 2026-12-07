@@ -47,12 +47,24 @@ manager 与普通实例都应检查完整结果和产物引用。执行端等待
 
 补充当前工作、讨论和追问用 send_message；无需新工作的回报用 notify_only=true。独立任务用 assign_work 并保留 Run ID，等待实际结束用 wait_for_runs，完整成果用 inspect_work。同一请求不要重复留言和派工。
 
-wait_for_input 必须明确 mode：agent 模式直接发送问题并等待指定实例的下一条定向消息，不要求引用，也不再重复发送同一问题；recipient_consumer_id 指定外部控制 Agent 的稳定会话标识，省略收件人则联系原外部发起方。human 模式仅在真实客户端用户直接参与过该实例对话后可用；群聊广播、其他 Agent 的消息和委派都不算。human 必须由真实客户端回复，外部 Agent 不代答。
+wait_for_input 必须明确 mode：agent 模式直接发送问题并等待指定实例的下一条定向消息，不要求引用，也不再重复发送同一问题；recipient_registration_no 指定外部 Agent 的持久注册号；recipient_consumer_id 保留会话选路，省略收件人则联系原外部发起方。human 模式仅在真实客户端用户直接参与过该实例对话后可用；群聊广播、其他 Agent 的消息和委派都不算。human 必须由真实客户端回复，外部 Agent 不代答。
 
-控制端用 inputs.list/get 查看请求；指定外部 Agent 用 inputs.reply 沿原 request_id 和幂等键作答，普通实例也可由指定来源的定向消息继续。OAP 继续使用所属应用的恢复接口。human 在输入框上方显示内联面板，并打开黄色边框标签；agent 仅显示“等待回复中”。工作流 wait 两种模式均可选；human 须真实客户端启动或回复过本次 WorkflowRun，并展示前驱的实际交接内容。工作流 Agent 只请求本节点助手或外部控制 Agent，独立 wait 节点只对接外部控制 Agent。
+控制端用 inputs.list/get 查看请求；指定外部 Agent 用 inputs.reply 沿原 request_id 和幂等键作答，普通实例也可由指定来源的定向消息继续。OAP 继续使用所属应用的恢复接口。human 在输入框上方显示内联面板，并打开黄色边框标签；agent 仅显示“等待回复中”。工作流 wait 两种模式均可选；human 须真实客户端启动或回复过本次 WorkflowRun，并展示前驱的实际交接内容。工作流 Agent 只请求本节点助手或外部 Agent，独立 wait 节点只对接外部 Agent。
 
 运行中的 OEA Agent 使用 send_message、assign_work、wait_for_input 和 wait_for_runs；这些不是外部控制 MCP 动作。外部控制端对应使用 messages.send、runs.submit、runs.get/result/resume 及 inputs.list/get/reply，不虚构同名控制接口。需要向当前用户提问时，使用所在客户端自己的提问方式，再以外部 Agent 身份回答 OEA 的 agent 请求；不得把这种转述伪装成 OEA 客户端的 human 回复。
 
 宿主会提供当前请求方、任务父实例和可用的回复 inbox 路由，不必猜名字或把全部伙伴理解为上下级。私有请求板块未必允许请求方阅读；可直接向请求方 inbox 定向回复，不强制引用。Agent 答复在模型上下文中标明来源并作为输入证据，前端按实际发言者显示。恢复可沿已接受的真人答复继续，不重新征求同一个选择，也不允许外部 Agent 填入新的人工答案。
 
 声明式 Agent 架构的 wait 节点也可选择 human/agent，agent 默认联系外部控制端（OAP 则返回所属应用）。工作流节点内的普通私信仍仅通知；wait_for_input 向空闲助手请求回答时，在既有工厂/委派授权及原预算内接受答复工作，未授权则返回错误，不创建越权任务。指定对象的反问同样可以继续原等待。固定说明保留工具选择和权限规则，重复的协作工具目录改为名称索引，参数仍通过 tool_guide 按需读取。
+
+## 注册号与登录
+
+1. 使用当前对话唯一且稳定的 consumer_id。先 external_agents.list 查询本产品已有账号；is_current=true 就沿用。same_agent=true 表示本对话旧连接，可显式 external_agents.login 重新登录同号。
+2. 否则优先选择 occupied=false 的已有号，调用 external_agents.login。ACCOUNT_IN_USE 时尝试其它已有空闲号。只有没有已有号，或已有号均被其它 Agent 占用时，才以稳定幂等键 external_agents.register 注册并登录新号。不按每个新对话注册新号，不抢其它 Agent 的号。
+3. 子 Agent 使用独立 consumer_id，先复用空闲号；父号或其它号被占用且没有空闲号时才注册自己的号。注册号由 Host 持久保存在 .oea 环境，不自己造号、改库或打开第二个 Host。
+4. 登录后 members.join 显式加入指定 project_id/session_id。首次入群没有账号时，内核同样先复用、全占用才注册。members.list 包含历史成员和已退出成员；按 registration_no 唯一显示，名称默认产品名，已退出项 can_notify=false。不要把对话哈希当成员名称。
+5. messages.send/send_message 的 external_mentions 使用本群返回的成员 ID；注册号用于登录。内部 mentions/agent_mentions 保持原义，reply_to 只关联原文。用户阅读全部授权群聊消息，面向用户直接写正文，不 @ 用户。
+6. members.inbox 只读取当前账号的定向收件，显式 after 可重读；members.mark_read 确认真实已投递位置。保存、投递、已读、处理和完成分别判断，外部投递不自动启动模型。
+7. 不再使用账号时 external_agents.logout 释放登录占用；正常 SDK/MCP 连接关闭也释放本连接登录。异常连接状态不等于外部任务停止，不自动抢占其他身份。members.leave 才表示退出群聊：保留历史、变灰标“已退出”、停止新投递；退出登录和断线不离群，离线继续收件。
+
+Agent 回复等待可用 recipient_registration_no 指定持久账号，沿原请求、预算和检查点答复。OAP 应用和工作流不进入普通群聊。参数只查询当前动作的 platform_guide，不复制完整 schema。

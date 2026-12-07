@@ -40,7 +40,7 @@ def parser():
     upgrade.add_argument("--in-place", action="store_true", help="Upgrade stored settings and repair known execution-table drift while the host is stopped")
     upgrade.add_argument("--backup-dir", type=Path, help="New database backup directory for in-place settings migration")
     upgrade.add_argument("--apply", action="store_true", help="Apply the selected offline state or settings conversion")
-    request = commands.add_parser("request", help="Call one operation on an existing protocol-6 host")
+    request = commands.add_parser("request", help="Call one operation on an existing protocol-8 host")
     request.add_argument("operation")
     request.add_argument("--params-file", type=Path)
     request.add_argument("--data-dir", type=Path)
