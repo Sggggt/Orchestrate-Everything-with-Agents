@@ -3,6 +3,7 @@
 import asyncio
 import json
 import os
+import shutil
 import socket
 import sys
 import tempfile
@@ -11,6 +12,7 @@ from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
 
 import uvicorn
+import oea
 from mcp import ClientSession, StdioServerParameters, types
 from mcp.client.stdio import stdio_client
 
@@ -101,7 +103,7 @@ class MCPTests(unittest.IsolatedAsyncioTestCase):
                     await self.serving
                 await asyncio.sleep(0.01)
         self.errlog = (self.root / "mcp-stderr.log").open("w", encoding="utf-8")
-        environment = {"PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src"), "PYTHONDONTWRITEBYTECODE": "1", "PYTHONUTF8": "1",
+        environment = {"PYTHONPATH": str(Path(oea.__file__).resolve().parent.parent), "PYTHONDONTWRITEBYTECODE": "1", "PYTHONUTF8": "1",
                        "TEMP": os.environ["TEMP"], "TMP": os.environ["TMP"]}
         self.parameters = StdioServerParameters(command=sys.executable, args=["-B", "-m", "oea", "mcp", "--data-dir", str(self.host.root)], env=environment)
 
@@ -145,6 +147,9 @@ class MCPTests(unittest.IsolatedAsyncioTestCase):
                 config_name = "mcp.json" if client == "codex" else "mcp_config.json"
                 server = json.loads((Path(package["plugin_path"]) / config_name).read_text(encoding="utf-8"))["mcpServers"]["oea"]
                 self.parameters.command = server["command"]
+                if not Path(self.parameters.command).is_absolute():
+                    self.parameters.command = shutil.which(self.parameters.command, path=server.get("env", {}).get("PATH"))
+                    self.assertIsNotNone(self.parameters.command, "Declared MCP command must exist in its configured PATH")
                 self.parameters.args = server["args"]
                 self.parameters.env.update(server.get("env", {}), OEA_HOME=str(home))
                 async with self.connected():
