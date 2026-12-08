@@ -41,6 +41,8 @@ def deduplicate_skills(messages):
     contracts, schema_reads = set(), set()
     for message in messages:
         for call in message.get("tool_calls", ()):
+            reads.discard(call["id"])
+            schema_reads.discard(call["id"])
             if call["function"]["name"] == "read_skill":
                 reads.add(call["id"])
             if call["function"]["name"] == "tool_guide":
@@ -143,6 +145,7 @@ def activity_group(group, records):
     evidence = []
     for message, row in zip(group, records):
         item = {"history_id": row["id"], "after": row["position"] - 1, "role": message["role"]}
+        item.update(row.get("message_evidence", {}))
         if message.get("tool_calls"):
             item["calls"] = [{"id": call["id"], "tool": call["function"]["name"]} for call in message["tool_calls"]]
         if message["role"] == "tool":

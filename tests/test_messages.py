@@ -5,6 +5,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import AsyncMock, patch
 
 from model_support import register_model
 
@@ -121,19 +122,172 @@ class MessageTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(RuntimeFault):
             await self.host.messages.send(spec.model_copy(update={"notify_only": True}))
 
-    async def test_parallel_directed_acceptance_and_restart_keep_one_original_run(self):
-        specs = [self.spec("parallel-" + str(i), mentions=(self.instance["id"],), notify_only=False) for i in range(2)]
+    async def test_parallel_directed_acceptance_and_restart_keep_each_delivery_once(self):
+        specs = [self.spec("parallel-" + str(i), "Request " + str(i), mentions=(self.instance["id"],), notify_only=False) for i in range(2)]
         sent = await asyncio.gather(*(self.host.messages.send(spec) for spec in specs))
         ids = [item["deliveries"][0]["run_id"] for item in sent]
         self.assertEqual(sum(identity is not None for identity in ids), 1)
         identity = next(identity for identity in ids if identity)
         self.model.release.set()
         await self.host.runs.result(identity, timeout=10)
+        delivered = [(await self.host.messages.get(item["id"], project_id="p"))["deliveries"][0] for item in sent]
+        for run_id in {item["run_id"] for item in delivered}:
+            self.assertIsNotNone(run_id)
+            await self.host.runs.result(run_id, timeout=10)
+        count = await self.host.store.call(lambda db: one(db, "SELECT COUNT(*) AS n FROM runs")["n"])
+        self.assertIn(count, (1, 2))
+        self.assertEqual(len(self.model.requests), count)
         await self.host.aclose()
         self.host = await Host(self.root / "state", model_api=self.model).__aenter__()
         for spec in specs:
             self.assertTrue((await self.host.messages.send(spec))["reused"])
-        self.assertEqual(await self.host.store.call(lambda db: one(db, "SELECT COUNT(*) AS n FROM runs")["n"]), 1)
+        self.assertEqual(await self.host.store.call(lambda db: one(db, "SELECT COUNT(*) AS n FROM runs")["n"]), count)
+        self.assertEqual(len(self.model.requests), count)
+
+    async def test_late_request_after_delivery_persistence_is_not_lost(self):
+        delivery_ready, finish_release = asyncio.Event(), asyncio.Event()
+        finish = self.host.finish
+        original_id = None
+        async def gated_finish(run_id, state, **options):
+            if run_id == original_id and state == "completed":
+                delivery_ready.set()
+                await finish_release.wait()
+            return await finish(run_id, state, **options)
+        with patch.object(self.host, "finish", gated_finish):
+            original = await self.active()
+            original_id = original.id
+            self.model.release.set()
+            try:
+                await asyncio.wait_for(delivery_ready.wait(), 5)
+                message = await self.host.messages.send(self.spec("late-after-delivery", mentions=(self.instance["id"],), notify_only=False))
+            finally:
+                finish_release.set()
+            await self.host.runs.result(original.id, timeout=10)
+            delivered = (await self.host.messages.get(message["id"], project_id="p"))["deliveries"][0]
+            self.assertIsNotNone(delivered["run_id"])
+            await self.host.runs.result(delivered["run_id"], timeout=10)
+        self.assertEqual(len(self.model.requests), 2)
+
+    async def test_restart_after_handoff_commit_launches_the_accepted_followup(self):
+        original = await self.active()
+        message = await self.host.messages.send(self.spec("late-restart", mentions=(self.instance["id"],), notify_only=False))
+        with patch.object(self.host, "_launch_next", new=AsyncMock()):
+            self.model.release.set()
+            await self.host.jobs[original.id]
+        delivered = (await self.host.messages.get(message["id"], project_id="p"))["deliveries"][0]
+        self.assertIsNotNone(delivered["run_id"])
+        self.assertEqual((await self.host.runs.get(delivered["run_id"]))["state"], "accepted")
+        self.assertEqual(len(self.model.requests), 1)
+        await self.host.aclose()
+        self.host = await Host(self.root / "state", model_api=self.model).__aenter__()
+        await self.host.runs.result(delivered["run_id"], timeout=10)
+        self.assertEqual(len(self.model.requests), 2)
+        receipt = await self.host.messages.get(message["id"], project_id="p")
+        self.assertIsNotNone(receipt["deliveries"][0]["read_at"])
+        self.assertEqual((await self.host.messages.send(self.spec("late-restart", mentions=(self.instance["id"],), notify_only=False)))["deliveries"][0]["run_id"], delivered["run_id"])
+
+    async def test_late_internal_request_retains_completed_sender_root_and_budget(self):
+        sender = await self.active()
+        recipient = await self.active(self.second, "recipient")
+        message = await self.host.messages.send_from(sender.id, self.spec("late-internal", board_id=self.inbox, notify_only=False))
+        self.model.release.set()
+        await self.host.runs.result(sender.id, timeout=10)
+        await self.host.runs.result(recipient.id, timeout=10)
+        delivered = (await self.host.messages.get(message["id"], project_id="p"))["deliveries"][0]
+        self.assertIsNotNone(delivered["run_id"])
+        followup = await self.host.runs.get(delivered["run_id"])
+        self.assertEqual(followup["parent_run_id"], sender.id)
+        self.assertEqual(followup["root_run_id"], sender.root_run_id)
+        self.assertEqual(followup["budget_id"], sender.budget_id)
+        await self.host.runs.result(delivered["run_id"], timeout=10)
+
+    async def test_pending_sender_cancellation_is_reported_and_does_not_block_other_requests(self):
+        sender = await self.active()
+        recipient = await self.active(self.second, "recipient")
+        rejected = await self.host.messages.send_from(sender.id, self.spec("cancelled-source", board_id=self.inbox, notify_only=False))
+        accepted = await self.host.messages.send(self.spec("other-request", board_id=self.inbox, notify_only=False))
+        await self.host.runs.cancel(sender.id)
+        self.model.release.set()
+        await self.host.runs.result(recipient.id, timeout=10)
+        failed = await self.host.messages.get(rejected["id"], project_id="p")
+        self.assertIsNone(failed["deliveries"][0]["run_id"])
+        self.assertIsNone(failed["deliveries"][0]["read_at"])
+        self.assertTrue(any(issue.get("reason") == "WORK_NOT_ACCEPTED" and issue.get("code") == "RUN_CANCELLED" for issue in failed["issues"]))
+        followup = (await self.host.messages.get(accepted["id"], project_id="p"))["deliveries"][0]["run_id"]
+        self.assertIsNotNone(followup)
+        await self.host.runs.result(followup, timeout=10)
+
+    async def test_late_request_rechecks_recipient_authorization(self):
+        original = await self.active()
+        message = await self.host.messages.send(self.spec("late-disabled", mentions=(self.instance["id"],), notify_only=False))
+        saved = await self.host.agents.get("worker")
+        definition = AgentDefinition.model_validate(saved["definition"])
+        definition.enabled = False
+        await self.host.agents.save(definition, expected_revision=saved["revision"])
+        self.model.release.set()
+        await self.host.runs.result(original.id, timeout=10)
+        receipt = await self.host.messages.get(message["id"], project_id="p")
+        self.assertIsNone(receipt["deliveries"][0]["run_id"])
+        self.assertIsNone(receipt["deliveries"][0]["read_at"])
+        self.assertTrue(any(issue.get("code") == "AGENT_DISABLED" for issue in receipt["issues"]))
+        self.assertEqual(len(self.model.requests), 1)
+
+    async def test_late_request_burst_is_drained_across_bounded_inbox_pages(self):
+        original = await self.active()
+        sent = [await self.host.messages.send(self.spec("late-burst-" + str(index), "Request " + str(index),
+            mentions=(self.instance["id"],), notify_only=False)) for index in range(60)]
+        self.model.release.set()
+        await self.host.runs.result(original.id, timeout=10)
+        # Three Runs: the original, one request plus its 50-row inbox page,
+        # then the remaining requests in the same persistent conversation.
+        while self.host.jobs:
+            await asyncio.gather(*tuple(self.host.jobs.values()))
+        receipts = [await self.host.messages.get(message["id"], project_id="p") for message in sent]
+        self.assertTrue(all(receipt["deliveries"][0]["read_at"] is not None for receipt in receipts))
+        self.assertEqual(len(self.model.requests), 3)
+        count = await self.host.store.call(lambda db: one(db, "SELECT COUNT(*) AS n FROM conversation c "
+            "LEFT JOIN runs r ON r.id=c.input_run_id WHERE c.message_id IS NOT NULL OR r.source_message_id IS NOT NULL")["n"])
+        self.assertEqual(count, 60)
+
+    async def test_cancelling_current_work_does_not_drop_an_independent_directed_request(self):
+        original = await self.active()
+        message = await self.host.messages.send(self.spec("after-cancel", mentions=(self.instance["id"],), notify_only=False))
+        await self.host.runs.cancel(original.id)
+        self.model.release.set()
+        followup = (await self.host.messages.get(message["id"], project_id="p"))["deliveries"][0]["run_id"]
+        self.assertIsNotNone(followup)
+        await self.host.runs.result(followup, timeout=10)
+        self.assertEqual((await self.host.runs.get(original.id))["state"], "cancelled")
+
+    async def test_directed_request_during_final_response_starts_a_followup_once(self):
+        original = await self.active()
+        message = await self.host.messages.send(self.spec("late-directed", "Handle the later request",
+            mentions=(self.instance["id"],), notify_only=False))
+        self.assertIsNone(message["deliveries"][0]["run_id"])
+        self.model.release.set()
+        await self.host.runs.result(original.id, timeout=10)
+        delivered = (await self.host.messages.get(message["id"], project_id="p"))["deliveries"][0]
+        self.assertIsNotNone(delivered["run_id"])
+        self.assertNotEqual(delivered["run_id"], original.id)
+        await self.host.runs.result(delivered["run_id"], timeout=10)
+        self.assertEqual(len(self.model.requests), 2)
+        contents = [item.get("content") for item in self.model.requests[-1]["messages"]]
+        self.assertEqual(contents.count("Handle the later request"), 1)
+        self.assertIn("Confirmed", contents)
+        repeated = await self.host.messages.send(self.spec("late-directed", "Handle the later request",
+            mentions=(self.instance["id"],), notify_only=False))
+        self.assertTrue(repeated["reused"])
+        self.assertEqual(repeated["deliveries"][0]["run_id"], delivered["run_id"])
+        self.assertEqual(await self.host.store.call(lambda db: one(db, "SELECT COUNT(*) AS n FROM runs")["n"]), 2)
+
+    async def test_late_notify_only_does_not_create_followup_work(self):
+        original = await self.active()
+        message = await self.host.messages.send(self.spec("late-notice", mentions=(self.instance["id"],)))
+        self.model.release.set()
+        await self.host.runs.result(original.id, timeout=10)
+        delivered = (await self.host.messages.get(message["id"], project_id="p"))["deliveries"][0]
+        self.assertIsNone(delivered["run_id"])
+        self.assertIsNone(delivered["read_at"])
         self.assertEqual(len(self.model.requests), 1)
 
     async def test_main_and_manager_can_start_peers_without_assignment_toggle(self):

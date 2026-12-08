@@ -2,7 +2,7 @@
 
 English · [简体中文](user-guide.zh-CN.md) · [Documentation](README.md)
 
-This guide describes OEA 4.4.0 local conversations, tools, collaboration and workflows. Control protocol is 8.0, OAP is 1.0 and state schema is revision 13. Browser labels appear alongside English descriptions. Use the matching source or installed-package version when following the SDK and MCP examples.
+This guide describes OEA 4.4.1 for local conversations, tools, collaboration and workflows. Control protocol is 8.0, OAP is 1.0 and state schema is revision 13. Browser labels appear alongside English descriptions. Use the matching source or installed-package version when following the SDK and MCP examples.
 
 
 The overview instance picker and instance management show only instances from the selected session, including when loading more entries. Workflow instances belong to their engine-owned sessions and remain available in the workflow interface.
@@ -65,6 +65,10 @@ Use ordinary functions or workflow nodes for deterministic work. Add an Agent wh
 | Budget | Cumulative model/tool usage and time limits for related work | The allowance shared by a task and its child work |
 
 An Agent definition can have many instances. Reopening an instance continues its history; creating a new instance gives you a separate context. A new task creates a Run on that instance. Independent instances can execute concurrently; one instance has one writer for its mutable context.
+
+Conversation inputs identify their source as user, external Agent, collaborating Agent, application or workflow. Guidance attached to a resumed task belongs to that continuation's actual sender; it does not imply that a user clicked Continue. Older architecture-node instructions fold into Execution activity. Unverifiable historical provenance is labelled Source not recorded.
+
+A directed handling request received during the final response is processed afterward. If the original task has ended, a follow-up task uses the same instance and conversation history. Notifications do not start idle work, persistent waits retain their original resume boundary, and revoked access or cancelled sources appear in the message's diagnostics.
 
 ```mermaid
 flowchart TD
@@ -453,7 +457,7 @@ With the host stopped, activate its Python environment and install the new match
 
 ### State upgrades and migration
 
-OEA 4.4.0 uses schema revision 13 and control protocol 8.0. Stop the Host, inspect oea upgrade-state --data-dir STATE_DIRECTORY --in-place, then supply a new --backup-dir and --apply. Original identities, configuration archives, receipts, artifacts, credentials, budgets and checkpoints are retained. Retired manager business checkpoints remain held for review rather than running as the new management graph. See [offline migration](migration/README.md#manager-roles).
+OEA 4.4.1 uses schema revision 13 and control protocol 8.0, unchanged from 4.4.0. That patch upgrade needs no state migration. For earlier state, stop the Host, inspect oea upgrade-state --data-dir STATE_DIRECTORY --in-place, then supply a new --backup-dir and --apply. Original identities, configuration archives, receipts, artifacts, credentials, budgets and checkpoints are retained. Retired manager business checkpoints remain held for review rather than running as the new management graph. See [offline migration](migration/README.md#manager-roles).
 
 Inspect protocol-2 state with `oea upgrade-state --data-dir SOURCE`, then convert with `--target NEW_TARGET --apply`. Old graphs and unknown effects remain for review and are not replayed. Other supported legacy formats use `oea migrate`, also into a separate new target.
 

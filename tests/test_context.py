@@ -15,6 +15,18 @@ from oea.context.views import deduplicate_skills
 
 
 class ContextTests(unittest.IsolatedAsyncioTestCase):
+    def test_reused_call_ids_do_not_apply_skill_deduplication_to_other_tools(self):
+        def pair(name, text):
+            return [{"role": "assistant", "tool_calls": [{"id": "reused", "function": {"name": name}}]},
+                    {"role": "tool", "tool_call_id": "reused", "content": encode({"reference": "source-one", "text": text})}]
+        messages = [*pair("read_skill", "Skill body"), *pair("read_context", "Independent evidence"),
+                    *pair("read_skill", "Skill body")]
+        projected = deduplicate_skills(messages)
+        self.assertEqual(json.loads(projected[3]["content"])["text"], "Independent evidence")
+        self.assertNotIn("text", json.loads(projected[5]["content"]))
+        message_groups(projected)
+        self.assertEqual(json.loads(messages[5]["content"])["text"], "Skill body")
+
     def test_skill_body_deduplication_keeps_pairing_and_preserves_distinct_versions(self):
         messages = []
         for index, reference in enumerate(("source-one", "source-one", "source-two")):
@@ -64,6 +76,53 @@ class ContextTests(unittest.IsolatedAsyncioTestCase):
             (identity, identity, encode(guidance))), transaction=True)
         await self.contexts.reply(self.run, self.instance, identity)
         return {"role": "user", "content": "Previous boundary: none\nGuidance for this run:\n" + guidance}
+
+    async def evidence_message(self):
+        reference = await self.contexts.source(self.run, self.instance, "Confirmed source evidence", "shared-note")
+        def seed(db):
+            db.execute("INSERT INTO boards VALUES('evidence-board','p','s','session',NULL,'Evidence',0)")
+            db.execute("INSERT INTO messages(id,project_id,session_id,board_id,source_json,body,idempotency_key,input_hash,created_at) "
+                       "VALUES('evidence-message','p','s','evidence-board','{}','Read the assigned sources','note','hash',2)")
+            db.execute("INSERT INTO message_context_refs VALUES('evidence-message',?)", (reference,))
+            db.execute("INSERT INTO artifacts(id,project_id,name,path,sha256,bytes,media_type,created_at,origin) "
+                       "VALUES('source-file','p','source.txt','unused','digest',1,'text/plain',1,'upload')")
+            db.execute("INSERT INTO message_artifacts VALUES('evidence-message','source-file')")
+        await self.store.call(seed, transaction=True)
+        return reference
+
+    async def test_summary_fallback_preserves_the_original_assigned_source_references(self):
+        reference = await self.evidence_message()
+        await self.store.call(lambda db: db.execute("UPDATE runs SET source_message_id='evidence-message' WHERE id='r'"), transaction=True)
+        run = {**self.run, "source_message_id": "evidence-message"}
+        async def unexpected(messages, limit):
+            raise AssertionError("Small input needs no summary")
+        normal, _ = await self.contexts.project(run, self.instance, self.definition, "Review", [], summarize=unexpected)
+        fallback, _ = await self.contexts.fallback(run, self.instance, self.definition, "Review", [], None, None,
+            RuntimeFault("CONTEXT_SUMMARY_FAILED", "Synthetic summary failure"))
+        for view in (normal, fallback):
+            self.assertIn(reference, encode(view))
+            self.assertIn("source-file", encode(view))
+
+    async def test_notice_and_message_reply_preserve_evidence_references_without_rewriting_bodies(self):
+        reference = await self.evidence_message()
+        await self.store.call(lambda db: db.execute("INSERT INTO conversation(id,instance_id,run_id,role,message_id,created_at) "
+            "VALUES('notice','i','r','user','evidence-message',2)"), transaction=True)
+        async def unexpected(messages, limit):
+            raise AssertionError("Small input needs no summary")
+        initial, _ = await self.contexts.project(self.run, self.instance, self.definition, "Review", [], summarize=unexpected)
+        self.assertIn(reference, encode(initial))
+        self.assertIn("source-file", encode(initial))
+        await self.append_resume("source-reply", "Reply guidance")
+        await self.store.call(lambda db: db.execute("UPDATE run_resumptions SET source_message_id='evidence-message' WHERE id='source-reply'"), transaction=True)
+        replies = await self.contexts.history("i")
+        self.assertIn(reference, encode(replies))
+        self.assertIn("source-file", encode(replies))
+        fallback, _ = await self.contexts.fallback(self.run, self.instance, self.definition, "Review", [], None, None,
+            RuntimeFault("CONTEXT_SUMMARY_FAILED", "Synthetic summary failure"))
+        self.assertIn(reference, encode(fallback))
+        self.assertIn("source-file", encode(fallback))
+        body = await self.store.call(lambda db: one(db, "SELECT body FROM messages WHERE id='evidence-message'"))
+        self.assertEqual(body["body"], "Read the assigned sources")
 
     async def test_runtime_observations_count_in_normal_and_recovery_windows_without_history_writes(self):
         observation = {"role": "user", "content": "Current state evidence " * 100}

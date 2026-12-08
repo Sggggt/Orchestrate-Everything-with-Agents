@@ -82,10 +82,12 @@ Every interface in OEA talks to the exact same local Host, authorization rules, 
 
 Requires **Python 3.12+** on **Windows x64** or **Linux x64**. Prebuilt platform wheels bundle the compiled native sandbox component (no Rust toolchain needed; Windows wheels require the [Microsoft Visual C++ v14 x64 Redistributable](docs/getting-started.md#windows-runtime)).
 
-Download the matching wheel for the latest published release (**[v4.4.0](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v4.4.0)**), install, and launch:
+Download the matching wheel for the latest published release (**[v4.4.1](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v4.4.1)**), install, and launch:
+
+See the [4.4.1 patch notes](docs/releases/4.4.1.md) for context, message-source and directed-request handoff fixes.
 
 ```sh
-python -m pip install "./orchestrate_everything_with_agents-4.4.0-py3-none-win_amd64.whl[web,mcp,workbench]"
+python -m pip install "./orchestrate_everything_with_agents-4.4.1-py3-none-win_amd64.whl[web,mcp,workbench]"
 oea serve --allow-commands
 ```
 
@@ -95,7 +97,7 @@ In a second terminal, open an authenticated browser session (default origin `htt
 oea open
 ```
 
-> **Version and upgrade:** OEA **[4.4.0](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v4.4.0)** adds registered external chat peers and durable offline inboxes ([release notes](docs/releases/4.4.0.md)). Control protocol 8.0 and state schema 13 require an offline upgrade for older state. For Linux wheel filenames, Windows one-step launcher scripts (`Install-OEA.ps1` / `Start-Workspace.ps1`), source builds, and offline state upgrades, see **[Getting Started](docs/getting-started.md)** and **[Offline Migration](docs/migration/README.md)**.
+> **Version and upgrade:** OEA **[4.4.1](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v4.4.1)** fixes context preservation, conversation provenance and late directed requests ([release notes](docs/releases/4.4.1.md)). Control protocol 8.0 and state schema 13 are unchanged from 4.4.0; that version needs no state migration. Earlier state requires an offline upgrade. For Linux wheels, Windows launchers, source builds and migration, see **[Getting Started](docs/getting-started.md)** and **[Offline Migration](docs/migration/README.md)**.
 
 ### 2. External AI Clients (Codex & Antigravity Integration)
 

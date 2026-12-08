@@ -642,10 +642,12 @@ class Host:
                 db.execute("UPDATE instances SET active_run_id=NULL WHERE id=? AND active_run_id=?", (instance["id"], run_id))
             event(db, "run." + state, project_id=instance["project_id"], session_id=instance["session_id"], instance_id=instance["id"], run_id=run_id,
                   data={"state": state, "error": self.redact(error.as_dict()) if error else None, "wait": wait})
-            return run["workflow_run_id"] or True
-        changed = await self.store.call(write, transaction=True)
-        if not changed:
+            following = self.messages.accept_pending(db, instance) if state in {"completed", "failed", "cancelled"} and locally_stopped and not unresolved else None
+            return run["workflow_run_id"] or True, instance["id"], following
+        transition = await self.store.call(write, transaction=True)
+        if not transition:
             return False
+        changed, instance_id, following = transition
         if state == "needs_review":
             self.reviewing.add(run_id)
         else:
@@ -657,6 +659,9 @@ class Host:
             self.workflows.notify(changed)
         self.notify()
         await self.emit_progress(run_id, {"kind": "run." + state, "state": state})
+        job = self.jobs.get(run_id)
+        if following and not self.closing and (job is None or job.done()):
+            await self._launch_next(instance_id)
         return True
 
     async def _launch_next(self, instance_id):

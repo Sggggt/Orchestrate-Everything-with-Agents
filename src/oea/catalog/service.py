@@ -620,7 +620,7 @@ class Instances:
     async def history(self, instance_id: str, project_id: str, *, before: int | None = None, after: int | None = None,
                       limit: int = 25, message_page: bool = False):
         """Read conversation previews, optionally counting visible messages instead of activity."""
-        from oea.context.store import CONVERSATION
+        from oea.context.store import ARCHITECTURE_INSTRUCTION, CONVERSATION
         require((before is None or type(before) is int and 0 < before < 2**63)
                 and (after is None or type(after) is int and 0 <= after < 2**63)
                 and type(limit) is int and 1 <= limit <= 100, "INVALID_REQUEST", "Read a bounded conversation page")
@@ -637,7 +637,7 @@ class Instances:
             if message_page:
                 # Cap activity-only stretches as well as visible messages.
                 activity_page = 1000
-                candidates = db.execute("SELECT c.position,(c.role='user' OR " + reading.VISIBLE_REPLY + ") AS is_message "
+                candidates = db.execute("SELECT c.position,((c.role='user' OR " + reading.VISIBLE_REPLY + ") AND NOT " + ARCHITECTURE_INSTRUCTION + ") AS is_message "
                                         "FROM conversation c LEFT JOIN actions a ON a.id=c.action_id " +
                                         where + " ORDER BY c.position DESC LIMIT ?", (*params, activity_page + 1))
                 visible, last_message, last_position = 0, None, None
@@ -657,12 +657,15 @@ class Instances:
                     params.append(cursor)
             display = "CASE WHEN t.resumption_id IS NOT NULL THEN COALESCE(t.reply_text,'') WHEN t.board_text IS NOT NULL THEN t.board_text ELSE CAST(json_extract(t.body_json,'$.content') AS TEXT) END"
             query = "WITH transcript AS (" + CONVERSATION + where + f""")
-                SELECT t.id,t.position,t.run_id,c.action_id,c.created_at,c.role,t.reply_source_json,
+                SELECT t.id,t.position,t.run_id,t.resumption_id,c.action_id,c.created_at,c.role,t.reply_source_json,
+                    json_extract(e.data_json,'$.operation') AS reply_operation_json,{ARCHITECTURE_INSTRUCTION} AS architecture_instruction,
                     substr({display},1,8192) AS text,
                     length({display}) AS characters,
                     json_extract(a.result_json,'$.finish_reason') AS finish_reason,
                     json_extract(a.result_json,'$.content_view.integrity') AS integrity
-                FROM transcript t JOIN conversation c ON c.id=t.id LEFT JOIN actions a ON a.id=c.action_id ORDER BY t.position DESC"""
+                FROM transcript t JOIN conversation c ON c.id=t.id LEFT JOIN actions a ON a.id=c.action_id
+                LEFT JOIN events e ON e.position=t.resumption_event_position AND e.run_id=t.run_id AND e.kind='run.resume_requested'
+                ORDER BY t.position DESC"""
             if not message_page:
                 query += " LIMIT ?"
                 params.append(limit + 1)
@@ -673,6 +676,13 @@ class Instances:
             for value in values:
                 origin = value.pop("reply_source_json")
                 source = json.loads(origin) if origin else None
+                operation = value.pop("reply_operation_json")
+                resumption = value.pop("resumption_id")
+                if not source and resumption:
+                    caller = json.loads(operation) if operation else {}
+                    source = self.host.inputs.reply_origin(caller) if caller.get("user_initiated") or caller.get("consumer_id") or caller.get("agent_name") else {"kind": "continuation"}
+                if value.pop("architecture_instruction"):
+                    source = {"kind": "architecture"}
                 value["source"] = source if source and source.get("kind") else None
                 value["next_offset"] = 8192 if (value["characters"] or 0) > 8192 else None
             return {"items": values, "cursor": cursor}

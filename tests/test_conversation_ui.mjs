@@ -158,7 +158,21 @@ test("history attributes model user turns to the actual responder",()=>{
     assert.ok(html.includes(label));assert.match(html,/from-agent/);assert.doesNotMatch(html,/你 ·/);
     assert.match(html,/<strong>Ready<\/strong>/);
   }
-  for(const source of [undefined,null,{}, {kind:"user",name:"client"}]){
-    assert.match(render(source),/from-user/);assert.match(render(source),/你 ·/);
+  assert.match(render({kind:"external",name:"Research"}),/外部 Agent<\/oea-label> · Research/);
+  assert.match(render({kind:"user",name:"client"}),/你 · 用户/);
+  assert.match(render({kind:"user",name:"client"}),/from-user/);
+  for(const source of [undefined,null,{}]){
+    assert.match(render(source),/来源未记录/);assert.doesNotMatch(render(source),/你 ·/);
   }
+  assert.match(render({kind:"continuation"}),/继续执行输入 · 来源未记录/);
+});
+
+test("archived architecture instructions fold into activity without impersonating the user",()=>{
+  const items=conversationItems([{id:"tool",role:"assistant",run_id:"r",text:null,action_id:"action"},
+    {id:"instruction",role:"user",run_id:"r",text:"**Node guidance**",source:{kind:"architecture"}},
+    {id:"answer",role:"assistant",run_id:"r",text:"Done"}]);
+  assert.equal(items.length,2);assert.equal(items[0].entries.length,2);
+  const html=conversationItemHTML(items[0]);
+  assert.match(html,/来源：架构节点指令/);assert.match(html,/<strong>Node guidance<\/strong>/);
+  assert.doesNotMatch(html,/from-user|你 ·/);
 });

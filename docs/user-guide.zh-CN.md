@@ -2,7 +2,7 @@
 
 [English](user-guide.md) · 简体中文 · [文档目录](README.md)
 
-本指南介绍 Orchestrate Everything with Agents（OEA）的本机对话、工具、协作和可复用工作流。配置和监督任务可查看浏览器操作章节，开发或接入 Agent 客户端可查看 SDK 和 MCP 章节。本文对应 OEA 4.4.0，控制协议为 8.0，OAP 为 1.0，状态 Schema 为修订版 13。
+本指南介绍 Orchestrate Everything with Agents（OEA）的本机对话、工具、协作和可复用工作流。配置和监督任务可查看浏览器操作章节，开发或接入 Agent 客户端可查看 SDK 和 MCP 章节。本文对应 OEA 4.4.1；控制协议为 8.0，OAP 为 1.0，状态 Schema 为修订版 13。
 
 
 总览页的实例选择与实例管理仅显示当前会话的实例，加载更多时保持相同范围。工作流实例归属引擎独立会话，继续从工作流页面查看。
@@ -65,6 +65,10 @@ OEA 是面向个人的本机 Agent 开发与协作平台。主 Agent 可以理�
 | 预算（Budget） | 关联工作的累计模型、工具用量与时间限制 | 一个任务及其子工作共用的额度 |
 
 一个 Agent 定义可以创建多个实例。重新打开同一实例可以继续使用其历史；创建新实例会获得独立上下文。每次明确工作在实例上形成一个 Run。不同实例可并行执行，同一实例的可变上下文保持单写者。
+
+对话中的输入会注明用户、外部 Agent、协作 Agent、应用或工作流来源。恢复任务时附加的说明归属于该次恢复的实际发送方，不表示用户点击过继续。旧架构节点指令折叠在“执行活动”内；无法从原记录确认的来源显示“来源未记录”。
+
+最后答复生成期间到达的定向处理请求会随后处理：原任务已结束时，系统在同一实例创建后续任务并保留对话上下文。普通通知不启动空闲实例，持久挂起仍须沿原任务恢复；权限撤销或来源取消等拒绝原因显示在消息诊断中。
 
 ```mermaid
 flowchart TD
@@ -448,7 +452,7 @@ oea install-integration --client antigravity
 
 ### 状态升级与迁移
 
-OEA 4.4.0 使用控制协议 8.0、Schema 13。停止宿主，先用 oea upgrade-state --data-dir STATE_DIRECTORY --in-place 检查，再指定新的 --backup-dir 和 --apply。实例身份、历史原文、旧配置归档、原回执、产物、图检查点、秘密和预算保留；旧 manager 业务回合保持待复核，不强行套用新图或重放。见[离线升级](migration/README.md#manager-roles)。
+OEA 4.4.1 使用控制协议 8.0、Schema 13，与 4.4.0 一致，从 4.4.0 升级无需状态迁移。更早状态需停止宿主，先用 oea upgrade-state --data-dir STATE_DIRECTORY --in-place 检查，再指定新的 --backup-dir 和 --apply。实例身份、历史原文、旧配置归档、原回执、产物、图检查点、秘密和预算保留；旧 manager 业务回合保持待复核，不强行套用新图或重放。见[离线升级](migration/README.md#manager-roles)。
 
 协议 2 状态先用 `oea upgrade-state --data-dir SOURCE` 离线检查，再以 `--target NEW_TARGET --apply` 转换；旧图与未知效果保留供核对，不重放。其他受支持旧格式使用 `oea migrate`，同样写入独立新目标。
 

@@ -2,9 +2,23 @@
 
 import json
 
+from oea.storage.persistence import encode
+
+
+def with_evidence(message, evidence):
+    """Expose assigned read references without changing the saved message body."""
+    additions = [label + encode(evidence[key]) for key, label in (
+        ("context_refs", "Assigned context references: "),
+        ("artifact_ids", "Assigned source artifacts (read_artifact): ")) if evidence.get(key)]
+    return {**message, "content": message["content"] + "\n" + "\n".join(additions)} if additions else message
+
+
+def retained_message(row):
+    return with_evidence(json.loads(row["body_json"]), row.get("message_evidence", {}))
+
 
 def project_message(row, model, run_id):
-    message = json.loads(row["body_json"])
+    message = retained_message(row)
     if message.get("role") != "assistant":
         return message
     # Normalize only the working view of older immutable model receipts.

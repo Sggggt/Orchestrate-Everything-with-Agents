@@ -342,6 +342,126 @@ class ArchitectureTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Use the calculated evidence.\n\nDerived result: 42", [message.get("content") for message in captured.messages])
         self.assertEqual(captured.calls, 1)
 
+    async def test_node_guidance_is_request_local_across_tool_loops_and_later_runs(self):
+        requests = []
+        @tool(side_effects="none")
+        def increment(value: int) -> int:
+            return value + 1
+        class LoopModel:
+            async def complete(inner, model, messages, **options):
+                requests.append(messages)
+                count = sum(message["role"] == "tool" for message in messages)
+                calls = () if count == 3 else ({"id": "step-" + str(count), "type": "function",
+                    "function": {"name": "increment", "arguments": json.dumps({"value": count})}},)
+                return Completion(text="Done" if not calls else "", tool_calls=calls,
+                    finish_reason="tool_calls" if calls else "stop", usage={"prompt_tokens": 20, "completion_tokens": 5})
+        self.host.model_api = LoopModel()
+        self.host.register_tool(increment)
+        saved = await self.host.agents.get("agent")
+        saved["definition"]["tools"] = ToolKit.local(files=False).with_tools(increment).bindings.model_dump(mode="json")
+        await self.host.agents.save(AgentDefinition.model_validate(saved["definition"]), expected_revision=saved["revision"])
+        graph = ArchitectureBuilder(react())
+        next(node for node in graph.value["nodes"] if node["id"] == "model")["config"] = {"instruction": "Current node guidance"}
+        handle = await self.run_graph(graph, "loop-guidance")
+        self.assertEqual(len(requests), 4)
+        for messages in requests:
+            self.assertEqual(sum(message.get("content") == "Current node guidance" for message in messages), 1)
+        history = await self.host.instances.history(self.instance["id"], "p", limit=100)
+        self.assertEqual(sum(entry["role"] == "user" for entry in history["items"]), 1)
+        await self.host.contexts.append({"id": handle.id}, self.instance,
+            {"role": "user", "content": "Archived node guidance"}, handle.id + ":architecture:legacy:instruction")
+        # A real user may repeat the same words; only runtime-owned identities
+        # are omitted from the model projection.
+        await self.host.contexts.append({"id": handle.id}, self.instance,
+            {"role": "user", "content": "Archived node guidance"}, "actual-user-message")
+        saved = await self.host.agents.get("agent")
+        saved["definition"]["execution"]["architecture"] = None
+        await self.host.agents.save(AgentDefinition.model_validate(saved["definition"]), expected_revision=saved["revision"])
+        await self.settle(await self.submit("default-after-architecture"))
+        self.assertNotIn("Current node guidance", [message.get("content") for message in requests[-1]])
+        self.assertEqual(sum(message.get("content") == "Archived node guidance" for message in requests[-1]), 1)
+        archived = next(entry for entry in (await self.host.instances.history(self.instance["id"], "p", limit=100))["items"]
+                        if entry["id"] == handle.id + ":architecture:legacy:instruction")
+        self.assertEqual(archived["source"], {"kind": "architecture"})
+
+    async def test_model_stage_changes_keep_prior_results_but_replace_node_guidance(self):
+        requests = []
+        class Stages:
+            async def complete(inner, model, messages, **options):
+                requests.append(messages)
+                return Completion(text="First stage evidence" if len(requests) == 1 else "Done",
+                    usage={"prompt_tokens": 20, "completion_tokens": 5})
+        self.host.model_api = Stages()
+        graph = ArchitectureBuilder(react()).state("stage", type="string", default="First stage input")
+        next(node for node in graph.value["nodes"] if node["id"] == "model")["config"] = {
+            "instruction": "First stage guidance", "instruction_field": "stage"}
+        graph.node("advance", "set", values={"stage": "Second stage input"})
+        graph.node("second", "model", instruction="Second stage guidance", instruction_field="stage", tools=False)
+        next(edge for edge in graph.value["edges"] if edge["source"] == "model" and edge["branch"] == "deliver")["target"] = "advance"
+        graph.connect("advance", "second").connect("second", "deliver")
+        await self.run_graph(graph, "stage-guidance")
+        self.assertEqual(len(requests), 2)
+        self.assertIn("First stage guidance\n\nFirst stage input", [message.get("content") for message in requests[0]])
+        contents = [message.get("content") for message in requests[1]]
+        self.assertIn("Second stage guidance\n\nSecond stage input", contents)
+        self.assertIn("First stage evidence", contents)
+        self.assertNotIn("First stage guidance\n\nFirst stage input", contents)
+        self.assertEqual(sum(content == "Complete a bounded task" for content in contents), 1)
+
+    async def test_busy_model_receives_shared_evidence_once_through_the_original_inbox(self):
+        entered, release = asyncio.Event(), asyncio.Event()
+        requests = []
+        reference = None
+        class Notices:
+            async def complete(inner, model, messages, **options):
+                requests.append(messages)
+                if len(requests) == 1:
+                    entered.set()
+                    await release.wait()
+                    return Completion(tool_calls=({"id": "read-shared", "type": "function",
+                        "function": {"name": "read_context", "arguments": json.dumps({"reference": reference})}},),
+                        finish_reason="tool_calls", usage={"prompt_tokens": 20, "completion_tokens": 5})
+                return Completion(text="Done", usage={"prompt_tokens": 20, "completion_tokens": 5})
+        self.host.model_api = Notices()
+        await self.bind(await self.candidate())
+        handle = await self.submit("notice-evidence")
+        try:
+            await asyncio.wait_for(entered.wait(), 5)
+            reference = await self.host.contexts.source({"id": handle.id}, self.instance, "Shared confirmed evidence", "note")
+            board = await self.host.store.call(lambda db: one(db, "SELECT id FROM boards WHERE owner_instance_id=? AND scope='inbox'", (self.instance["id"],)))
+            from oea.contracts.domain import MessageSpec
+            message = await self.host.messages.send(MessageSpec(board_id=board["id"], content="New evidence notice",
+                context_refs=(reference,), notify_only=True, idempotency_key="shared-note"))
+            self.assertEqual(message["issues"], [])
+        finally:
+            release.set()
+        self.assertEqual((await self.settle(handle))["state"], "completed")
+        self.assertEqual(len(requests), 2)
+        notices = [message for message in requests[1] if message["role"] == "user" and "New evidence notice" in message.get("content", "")]
+        self.assertEqual(len(notices), 1)
+        self.assertEqual(notices[0]["content"].count(reference), 1)
+        self.assertEqual(sum(message["role"] == "tool" for message in requests[1]), 1)
+        originals = await self.host.store.call(lambda db: rows(db, "SELECT id FROM conversation WHERE message_id=?", (message["id"],)))
+        self.assertEqual(len(originals), 1)
+
+    async def test_late_directed_input_runs_after_a_declarative_graph_delivers(self):
+        await self.bind(await self.candidate())
+        self.model.release.clear()
+        original = await self.submit("late-declarative")
+        await asyncio.wait_for(self.model.entered.wait(), 5)
+        from oea.contracts.domain import MessageSpec
+        board = await self.host.store.call(lambda db: one(db, "SELECT id FROM boards WHERE owner_instance_id=? AND scope='inbox'", (self.instance["id"],)))
+        message = await self.host.messages.send(MessageSpec(board_id=board["id"], content="Additional directed request", idempotency_key="late-directed"))
+        self.model.release.set()
+        await self.settle(original)
+        followup = (await self.host.messages.get(message["id"], project_id="p"))["deliveries"][0]["run_id"]
+        self.assertIsNotNone(followup)
+        await self.host.runs.result(followup, timeout=10)
+        self.assertEqual(self.model.calls, 2)
+        first = await self.host.architectures.inspect(original.id, "p")
+        second = await self.host.architectures.inspect(followup, "p")
+        self.assertEqual(first["architecture"], second["architecture"])
+
     async def test_dynamic_send_merges_members_and_empty_input(self):
         def twice(value: int) -> dict:
             return {"value": [value * 2]}

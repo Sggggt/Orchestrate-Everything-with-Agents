@@ -58,6 +58,18 @@ Use bind(agent_id, project_id, binding, expected_revision, role="main") to apply
 
 A model node's optional `instruction_field` reads a string from state or mapped local inputs and appends it to its literal instruction. This lets deterministic computation supply model evidence without an additional model call. Literal instructions are never treated as executable expressions.
 
+Node instructions apply to the current model request only. Tool-loop iterations receive one current copy; another model node or a later Run does not inherit that guidance as a user message. Put persistent role-wide rules in the Agent's instructions. Context recovery retains the original node guidance, tool visibility and narrowed capability policy, together with the original action identity and budget.
+
+Older node-instruction records remain readable in history and are folded into execution activity with an architecture source label in the conversation page. They are excluded from subsequent model projections without modifying their original text. User, external Agent, collaborating instance, application and workflow inputs retain their recorded sources; missing historical provenance is shown as unknown rather than attributed to the user.
+
+Continuation inputs use the original reply/message source or that continuation's persisted `run.resume_requested` caller. They do not inherit the initial Run's sender, since a different client may resume the same Run. This also recovers historical continuation provenance when its event still contains the caller; otherwise the page labels it as a continuation with an unrecorded source.
+
+Shared message context and artifact references accompany the work input, incremental inbox evidence and message-backed replies. Normal projection, summary-failure recovery and history reads retain their read references without rewriting the original body or expanding access. Evidence attachments are read in a batch for the current history page. Skill/Schema deduplication follows each actual tool call even when a provider reuses a call ID in later turns.
+
+Directed handling requests arriving during a final response remain eligible for the next model boundary. If the current Run ends first, the Host atomically accepts an unread request as a follow-up Run on the same instance, retaining its conversation and the original message's source, attachments and applicable parent budget. The existing LangGraph launcher starts that Run; restart after acceptance uses the same persisted receipt. Already-read or already-associated messages are not accepted again.
+
+Only a locally stopped terminal Run can hand off new work. Persistent waits and unresolved actions keep their original boundaries. Notifications (`notify_only=true`) do not create idle work. The handoff rechecks current board access, partner permissions, recipient settings and cancellation; rejected work keeps the message and a `WORK_NOT_ACCEPTED` diagnostic and is not silently injected into another Run.
+
 | Primitive | Purpose |
 | --- | --- |
 | `prepare` | Assemble work input and check current capabilities |

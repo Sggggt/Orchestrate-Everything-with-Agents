@@ -8,11 +8,11 @@ from oea.contracts.measurement import estimated_tokens, estimate_input, measurem
 from oea.storage.persistence import encode, new_id, now_ms, one, rows
 from oea.context.selection import Group, select_views
 from oea.context.facts import CommandFacts
-from oea.context.protocol import project_message
+from oea.context.protocol import project_message, retained_message, with_evidence
 from oea.context.views import STRUCTURED_FIELDS, activity_group, deduplicate_mcp_result, deduplicate_skills, reference_message, tool_reference
 
 
-CONVERSATION = """SELECT c.id,c.position,c.run_id,c.resumption_id,COALESCE(rm.body,json_extract(x.input_json,'$')) AS reply_text,m.body AS board_text,COALESCE(iq.responder_json,im.source_json,m.source_json,r.input_source_json) AS reply_source_json,a.name AS action_name,a.state AS action_state,m.created_at AS message_created_at,
+CONVERSATION = """SELECT c.id,c.position,c.run_id,c.resumption_id,x.event_position AS resumption_event_position,COALESCE(r.source_message_id,x.source_message_id,c.message_id) AS evidence_message_id,COALESCE(rm.body,json_extract(x.input_json,'$')) AS reply_text,m.body AS board_text,COALESCE(iq.responder_json,rm.source_json,im.source_json,m.source_json,r.input_source_json) AS reply_source_json,a.name AS action_name,a.state AS action_state,m.created_at AS message_created_at,
 CASE WHEN c.role='assistant' AND a.name='model.complete' THEN json_array(json_extract(a.input_json,'$.model.base_url'),json_extract(a.input_json,'$.model.model'),json_extract(a.input_json,'$.model.credential_ref'),json_extract(a.input_json,'$.model.thinking'),COALESCE(json_extract(a.input_json,'$.model.protocol'),'openai')) END AS model_origin,
 COALESCE(c.body_json,
  CASE WHEN c.action_id IS NOT NULL THEN
@@ -25,6 +25,42 @@ FROM conversation c LEFT JOIN actions a ON a.id=c.action_id
 LEFT JOIN runs r ON r.id=c.input_run_id LEFT JOIN messages im ON im.id=r.source_message_id
 LEFT JOIN run_resumptions x ON x.id=c.resumption_id LEFT JOIN messages rm ON rm.id=x.source_message_id
 LEFT JOIN messages m ON m.id=c.message_id LEFT JOIN input_requests iq ON iq.id=x.input_request_id """
+
+# Older declarative model nodes persisted their per-request guidance as user
+# turns. Keep that evidence readable, but do not replay it into later requests.
+ARCHITECTURE_INSTRUCTION = "(c.role='user' AND c.id GLOB c.run_id||':architecture:*:instruction')"
+
+
+def message_evidence(db, identities):
+    identities = tuple(dict.fromkeys(identities))
+    if not identities:
+        return {}
+    placeholders = ",".join("?" for _ in identities)
+    values = rows(db, "SELECT message_id,'context_refs' AS kind,source_id AS reference FROM message_context_refs WHERE message_id IN (" + placeholders + ") "
+        "UNION ALL SELECT message_id,'artifact_ids' AS kind,artifact_id AS reference FROM message_artifacts WHERE message_id IN (" + placeholders + ") "
+        "ORDER BY message_id,kind,reference", (*identities, *identities))
+    evidence = {}
+    for value in values:
+        evidence.setdefault(value["message_id"], {}).setdefault(value["kind"], []).append(value["reference"])
+    return evidence
+
+
+def evidence_records(db, records):
+    """Read attachments once for the messages in this bounded history page."""
+    evidence = message_evidence(db, (row["evidence_message_id"] for row in records if row["evidence_message_id"]))
+    for row in records:
+        if row["evidence_message_id"] in evidence:
+            row["message_evidence"] = evidence[row["evidence_message_id"]]
+    return records
+
+
+def work_input(db, run):
+    if run.get("source_message_id"):
+        source = one(db, "SELECT body FROM messages WHERE id=?", (run["source_message_id"],))
+        if source is not None:
+            return with_evidence({"role": "user", "content": source["body"]},
+                message_evidence(db, (run["source_message_id"],)).get(run["source_message_id"], {}))["content"]
+    return json.loads(run["input_json"])
 
 
 def source_permission(origin):
@@ -216,9 +252,11 @@ class ContextStore:
         return await self.store.call(write, transaction=True)
 
     async def message(self, instance_id, key):
-        row = await self.store.call(lambda db: one(db, CONVERSATION + "WHERE c.instance_id=? AND c.id=?", (instance_id, key)))
-        require(row is not None, "NOT_FOUND", "Conversation message is unavailable")
-        return json.loads(row["body_json"])
+        def read(db):
+            records = evidence_records(db, rows(db, CONVERSATION + "WHERE c.instance_id=? AND c.id=?", (instance_id, key)))
+            require(records, "NOT_FOUND", "Conversation message is unavailable")
+            return retained_message(records[0])
+        return await self.store.call(read)
 
     async def input(self, run, instance):
         def apply(db):
@@ -236,7 +274,10 @@ class ContextStore:
         def apply(db):
             session = one(db, "SELECT * FROM sessions WHERE id=?", (instance["session_id"],))
             _, _, departments, _ = Messages.source(db, run["id"], session)
-            pending = rows(db, "SELECT m.id,m.board_id,m.source_json,m.position FROM deliveries d JOIN messages m ON m.id=d.message_id WHERE d.instance_id=? AND d.read_at IS NULL ORDER BY m.position LIMIT 50", (instance["id"],))
+            pending = rows(db, "SELECT m.id,m.board_id,m.source_json,m.position FROM deliveries d JOIN messages m ON m.id=d.message_id "
+                "WHERE d.instance_id=? AND d.read_at IS NULL AND NOT EXISTS(SELECT 1 FROM json_each(m.issues_json) issue "
+                "WHERE json_extract(issue.value,'$.target')=d.instance_id AND json_extract(issue.value,'$.reason')='WORK_NOT_ACCEPTED') "
+                "ORDER BY m.position LIMIT 50", (instance["id"],))
             applied = 0
             for message in pending:
                 board = one(db, "SELECT * FROM boards WHERE id=?", (message["board_id"],))
@@ -320,10 +361,10 @@ class ContextStore:
     async def history(self, instance_id, *, after=0, limit=20):
         require(type(after) is int and after >= 0 and type(limit) is int and 1 <= limit <= 100,
                 "INVALID_REQUEST", "Use the returned history cursor and a bounded limit")
-        records = await self.store.call(lambda db: rows(db, CONVERSATION + "WHERE c.instance_id=? AND c.position>? ORDER BY c.position LIMIT ?",
-                                                       (instance_id, after, limit + 1)))
+        records = await self.store.call(lambda db: evidence_records(db, rows(db, CONVERSATION + "WHERE c.instance_id=? AND c.position>? ORDER BY c.position LIMIT ?",
+                                                       (instance_id, after, limit + 1))))
         page = records[:limit]
-        return {"items": [{"id": row["id"], "position": row["position"], "run_id": row["run_id"], "message": json.loads(row["body_json"])} for row in page],
+        return {"items": [{"id": row["id"], "position": row["position"], "run_id": row["run_id"], "message": retained_message(row)} for row in page],
                 "cursor": page[-1]["position"] if len(records) > limit else None}
 
     async def project(self, run, instance, definition, instructions, tools, *, summarize, output_tokens=None, summary_reserve=None, prepare_tools=None, input_cap=None, observations=()):
@@ -342,11 +383,9 @@ class ContextStore:
             budget = min(budget, model.context_window_tokens - (model.max_output_tokens if output_tokens is None else output_tokens) - policy.safety_tokens)
         def start(db):
             memory = one(db, "SELECT * FROM memories WHERE instance_id=? ORDER BY rowid DESC LIMIT 1", (instance["id"],))
-            source = one(db, "SELECT body FROM messages WHERE id=?", (run["source_message_id"],)) if run.get("source_message_id") else None
-            return memory, source
-        memory, source = await self.store.call(start)
+            return memory, work_input(db, run)
+        memory, goal = await self.store.call(start)
         facts = CommandFacts(self.store, instance, self.command_facts, memory)
-        goal = source["body"] if source else json.loads(run["input_json"])
         fixed = self.redact([{"role": "system", "content": instructions}, {"role": "user", "content": goal if isinstance(goal, str) else encode(goal)}])
         view = [fixed[0]]
         if memory:
@@ -362,7 +401,7 @@ class ContextStore:
                 "history_after": memory["through_position"] if memory else 0, "history_through": position,
                 "input_tokens": amount, "budget_tokens": budget, "cause": failure.as_dict()})
         while True:
-            page = await self.store.call(lambda db: rows(db, CONVERSATION + "WHERE c.instance_id=? AND c.position>? AND c.id<>? ORDER BY c.position LIMIT 256", (instance["id"], position, run["id"] + ":input")))
+            page = await self.store.call(lambda db: evidence_records(db, rows(db, CONVERSATION + "WHERE c.instance_id=? AND c.position>? AND c.id<>? AND NOT " + ARCHITECTURE_INSTRUCTION + " ORDER BY c.position LIMIT 256", (instance["id"], position, run["id"] + ":input"))))
             if not page:
                 break
             decoded = self.redact([project_message(row, model, run["id"]) for row in page])
@@ -406,19 +445,13 @@ class ContextStore:
         require(budget > 0, "MODEL_CONTEXT_BUDGET", "Effective model input budget is empty")
 
         def page(db, after):
-            return rows(db, CONVERSATION + "WHERE c.instance_id=? AND c.position>? AND c.id<>? ORDER BY c.position LIMIT 257",
-                        (instance["id"], after, run["id"] + ":input"))
+            return evidence_records(db, rows(db, CONVERSATION + "WHERE c.instance_id=? AND c.position>? AND c.id<>? AND NOT " + ARCHITECTURE_INSTRUCTION + " ORDER BY c.position LIMIT 257",
+                        (instance["id"], after, run["id"] + ":input")))
 
         def fetch(db):
             memory = one(db, "SELECT * FROM memories WHERE instance_id=? ORDER BY rowid DESC LIMIT 1", (instance["id"],))
             records = page(db, memory["through_position"] if memory else 0)
-            message = one(db, "SELECT body FROM messages WHERE id=?", (run["source_message_id"],)) if run.get("source_message_id") else None
-            goal = message["body"] if message else None
-            if message:
-                references = [value["source_id"] for value in rows(db, "SELECT source_id FROM message_context_refs WHERE message_id=?", (run["source_message_id"],))]
-                if references:
-                    goal += "\nAssigned context references: " + encode(references)
-            return memory, records, goal
+            return memory, records, work_input(db, run)
         memory, records, message_goal = await self.store.call(fetch)
         facts = CommandFacts(self.store, instance, self.command_facts, memory)
 

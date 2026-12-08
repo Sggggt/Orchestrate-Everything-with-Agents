@@ -58,6 +58,8 @@ Use agent.probe(idempotency_key="connection-1") or await agent.aprobe(...) for a
 
 Function and MCP parameter schemas load on demand by default. The model uses `tool_guide` to search short descriptions and select an exact tool; the following request includes its complete native schema. Configure `Tools(loading="eager", ...)` for a small fixed toolset that needs all schemas immediately. Discovery does not change permissions, SDK tool invocation, or action identities. See [tool discovery](tools/README.md#on-demand-model-discovery).
 
+`ArchitectureClient` uses the same [Agent architecture execution rules](agent-architectures.md#state-and-primitives) through a shared Host or PlatformClient. Model-node guidance is local to each request, including context recovery; it is not appended to instance conversation history. Keep persistent role instructions on the Agent and pass calculated node evidence through `instruction_field`.
+
 ## Typed function tools
 
 Function tools run synchronous callables in a thread and declare `cancellation="none"` by default. A Python thread can continue after its caller leaves; the original action remains observable until the callable returns. Only coroutine functions can explicitly declare `cancellation="cooperative"`, and must finish their cleanup before propagating cancellation. `owned_process` is reserved for providers that manage and observe an actual process tree.

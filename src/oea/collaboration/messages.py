@@ -21,7 +21,7 @@ class Messages:
         self.host = host
 
     @staticmethod
-    def source(db, run_id, session, *, current_definition=None):
+    def source(db, run_id, session, *, current_definition=None, delivered_message=None):
         if session["source"] == "workflow":
             from oea.orchestration.ownership import actor
             return actor(db, run_id)
@@ -29,11 +29,16 @@ class Messages:
         run = need(db, "runs", run_id)
         instance = need(db, "instances", run["instance_id"])
         require(instance["purpose"] == "work", "PERMISSION_DENIED", "Model probes have no platform communication identity")
-        require(instance["session_id"] == session["id"] and run["state"] == "running" and run["cancel_requested_at"] is None,
+        delivered_origin = json.loads(delivered_message["source_json"]) if delivered_message else {}
+        persisted = (delivered_origin.get("kind") == "instance" and delivered_origin.get("run_id") == run_id
+                     and delivered_origin.get("instance_id") == instance["id"] and instance["removed_at"] is None)
+        if persisted:
+            require(run["cancel_requested_at"] is None, "RUN_CANCELLED", "Original message work was cancelled")
+        require(instance["session_id"] == session["id"] and (run["state"] == "running" or persisted) and run["cancel_requested_at"] is None,
                 "PERMISSION_DENIED", "Sender does not own an active run in this session")
         before = RunConfiguration.model_validate_json(run["config_json"])
         current = current_definition or AgentDefinition.model_validate_json(need(db, "agent_definitions", instance["agent_id"])["config_json"])
-        require(current.enabled, "AGENT_DISABLED", "Sender is disabled")
+        require(current.enabled and not current.removed, "AGENT_DISABLED", "Sender is disabled")
         if instance["role"] == "manager":
             require(session["mode"] == "collaborative" and current.manager is not None, "MODE_CHANGED", "Manager coordination is disabled")
             current = manager_snapshot(current)
@@ -218,11 +223,48 @@ class Messages:
                 artifact_ids=artifact_ids, parent_run_id=source[0]["id"] if source else None,
                 idempotency_key="message:" + message_id), source_message_id=message_id)
             db.execute("UPDATE deliveries SET run_id=? WHERE message_id=? AND instance_id=?", (run["id"], message_id, instance_id))
+            return run["id"]
         except RuntimeFault as error:
             db.execute("ROLLBACK TO message_work")
             issues.append({"field": "mentions", "target": instance_id, "reason": "WORK_NOT_ACCEPTED", "code": error.code})
         finally:
             db.execute("RELEASE message_work")
+
+    def accept_pending(self, db, instance):
+        """Accept an unread handling request in the same transaction as idle handoff."""
+        if instance["purpose"] != "work" or need(db, "sessions", instance["session_id"])["source"] != "platform":
+            return
+        if one(db, "SELECT 1 FROM runs WHERE instance_id=? AND (state IN ('accepted','running','waiting') OR stopped_at IS NULL) LIMIT 1", (instance["id"],)):
+            return
+        while True:
+            message = one(db, "SELECT m.* FROM deliveries d JOIN messages m ON m.id=d.message_id "
+                "WHERE d.instance_id=? AND d.read_at IS NULL AND d.run_id IS NULL AND m.notify_only=0 "
+                "AND NOT EXISTS(SELECT 1 FROM json_each(m.issues_json) issue WHERE json_extract(issue.value,'$.target')=? "
+                "AND json_extract(issue.value,'$.reason')='WORK_NOT_ACCEPTED') ORDER BY m.position LIMIT 1", (instance["id"], instance["id"]))
+            if message is None:
+                return
+            issues = json.loads(message["issues_json"])
+            try:
+                board = need(db, "boards", message["board_id"])
+                require(Boards.can_read(db, board, instance), "PERMISSION_DENIED", "Message is no longer readable by this instance")
+                origin = json.loads(message["source_json"])
+                source = None
+                if origin.get("kind") == "instance":
+                    sender = need(db, "instances", origin["instance_id"])
+                    source = self.source(db, origin["run_id"], need(db, "sessions", sender["session_id"]), delivered_message=message)
+                    require(instance["session_id"] == sender["session_id"] and instance["agent_id"] in source[2],
+                            "PERMISSION_DENIED", "Recipient is no longer reachable by the original sender")
+                    Boards.check(db, board["id"], project_id=sender["project_id"], instance=sender, write=True, departments=source[2])
+                artifacts = tuple(value["artifact_id"] for value in rows(db, "SELECT artifact_id FROM message_artifacts WHERE message_id=? ORDER BY artifact_id", (message["id"],)))
+                identity = self._start_recipient(db, message["id"], instance["id"], source, artifacts, issues)
+            except RuntimeFault as error:
+                identity = None
+                issues.append({"field": "mentions", "target": instance["id"], "reason": "WORK_NOT_ACCEPTED", "code": error.code})
+            db.execute("UPDATE messages SET issues_json=? WHERE id=?", (encode(issues), message["id"]))
+            if identity:
+                event(db, "message.work_accepted", project_id=instance["project_id"], session_id=instance["session_id"],
+                      instance_id=instance["id"], run_id=identity, data={"message_id": message["id"]})
+                return identity
 
     @staticmethod
     def _view(row):

@@ -43,7 +43,7 @@ export async function completeMessageText(entry,read){
 export function conversationItems(entries){
   const items=[];
   for(const entry of entries){
-    if(entry.role!=="user"&&!entry.text?.trim()){
+    if(entry.source?.kind==="architecture"||entry.role!=="user"&&!entry.text?.trim()){
       const previous=items.at(-1);
       if(previous?.kind==="activity"&&previous.runId===entry.run_id)previous.entries.push(entry);
       else items.push({key:entry.id,kind:"activity",runId:entry.run_id,entries:[entry]});
@@ -52,12 +52,13 @@ export function conversationItems(entries){
   return items;
 }
 export function conversationItemHTML(item){
-  if(item.kind==="activity")return `<details class="conversation-activity"><summary>${icon("terminal")}<span>${uiText("执行活动", "Execution activity")}${item.entries.length>1?uiText(" · {0} 轮"," · {0} rounds",item.entries.length):""}</span>${icon("chevron")}</summary><div class="activity-receipts">${item.entries.filter(entry=>entry.action_id).map(entry=>`<div class="activity-receipt" data-activity="${escape(entry.action_id)}"><button class="text-link" data-original-action="${escape(entry.action_id)}">${uiText("查看调用记录", "View call history")}</button></div>`).join("")}</div></details>`;
+  if(item.kind==="activity")return `<details class="conversation-activity"><summary>${icon("terminal")}<span>${uiText("执行活动", "Execution activity")}${item.entries.length>1?uiText(" · {0} 轮"," · {0} rounds",item.entries.length):""}</span>${icon("chevron")}</summary><div class="activity-receipts">${item.entries.map(entry=>entry.source?.kind==="architecture"?`<div class="activity-receipt"><small>${uiText("来源：架构节点指令", "Source: architecture node instruction")}</small><div class="message-text">${markdown(entry.text)}</div></div>`:entry.action_id?`<div class="activity-receipt" data-activity="${escape(entry.action_id)}"><button class="text-link" data-original-action="${escape(entry.action_id)}">${uiText("查看调用记录", "View call history")}</button></div>`:"").join("")}</div></details>`;
   const entry=item.entry,source=entry.source;
-  const fromUser=item.kind==="user"&&(!source?.kind||source.kind==="user");
-  const sourceLabels={external:["外部 Agent","External agent"],instance:["协作 Agent","Collaborating agent"],application:["应用","Application"],workflow:["工作流","Workflow"]};
-  const sender=fromUser?uiText("你 ·","You ·"):source?.name?escape(source.name)+" ·":sourceLabels[source?.kind]?uiText(...sourceLabels[source.kind])+" ·":"";
-  return `<article class="conversation-message ${fromUser?"from-user":"from-agent"}">${sender?`<div class="conversation-time">${sender} ${dateMarkup(entry.created_at)}</div>`:""}<div class="message-text">${markdown(entry.text)}</div>${integrityLabel(entry.integrity)?`<small class="content-integrity">${integrityLabel(entry.integrity)}</small>`:""}</article>`;
+  const fromUser=item.kind==="user"&&source?.kind==="user";
+  const sourceLabels={external:["外部 Agent","External agent"],instance:["协作 Agent","Collaborating agent"],application:["应用","Application"],workflow:["工作流","Workflow"],continuation:["继续执行输入 · 来源未记录","Continuation input · Source not recorded"]};
+  const sourceLabel=sourceLabels[source?.kind]?uiText(...sourceLabels[source.kind]):uiText("来源未记录", "Source not recorded");
+  const sender=item.kind!=="user"?"":fromUser?uiText("你 · 用户", "You · User"):sourceLabel+(source?.name?" · "+escape(source.name):"");
+  return `<article class="conversation-message ${fromUser?"from-user":"from-agent"}">${sender?`<div class="conversation-time">${sender} · ${dateMarkup(entry.created_at)}</div>`:""}<div class="message-text">${markdown(entry.text)}</div>${integrityLabel(entry.integrity)?`<small class="content-integrity">${integrityLabel(entry.integrity)}</small>`:""}</article>`;
 }
 
 export function disposeConversation(){active?.close();active=null;}
@@ -124,7 +125,7 @@ export async function renderConversation(app,root){
       for(const item of items){
         keys.add(item.key);let record=nodes.get(item.key);
         if(!record){record={node:document.createElement("div"),item:null};record.node.dataset.entryId=item.key;nodes.set(item.key,record);}
-        const old=record.item,unchanged=old?.kind===item.kind&&(item.kind==="activity"?old.entries.length===item.entries.length&&old.entries.every((entry,index)=>entry.action_id===item.entries[index].action_id):["text","characters","action_id","created_at","integrity"].every(key=>old.entry[key]===item.entry[key])&&old.entry.source?.kind===item.entry.source?.kind&&old.entry.source?.name===item.entry.source?.name);
+        const old=record.item,unchanged=old?.kind===item.kind&&(item.kind==="activity"?old.entries.length===item.entries.length&&old.entries.every((entry,index)=>entry.action_id===item.entries[index].action_id&&entry.text===item.entries[index].text):["text","characters","action_id","created_at","integrity"].every(key=>old.entry[key]===item.entry[key])&&old.entry.source?.kind===item.entry.source?.kind&&old.entry.source?.name===item.entry.source?.name);
         if(!unchanged){const open=record.node.querySelector("details")?.open;record.node.innerHTML=conversationItemHTML(item);record.item=item;if(open)record.node.querySelector("details").open=true;}
         if(record.node===cursor)cursor=cursor.nextElementSibling;
         else container.insertBefore(record.node,cursor);

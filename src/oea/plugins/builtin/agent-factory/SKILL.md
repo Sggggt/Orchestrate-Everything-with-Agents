@@ -23,7 +23,7 @@ Manager guidance should use current roster facts and shared budget headroom, kee
 
 ## Reply requests and tool choice
 
-Use send_message with recipients for discussion, corrections and additions to the current task; use notify_only=true for information needing no new work. assign_work accepts a distinct child task and returns its Run ID; wait_for_runs waits for actual task termination, and inspect_work reads the complete result. Do not duplicate one assignment through both paths.
+Use send_message with recipients for discussion, corrections and additions to the current task; use notify_only=true for information needing no new work. assign_work accepts a distinct child task and returns its Run ID; wait_for_runs waits for actual task termination, and inspect_work reads the complete result. Do not duplicate one assignment through both paths. A directed handling request arriving during a final response is accepted afterward on the same instance if it was not already consumed. Preserve its original message receipt; a follow-up Run is not a reason to resend. Delivery, entry into context and completed work are separate facts.
 
 wait_for_input requires explicit mode="agent" or mode="human". Agent mode sends the question itself and waits for the selected recipient_instance_id's next directed message, without requiring a quote. recipient_consumer_id selects an external control conversation; omission uses the originating controller. Do not send the same question separately. A consumer ID routes replies and never proves authorization. Human mode requires a real client user to have directly addressed this instance. External Agent messages, group broadcasts and delegation do not establish participation. Only the real client can answer a human request.
 

@@ -138,7 +138,7 @@ def compile_architecture(graph, checkpointer, *, functions=None, scope="root", c
                         require(isinstance(value, str), "STATE_TYPE_MISMATCH", "Model instruction input must be a string", node_id=node.id, details={"field": field})
                         instruction = "\n\n".join(part for part in (instruction, value) if part)
                     if instruction:
-                        await context.host.contexts.append(context.run, context.instance, {"role": "user", "content": instruction}, action_prefix + ":instruction")
+                        node_scope.get()["instruction"] = instruction
                     output = await model(scoped, runtime)
                 elif node.type in {"prepare", "tools", "observe", "recover_context", "deliver"}:
                     method = "execute_tools" if node.type == "tools" else node.type

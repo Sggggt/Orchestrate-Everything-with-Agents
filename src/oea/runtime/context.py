@@ -522,6 +522,7 @@ class RunContext:
             if scope:
                 projection["action_scope"] = scope["action_prefix"]
                 projection["node_policy"] = self.policy.model_dump(mode="json")
+                projection["node_tools"] = scope.get("tools", True)
             return messages, tools, projection
         identity, result = await self.host.models.complete(self, key, build, recovery=recovery)
         calls = result["message"].get("tool_calls", [])
@@ -553,12 +554,21 @@ class RunContext:
             metadata["projection"]["output_reserved_tokens"], purpose="recovery"))
         before = metadata["projection"]["input_tokens"]
         cap = max(1, before * 3 // 4)
+        from oea.runtime.scopes import narrow_policy, node_scope
+        scope = node_scope.get()
+        source = metadata["projection"]
+        token = node_scope.set({**scope, "policy": narrow_policy(self.policy, UsePolicy.model_validate(source.get("node_policy", {}))),
+                                "tools": scope.get("tools", True) and source.get("node_tools", True)}) if scope else None
         try:
-            messages, tools, projection = await self.model_input(metadata["projection"]["output_reserved_tokens"], input_cap=cap)
+            messages, tools, projection = await self.model_input(source["output_reserved_tokens"], input_cap=cap,
+                runtime_facts=source.get("runtime_facts"))
         except RuntimeFault as error:
             if error.code not in {"MODEL_CONTEXT_BUDGET", "CONTEXT_SUMMARY_FAILED"}:
                 raise
             raise original from error
+        finally:
+            if token is not None:
+                node_scope.reset(token)
         fingerprint = input_fingerprint(messages, tools, self.definition.model)
         if projection["input_tokens"] >= before or fingerprint == action["input_hash"]:
             raise original
@@ -606,15 +616,20 @@ class RunContext:
         if runtime_facts is None:
             runtime_facts = {"budget_hint": self.budget_hint, "observations":
                 await self.management_observations() if self.instance["role"] == "manager" and self.run.get("purpose") != "model_probe" else []}
+            if scope and scope.get("instruction"):
+                runtime_facts["node_instruction"] = scope["instruction"]
         # Keep the prepared factual snapshot for the same recovery attempt.
         # Current finalization guidance still applies; a changed phase then
         # invalidates automatic recovery's fingerprint rather than hiding it.
         runtime_facts = {**runtime_facts, "budget_hint": {**runtime_facts["budget_hint"],
             **{key: value for key, value in self.budget_hint.items() if key in {"phase", "instruction", "progress_notice"}}}}
+        observations = list(runtime_facts["observations"])
+        if runtime_facts.get("node_instruction"):
+            observations.append({"role": "user", "content": runtime_facts["node_instruction"]})
         messages, projection = await self.host.contexts.project(self.run, self.instance, self.definition,
             await self.instructions(budget_hint=runtime_facts["budget_hint"], tool_names=names), tools, summarize=self.summarize, output_tokens=output_tokens, summary_reserve=summary_reserve,
             prepare_tools=reduce_schemas if deferred and self.loaded_tools else None, input_cap=input_cap,
-            observations=runtime_facts["observations"])
+            observations=observations)
         projection["runtime_facts"] = self.host.redact(runtime_facts)
         projection["tools"] = {"available": len(names), "deferred": len(deferred), "loaded": len(deferred & (self.loaded_tools or set())),
                                "schemas": len(tools), **residency}
