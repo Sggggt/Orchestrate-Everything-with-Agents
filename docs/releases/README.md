@@ -5,7 +5,7 @@ Product versions are independent of control protocol, OAP, state schema, graph f
 | Version | Notes |
 | --- | --- |
 | 4.5.0 | [Context management and a simpler desktop workbench](4.5.0.md) |
-| 4.5.0 | [Request-local node guidance and conversation sources](4.5.0.md) |
+| 4.4.1 | [Request-local node guidance and conversation sources](4.4.1.md) |
 | 4.4.0 | [External chat collaboration and registered external identities](4.4.0.md) |
 | 4.3.2 | [Chinese/English and light/dark display preferences](4.3.2.md) |
 | 4.3.1 | [Session-scoped overview instance selection](4.3.1.md) |
