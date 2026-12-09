@@ -73,6 +73,8 @@ def charge(normalized, price, *, estimated_input, estimated_output):
                 return None, "unknown"
             incoming = normalized.get("input_total")
             outgoing = normalized.get("output_total")
+            if outgoing is None and estimated_output is None:
+                return None, "unknown"
             total = upper * (estimated_input if incoming is None else incoming) + price.output_per_million * (estimated_output if outgoing is None else outgoing)
             return int(total.to_integral_value(rounding=ROUND_CEILING)), "estimated"
         total += tokens * rate

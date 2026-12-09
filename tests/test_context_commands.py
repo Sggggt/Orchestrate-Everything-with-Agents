@@ -78,7 +78,7 @@ class CommandContextTests(unittest.IsolatedAsyncioTestCase):
         before = await self.fixture.store.call(lambda db: rows(db, "SELECT * FROM conversation ORDER BY position"))
         payloads = []
         async def summary(messages, limit):
-            payloads.append(json.loads(messages[1]["content"]))
+            payloads.append(fixture.summary_payload(messages))
             return "The original command exited successfully; continue from retained evidence."
         await self.project(summarize=summary)
         self.assertEqual(payloads[0]["command_facts"][0]["state"], "exited")
@@ -215,7 +215,7 @@ class CommandContextTests(unittest.IsolatedAsyncioTestCase):
         await self.observation(original)
         await self.filler()
         async def finish(messages, limit):
-            self.assertEqual(json.loads(messages[1]["content"])["command_facts"][0]["state"], "running")
+            self.assertEqual(fixture.summary_payload(messages)["command_facts"][0]["state"], "running")
             self.commands.live.clear()
             record.update(state="exited", process_stopped=True, exit_code=0, stopped_at=3)
             self.commands.save(record)
@@ -297,7 +297,7 @@ class CommandContextTests(unittest.IsolatedAsyncioTestCase):
                     await host.contexts.append(run, instance, {"role": "user", "content": "Evidence " + str(index)}, "evidence-" + str(index))
                 payloads = []
                 async def summarize(messages, limit):
-                    payloads.append(json.loads(messages[1]["content"]))
+                    payloads.append(fixture.summary_payload(messages))
                     return "The native command has finished; preserve original evidence and continue the work."
                 await host.contexts.project(run, instance, RunConfiguration.model_validate_json(run["config_json"]), "Review", [], summarize=summarize)
                 card = payloads[0]["command_facts"][0]

@@ -75,8 +75,25 @@ export function preserveAdvancedModelFields(model, displayed) {
   return { ...preserved, ...displayed };
 }
 
+export function modelForSave(advanced, connection) {
+  const model = { ...advanced, ...connection };
+  const limit = model.max_output_tokens;
+  if (model.protocol === "anthropic" && limit == null) {
+    throw new Error(label("Anthropic Messages 需要填写最大输出 token 数。","Anthropic Messages requires a maximum output token count."));
+  }
+  if (limit != null && (!Number.isSafeInteger(limit) || limit < 1)) {
+    throw new Error(label("最大输出 token 数必须是正整数。","Maximum output tokens must be a positive integer."));
+  }
+  if (model.timeout_seconds !== undefined && !(Number.isFinite(model.timeout_seconds) && model.timeout_seconds > 0 && model.timeout_seconds <= 3600)) {
+    throw new Error(label("请求超时必须大于 0 且不超过 3600 秒。","Request timeout must be greater than zero and at most 3,600 seconds."));
+  }
+  return model;
+}
+
+const defaultModelTimeout = 600;
+
 function editModel(app, item, refresh) {
-  const currentModel = item?.model || { protocol: "openai", base_url: "https://api.openai.com/v1", model: "", max_output_tokens: 4096, timeout_seconds: 120, token_parameter: "max_completion_tokens" };
+  const currentModel = item?.model || { protocol: "openai", base_url: "https://api.openai.com/v1", model: "", max_output_tokens: null, timeout_seconds: defaultModelTimeout, token_parameter: "max_completion_tokens" };
   let activeProvider = detectProvider(item ? currentModel : null);
   const pricing = currentModel.pricing || null;
   const hasPricing = pricing != null;
@@ -108,7 +125,7 @@ function editModel(app, item, refresh) {
       <summary><oea-label data-ui-zh="高级参数：生成设置、上下文窗口与计费价格" data-ui-en="Generation, context window and pricing">高级参数：生成设置、上下文窗口与计费价格</oea-label></summary>
       <div class="compact-form-grid">
         <label class="field"><oea-label data-ui-zh="温度（0–2，留空默认）" data-ui-en="Temperature (0–2, blank for default)">温度（0–2，留空默认）</oea-label><input name="temperature" type="number" step="any" min="0" max="2" value="${currentModel.temperature ?? ""}" ${uiAttr("placeholder","默认","Default")}></label>
-        <label class="field"><oea-label data-ui-zh="单次最大输出 token" data-ui-en="Maximum output tokens per request">单次最大输出 token</oea-label><input name="max_output_tokens" type="number" min="1" max="131072" value="${currentModel.max_output_tokens ?? 4096}"></label>
+        <label class="field">${uiText("最大输出 token 数","Max output tokens")}<input name="max_output_tokens" type="number" min="1" step="1" aria-describedby="output-limit-help" value="${currentModel.max_output_tokens ?? ""}"><small class="form-hint" id="output-limit-help"></small></label>
         <label class="field"><oea-label data-ui-zh="推理强度" data-ui-en="Reasoning effort">推理强度</oea-label><select name="reasoning_effort">
           <option value="" ${!currentModel.reasoning_effort ? "selected" : ""} ${uiOption("默认不设置","Unset by default")}>${uiText("默认不设置","Unset by default")}</option>
           ${["none", "minimal", "low", "medium", "high", "xhigh", "max"].map(v => `<option value="${v}" ${currentModel.reasoning_effort === v ? "selected" : ""}>${v}</option>`).join("")}
@@ -118,12 +135,12 @@ function editModel(app, item, refresh) {
           <option value="enabled" ${currentModel.thinking === "enabled" ? "selected" : ""} ${uiOption("启用 (enabled)","On (enabled)")}>${uiText("启用 (enabled)","On (enabled)")}</option>
           <option value="disabled" ${currentModel.thinking === "disabled" ? "selected" : ""} ${uiOption("关闭 (disabled)","Off (disabled)")}>${uiText("关闭 (disabled)","Off (disabled)")}</option>
         </select></label>
-        <label class="field"><oea-label data-ui-zh="请求超时（秒）" data-ui-en="Request timeout (seconds)">请求超时（秒）</oea-label><input name="timeout_seconds" type="number" step="any" min="1" max="3600" value="${currentModel.timeout_seconds ?? 120}"></label>
+        <label class="field"><oea-label data-ui-zh="请求超时（秒）" data-ui-en="Request timeout (seconds)">请求超时（秒）</oea-label><input name="timeout_seconds" type="number" step="any" min="0" max="3600" value="${currentModel.timeout_seconds ?? defaultModelTimeout}"></label>
         <label class="field" data-token-param-wrap><oea-label data-ui-zh="输出上限参数名" data-ui-en="Output limit parameter">输出上限参数名</oea-label><select name="token_parameter">
           <option value="max_completion_tokens" ${currentModel.token_parameter !== "max_tokens" ? "selected" : ""}>max_completion_tokens</option>
           <option value="max_tokens" ${currentModel.token_parameter === "max_tokens" ? "selected" : ""}>max_tokens</option>
         </select></label>
-        <label class="field full"><oea-label data-ui-zh="模型上下文窗口 token（未知请留空，系统不自动猜测）" data-ui-en="Context window in tokens (leave blank if unknown)">模型上下文窗口 token（未知请留空，系统不自动猜测）</oea-label><input name="context_window_tokens" type="number" min="1024" value="${currentModel.context_window_tokens ?? ""}" ${uiAttr("placeholder","留空表示未知","Leave blank if unknown")}></label>
+        <label class="field full"><oea-label data-ui-zh="上下文窗口（token）" data-ui-en="Context window (tokens)">上下文窗口（token）</oea-label><input name="context_window_tokens" type="number" min="1024" value="${currentModel.context_window_tokens ?? ""}" ${uiAttr("placeholder","留空表示未知","Leave blank if unknown")}></label>
       </div>
 
       <div class="developer-disclosure">
@@ -164,8 +181,8 @@ function editModel(app, item, refresh) {
 
   function buildAdvancedFromForm() {
     const out = {
-      max_output_tokens: cleanNumber(fields.max_output_tokens.value, true) ?? 4096,
-      timeout_seconds: cleanNumber(fields.timeout_seconds.value, false) ?? 120,
+      max_output_tokens: cleanNumber(fields.max_output_tokens.value, true),
+      timeout_seconds: cleanNumber(fields.timeout_seconds.value, false) ?? defaultModelTimeout,
     };
     if (fields.protocol.value !== "anthropic") {
       out.token_parameter = fields.token_parameter.value || "max_completion_tokens";
@@ -207,6 +224,10 @@ function editModel(app, item, refresh) {
     const isAnthropic = fields.protocol.value === "anthropic";
     fields.endpoint.placeholder = isAnthropic ? "https://api.anthropic.com/v1" : "https://api.openai.com/v1";
     if (tokenParamWrap) tokenParamWrap.hidden = isAnthropic;
+    fields.max_output_tokens.required = isAnthropic && !jsonDirty;
+    $("#output-limit-help",form).innerHTML = isAnthropic
+      ? uiText("Anthropic Messages 必填。","Required by Anthropic Messages.")
+      : uiText("留空时使用服务商默认值。","Leave blank to use the provider default.");
   }
   syncProtocolUI();
 
@@ -225,7 +246,8 @@ function editModel(app, item, refresh) {
 
   fields.protocol.onchange = () => { syncProtocolUI(); if (!jsonDirty) syncJsonFromForm(); };
   fields.hasPricing.onchange = () => { pricingBox.hidden = !fields.hasPricing.checked; if (!jsonDirty) syncJsonFromForm(); };
-  fields.advanced.oninput = () => { jsonDirty = true; };
+  fields.advanced.oninput = () => { jsonDirty = true; fields.max_output_tokens.required = false; };
+  fields.max_output_tokens.oninvalid = () => { fields.max_output_tokens.closest("details").open = true; };
   jsonDisclosure.addEventListener("toggle", () => { if (jsonDisclosure.open && !jsonDirty) syncJsonFromForm(); });
 
   fields.displayName.oninput = () => { fields.displayName.dataset.auto = "false"; };
@@ -307,12 +329,11 @@ function editModel(app, item, refresh) {
       const saved = await app.rpc("models.save", {
         ...(savedDraft ? { id: savedDraft.id, expected_revision: savedDraft.revision } : {}),
         name: fields.displayName.value.trim(),
-        model: {
-          ...advancedObj,
+        model: modelForSave(advancedObj, {
           protocol: fields.protocol.value,
           model: fields.upstream.value.trim(),
           base_url: fields.endpoint.value.trim(),
-        },
+        }),
         enabled: item ? item.enabled : true,
       });
       savedDraft = saved;

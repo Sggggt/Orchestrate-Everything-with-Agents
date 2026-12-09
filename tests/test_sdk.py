@@ -67,6 +67,42 @@ saved.close()
 
 
 class AsyncSDKTests(unittest.IsolatedAsyncioTestCase):
+    async def test_close_waits_for_first_instance_receipt_before_rejecting_work(self):
+        with tempfile.TemporaryDirectory(prefix="oea-sdk-first-submit-") as directory:
+            async with Host(Path(directory) / "state", model_api=EchoModel()) as host:
+                agent = Agent(name="Reader", model=Model(base_url="https://example.invalid/v1", model="fixture"),
+                              tools=ToolKit.local(files=False), host=host)
+                await agent._ensure()
+                created, release = asyncio.Event(), asyncio.Event()
+                original_call = host.registry.call
+                receipt = {}
+                async def delay_instance(operation, params, **options):
+                    result = await original_call(operation, params, **options)
+                    if operation == "instances.create":
+                        receipt.update(result)
+                        created.set()
+                        await release.wait()
+                    return result
+                instance = agent.instance()
+                with patch.object(host.registry, "call", side_effect=delay_instance):
+                    submission = asyncio.create_task(instance.submit("First", idempotency_key="first"))
+                    closing = None
+                    try:
+                        await asyncio.wait_for(created.wait(), timeout=10)
+                        closing = asyncio.create_task(agent.aclose())
+                        await asyncio.sleep(0)
+                        self.assertFalse(closing.done(), "Close must retain the in-flight instance receipt")
+                    finally:
+                        release.set()
+                        if closing is not None:
+                            await closing
+                        with self.assertRaises(RuntimeFault) as rejected:
+                            await submission
+                        self.assertEqual(rejected.exception.code, "AGENT_CLOSED")
+                        await agent.aclose()
+                self.assertEqual(instance.id, receipt["id"])
+                self.assertEqual(await host.store.call(lambda db: one(db, "SELECT COUNT(*) AS count FROM runs")["count"]), 0)
+
     async def test_saved_definition_is_not_overwritten_and_new_runs_use_gui_changes(self):
         class SavedModel:
             def __init__(self):

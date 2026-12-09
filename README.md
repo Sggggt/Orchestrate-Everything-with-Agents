@@ -82,12 +82,12 @@ Every interface in OEA talks to the exact same local Host, authorization rules, 
 
 Requires **Python 3.12+** on **Windows x64** or **Linux x64**. Prebuilt platform wheels bundle the compiled native sandbox component (no Rust toolchain needed; Windows wheels require the [Microsoft Visual C++ v14 x64 Redistributable](docs/getting-started.md#windows-runtime)).
 
-Download the matching wheel for the latest published release (**[v4.4.1](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v4.4.1)**), install, and launch:
+Download the matching wheel for the latest published release (**[v4.5.0](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v4.5.0)**), install, and launch:
 
-See the [4.4.1 patch notes](docs/releases/4.4.1.md) for context, message-source and directed-request handoff fixes.
+See the [4.5.0 release notes](docs/releases/4.5.0.md) for context management, optional output limits and the desktop workbench.
 
 ```sh
-python -m pip install "./orchestrate_everything_with_agents-4.4.1-py3-none-win_amd64.whl[web,mcp,workbench]"
+python -m pip install "./orchestrate_everything_with_agents-4.5.0-py3-none-win_amd64.whl[web,mcp,workbench]"
 oea serve --allow-commands
 ```
 
@@ -97,7 +97,7 @@ In a second terminal, open an authenticated browser session (default origin `htt
 oea open
 ```
 
-> **Version and upgrade:** OEA **[4.4.1](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v4.4.1)** fixes context preservation, conversation provenance and late directed requests ([release notes](docs/releases/4.4.1.md)). Control protocol 8.0 and state schema 13 are unchanged from 4.4.0; that version needs no state migration. Earlier state requires an offline upgrade. For Linux wheels, Windows launchers, source builds and migration, see **[Getting Started](docs/getting-started.md)** and **[Offline Migration](docs/migration/README.md)**.
+> **Version and upgrade:** OEA **[4.5.0](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v4.5.0)** improves context management and the desktop workbench ([release notes](docs/releases/4.5.0.md)). Control protocol remains 8.0; state schema 14 requires an explicit [offline upgrade](docs/migration/README.md#context-and-input-notifications-in-450) from earlier schemas. Preserve the stopped installation's data directory and use the matching platform wheel.
 
 ### 2. External AI Clients (Codex & Antigravity Integration)
 

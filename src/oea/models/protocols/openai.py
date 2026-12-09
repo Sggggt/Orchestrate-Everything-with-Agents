@@ -12,7 +12,9 @@ def headers(credential):
 
 def request_body(model, messages, tools, output):
     body = {"model": model.model, "messages": messages, "stream": True,
-            "stream_options": {"include_usage": True}, model.token_parameter: output}
+            "stream_options": {"include_usage": True}}
+    if output is not None:
+        body[model.token_parameter] = output
     if model.temperature is not None:
         body["temperature"] = model.temperature
     if model.reasoning_effort is not None:

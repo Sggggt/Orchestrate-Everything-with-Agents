@@ -158,9 +158,13 @@ class ManagerTests(unittest.IsolatedAsyncioTestCase):
         run = await self.active(manager, "management-context")
         context = self.host.active[run.id]
         messages = self.model.requests[-1][0]
-        self.assertIn("Current shared cost boundary", messages[0]["content"])
+        cost = next(message["content"] for message in reversed(messages) if message["role"] == "user"
+                    and message.get("content", "").startswith("Current shared cost boundary: "))
+        self.assertIn("remaining_output_tokens", cost)
+        self.assertNotIn("Current shared cost boundary", messages[0]["content"])
         self.assertNotIn("Private worker tool trace", json.dumps(messages))
-        roster = json.loads(messages[-1]["content"].split("\n", 1)[1])
+        roster = json.loads(next(message["content"] for message in reversed(messages) if message["role"] == "user"
+                                and message.get("content", "").startswith("Current managed-instance state ")).split("\n", 1)[1])
         self.assertEqual({item["instance_id"] for item in roster["ordinary_instances"]}, {item["id"] for item in workers})
         self.assertEqual(roster["ordinary_instances"][0]["run_id"], child.id)
         self.assertEqual(roster["ordinary_instances"][0]["state"], "completed")

@@ -31,6 +31,7 @@ def content_blocks(content):
 
 
 def request_body(model, messages, tools, output):
+    require(output is not None and output > 0, "MODEL_OUTPUT_LIMIT_REQUIRED", "Anthropic Messages requires a positive max_output_tokens value", details={"request_sent": False})
     system, turns = [], []
     for message in messages:
         role = message["role"]
@@ -41,7 +42,7 @@ def request_body(model, messages, tools, output):
             role, blocks = "user", [{"type": "tool_result", "tool_use_id": message["tool_call_id"],
                                       "content": message.get("content") or ""}]
         elif role == "assistant" and "provider_content" in message:
-            blocks = message["provider_content"]
+            blocks = [dict(block) for block in message["provider_content"]]
         else:
             blocks = content_blocks(message.get("content"))
             for call in message.get("tool_calls", ()):
@@ -61,6 +62,16 @@ def request_body(model, messages, tools, output):
     if tools:
         body["tools"] = [{"name": tool["function"]["name"], "description": tool["function"].get("description", ""),
                           "input_schema": tool["function"]["parameters"]} for tool in tools]
+    if system:
+        system[-1]["cache_control"] = {"type": "ephemeral"}
+    marked = 0
+    for turn in reversed(turns):
+        eligible = next((block for block in reversed(turn["content"]) if block["type"] not in {"thinking", "redacted_thinking"}), None)
+        if eligible is not None:
+            eligible["cache_control"] = {"type": "ephemeral"}
+            marked += 1
+        if marked == 2:
+            break
     if model.temperature is not None:
         body["temperature"] = model.temperature
     if model.thinking is not None:

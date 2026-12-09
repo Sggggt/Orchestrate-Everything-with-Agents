@@ -237,23 +237,44 @@ class Inputs:
     async def list(self, project_id: str, *, cursor: int = 0, limit: int = 25, mode: str | None = None):
         """Page pending reply requests; OAP business never enters platform supervision."""
         require(0 <= cursor < 2**63 and 1 <= limit <= 100 and mode in {None, "human", "agent"}, "INVALID_REQUEST", "Use a bounded input request page")
+        from oea.catalog.reading import reader
+        consumer = reader(required=False)
         def read(db):
             need(db, "projects", project_id)
-            values = rows(db, "SELECT q.rowid AS position,q.* FROM input_requests q JOIN sessions s ON s.id=q.session_id LEFT JOIN runs r ON r.id=q.run_id LEFT JOIN workflow_runs w ON w.id=q.workflow_run_id WHERE q.project_id=? AND s.source!='application' AND s.archived=0 AND q.state='pending' AND COALESCE(r.state,w.state) IN ('accepted','running','waiting') AND COALESCE(r.cancel_requested_at,w.cancel_requested_at) IS NULL AND q.rowid>? AND (? IS NULL OR q.mode=?) ORDER BY q.rowid LIMIT ?", (project_id, cursor, mode, mode, limit + 1))
-            return {"items": [self._view(db, q) for q in values[:limit]], "cursor": values[limit - 1]["position"] if len(values) > limit else None}
+            values = rows(db, "SELECT q.rowid AS position,q.*,p.read_at FROM input_requests q JOIN sessions s ON s.id=q.session_id LEFT JOIN runs r ON r.id=q.run_id LEFT JOIN workflow_runs w ON w.id=q.workflow_run_id LEFT JOIN input_request_reads p ON p.request_id=q.id AND p.consumer_id=? WHERE q.project_id=? AND s.source!='application' AND s.archived=0 AND q.state='pending' AND COALESCE(r.state,w.state) IN ('accepted','running','waiting') AND COALESCE(r.cancel_requested_at,w.cancel_requested_at) IS NULL AND q.rowid>? AND (? IS NULL OR q.mode=?) ORDER BY q.rowid LIMIT ?", (consumer, project_id, cursor, mode, mode, limit + 1))
+            return {"items": [{**self._view(db, q), "unread": q["read_at"] is None if consumer else None} for q in values[:limit]], "cursor": values[limit - 1]["position"] if len(values) > limit else None}
         return await self.host.store.call(read)
 
     async def get(self, request_id: str, *, project_id: str):
         """Read one question and the exact predecessor handoff versions."""
+        from oea.catalog.reading import reader
+        consumer = reader(required=False)
         def read(db):
             request = need(db, "input_requests", request_id)
             require(request["project_id"] == project_id, "PERMISSION_DENIED", "Input belongs to another project")
             self._owner(db, request)
-            return {**self._view(db, request), "reply": json.loads(request["reply_json"]) if request["reply_json"] is not None else None, "reply_source": json.loads(request["responder_json"]) if request["responder_json"] else None}
+            seen = one(db, "SELECT read_at FROM input_request_reads WHERE request_id=? AND consumer_id=?", (request_id, consumer)) if consumer else None
+            return {**self._view(db, request), "unread": seen is None if consumer else None, "reply": json.loads(request["reply_json"]) if request["reply_json"] is not None else None, "reply_source": json.loads(request["responder_json"]) if request["responder_json"] else None}
         result = await self.host.store.call(read)
         for handoff in result["handoff"]:
             handoff["result"] = await self.host.workflows.node_result(result["workflow_run_id"], handoff["node_id"], project_id=project_id,
                 step_id=handoff["step_id"], version=handoff["version"])
+        return result
+
+    async def mark_read(self, request_id: str, *, project_id: str):
+        """Mark a displayed question read for this reader without answering it."""
+        from oea.catalog.reading import reader
+        consumer = reader()
+        def write(db):
+            request = need(db, "input_requests", request_id)
+            require(request["project_id"] == project_id, "PERMISSION_DENIED", "Input belongs to another project")
+            self._owner(db, request)
+            db.execute("INSERT INTO input_request_reads(consumer_id,request_id,read_at) VALUES(?,?,?) ON CONFLICT(consumer_id,request_id) DO NOTHING", (consumer, request_id, now_ms()))
+            if db.changes():
+                event(db, "input.read", project_id=project_id, session_id=request["session_id"], data={"request_id": request_id, "consumer_id": consumer})
+            return {"request_id": request_id, "unread": False}
+        result = await self.host.store.call(write, transaction=True)
+        self.host.notify()
         return result
 
     @staticmethod

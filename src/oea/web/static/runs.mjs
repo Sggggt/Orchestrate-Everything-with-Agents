@@ -1,10 +1,11 @@
-import { $, dateMarkup, escape, icon, iconButton, rpc, element, modal, notify, empty, badge, date } from "./ui.mjs";
+import { $, dateMarkup, escape, icon, iconButton, rpc, element, modal, notify, empty, badge } from "./ui.mjs";
 import { message as uiMessage, uiOption, uiText, label as languageLabel, uiAttr } from "./preferences.mjs";
 import { markdown } from "./markdown.mjs";
-import { usageRows,projectionRows,cancellationHTML,diagnosisHTML,integrityLabel } from "./diagnostics.mjs";
-import { compactTitle } from "./presentation.mjs";
+import { integrityLabel } from "./diagnostics.mjs";
+import { artifactDownload } from "./artifacts.mjs";
+import { content as displayContent, compactTitle } from "./presentation.mjs";
 
-export const taskBadge=run=>run.handling_state==="handled"?`<span class="badge handled">${uiText("已处理", "Handled")}</span>`:badge(run.state);
+export const taskBadge=run=>run.handling_state==="handled"?`<span class="badge handled">${uiText("已处理", "Handled")}</span>`:badge(run.state,true);
 
 export async function renderRuns(app,root){
   const s=app.state;if(!s.session){root.innerHTML=empty(uiMessage(languageLabel("还没有工作会话", "No work sessions yet"), "No work sessions yet"),languageLabel("先创建会话，再开始一个明确的工作目标。", "Create a session to start work."),`<button class="btn primary" id="create-session">${uiText("新建会话", "New session")}</button>`);$("#create-session").onclick=app.createSession;return;}
@@ -12,29 +13,78 @@ export async function renderRuns(app,root){
   root.className="v2-content";root.innerHTML=`<div class="v2-heading"><div><h1>${uiText("运行记录", "Run history")}</h1></div><button class="btn primary" id="new-run">${icon("plus")} ${uiText("新工作", "New task")}</button></div><div class="v2-run-list">${page.items.map(run=>`<article class="v2-run-card"><div><h3>${escape(run.display?.title||run.instance_name)} <small class="v2-muted">${escape(run.agent_id)} · ${run.model_role==="manager"?"manager":uiText("实例", "Instance")}</small></h3><p>${escape(run.goal||languageLabel("明确工作意图", "Define the task"))}</p><p class="v2-muted">${dateMarkup(run.created_at)}</p></div><div class="v2-actions">${taskBadge(run)}<button class="btn" data-run="${escape(run.id)}">${uiText("查看工作", "View work")}</button></div></article>`).join("")||empty(uiMessage(languageLabel("开始第一个工作", "Start your first task"), "Start your first task"),languageLabel("给 Agent 一个明确目标，交付和错误会保留在这里。", "Give an agent a goal. Deliverables and errors appear here."))}</div>`;
   $("#new-run").onclick=()=>newRun(app);for(const button of root.querySelectorAll("[data-run]"))button.onclick=()=>showRun(app,button.dataset.run);
 }
+const taskErrors=new Map([
+  ["MODEL_OUTPUT_LIMIT_REQUIRED",["请在 API Box 中编辑模型，填写“最大输出 token 数”。","In API Box, edit the model and set Max output tokens."]],
+  ["MODEL_NOT_CONFIGURED",["请在 API Box 中检查模型名称、API 地址和密钥。","Check the model name, API URL and key in API Box."]],
+  ["MODEL_CONTEXT_BUDGET",["当前内容超出了可用的输入空间。请检查模型的上下文窗口和 Agent 的输入上限。","The content exceeds the available input space. Check the model’s context window and the agent’s input limit."]],
+  ["MODEL_CONTEXT_REJECTED",["模型无法接收这么长的输入。请检查上下文窗口设置。","The input is too long for the model. Check the context window setting."]],
+  ["BUDGET_EXHAUSTED",["任务已达到预算上限。打开对话查看详情。","The task reached its budget limit. Open the conversation for details."]]
+]);
+
+function taskStatusMessage(run){
+  if(run.cancel_requested_at&&!run.stop_confirmed)return uiText("正在确认任务是否已停止","Checking whether the task has stopped");
+  const failure=run.error||run.wait?.reason;
+  if(failure){
+    const message=taskErrors.get(failure.diagnostic?.reason)||taskErrors.get(failure.code);
+    return message?uiText(...message):uiText("任务遇到问题，打开对话查看原因。","The task ran into a problem. Open the conversation for details.");
+  }
+  if(run.wait?.kind==="confirmation")return uiText("现在可以继续任务。","You can now resume the task.");
+  if(run.wait?.kind==="runs")return uiText("正在等待子任务完成。","Waiting for subtasks to finish.");
+  return escape(run.wait?.prompt||"");
+}
+
+export function taskDetailHTML(run,summary,result,projectId){
+  const title=compactTitle(run.display?.title||run.goal||summary?.goal||languageLabel("工作任务","Task"));
+  const goal=run.goal||summary?.goal;
+  const published=run.artifacts||[];
+  const reported=run.usage?.run_direct?.provider_reported;
+  const hasUsage=reported&&(reported.input_tokens>0||reported.output_tokens>0);
+  const review=(run.actions||[]).filter(action=>action.state==="needs_review");
+  const human=run.state==="waiting"&&run.wait?.mode==="human";
+  const resume=["failed","waiting"].includes(run.state)&&run.wait?.kind!=="input"&&!run.cancel_requested_at;
+  const info=taskStatusMessage(run);
+  const actions=[
+    human?`<button class="btn primary" data-reply>${uiText("回复并继续","Reply and continue")}</button>`:"",
+    resume?`<button class="btn" id="resume-run">${uiText("继续任务","Resume task")}</button>`:"",
+    ...review.map((action,index)=>`<button class="btn" data-confirm="${escape(action.id)}">${review.length===1?uiText("确认执行结果","Review outcome"):uiText("确认第 {0} 项执行结果","Review outcome {0}",index+1)}</button>`)
+  ].join("");
+  const resultBody=[result?.text?markdown(result.text):"",result?.data&&Object.keys(result.data).length?displayContent(result.data):""].join("");
+  return `<div class="task-detail-heading">${badge(run.state,true)}<h3>${escape(title)}</h3>
+    <p>${[summary?.instance_name,run.model_summary?.name].filter(Boolean).map(escape).concat(dateMarkup(run.created_at)).join('<span aria-hidden="true">·</span>')}</p></div>
+    ${goal&&goal!==title?`<section class="task-detail-section"><h4>${uiText("目标","Goal")}</h4><div class="markdown">${markdown(goal)}</div>${run.goal_truncated?`<p class="form-hint">${uiText("目标较长，打开对话可查看完整内容。","Open the conversation to read the full goal.")}</p>`:""}</section>`:""}
+    ${info||actions?`<section class="task-detail-attention"><h4>${actions?uiText("下一步","Next step"):uiText("当前状态","Status")}</h4>${info?`<p>${info}</p>`:""}${actions?`<div class="inline-actions">${actions}</div>`:""}</section>`:""}
+    ${resultBody?`<section class="task-detail-section"><h4>${uiText("结果","Result")}</h4><div class="task-result markdown">${resultBody}</div></section>`:""}
+    ${published.length?`<section class="task-detail-section"><h4>${uiText("文件","Files")}</h4><div class="task-result-files">${published.map(file=>`<a href="${escape(artifactDownload(file.id,projectId))}" download>${icon("file")}<span>${escape(file.name)}</span>${icon("download")}</a>`).join("")}</div></section>`:""}
+    ${hasUsage?`<dl class="task-detail-usage"><div><dt>${uiText("输入 token","Input tokens")}</dt><dd>${reported.input_tokens==null?"—":Number(reported.input_tokens).toLocaleString()}</dd></div><div><dt>${uiText("输出 token","Output tokens")}</dt><dd>${reported.output_tokens==null?"—":Number(reported.output_tokens).toLocaleString()}</dd></div></dl>`:""}`;
+}
+
 export async function showRun(app,identity,summaryOverride=null){
-  const content=element(`<div class="run-dialog"><div id="run-observation">${uiText("正在读取任务…", "Loading task…")}</div><footer class="dialog-footer"><button class="btn" id="run-files">${uiText("文件候选", "Candidate files")}</button><button class="icon-btn" id="refresh-run" ${uiAttr("title", "刷新任务", "Refresh task")} ${uiAttr("aria-label", "刷新任务", "Refresh task")}>`+icon("refresh")+`</button><button class="icon-btn" id="open-run-chat" ${uiAttr("title", "打开对话", "Open conversation")} ${uiAttr("aria-label", "打开对话", "Open conversation")}>`+icon("chat")+'</button></footer></div>');
-  const close=modal(uiMessage(languageLabel("任务详情", "Task details"), "Task details"),content,{size:"medium"});let closed=false,loading=false,run=null,timer=null;
-  const listener=fact=>{if(fact.run_id===identity&&!timer)timer=setTimeout(()=>{timer=null;render().catch(error=>notify(error.message,true));},100);};
-  app.runListeners.add(listener);close.onclose=()=>{closed=true;clearTimeout(timer);app.runListeners.delete(listener);};
+  const content=element(`<div class="run-dialog task-detail"><div id="run-observation">${uiText("正在读取任务…","Loading task…")}</div>
+    <footer class="dialog-footer"><button class="btn" id="run-files">${icon("folder")}${uiText("浏览文件","Browse files")}</button>
+    <button class="icon-btn" id="refresh-run" ${uiAttr("aria-label","刷新任务","Refresh task")}>${icon("refresh")}</button>
+    <button class="btn" id="open-run-chat">${icon("chat")}${uiText("打开对话","Open conversation")}</button></footer></div>`);
+  const close=modal(uiMessage("任务详情","Task details"),content,{size:"medium"});
+  let closed=false,loading=false,dirty=false,run=null,timer=null,result=null;
+  const listener=fact=>{if(fact.run_id===identity&&!timer&&(/^(run|artifact|input)\./.test(fact.kind)||["model.completed","model.failed","usage.corrected"].includes(fact.kind)))timer=setTimeout(()=>{timer=null;render().catch(error=>notify(error.message,true));},120);};
+  app.runListeners.add(listener);
+  close.onclose=()=>{closed=true;clearTimeout(timer);app.runListeners.delete(listener);};
   async function render(){
-    if(closed||loading)return;loading=true;
-    try{run=await rpc("runs.inspect",{run_id:identity});if(closed)return;
+    if(closed)return;
+    if(loading){dirty=true;return;}
+    loading=true;
+    try{do{
+      dirty=false;
+      run=await rpc("runs.inspect",{run_id:identity});
+      if(closed)return;
+      if(run.state==="completed"&&run.result_available&&!result)result=await rpc("runs.result",{run_id:identity});
+      if(closed)return;
       const summary=summaryOverride||app.state.runs.find(value=>value.id===identity);
-      $("#run-observation",content).innerHTML=`<div class="run-heading"><h3>${escape(compactTitle(run.display?.title||summary?.goal||languageLabel("工作任务", "Task")))}</h3>${taskBadge(run)}</div><dl class="v2-kv"><dt>${uiText("执行状态", "Execution status")}</dt><dd>${badge(run.state)}</dd><dt>${uiText("处理状态", "Review status")}</dt><dd>${run.handling_state==="handled"?languageLabel("已处理 · ","Handled · ")+date(run.handled_at):run.handling_state==="pending"?uiText("待处理", "Needs attention"):uiText("无需处理", "No action needed")}</dd><dt>${uiText("实例", "Instance")}</dt><dd>${escape(summary?.instance_name||run.instance_id)}</dd>${run.model_summary?.name?`<dt>${uiText("运行模型", "Run m<dt")}</dt><dd>${escape(run.model_summary.name)}</dd>`:""}<dt>${uiText("创建","Created")}</dt><dd>${dateMarkup(run.created_at)}</dd><dt>${uiText("更新", "Updated")}</dt><dd>${dateMarkup(run.updated_at||run.created_at)}</dd>${usageRows(run.usage.run_direct)}${projectionRows(run.model_input)}${run.display?.item_label?`<dt>${uiText("条目", "Items")}</dt><dd>${escape(run.display.item_label)}</dd>`:""}<dt>${uiText("任务标识","Task ID")}</dt><dd>${escape(run.id)}</dd></dl><details><summary>${uiText("根工作及共享预算用量", "Root task and shared budget usage")}</summary><dl class="v2-kv">${usageRows(run.usage.root_work)}${usageRows(run.usage.shared_budget)}</dl></details>${cancellationHTML(run)}${diagnosisHTML(run.error)}${run.activity?.blocker?`<details><summary>${uiText("最近阻断原因 · 重复", "Latest blocker · repeated")} ${run.activity.blocker_repeats} ${uiText("次", "times")}</summary>${diagnosisHTML(run.activity.blocker)}</details>`:""}${run.wait?`<p class="run-wait">${escape(run.wait.prompt||(run.wait.kind==="context"?(run.wait.reason?.safe_message||languageLabel("等待上下文恢复处理", "Awaiting context recovery")):languageLabel("等待子工作回执", "Waiting for child task receipts")))}</p>`:""}${["failed","waiting"].includes(run.state)&&!(run.state==="waiting"&&run.wait?.kind==="input")&&!run.cancel_requested_at?`<button class="btn" id="resume-run">${uiText("继续原工作", "Resume work")}</button>`:""}`;
-      if(run.actions.length)$("#run-observation",content).insertAdjacentHTML("beforeend",`<details><summary>${uiText("动作与命令回执","Action and command receipts")}</summary>${run.actions.map(action=>`<section class="v2-panel"><p>${escape(action.name)} ${action.result_is_error?badge("failed"):badge(action.state,true)}${action.exit_code==null?"":uiText(" · 退出码 {0}"," · exit code {0}",action.exit_code)}</p><div class="inline-actions"><button class="btn btn-small" data-action-read="${escape(action.id)}">${uiText("原回执", "Original receipt")}</button>${action.command_session_id?`<button class="btn btn-small" data-command="${escape(action.command_session_id)}">${uiText("命令输出", "Command output")}</button>`:""}${action.archived_count?`<button class="btn btn-small" data-attempts="${escape(action.id)}">${uiText("历史尝试", "Prior attempts")}</button>`:""}${action.state==="needs_review"?`<button class="btn btn-small" data-confirm="${escape(action.id)}">${uiText("核对原动作", "Review original action")}</button>`:""}</div></section>`).join("")}</details>`);
-      if(run.state==="waiting"&&run.wait?.mode==="human"){
-        const reply=element(`<button class="btn" type="button">${uiText("回复请求", "Reply request")}</button>`);
-        $("#run-observation",content).append(reply);
-        reply.onclick=()=>{close();app.openInput(run.wait.request_id).catch(error=>notify(error.message,true));};
-      }
-      const resume=$("#resume-run",content);if(resume)resume.onclick=()=>resumeRun(run,render);
-      for(const button of content.querySelectorAll("[data-evidence-action]"))button.onclick=()=>showAction(button.dataset.evidenceAction,button.dataset.evidenceAttempt||null);
-      for(const button of content.querySelectorAll("[data-action-read]"))button.onclick=()=>showAction(button.dataset.actionRead);
-      for(const button of content.querySelectorAll("[data-command]"))button.onclick=()=>showCommand(app,run.id,button.dataset.command);
-      for(const button of content.querySelectorAll("[data-attempts]"))button.onclick=()=>showAttempts(app,button.dataset.attempts);
+      $("#run-observation",content).innerHTML=taskDetailHTML(run,summary,result,app.state.project.id);
+      const reply=$("[data-reply]",content),resume=$("#resume-run",content);
+      if(reply)reply.onclick=()=>{close();app.openInput(run.wait.request_id).catch(error=>notify(error.message,true));};
+      if(resume)resume.onclick=()=>resumeRun(run,render);
       for(const button of content.querySelectorAll("[data-confirm]"))button.onclick=()=>confirmAction(app,run.actions.find(action=>action.id===button.dataset.confirm),render);
-    }finally{loading=false;}
+    }while(dirty&&!closed);}finally{loading=false;}
   }
   $("#run-files",content).onclick=()=>{if(run)showCandidates(app,run.id);};
   $("#refresh-run",content).onclick=()=>render().catch(error=>notify(error.message,true));
@@ -91,15 +141,30 @@ export async function showCandidates(app,runId){
   $("#candidate-source",content).onchange=()=>{directory="";read(true);};
   $("#candidate-refresh",content).onclick=()=>read(true);$("#candidate-more",content).onclick=()=>read();await read();
 }
+export function resumeParameters(runId,key,values){
+  const params={run_id:runId,idempotency_key:key};
+  const input=values.get("input"),limit=values.get("max_steps");
+  if(input)params.input=input;
+  if(limit)params.execution_limits={max_steps:Number(limit)};
+  if(values.has("refresh_model"))params.refresh_model=true;
+  return params;
+}
+
 function resumeRun(run,refresh){
-  const form=element(`<form><label class="field">${uiText("补充输入", "Additional input")}<textarea name="input" rows="4" maxlength="1048576"></textarea></label><label class="field">${uiText("本次图执行步数上限（可选）", "Graph step limit for this run (optional)")}<input name="max_steps" type="number" min="1" max="100000" step="1" ${uiAttr("placeholder", "沿用最近有效值", "Use last valid value")} ${uiAttr("title", "LangGraph super-step；累计预算继续生效", "LangGraph super-steps. The cumulative budget still applies.")}></label>${iconButton("arrow",uiMessage("继续执行", "Resume execution"),{type:"submit",className:"primary"})}</form>`);
-  const close=modal(uiMessage(languageLabel("继续原工作", "Resume work"), "Resume work"),form),key=crypto.randomUUID();
+  const form=element(`<form>
+    <label class="field">${uiText("补充说明（可选）","Additional instructions (optional)")}<textarea name="input" rows="4" maxlength="1048576"></textarea></label>
+    <label class="permission-toggle"><input type="checkbox" name="refresh_model" aria-describedby="resume-model-hint"><span>${uiText("使用最新模型设置","Use current model settings")}</span></label>
+    <p id="resume-model-hint" class="form-hint">${uiText("如果已在 API Box 修改模型设置，勾选此项可将更改用于本次任务。","Select this to apply model settings you have changed in API Box.")}</p>
+    <details class="advanced-panel"><summary>${uiText("高级选项","Advanced options")}</summary>
+      <label class="field">${uiText("本次图执行步数上限","Graph step limit for this run")}<input name="max_steps" type="number" min="1" max="100000" step="1" ${uiAttr("placeholder","沿用最近有效值","Use last valid value")}></label>
+      <p class="form-hint">${uiText("步数按 LangGraph super-step 计算。任务继续使用原有预算。","Steps are counted as LangGraph super-steps. The original task budget still applies.")}</p>
+    </details><footer class="dialog-footer"><button type="submit" class="btn primary">${uiText("继续任务","Resume task")}</button></footer></form>`);
+  const close=modal(uiMessage("继续任务","Resume task"),form),key=crypto.randomUUID();
   form.onsubmit=async event=>{
-    event.preventDefault();const button=form.querySelector("button");button.disabled=true;
+    event.preventDefault();const button=form.querySelector("button[type=submit]");button.disabled=true;
     try{
-      const params={run_id:run.id,idempotency_key:key},input=form.elements.input.value,limit=form.elements.max_steps.value;
-      if(input)params.input=input;if(limit)params.execution_limits={max_steps:Number(limit)};
-      await rpc("runs.resume",params);close();await refresh();
+      await rpc("runs.resume",resumeParameters(run.id,key,new FormData(form)));
+      close();await refresh();
     }catch(error){notify(error.message,true);}finally{button.disabled=false;}
   };
 }

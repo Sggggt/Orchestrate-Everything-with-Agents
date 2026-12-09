@@ -119,7 +119,7 @@ class AccountMigrationTests(unittest.TestCase):
                     db.execute("INSERT INTO messages(id,project_id,session_id,board_id,source_json,body,idempotency_key,input_hash,created_at) VALUES(?,'p',?,?,?,'Original',?,'hash',2)", (identity, session, session, json.dumps({"kind":"external","consumer_id":consumer,"name":name}), identity))
                 db.execute("INSERT INTO participant_deliveries(message_id,member_id,kind,name,delivered_at) VALUES('one','m1','external','Codex',3),('one','m2','external','Codex',3)")
             report = upgrade_state(source, target=target, apply=True)
-            self.assertEqual((report["format_version"], report["schema_revision"]), ("8.0", "13"))
+            self.assertEqual((report["format_version"], report["schema_revision"]), ("8.0", "14"))
             with closing(sqlite3.connect(target / "oea.sqlite")) as db:
                 self.assertEqual(db.execute("SELECT COUNT(*) FROM external_accounts").fetchone()[0], 2)
                 self.assertEqual(db.execute("SELECT COUNT(*) FROM external_members WHERE session_id='s' AND is_alias=0").fetchone()[0], 2)

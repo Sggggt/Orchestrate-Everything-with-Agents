@@ -6,6 +6,7 @@ import json
 
 from oea.contracts.measurement import measurement, content_view
 from oea.contracts.domain import Completion
+from oea.contracts.configuration import context_safety_tokens
 from oea.contracts.errors import RuntimeFault, require
 from oea.models.api import ModelFailure, ModelCancelled
 from oea.models.recovery import input_fingerprint, saved_fault, window_rejected
@@ -105,10 +106,14 @@ class ModelExecutor:
                 raise saved_fault(json.loads(previous["error_json"]))
             require(reviewed or recovery or reconnect, "MODEL_REVIEW_REQUIRED",
                     "Inspect the original model request before explicitly resuming this work", run_id=run_id, action_id=previous["id"])
-        require(planned_output > 0, "BUDGET_EXHAUSTED", "Work output-token budget is exhausted", origin="local", stage="prepare")
+        require(planned_output is None or planned_output > 0, "BUDGET_EXHAUSTED", "Work output-token budget is exhausted", origin="local", stage="prepare")
         if purpose == "model":
             context.budget_hint = budget_hint
-        messages, tools, projection = await build_input(output_tokens=planned_output)
+        messages, tools, projection = await build_input(output_tokens=planned_output if requested_output is not None else None)
+        if requested_output is None and model.context_window_tokens is not None:
+            available_output = model.context_window_tokens - projection["input_tokens"] - context_safety_tokens(context.definition.context, model)
+            if planned_output is not None:
+                planned_output = min(planned_output, max(0, available_output))
         contracts = context.request_contracts if projection.get("tool_contracts") else {}
         require(not host.vault.contains_secret(tools), "TOOL_SCHEMA_CONTAINS_SECRET", "Tool metadata contains protected credentials; correct its declaration before calling a model")
         fingerprint = input_fingerprint(messages, tools, model)
@@ -116,6 +121,9 @@ class ModelExecutor:
             model_fingerprint=hashlib.sha256(encode(model).encode("utf-8")).hexdigest(),
             tools_fingerprint=hashlib.sha256(encode(projection.get("tool_contracts", {})).encode("utf-8")).hexdigest())
         action_id = previous["id"] if previous else new_id("model")
+        for update in projection.get("observation_views", ()):
+            if update["action_id"] is None:
+                update["action_id"] = action_id
         usage_id = new_id("usage")
         facts = {"attempt_id": usage_id, "prepared_at": None, "send_started_at": None, "response_received_at": None,
                  "terminal_at": None, "send_started": None, "response_received": None, "provider_accepted": None}
@@ -156,12 +164,14 @@ class ModelExecutor:
             if budget_hint.get("phase") == "finalizing":
                 db.execute("UPDATE budgets SET phase='finalizing' WHERE id=?", (run["budget_id"],))
             budget = context.definition.context.input_tokens
+            if budget is None and model.context_window_tokens is not None:
+                budget = model.context_window_tokens
             window = model.context_window_tokens
             if window is not None:
-                budget = min(budget, window - reserve - context.definition.context.safety_tokens)
-            projection.update(budget_tokens=budget, output_reserved_tokens=reserve,
+                budget = min(budget, window - (reserve or 0) - context_safety_tokens(context.definition.context, model))
+            projection.update(budget_tokens=budget, output_reserved_tokens=reserve, output_reservation={"basis": "unknown" if reserve is None else "token_limit", "tokens": reserve},
                               measurement=measurement("model_input_tokens", projection["input_tokens"], "token", "heuristic_estimate", limit=budget, limit_source="context.input_tokens" if window is None else "min(context.input_tokens,model.context_window_tokens-output_reserve-safety)"))
-            require(projection["input_tokens"] <= budget, "MODEL_CONTEXT_BUDGET", "Prepared input exceeds its effective token estimate budget", measurement=projection["measurement"], origin="local", stage="prepare", details={"components": projection.get("components")})
+            require(budget is None or projection["input_tokens"] <= budget, "MODEL_CONTEXT_BUDGET", "Prepared input exceeds its effective token estimate budget", measurement=projection["measurement"], origin="local", stage="prepare", details={"components": projection.get("components")})
             db.execute("UPDATE usage SET action_id=? WHERE id=?", (action_id, usage_id))
             for name, contract_id in projection.get("tool_contracts", {}).items():
                 db.execute("INSERT OR IGNORE INTO tool_contracts VALUES(?,?)", (contract_id, contracts[name][1]))

@@ -36,8 +36,9 @@ class FileModel:
 
     async def complete(self, model, messages, **options):
         self.calls += 1
-        system = messages[0]["content"]
-        paths = json.loads(system.split("Configured execution boundary: ", 1)[1].split("\n\n", 1)[0])["paths"]
+        boundary = next(message["content"] for message in messages if message["role"] == "user"
+                        and message.get("content", "").startswith("Configured execution boundary: "))
+        paths = json.loads(boundary.removeprefix("Configured execution boundary: "))["paths"]
         observed = [message for message in messages if message["role"] == "tool"]
         if len(observed) == 0:
             calls = [call("read", "exec_command", {"argv": [sys.executable, "-B", "-c", "from pathlib import Path; print(Path(" + repr(str(Path(paths["project_dir"]) / "source.json")) + ").read_text(encoding='utf-8'))"]})]

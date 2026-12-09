@@ -49,10 +49,10 @@ class Model(Configuration):
     temperature: float | None = Field(default=None, ge=0, le=2)
     reasoning_effort: Literal["none", "minimal", "low", "medium", "high", "xhigh", "max"] | None = None
     thinking: Literal["enabled", "disabled"] | None = None
-    max_output_tokens: int = Field(default=4096, ge=1, le=131072)
-    context_window_tokens: int | None = Field(default=None, ge=1024)
+    max_output_tokens: int | None = Field(default=None, ge=1)
+    context_window_tokens: int | None = Field(default=None, ge=1)
     token_parameter: Literal["max_completion_tokens", "max_tokens"] = "max_completion_tokens"
-    timeout_seconds: float = Field(default=120, gt=0, le=3600)
+    timeout_seconds: float = Field(default=600, gt=0)
     usage_format: Literal["openai", "anthropic"] = "openai"
     pricing: ModelPricing | None = None
 
@@ -76,7 +76,7 @@ class Model(Configuration):
     def effective_window(self):
         if self.protocol == "anthropic":
             object.__setattr__(self, "usage_format", "anthropic")
-        if self.context_window_tokens is not None and self.context_window_tokens <= self.max_output_tokens + 1024:
+        if self.context_window_tokens is not None and self.max_output_tokens is not None and self.context_window_tokens <= self.max_output_tokens:
             raise ValueError("Model window must exceed output reserve and safety margin")
         return self
 
@@ -125,20 +125,31 @@ class SkillBinding(Configuration):
 
 class SummaryPolicy(Configuration):
     # The generated allowance includes reasoning; memory_tokens only bounds prose.
-    max_output_tokens: int = Field(default=8192, ge=256, le=131072)
+    max_output_tokens: int | None = Field(default=None, ge=1)
     max_attempts: int = Field(default=3, ge=1, le=3)
     reasoning_effort: Literal["none", "minimal", "low", "medium", "high", "xhigh", "max"] | None = None
     thinking: Literal["enabled", "disabled"] | None = None
 
 
 class ContextPolicy(Configuration):
-    input_tokens: int = Field(default=32768, ge=512, le=1048576)
-    pressure: float = Field(default=0.75, gt=0, lt=1)
-    tool_inline_tokens: int = Field(default=2048, ge=64)
-    memory_tokens: int = Field(default=2048, ge=64)
-    safety_tokens: int = Field(default=1024, ge=128)
-    recent_turns: int = Field(default=8, ge=1, le=100)
+    input_tokens: int | None = Field(default=None, ge=512)
+    pressure: float | None = Field(default=None, gt=0, lt=1)
+    tool_inline_tokens: int | None = Field(default=None, ge=1)
+    memory_tokens: int | None = Field(default=None, ge=1)
+    safety_tokens: int | None = Field(default=None, ge=0)
+    recent_turns: int | None = Field(default=None, ge=1)
     summary: SummaryPolicy = Field(default_factory=SummaryPolicy)
+
+
+def context_safety_tokens(policy, model):
+    """Explicit override, otherwise Codex's 95% effective-window convention.
+
+    Source: openai/codex 00964a36, protocol/src/openai_models.rs.
+    This local estimate margin is separate from the complete output reserve.
+    """
+    if policy.safety_tokens is not None:
+        return policy.safety_tokens
+    return (model.context_window_tokens + 19) // 20 if model.context_window_tokens is not None else 0
 
 
 class ProjectWorkspace(Configuration):
@@ -178,7 +189,7 @@ class Budget(Configuration):
     max_model_calls: int | None = Field(default=None, ge=1)
     max_total_input_tokens: int | None = Field(default=None, ge=1)
     max_uncached_input_tokens: int | None = Field(default=None, ge=1)
-    max_output_tokens: int = Field(default=262144, ge=1)
+    max_output_tokens: int | None = Field(default=None, ge=1)
     max_tool_calls: int | None = Field(default=None, ge=1)
     max_elapsed_seconds: int = Field(default=86400, ge=1)
     max_stalled_model_calls: int | None = Field(default=None, ge=1)

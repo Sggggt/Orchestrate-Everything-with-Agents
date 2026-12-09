@@ -148,6 +148,8 @@ CREATE INDEX input_requests_run ON input_requests(run_id,state);
 CREATE INDEX input_requests_workflow ON input_requests(workflow_run_id,state);
 CREATE INDEX input_requests_reply ON input_requests(reply_message_id);
 CREATE INDEX input_requests_ready ON input_requests(id) WHERE state='answered' AND applied_at IS NULL;
+CREATE TABLE input_request_reads(consumer_id TEXT NOT NULL,request_id TEXT NOT NULL REFERENCES input_requests(id),read_at INTEGER NOT NULL,PRIMARY KEY(consumer_id,request_id));
+CREATE INDEX input_request_reads_request ON input_request_reads(request_id);
 ALTER TABLE run_resumptions ADD COLUMN input_request_id TEXT REFERENCES input_requests(id) ON DELETE SET NULL;
 CREATE INDEX resumptions_input_request ON run_resumptions(input_request_id);
 ALTER TABLE runs ADD COLUMN input_source_json TEXT NOT NULL DEFAULT '{}';

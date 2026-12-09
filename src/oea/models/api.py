@@ -90,7 +90,7 @@ class ModelAPI:
         reasoning_seen = False
         # Bound retained output, not repeated SSE envelopes or ignored provider
         # fields. The byte allowance is a local policy, not a tokenizer guarantee.
-        response_limit = max(MODEL_OUTPUT_MIN_BYTES, prepared.output_tokens * MODEL_OUTPUT_BYTES_PER_TOKEN)
+        response_limit = max(MODEL_OUTPUT_MIN_BYTES, prepared.output_tokens * MODEL_OUTPUT_BYTES_PER_TOKEN if prepared.output_tokens is not None else MODEL_OUTPUT_MIN_BYTES)
 
         def append_output(fragment, fragments):
             nonlocal response_bytes
@@ -121,7 +121,7 @@ class ModelAPI:
 
         def output_measurement():
             return measurement("captured_output_bytes", response_bytes, "byte", "measured", limit=response_limit,
-                               limit_source="max(MODEL_OUTPUT_MIN_BYTES,output_tokens*MODEL_OUTPUT_BYTES_PER_TOKEN)")
+                               limit_source="max(MODEL_OUTPUT_MIN_BYTES,output_tokens*MODEL_OUTPUT_BYTES_PER_TOKEN)" if prepared.output_tokens is not None else "MODEL_OUTPUT_MIN_BYTES (unknown generation cap)")
 
         def partial():
             return Completion(text=self.redact("".join(text)), tool_calls=ordered_calls(self.redact),

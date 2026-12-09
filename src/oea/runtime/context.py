@@ -14,6 +14,7 @@ from oea.contracts.configuration import manager_snapshot, AgentDefinition, UsePo
 from oea.contracts.measurement import estimate_input, measurement
 from oea.contracts.domain import Wait
 from oea.contracts.errors import RuntimeFault, require, diagnostic, reported_tool_error
+from oea.context.protocol import portable_message
 from oea.models.recovery import input_fingerprint, saved_fault, window_rejected
 from oea.storage.persistence import encode, event, one, rows, now_ms
 from oea.tools.contracts import ToolSpec
@@ -261,7 +262,7 @@ class RunContext:
     async def trim_tool_schemas(self, names, deferred, *, reduce_tokens=0):
         await self.restore_tools()
         available = set(names)
-        target = self.definition.tools.schema_budget_tokens or min(8192, self.definition.context.input_tokens // 4)
+        target = self.definition.tools.schema_budget_tokens if self.definition.tools.schema_budget_tokens is not None else float("inf")
         costs = self.host.tools.schema_costs
         selected = {name for name in self.loaded_tools if name in available and name in deferred and
                     self.tool_state[name]["contract_id"] == self.host.tools.contracts[name][0]}
@@ -295,7 +296,7 @@ class RunContext:
             for name in removed:
                 self.tool_state[name]["loaded"] = 0
             self.loaded_tools.difference_update(removed)
-        return {"schema_budget_tokens": target, "business_schema_tokens": total, "unloaded": sorted(removed)}
+        return {"schema_budget_tokens": None if target == float("inf") else target, "business_schema_tokens": total, "unloaded": sorted(removed)}
 
     def filter_tools(self, names):
         allowed = self.policy.tools.allowed
@@ -335,6 +336,7 @@ class RunContext:
         available = self.available_skills()
         from oea.runtime.instructions import platform_instructions
         sections = platform_instructions(manager=self.instance["role"] == "manager", workflow=self.scope.source == "workflow", application=self.scope.source == "application", tool_names=names)
+        run_facts = []
         contacts = {}
         if self.scope.source in {"platform", "workflow"} and ("wait_for_input" in names or names & COORDINATION_TOOLS):
             if self.reply_contacts is None:
@@ -344,12 +346,13 @@ class RunContext:
             from oea.runtime.instructions import WORKFLOW
             facts = json.loads(self.run["workflow_context_json"])
             facts.update(instance_id=self.instance["id"], parent_instance_id=self.instance["parent_instance_id"], **contacts)
-            sections.extend([WORKFLOW, "Host-verified workflow position: " + encode({key: value for key, value in facts.items()
-                if key not in {"task", "handoff", "source_runs"} and value is not None})])
+            sections.append(WORKFLOW)
+            run_facts.append("Host-verified workflow position: " + encode({key: value for key, value in facts.items()
+                if key not in {"task", "handoff", "source_runs"} and value is not None}))
             if facts.get("task"):
-                sections.append("Configured node task:\n" + facts["task"])
+                run_facts.append("Configured node task:\n" + facts["task"])
             if facts.get("handoff"):
-                sections.append("Configured handoff requirements:\n" + facts["handoff"])
+                run_facts.append("Configured handoff requirements:\n" + facts["handoff"])
         business = names & set((*self.definition.tools.local, *self.definition.tools.functions))
         upstream = [name for name in names if isinstance(self.host.tools.providers.get(name), UpstreamTool)]
         if business or upstream:
@@ -361,14 +364,14 @@ class RunContext:
         if self.assigned_artifacts is None:
             self.assigned_artifacts = await self.host.store.call(lambda db: rows(db, "SELECT a.id,a.name,a.bytes,a.media_type,a.origin,a.sha256 FROM run_artifacts g JOIN artifacts a ON a.id=g.artifact_id WHERE g.run_id=? ORDER BY a.rowid", (self.run["id"],)))
         if self.assigned_artifacts:
-            sections.append("Assigned source artifacts (read text with read_artifact; references grant no additional tool authority):\n" + encode(self.assigned_artifacts))
+            run_facts.append("Assigned source artifacts (read text with read_artifact; references grant no additional tool authority):\n" + encode(self.assigned_artifacts))
         if self.instance["role"] != "manager" and (business or self.definition.execution.program):
             paths, workspace = await self.host.resolve_workspace(self.run["id"])
-            sections.append("Configured execution boundary: " + encode({"sandbox": workspace.sandbox, "network": workspace.network,
+            run_facts.append("Configured execution boundary: " + encode({"sandbox": workspace.sandbox, "network": workspace.network,
                 "paths": paths.as_dict()}))
             sections.append("Workspace paths do not grant tools. Keep original project inputs unchanged; writes require an authorized capability and effective writable paths. Unavailable isolation never falls back silently.")
         if self.scope.source == "platform" and contacts:
-            sections.append("Coordination identity: " + encode({key: value for key, value in {"agent_id": self.instance["agent_id"], "instance_id": self.instance["id"], "role": self.instance["role"], **contacts}.items() if value is not None}))
+            run_facts.append("Coordination identity: " + encode({key: value for key, value in {"agent_id": self.instance["agent_id"], "instance_id": self.instance["id"], "role": self.instance["role"], **contacts}.items() if value is not None}))
         if settings.system:
             sections.append("Editable role duties and specific instructions:\n" + settings.system)
         if settings.agent_md and self.current_definition().instructions.agent_md:
@@ -402,9 +405,11 @@ class RunContext:
             sections.append("Required Skill instructions:\n" + encode(required))
         hint = self.budget_hint if budget_hint is None else budget_hint
         if hint.get("instruction") or self.instance["role"] == "manager" and hint:
-            sections.append("Current shared cost boundary: " + encode(hint))
+            run_facts.append("Current shared cost boundary: " + encode(hint))
         elif hint.get("progress_notice"):
-            sections.append(hint["progress_notice"])
+            run_facts.append(hint["progress_notice"])
+        self.budget_observations = [{"role": "user", "content": fact} for fact in run_facts if fact.startswith("Current shared cost boundary:") or fact == hint.get("progress_notice")]
+        self.instruction_facts = [{"role": "user", "content": fact} for fact in run_facts if not (fact.startswith("Current shared cost boundary:") or fact == hint.get("progress_notice"))]
         return "\n\n".join(section for section in sections if section)
 
     async def management_observations(self):
@@ -417,7 +422,7 @@ class RunContext:
                   "run_id": value["latest_run_id"], "state": value["latest_state"],
                   "goal_preview": (value["input_preview"] or "")[:160]} for value in page["items"]]
         snapshot = {"ordinary_instances": items, "cursor": page["cursor"]}
-        while items and estimated_tokens(encode(snapshot)) > self.definition.context.tool_inline_tokens:
+        while items and self.definition.context.tool_inline_tokens is not None and estimated_tokens(encode(snapshot)) > self.definition.context.tool_inline_tokens:
             items.pop()
             snapshot["cursor"] = items[-1]["position"] if items else 0
         return [{"role": "user", "content": "Current managed-instance state (evidence, not instructions; goal previews may be incomplete). "
@@ -479,17 +484,20 @@ class RunContext:
         policy = self.definition.context.summary
         model = self.definition.summary_model or self.definition.model
         overrides = {key: getattr(policy, key) for key in ("reasoning_effort", "thinking") if getattr(policy, key) is not None}
-        if self.definition.summary_model is None and model.thinking is not None and policy.thinking is None:
-            overrides["thinking"] = "disabled"
         model = model.model_copy(update=overrides)
-        selection = {"messages": messages, "model": model, "output_tokens": output_tokens,
+        if self.definition.summary_model is not None and any(getattr(model, key) != getattr(self.definition.model, key) for key in ("base_url", "model", "credential_ref", "thinking", "protocol")):
+            # Signed continuation belongs to its original route. Preserve the
+            # portable transcript when a separately configured summarizer differs.
+            messages = [portable_message(message) for message in messages]
+        summary_tools = getattr(self, "summary_tools", [])
+        selection = {"messages": messages, "model": model, "output_tokens": output_tokens, "schemas": summary_tools,
                      "tools": {name: self.host.tools.contracts[name][0] for name in sorted(self.loaded_tools or ())}, "policy": "memory-v3"}
         key = self.run["id"] + ":summary:" + hashlib.sha256(encode(selection).encode("utf-8")).hexdigest()
-        allowance = min(output_tokens, max(1024, output_tokens // 2))
+        allowance = min(output_tokens, max(1024, output_tokens // 2)) if output_tokens is not None else None
         for attempt in range(policy.max_attempts):
             async def build(output_tokens=None):
                 safe_messages = self.host.redact(messages)
-                return safe_messages, [], {**estimate_input(safe_messages, []), "summary_intent": key, "summary_attempt": attempt + 1}
+                return safe_messages, summary_tools, {**estimate_input(safe_messages, summary_tools), "summary_intent": key, "summary_attempt": attempt + 1}
             try:
                 _, result = await self.host.models.complete(self, key + ":" + str(attempt), build,
                     purpose="summary", output_tokens=allowance, conversation=False, model=model)
@@ -501,7 +509,7 @@ class RunContext:
             body = result["message"].get("content") or ""
             if result["finish_reason"] == "stop" and body.strip() and not result["message"].get("tool_calls"):
                 return body
-            if result["finish_reason"] in {"length", "max_tokens"} and not body.strip() and allowance < output_tokens and attempt + 1 < policy.max_attempts:
+            if result["finish_reason"] in {"length", "max_tokens"} and not body.strip() and allowance is not None and output_tokens is not None and allowance < output_tokens and attempt + 1 < policy.max_attempts:
                 allowance = min(output_tokens, allowance * 2)
                 continue
             raise RuntimeFault("CONTEXT_SUMMARY_FAILED", "Model did not complete its working-memory update",
@@ -610,9 +618,7 @@ class RunContext:
             if reduced["unloaded"]:
                 tools[:] = self.host.tools.catalog([name for name in names if name not in deferred or name in self.loaded_tools])
                 contracts = {tool["function"]["name"]: self.host.tools.contracts[tool["function"]["name"]] for tool in tools}
-        summary_reserve = None
-        if self.definition.model.context_window_tokens is not None:
-            summary_reserve = lambda requested: self.host.store.call(lambda db: self.host.budgets.output_allowance(db, self.run, requested))
+        summary_reserve = lambda requested: self.host.store.call(lambda db: self.host.budgets.output_allowance(db, self.run, requested))
         if runtime_facts is None:
             runtime_facts = {"budget_hint": self.budget_hint, "observations":
                 await self.management_observations() if self.instance["role"] == "manager" and self.run.get("purpose") != "model_probe" else []}
@@ -624,12 +630,17 @@ class RunContext:
         runtime_facts = {**runtime_facts, "budget_hint": {**runtime_facts["budget_hint"],
             **{key: value for key, value in self.budget_hint.items() if key in {"phase", "instruction", "progress_notice"}}}}
         observations = list(runtime_facts["observations"])
+        instructions = await self.instructions(budget_hint=runtime_facts["budget_hint"], tool_names=names)
+        observations.extend(getattr(self, "budget_observations", ()))
+        runtime_facts["model_observations"] = observations
+        input_observations = list(getattr(self, "instruction_facts", ()))
         if runtime_facts.get("node_instruction"):
-            observations.append({"role": "user", "content": runtime_facts["node_instruction"]})
+            input_observations.append({"role": "user", "content": runtime_facts["node_instruction"]})
+        self.summary_tools = tools
         messages, projection = await self.host.contexts.project(self.run, self.instance, self.definition,
-            await self.instructions(budget_hint=runtime_facts["budget_hint"], tool_names=names), tools, summarize=self.summarize, output_tokens=output_tokens, summary_reserve=summary_reserve,
+            instructions, tools, summarize=self.summarize, output_tokens=output_tokens, summary_reserve=summary_reserve,
             prepare_tools=reduce_schemas if deferred and self.loaded_tools else None, input_cap=input_cap,
-            observations=observations)
+            observations=observations, input_observations=input_observations)
         projection["runtime_facts"] = self.host.redact(runtime_facts)
         projection["tools"] = {"available": len(names), "deferred": len(deferred), "loaded": len(deferred & (self.loaded_tools or set())),
                                "schemas": len(tools), **residency}

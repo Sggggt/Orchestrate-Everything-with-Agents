@@ -36,7 +36,7 @@ Source: [src/oea/context/](../../src/oea/context/)
   - `async reply(self, run, instance, request_id)`
   - `async tool_result(self, run, instance, policy, call, result, *, action_key=None, error=None, on_insert=None, identity=None)`
   - `async history(self, instance_id, *, after=0, limit=20)`
-  - `async project(self, run, instance, definition, instructions, tools, *, summarize, output_tokens=None, summary_reserve=None, prepare_tools=None, input_cap=None, observations=())`
+  - `async project(self, run, instance, definition, instructions, tools, *, summarize, output_tokens=None, summary_reserve=None, prepare_tools=None, input_cap=None, observations=(), input_observations=())`
 
 ## Dependencies and boundaries
 
@@ -46,11 +46,21 @@ Cross-module calls use explicit Python objects and injected services. The shared
 
 ## Bounded content selection
 
-Projections record version, model/tool fingerprints, history positions, memory references and estimation method. Actual provider input/deviation links to the original request; cache hits are measured separately. Repeated identical tool contracts are referenced only in projection, preserving original history/errors. Compaction reuses summary receipts by selection fingerprint; only valid, smaller memory advances the cursor, with no repeated summary when nothing changed. Work-input target, model window and root cost remain separate, and calibration never relaxes hard limits.
+Projections record model/tool fingerprints, history positions, memory references and the estimation method. `history_views` retains the full/reference choices already sent, and `observation_views` records source-action references and complete-group positions for runtime updates. The original bodies remain in history and action receipts. New runtime facts append at complete message-group boundaries; unchanged facts are not repeatedly inserted. No second execution loop or copy of the complete transcript is introduced.
+
+Already-sent reference views do not expand when more space becomes available. Normal continuations append messages; bounded selection and compaction run at a declared context boundary. Node guidance remains scoped to the current node and is placed before its model/tool continuation. Changing node guidance, model, authorized tool contracts or compacted memory can introduce a necessary cache boundary. This is a prompt-cache optimization, not response caching or permission reuse.
+
+An explicit auto-compaction threshold triggers at that fraction of the effective input limit. The reduction target leaves room for the complete planned output, avoiding a succession of tiny history rewrites. Protected latest groups and unresolved evidence still take precedence over that target; the hard model boundary is checked independently. With no explicit threshold, reduction follows the available model or input limit.
+
+Optional maximum input, tool-output, memory, recent-group and summary-output settings default to automatic configuration. Explicit saved limits remain effective. Automatic tool output and memory settings add no separate fixed token cap; summaries must still reduce context and preserve source reads. A known model window deducts the complete planned output and an automatic five-percent estimation margin, following [Codex's effective context-window convention](https://github.com/openai/codex/blob/00964a36b0f37047225c0549f03db6dcbd3b7df4/codex-rs/protocol/src/openai_models.rs). An explicit safety margin overrides that convention. Unknown model capacity stays unknown; requests retain byte limits and confirmed-overflow recovery rather than inventing a model window.
+
+Summary requests retain the native conversation framing and append a summarization instruction, following [deepseek-harness's summarizer](https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/compaction/compaction-basic/src/summarizer.ts). A different summary model receives portable history without incompatible private continuation fields. Summary responses cannot dispatch tools. Only valid, smaller memory advances the covered position; failure preserves the previous memory and subsequent source evidence.
+
+Anthropic cache markers are added to request-local content blocks, without changing stored messages or signed thinking. Provider-reported total input includes cache reads and writes. `instances.history.context_usage` reports the latest main-call input, model window, effective input limit and whether the value is estimated; unknown capacity never becomes a fabricated percentage. Cache-read token ratios are measured separately from structural prefix reuse.
 
 Window-rejection recovery uses deterministic selection/summarization at a lower input_cap. Failure retains original memory and model failure. context.recovered records original action/attempt, before/after hashes, estimates and projections. The execution boundary checks this evidence; it does not authorize resending an unknown outcome.
 
-`context/selection.py` contains pure functions with a fast path for ordinary input. At input pressure, it selects full text or references for each complete group in the current bounded page. Reference views can unload MCP structured text while retaining status, truncation, diagnostics and original-content access. Call IDs, names, arguments and results always remain grouped.
+`context/selection.py` contains pure functions used at context boundaries, with a fast path for ordinary input. Selection retains the previously admitted representation until reduction is needed, then selects complete groups. Reference views unload structured tool text while retaining status, truncation, diagnostics and original-content access. Call IDs, names, arguments and results always remain grouped, including across pages.
 
 Keep a feasible view of every group before considering a contiguous summary prefix when even minimum views cannot fit. The latest complete group, unpaired calls and unresolved groups lacking a trustworthy compact view cannot enter that prefix. Compactable commands retain identity, lifecycle and evidence through the status view; recent_turns affects only fixed recent utility. The suffix cannot skip messages. Summary input space accounts for its own output reserve and uses the existing callback in segments, preserving memory/source-chain recovery semantics.
 

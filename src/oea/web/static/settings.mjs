@@ -22,7 +22,7 @@ export async function removeAgent(app, id, revision) {
 const groups = [
   ["概览与画布", "Overview and canvas", []],
   ["基本信息与职责", "Identity and responsibilities", [["instructions", "system"]]],
-  ["常用能力", "Capabilities", [["workspace", "inherit_project"], ["workspace", "sandbox"], ["workspace", "network"], ["workspace", "project"], ["workspace", "references"], ["context", "input_tokens"], ["execution", "budget"]]],
+  ["工具与运行设置", "Tools and run settings", [["workspace", "inherit_project"], ["workspace", "sandbox"], ["workspace", "network"], ["workspace", "project"], ["workspace", "references"], ["context", "input_tokens"], ["execution", "budget"]]],
   ["通信与协调", "Communication and coordination", []],
 ];
 const basic = {

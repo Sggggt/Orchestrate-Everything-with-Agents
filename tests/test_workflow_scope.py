@@ -91,8 +91,14 @@ class WorkflowScopeTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(payload["predecessors"]["write"]["complete"])
         self.assertEqual(len(payload["predecessors"]["write"]["text"]), 8192)
         system = requests[1][0]["content"]
-        self.assertIn("Check the original", system)
-        self.assertIn("Report issues", system)
+        task = next(message["content"] for message in requests[1] if message["role"] == "user"
+                    and message.get("content", "").startswith("Configured node task:\n"))
+        handoff = next(message["content"] for message in requests[1] if message["role"] == "user"
+                       and message.get("content", "").startswith("Configured handoff requirements:\n"))
+        self.assertEqual(task, "Configured node task:\nCheck the original")
+        self.assertEqual(handoff, "Configured handoff requirements:\nReport issues")
+        self.assertNotIn("Check the original", system)
+        self.assertNotIn("Report issues", system)
         self.assertNotIn("x" * 100, system)
         receipt = await host.store.call(lambda db: one(db, "SELECT result_json FROM actions WHERE name='inspect_work'"))
         observed = json.loads(receipt["result_json"])
@@ -142,7 +148,7 @@ class WorkflowScopeTests(unittest.IsolatedAsyncioTestCase):
         class Model:
             parent_calls = 0
             async def complete(self, model, messages, **kwargs):
-                text = next(item["content"] for item in reversed(messages) if item["role"] == "user")
+                text = support.task_input(messages)
                 if text == "auxiliary":
                     started.set()
                     await release.wait()
@@ -235,7 +241,7 @@ class WorkflowScopeTests(unittest.IsolatedAsyncioTestCase):
         await host.agents.save(definition, expected_revision=1)
         class Model:
             async def complete(self, model, messages, **kwargs):
-                user = next(item["content"] for item in reversed(messages) if item["role"] == "user")
+                user = support.task_input(messages)
                 node = "write" if user == "write" else "read"
                 calls[node] += 1
                 if calls[node] == 1:

@@ -27,7 +27,7 @@ class BudgetTests(unittest.IsolatedAsyncioTestCase):
         await self.host.agents.save(AgentDefinition(id="worker", name="Worker", project_id="p", model_ref=await register_model(self.host, self.model)))
         session = await self.host.sessions.create("p")
         self.session = session
-        shared = await self.host.budgets.create("p", Budget(max_cost="0.1"), "shared", session_id=session["id"])
+        shared = await self.host.budgets.create("p", Budget(max_cost="0.1", max_output_tokens=262144), "shared", session_id=session["id"])
         self.budget = shared["id"]
         self.runs = []
         for name in ("first", "second"):
@@ -176,7 +176,7 @@ class BudgetTests(unittest.IsolatedAsyncioTestCase):
         result = await self.host.runs.result(handle.id, timeout=10)
         self.assertEqual(len(calls), 1)
         self.assertEqual(calls[0][1], 900)
-        self.assertIn("Stop expanding the work", calls[0][0][0]["content"])
+        self.assertIn("Stop expanding the work", json.dumps(calls[0][0]))
         self.assertEqual(result.usage["run_direct"]["usage"]["model_calls"], 1)
         phases = await self.host.store.call(lambda db: rows(db, "SELECT m.budget_phase FROM usage_measurements m JOIN usage u ON m.usage_id=u.id WHERE u.run_id=?", (handle.id,)))
         self.assertEqual(phases, [{"budget_phase":"finalizing"}])

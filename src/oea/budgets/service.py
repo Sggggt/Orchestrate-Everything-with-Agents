@@ -83,7 +83,7 @@ class Budgets:
         result = {}
         for phase in ("finalization", "recovery"):
             fraction = Decimal(str(policy[phase + "_fraction"]))
-            result[phase + "_output"] = max(0, int(policy["max_output_tokens"] * fraction) - used[phase + "_output"])
+            result[phase + "_output"] = max(0, int(policy["max_output_tokens"] * fraction) - used[phase + "_output"] if policy["max_output_tokens"] is not None else 0)
             result[phase + "_cost"] = max(0, int(micros(policy["max_cost"]) * fraction) - used[phase + "_cost"]) if policy["max_cost"] is not None else 0
         return result
 
@@ -94,14 +94,14 @@ class Budgets:
         policy, used = json.loads(budget["policy_json"]), Budgets.totals(db, budget["id"])
         tails = Budgets.tails(policy, used)
         final, recovery = tails["finalization_output"], tails["recovery_output"]
-        remaining = max(0, policy["max_output_tokens"] - used["output"])
-        finishing = (budget["phase"] == "finalizing" or remaining - requested < final + recovery
+        remaining = max(0, policy["max_output_tokens"] - used["output"]) if policy["max_output_tokens"] is not None else None
+        finishing = (budget["phase"] == "finalizing" or remaining is not None and requested is not None and remaining - requested < final + recovery
             or policy["max_model_calls"] is not None and policy["max_model_calls"] - used["calls"] <= 2)
         if policy["max_cost"] is not None:
             finishing |= used["cost"] >= micros(policy["max_cost"]) - tails["finalization_cost"] - tails["recovery_cost"]
         # Recovery may consume its own tail; final delivery keeps the remainder.
         reserved = final if purpose in {"summary", "recovery"} else recovery if finishing else final + recovery
-        available = max(0, remaining - reserved)
+        available = max(0, remaining - reserved) if remaining is not None else None
         hint = {"budget_id": budget["id"], "phase": "finalizing" if finishing else "exploring",
                 "remaining_output_tokens": remaining, "finalization_reserve_tokens": final,
                 "recovery_reserve_tokens": recovery, "finalization_reserve_micros": tails["finalization_cost"],
@@ -119,7 +119,7 @@ class Budgets:
             hint["progress_notice"] = "The same tool failure recurred. Use the latest tool diagnostic to change the arguments or method, or report the blocker with the available evidence."
         elif activity and activity["stalled_model_calls"] >= 6:
             hint["progress_notice"] = "Recent calls have not added successful evidence. Reassess the method, inspect the original error, and retain completed work; repeated activity alone is not progress."
-        return min(requested, available), hint
+        return (min(requested, available) if requested is not None and available is not None else requested if available is None else available), hint
 
     @staticmethod
     def output_allowance(db, run, requested):
@@ -137,7 +137,9 @@ class Budgets:
     def model(self, db, run, identity, purpose, input_tokens, output_tokens, *, model=None, prepared_phase=None):
         previous = one(db, "SELECT * FROM usage WHERE id=?", (identity,))
         if previous:
-            return previous["output_tokens"]
+            saved = one(db, "SELECT normalized_json FROM usage_measurements WHERE usage_id=?", (identity,))
+            unknown = saved and json.loads(saved["normalized_json"] or "{}").get("output_reservation", {}).get("basis") == "unknown"
+            return None if unknown else previous["output_tokens"]
         model = model or Model()
         budget, policy = self._check(db, run)
         usage = self.totals(db, budget["id"])
@@ -149,11 +151,12 @@ class Budgets:
         tails = self.tails(policy, usage)
         phase = "recovery" if purpose == "summary" or prepared_phase == "recovery" else (
             "finalizing" if prepared_phase == "finalizing" or budget["phase"] == "finalizing" else "exploring")
-        if phase == "exploring" and usage["output"] + output_tokens > policy["max_output_tokens"] - tails["finalization_output"] - tails["recovery_output"]:
+        if phase == "exploring" and output_tokens is not None and policy["max_output_tokens"] is not None and usage["output"] + output_tokens > policy["max_output_tokens"] - tails["finalization_output"] - tails["recovery_output"]:
             phase = "finalizing"
-        remaining = min(output_tokens, policy["max_output_tokens"] - usage["output"])
-        require(remaining > 0, "BUDGET_EXHAUSTED", "Work output-token budget is exhausted", evidence_ref={"budget_id": budget["id"]}, details={"dimension": "output_tokens", "remaining": max(0, remaining)})
-        normalized = {"profile": model.usage_format}
+        remaining = min(output_tokens, policy["max_output_tokens"] - usage["output"]) if output_tokens is not None and policy["max_output_tokens"] is not None else output_tokens
+        require(remaining is None or remaining > 0, "BUDGET_EXHAUSTED", "Work output-token budget is exhausted", evidence_ref={"budget_id": budget["id"]}, details={"dimension": "output_tokens", "remaining": max(0, remaining) if remaining is not None else None})
+        normalized = {"profile": model.usage_format, "output_reservation": {"basis": "unknown" if remaining is None else "token_limit", "tokens": remaining}}
+        require(remaining is not None or policy["max_cost"] is None, "MODEL_OUTPUT_LIMIT_REQUIRED", "A cost ceiling requires a known generation limit; configure model.max_output_tokens or a finite work output budget")
         if policy["max_cost"] is not None:
             require(model.pricing is not None and model.pricing.currency == policy["currency"] and not usage["unknown_cost"],
                     "PRICE_UNAVAILABLE", "Cost accounting requires known price bounds in the budget currency")
@@ -168,14 +171,17 @@ class Budgets:
                 "BUDGET_FINALIZATION_REQUIRED", "Prepare finalization guidance before using the reserved budget",
                 details={"budget_id": budget["id"], "request_sent": False})
         protected_output = tails["finalization_output"] if phase == "recovery" else tails["recovery_output"] if phase == "finalizing" else tails["finalization_output"] + tails["recovery_output"]
-        remaining = min(remaining, max(0, policy["max_output_tokens"] - usage["output"] - protected_output))
-        require(remaining > 0, "BUDGET_EXHAUSTED", "The available output budget is exhausted; the remaining reserve belongs to another purpose")
+        if policy["max_output_tokens"] is not None:
+            available_output = max(0, policy["max_output_tokens"] - usage["output"] - protected_output)
+            remaining = min(remaining, available_output) if remaining is not None else available_output
+        require(remaining is None or remaining > 0, "BUDGET_EXHAUSTED", "The available output budget is exhausted; the remaining reserve belongs to another purpose")
         if policy["max_cost"] is not None:
             protected_cost = tails["finalization_cost"] if phase == "recovery" else tails["recovery_cost"] if phase == "finalizing" else tails["finalization_cost"] + tails["recovery_cost"]
             available = micros(policy["max_cost"]) - usage["cost"] - rate * input_tokens - protected_cost
             if model.pricing.output_per_million:
                 remaining = min(remaining, max(0, int(available / model.pricing.output_per_million)))
             require(remaining > 0 and available >= 0, "BUDGET_EXHAUSTED", "Work cost budget cannot fund another request")
+        normalized["output_reservation"] = {"basis": "unknown" if remaining is None else "token_limit", "tokens": remaining}
         cost, cost_state = charge(normalized, model.pricing, estimated_input=input_tokens, estimated_output=remaining)
         if policy["max_cost"] is not None:
             require(model.pricing is not None and model.pricing.currency == policy["currency"] and cost is not None and not usage["unknown_cost"],
@@ -190,9 +196,9 @@ class Budgets:
                 "NO_PROGRESS", "Work has no new successful action or delivery evidence", cause=blocker or None,
                 evidence_ref=blocker.get("evidence_ref"), details={"repeated": activity["blocker_repeats"] if activity else 0})
         db.execute("INSERT INTO usage VALUES(?,?,?,?,?,'model','reserved',?,NULL,?,1,?)",
-                   (identity, budget["id"], run["id"], None, purpose, input_tokens, remaining, now_ms()))
-        db.execute("INSERT INTO usage_measurements(usage_id,profile,price_json,cost_micros,cost_state,updated_at,budget_phase) VALUES(?,?,?,?,?,?,?)",
-                   (identity, model.usage_format, encode(model.pricing) if model.pricing else None, cost, "reserved" if cost is not None else cost_state, now_ms(), phase))
+                   (identity, budget["id"], run["id"], None, purpose, input_tokens, remaining if remaining is not None else 0, now_ms()))
+        db.execute("INSERT INTO usage_measurements(usage_id,profile,price_json,cost_micros,cost_state,updated_at,budget_phase,normalized_json) VALUES(?,?,?,?,?,?,?,?)",
+                   (identity, model.usage_format, encode(model.pricing) if model.pricing else None, cost, "reserved" if cost is not None else cost_state, now_ms(), phase, encode(normalized)))
         if phase == "finalizing":
             db.execute("UPDATE budgets SET phase='finalizing' WHERE id=?", (budget["id"],))
         if purpose != "summary":
@@ -207,10 +213,13 @@ class Budgets:
         if previous["raw_json"] == encode(usage):
             return json.loads(previous["normalized_json"]) if previous["normalized_json"] else None
         normalized = normalize(usage, previous["profile"] or "openai")
+        reservation = json.loads(previous["normalized_json"] or "{}").get("output_reservation")
+        if reservation is not None:
+            normalized["output_reservation"] = reservation
         incoming, outgoing = normalized["input_total"], normalized["output_total"]
         known = incoming is not None and outgoing is not None
         price = json.loads(previous["price_json"]) if previous["price_json"] else None
-        cost, cost_state = charge(normalized, price, estimated_input=previous["input_tokens"], estimated_output=previous["output_tokens"])
+        cost, cost_state = charge(normalized, price, estimated_input=previous["input_tokens"], estimated_output=None if reservation and reservation["basis"] == "unknown" else previous["output_tokens"])
         db.execute("UPDATE usage SET state=?,input_tokens=?,cached_input_tokens=?,output_tokens=?,estimated=? WHERE id=?",
                    ("settled" if known else "needs_review", incoming if incoming is not None else previous["input_tokens"], normalized["cache_read"],
                     outgoing if outgoing is not None else previous["output_tokens"], int(not known), identity))
@@ -306,6 +315,7 @@ class Budgets:
             COUNT(json_extract(normalized_json,'$.cache_write')) AS cache_write_reports,
             SUM(json_extract(normalized_json,'$.reasoning')) AS reasoning_tokens,
             COUNT(json_extract(normalized_json,'$.reasoning')) AS reasoning_reports,
+            SUM(CASE WHEN json_extract(normalized_json,'$.output_reservation.basis')='unknown' AND json_extract(normalized_json,'$.output_total') IS NULL THEN 1 ELSE 0 END) AS unknown_output_calls,
             SUM(input_tokens) AS input_tokens,SUM(cached_input_tokens) AS cached_input_tokens,SUM(output_tokens) AS output_tokens,
             COUNT(CASE WHEN typeof(provider_input)='integer' AND provider_input>=0 THEN 1 END) AS input_reports,
             SUM(CASE WHEN typeof(provider_input)='integer' AND provider_input>=0 THEN provider_input END) AS reported_input_tokens,
@@ -325,6 +335,9 @@ class Budgets:
         models = [entry for entry in entries if entry["kind"] == "model"]
         usage = {"model_calls": sum(entry["calls"] for entry in models), "tool_calls": sum(entry["calls"] for entry in entries if entry["kind"] == "tool"),
                  "input_tokens": sum(entry["input_tokens"] for entry in models), "output_tokens": sum(entry["output_tokens"] for entry in models)}
+        usage["unknown_output_calls"] = sum(entry["unknown_output_calls"] for entry in models)
+        if usage["unknown_output_calls"]:
+            usage["output_tokens"] = None
         reported_cache = sum(entry["cached_input_tokens"] or 0 for entry in models)
         usage["cached_input_tokens"] = reported_cache if all(entry["cache_reports"] == entry["calls"] for entry in models) else None
         for metric, column, coverage in (("input_uncached", "uncached_tokens", "uncached_reports"), ("cache_write", "cache_write_tokens", "cache_write_reports"), ("reasoning", "reasoning_tokens", "reasoning_reports")):
@@ -356,7 +369,8 @@ class Budgets:
                     "invalid_cache_reports": sum(entry["invalid_cache_reports"] for entry in models)}
         def bucket(state, estimated=None):
             values = [entry for entry in models if entry["state"] == state and (estimated is None or entry["estimated"] == estimated)]
-            return {"input_tokens": sum(entry["input_tokens"] for entry in values), "output_tokens": sum(entry["output_tokens"] for entry in values),
+            return {"input_tokens": sum(entry["input_tokens"] for entry in values), "output_tokens": None if any(entry["unknown_output_calls"] for entry in values) else sum(entry["output_tokens"] for entry in values),
+                    "unknown_output_calls": sum(entry["unknown_output_calls"] for entry in values),
                     "model_calls": sum(entry["calls"] - entry["rejected_before_send"] for entry in values)}
         estimated = bucket("settled", 1)
         pending = bucket("needs_review")
@@ -364,7 +378,7 @@ class Budgets:
                     ("rejected_before_send", "responses_received", "generation_completed", "failed", "known_attempts", "send_coverage", "response_coverage", "terminal_coverage")}}
         attempts["historical_unknown"] = attempts["total"] - attempts["known_attempts"]
         reserved = {"input_tokens": sum(entry["input_tokens"] for entry in models if entry["state"] == "reserved"),
-                    "output_tokens": sum(entry["output_tokens"] for entry in models if entry["state"] == "reserved")}
+                    "output_tokens": bucket("reserved")["output_tokens"], "unknown_output_calls": bucket("reserved")["unknown_output_calls"]}
         tail_usage = {name: sum(entry[name] or 0 for entry in models) for name in ("finalization_output", "recovery_output", "finalization_cost", "recovery_cost")}
         tails = Budgets.tails(policy, tail_usage)
         remaining_cost = max(0, micros(policy["max_cost"]) - currencies.get(policy["currency"], {}).get("accounted_micros", 0)) if policy["max_cost"] is not None and not cost["unknown_calls"] else None
@@ -378,7 +392,7 @@ class Budgets:
                     for key, metric, limit in (("model_calls", "model_calls", "max_model_calls"), ("tool_calls", "tool_calls", "max_tool_calls"),
                     ("total_input_tokens", "input_tokens", "max_total_input_tokens"), ("uncached_input_tokens", "accounted_uncached_tokens", "max_uncached_input_tokens"),
                     ("output_tokens", "output_tokens", "max_output_tokens"))}} if scope == "shared_budget" else None),
-                "estimated_model_calls": estimated["model_calls"], "breakdown": entries}
+                "estimated_model_calls": estimated["model_calls"], "breakdown": [{**entry, "output_tokens": None if entry["unknown_output_calls"] else entry["output_tokens"]} for entry in entries]}
 
     async def get(self, budget_id: str):
         return await self.store.call(lambda db: self.read(db, budget_id))

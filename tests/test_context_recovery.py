@@ -77,6 +77,10 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertLess(len(encode(self.requests[1]["messages"])), len(encode(self.requests[0]["messages"])))
         actions = await self.host.store.call(lambda db: rows(db, "SELECT * FROM actions WHERE run_id=?", (run.id,)))
         self.assertEqual(len(actions), 1)
+        context_usage = (await self.host.instances.history(self.instance["id"], "p"))["context_usage"]
+        self.assertEqual(context_usage["input_tokens"], 100)
+        self.assertFalse(context_usage["estimated"])
+        self.assertIsNone(context_usage["context_window_tokens"])
         archived = await self.host.runs.attempts(actions[0]["id"], project_id="p")
         self.assertEqual(len(archived["items"]), 1)
         self.assertFalse(archived["items"][0]["attempt_facts"]["provider_accepted"])
@@ -216,7 +220,7 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.requests), 1)
         await self.host.runs.resume(run.id, "Inspect original evidence and finish")
         self.assertEqual((await self.host.runs.result(run.id, timeout=10)).text, "Done")
-        self.assertIn("Stop expanding the work", self.requests[-1]["messages"][0]["content"])
+        self.assertIn("Stop expanding the work", encode(self.requests[-1]["messages"]))
 
     async def test_manager_recovery_keeps_prepared_facts_while_workers_change(self):
         saved = await self.host.agents.get("worker")
@@ -235,11 +239,11 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
             run = await self.submit()
             self.assertEqual((await self.host.runs.result(run.id, timeout=10)).text, "Done")
         self.assertEqual(len(self.requests), 2)
-        snapshot = json.loads(self.requests[-1]["messages"][-1]["content"].split("\n", 1)[1])
+        snapshot = json.loads(next(message["content"] for message in reversed(self.requests[-1]["messages"]) if message.get("content", "").startswith("Current managed-instance state")).split("\n", 1)[1])
         self.assertIn(worker["id"], {value["instance_id"] for value in snapshot["ordinary_instances"]})
         next_run = await self.host.runs.submit(RunSpec(instance_id=self.instance["id"], input="Review current state", idempotency_key="next"))
         await self.host.runs.result(next_run.id, timeout=10)
-        fresh = json.loads(self.requests[-1]["messages"][-1]["content"].split("\n", 1)[1])
+        fresh = json.loads(next(message["content"] for message in reversed(self.requests[-1]["messages"]) if message.get("content", "").startswith("Current managed-instance state")).split("\n", 1)[1])
         self.assertNotIn(worker["id"], {value["instance_id"] for value in fresh["ordinary_instances"]})
 
     async def test_restart_after_recovery_commit_reuses_evidence(self):

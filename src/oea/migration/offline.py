@@ -137,8 +137,6 @@ class Converter:
 
     def model(self, old, secret_key):
         values = {name: old[name] for name in Model.model_fields if name in old and name != "credential_ref"}
-        if values.get("max_output_tokens") is None:
-            values["max_output_tokens"] = 4096
         if secret_key in self.vault:
             values["credential_ref"] = "vault:" + secret_key
         return values

@@ -14,8 +14,8 @@ class ConfigurationTests(unittest.TestCase):
         value = AgentDefinition(id="reviewer", name="Reviewer", manager=Manager(model_ref="coordinator"))
         encoded = value.model_dump_json()
         self.assertEqual(AgentDefinition.model_validate_json(encoded), value)
-        self.assertEqual(value.context.input_tokens, 32768)
-        self.assertEqual(Model().max_output_tokens, 4096)
+        self.assertIsNone(value.context.input_tokens)
+        self.assertIsNone(Model().max_output_tokens)
         self.assertEqual(value.manager.model_ref, "coordinator")
         self.assertEqual(value.tools.local, ())
 

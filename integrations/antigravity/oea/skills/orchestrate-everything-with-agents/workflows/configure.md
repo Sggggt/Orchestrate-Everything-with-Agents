@@ -10,6 +10,8 @@
 
 主模型使用 `model_ref`，摘要可另设 `summary_model_ref`；manager 的摘要引用也按实际需求决定。用 `models.save` 管理接入，`model.protocol` 选择 openai（缺省）或 anthropic，base_url 为 API 基础地址；秘密仅通过 `models.set_credential` 写入 Box。普通实例使用 `instances.set_model` 选择后续任务模型，manager 无实例覆盖。
 
+OpenAI 接入的输出上限可留空并沿用供应商默认值；Anthropic 接入必须填写正整数输出上限。已有明确上限保持原值，具体字段按当前操作的 Schema 读取。
+
 ## 完善职责并保存
 
 1. 读取目标项目和已有 `agents.get`，固定归属及修订。已有定义只修改目标字段；新定义使用准确的稳定 ID，避免重复创建。字段不明时只读 `agents.schema` 或当前操作的 `platform_guide`。

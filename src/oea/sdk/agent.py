@@ -260,12 +260,13 @@ class AgentInstance:
             self.id = value["id"]
 
     async def submit(self, text, *, idempotency_key=None, policy=None, budget_id=None, parent_run_id=None, artifact_ids=()):
-        await self._ensure()
-        spec = {"instance_id": self.id, "input": text, "idempotency_key": idempotency_key or new_id("work"), "budget_id": budget_id, "parent_run_id": parent_run_id, "artifact_ids": artifact_ids}
-        if policy is not None:
-            spec["policy"] = plain(policy)
         require(not self.agent._closed and not self.agent._closing, "AGENT_CLOSED", "Agent lifecycle is closed")
         async def accept():
+            await self._ensure()
+            spec = {"instance_id": self.id, "input": text, "idempotency_key": idempotency_key or new_id("work"), "budget_id": budget_id, "parent_run_id": parent_run_id, "artifact_ids": artifact_ids}
+            if policy is not None:
+                spec["policy"] = plain(policy)
+            require(not self.agent._closed and not self.agent._closing, "AGENT_CLOSED", "Agent lifecycle is closed")
             handle = await self.agent._call("runs.submit", {"spec": spec})
             self.last_run_id = handle["id"]
             return handle

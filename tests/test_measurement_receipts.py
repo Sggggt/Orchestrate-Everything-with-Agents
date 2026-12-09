@@ -113,7 +113,8 @@ class MeasurementReceiptTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(budget["provider_reported"]["cached_input_tokens"], 4)
         self.assertIsNone(budget["provider_reported"]["output_tokens"])
         self.assertEqual(budget["needs_review"]["model_calls"], 1)
-        self.assertGreater(budget["usage"]["output_tokens"], 0)
+        self.assertIsNone(budget["usage"]["output_tokens"])
+        self.assertEqual(budget["usage"]["unknown_output_calls"], 1)
 
     async def test_invalid_cache_report_is_not_silently_relabelled(self):
         self.report = {"prompt_tokens": 12, "completion_tokens": 3, "prompt_tokens_details": {"cached_tokens": 20}}
@@ -160,8 +161,8 @@ class MeasurementReceiptTests(unittest.IsolatedAsyncioTestCase):
         await self.host.runs.result(run.id, timeout=10)
         metadata = json.loads((await self.action(run))["input_json"])
         self.assertEqual(metadata["projection"]["output_reserved_tokens"], 64)
-        self.assertEqual(metadata["projection"]["budget_tokens"], 6200 - 64 - 1024)
-        self.assertGreater(metadata["projection"]["input_tokens"], 6200 - 4096 - 1024)
+        self.assertEqual(metadata["projection"]["budget_tokens"], 6200 - 64 - 310)
+        self.assertGreater(metadata["projection"]["input_tokens"], 6200 - 4096 - 310)
 
     async def test_native_summary_uses_its_own_reservation_before_sending(self):
         previous = await self.submit()
@@ -179,8 +180,8 @@ class MeasurementReceiptTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(summaries)
         for row in summaries:
             projection = json.loads(row["input_json"])["projection"]
-            self.assertEqual(projection["output_reserved_tokens"], (10000 - 1024) // 4)
-            self.assertLessEqual(projection["input_tokens"], 10000 - projection["output_reserved_tokens"] - 1024)
+            self.assertEqual(projection["output_reserved_tokens"], (10000 - 500) // 4)
+            self.assertLessEqual(projection["input_tokens"], 10000 - projection["output_reserved_tokens"] - 500)
 
     async def test_missing_historical_facts_remain_unknown_after_reopen(self):
         run = await self.submit()

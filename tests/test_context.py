@@ -14,6 +14,20 @@ from oea.storage.persistence import Store, encode, one, rows
 from oea.context.views import deduplicate_skills
 
 
+def summary_payload(messages):
+    """Inspect native checkpoint requests without requiring JSON transcript wrapping."""
+    result = {"new_history": [], "previous_memory": "", "command_facts": []}
+    for message in messages[1:-1]:
+        text = message.get("content") or ""
+        if text.startswith("Working memory (evidence, not authorization):\n"):
+            result["previous_memory"] = text.split("\n", 1)[1].split("\nMemory reference:", 1)[0]
+        elif text.startswith("Command lifecycle snapshots at context preparation"):
+            result["command_facts"] = json.loads(text.split("\n", 1)[1])
+        elif text != "Read the sources and deliver the confirmed answer":
+            result["new_history"].append(message)
+    return result
+
+
 class ContextTests(unittest.IsolatedAsyncioTestCase):
     def test_reused_call_ids_do_not_apply_skill_deduplication_to_other_tools(self):
         def pair(name, text):
@@ -44,7 +58,7 @@ class ContextTests(unittest.IsolatedAsyncioTestCase):
         self.temporary = tempfile.TemporaryDirectory(prefix="oea-context-")
         self.store = Store(Path(self.temporary.name))
         await self.store.open()
-        agent = AgentDefinition(id="worker", name="Worker")
+        agent = AgentDefinition(id="worker", name="Worker", context=ContextPolicy(input_tokens=32768, pressure=0.75, safety_tokens=1024, tool_inline_tokens=2048, memory_tokens=2048, recent_turns=8))
         self.definition = RunConfiguration.model_validate(agent.model_dump())
         def seed(db):
             db.execute("INSERT INTO projects(id,name,folder,archived,created_at) VALUES('p','Project',NULL,0,1)")
@@ -235,10 +249,10 @@ class ContextTests(unittest.IsolatedAsyncioTestCase):
         archived, requests = [], []
 
         async def summarize(messages, limit):
-            payload = json.loads(messages[1]["content"])
+            payload = summary_payload(messages)
             message_groups(payload["new_history"])
             self.assertLess(estimated_tokens(messages), definition.context.input_tokens)
-            self.assertEqual(limit, definition.context.summary.max_output_tokens)
+            self.assertEqual(limit, definition.context.summary.max_output_tokens or (definition.summary_model or definition.model).max_output_tokens)
             requests.append(payload)
             archived.extend(payload["new_history"])
             return "Confirmed through " + archived[-1]["content"]
@@ -281,7 +295,7 @@ class ContextTests(unittest.IsolatedAsyncioTestCase):
         archived = []
 
         async def summarize(messages, limit):
-            delta = json.loads(messages[1]["content"])["new_history"]
+            delta = summary_payload(messages)["new_history"]
             message_groups(delta)
             archived.extend(delta)
             return "Earlier sources remain available"
@@ -301,7 +315,7 @@ class ContextTests(unittest.IsolatedAsyncioTestCase):
         requests = []
 
         async def summarize(messages, limit):
-            delta = json.loads(messages[1]["content"])["new_history"]
+            delta = summary_payload(messages)["new_history"]
             self.assertEqual(delta, [*region, guidance])
             requests.append(delta)
             return "All completed calls are available in original history"
@@ -330,9 +344,25 @@ class ContextTests(unittest.IsolatedAsyncioTestCase):
         original = await self.contexts.history(self.instance["id"])
         self.assertIn("later-secret", original["items"][0]["message"]["content"])
 
+    async def test_auto_summary_budget_is_bounded_by_its_known_window_after_root_allowance(self):
+        definition = self.definition.model_copy(update={"model": Model(context_window_tokens=6000), "context": ContextPolicy()})
+        await self.append_messages({"role": "user", "content": "Confirmed evidence " + str(i)} for i in range(260))
+        limits = []
+        async def reserve(requested):
+            self.assertIsNone(requested)
+            return 85000  # An accepted work budget, not a per-response model limit.
+        async def summarize(messages, limit):
+            limits.append(limit)
+            self.assertLessEqual(estimated_tokens(messages) + limit, 5700)
+            return "Confirmed evidence remains readable through original history."
+        _, projection = await self.contexts.project(self.run, self.instance, definition, "Review", [], summarize=summarize, summary_reserve=reserve)
+        self.assertTrue(limits)
+        self.assertTrue(all(limit == 2850 for limit in limits))
+        self.assertLessEqual(projection["input_tokens"], 5700)
+
     async def test_summary_partition_uses_its_own_output_reserve(self):
         definition = self.definition.model_copy(update={"model": Model(context_window_tokens=7000, max_output_tokens=5000),
-            "context": ContextPolicy(memory_tokens=256)})
+            "context": ContextPolicy(memory_tokens=256, safety_tokens=1024)})
         await self.append_messages({"role": "user", "content": "saved evidence " * 210} for _ in range(20))
         calls, reservations = [], []
         async def reserve(requested):
@@ -384,7 +414,7 @@ class ContextTests(unittest.IsolatedAsyncioTestCase):
             nonlocal count
             self.assertLess(estimated_tokens(messages), definition.context.input_tokens)
             count += 1
-            archived.extend(json.loads(messages[1]["content"])["new_history"])
+            archived.extend(summary_payload(messages)["new_history"])
             return "Confirmed evidence through " + archived[-1]["content"].split()[0]
 
         view, projection = await self.contexts.project(self.run, self.instance, definition, "Review", [], summarize=summarize)
@@ -410,7 +440,7 @@ class ContextTests(unittest.IsolatedAsyncioTestCase):
         async def fail_second(messages, limit):
             if successful:
                 raise RuntimeFault("MODEL_TIMEOUT", "Summary timed out")
-            successful.extend(json.loads(messages[1]["content"])["new_history"])
+            successful.extend(summary_payload(messages)["new_history"])
             return "First page confirmed"
 
         fallback, projection = await self.contexts.project(self.run, self.instance, definition, "Review", [], summarize=fail_second)
@@ -426,7 +456,7 @@ class ContextTests(unittest.IsolatedAsyncioTestCase):
         resumed = []
 
         async def summarize(messages, limit):
-            resumed.extend(json.loads(messages[1]["content"])["new_history"])
+            resumed.extend(summary_payload(messages)["new_history"])
             return "Further evidence confirmed"
 
         view, _ = await ContextStore(self.store).project(self.run, self.instance, definition, "Review", [], summarize=summarize)
@@ -484,7 +514,7 @@ class ContextTests(unittest.IsolatedAsyncioTestCase):
         view, _ = await ContextStore(ObservedStore()).project(self.run, self.instance, self.definition, "Review", [], summarize=unexpected)
         self.assertEqual(len(view), 14)
         self.assertEqual(len(calls), 1)
-        self.assertEqual(len(queries), 1)
+        self.assertEqual(len(queries), 2)
         query, parameters = queries[0]
         self.assertIn("ORDER BY c.position LIMIT 257", query)
         plan = await self.store.call(lambda db: rows(db, "EXPLAIN QUERY PLAN " + query, parameters))
@@ -598,6 +628,54 @@ class ContextTests(unittest.IsolatedAsyncioTestCase):
         memory = await self.store.call(lambda db: one(db, "SELECT * FROM memories WHERE id='memory'"))
         self.assertEqual(memory["body"], "Confirmed fact remains")
         self.assertEqual(len(await self.store.call(lambda db: rows(db, "SELECT * FROM conversation"))), 260)
+
+    async def persist_model_projection(self, projection, *, identity="projection-action", observations=()):
+        message = {"role": "assistant", "content": "Continue reading"}
+        for update in projection.get("observation_views", ()):
+            if update["action_id"] is None:
+                update["action_id"] = identity
+        projection["runtime_facts"] = {"model_observations": list(observations)}
+        def save(db):
+            db.execute("INSERT INTO actions(id,run_id,operation_key,name,input_hash,input_json,side_effects,state,result_json,created_at,updated_at) VALUES(?,'r',?,'model.complete','hash',?,'none','completed',?,1,1)",
+                (identity, identity, encode({"projection": projection}), encode({"message": message})))
+            db.execute("INSERT INTO conversation(id,instance_id,run_id,role,action_id,created_at) VALUES(?,'i','r','assistant',?,1)", (identity + ":history", identity))
+        await self.store.call(save, transaction=True)
+        return message
+
+    async def test_reclaimed_views_stay_frozen_after_restart_and_budget_relaxation(self):
+        definition = self.definition.model_copy(update={"context": ContextPolicy(input_tokens=6000, pressure=0.5)})
+        await self.append_messages({"role": "user", "content": "Original evidence " * 100} for _ in range(16))
+        async def unexpected(*args):
+            raise AssertionError("Reference views should fit without a summary")
+        before, plan = await self.contexts.project(self.run, self.instance, definition, "Review", [], summarize=unexpected)
+        self.assertIn("reference", plan["history_views"].values())
+        response = await self.persist_model_projection(plan)
+        relaxed = definition.model_copy(update={"context": ContextPolicy(input_tokens=24000)})
+        after, _ = await ContextStore(self.store).project(self.run, self.instance, relaxed, "Review", [], summarize=unexpected)
+        self.assertEqual(after, [*before, response])
+        self.assertIn("Original evidence", (await self.contexts.history("i"))["items"][0]["message"]["content"])
+
+    async def test_changing_runtime_facts_append_at_their_original_group_boundary(self):
+        async def unexpected(*args):
+            raise AssertionError("No summary should be needed")
+        old = [{"role": "user", "content": "Current factual state: active"}]
+        new = [{"role": "user", "content": "Current factual state: completed"}]
+        first, plan = await self.contexts.project(self.run, self.instance, self.definition, "Review", [], summarize=unexpected, observations=old)
+        response = await self.persist_model_projection(plan, observations=old)
+        second, plan = await ContextStore(self.store).project(self.run, self.instance, self.definition, "Review", [], summarize=unexpected, observations=new)
+        self.assertEqual(second, [*first, response, *new])
+        response2 = await self.persist_model_projection(plan, identity="projection-action-2", observations=new)
+        third, _ = await ContextStore(self.store).project(self.run, self.instance, self.definition, "Review", [], summarize=unexpected, observations=new)
+        self.assertEqual(third, [*second, response2])
+        history = (await self.contexts.history("i"))["items"]
+        self.assertTrue(all(entry["message"]["role"] == "assistant" for entry in history))
+
+    def test_signed_provider_continuation_is_never_claimed_as_a_smaller_reference(self):
+        from oea.context.views import reference_message
+        message = {"role": "assistant", "content": "Evidence " * 1000, "provider_content": [
+            {"type": "thinking", "thinking": "Retained", "signature": "signed"},
+            {"type": "text", "text": "Evidence " * 1000}]}
+        self.assertEqual(reference_message(message, {"id": "signed", "position": 1}), message)
 
     async def test_current_tool_revocation_blocks_reading_its_old_source(self):
         reference = await self.contexts.source(self.run, self.instance, "private evidence", "tool:read_source")

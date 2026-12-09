@@ -685,7 +685,15 @@ class Instances:
                     source = {"kind": "architecture"}
                 value["source"] = source if source and source.get("kind") else None
                 value["next_offset"] = 8192 if (value["characters"] or 0) > 8192 else None
-            return {"items": values, "cursor": cursor}
+            latest = one(db, "SELECT a.input_json,CASE WHEN m.normalized_json IS NOT NULL THEN CASE WHEN json_extract(m.normalized_json,'$.source') IN ('provider','historical_provider') THEN json_extract(m.normalized_json,'$.input_total') END WHEN u.estimated=0 THEN u.input_tokens END AS reported_input FROM runs r JOIN actions a ON a.run_id=r.id LEFT JOIN usage u ON u.id=(SELECT id FROM usage WHERE action_id=a.id ORDER BY created_at DESC,rowid DESC LIMIT 1) LEFT JOIN usage_measurements m ON m.usage_id=u.id WHERE r.instance_id=? AND a.name='model.complete' AND json_extract(a.input_json,'$.purpose')='model' ORDER BY a.created_at DESC,a.rowid DESC LIMIT 1", (instance_id,))
+            usage = {"input_tokens": None, "input_limit_tokens": None, "context_window_tokens": None, "estimated": True}
+            if latest:
+                request = json.loads(latest["input_json"])
+                projection = request.get("projection", {})
+                reported = latest["reported_input"]
+                usage.update(input_tokens=reported if reported is not None else projection.get("input_tokens"),
+                    input_limit_tokens=projection.get("budget_tokens"), context_window_tokens=request.get("model", {}).get("context_window_tokens"), estimated=reported is None)
+            return {"items": values, "cursor": cursor, "context_usage": usage}
         return await self.host.store.call(read, transaction="read")
 
     async def message(self, instance_id: str, project_id: str, entry_id: str, *, offset: int = 0, limit: int = 65536):

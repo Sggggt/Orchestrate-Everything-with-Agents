@@ -8,34 +8,37 @@ const FOLDER_LIST_FIELDS = new Set(["references", "writable_directories"]);
 // Rendering follows the server's configuration schema; labels are presentation.
 export const labels = {
   id:"标识",name:"名称",description:"职责说明",enabled:"启用",model:"模型",base_url:"API 地址",credential_ref:"密钥来源引用",loading:"工具参数加载",
-  system:"职责与系统指令",agent_md:"Agent 运行指令",temperature:"温度",reasoning_effort:"推理强度",max_output_tokens:"单次最大输出 token",
-  context_window_tokens:"模型上下文窗口",token_parameter:"供应商输出参数",timeout_seconds:"请求超时（秒）",local:"本地工具",functions:"Python 函数工具",
-  mcp:"MCP 服务绑定",server_id:"服务标识",tools:"允许的工具",skills:"Skills",path:"目录",required:"执行前必需",input_tokens:"工作输入 token",
-  pressure:"记忆更新压力比例",tool_inline_tokens:"工具结果内联 token",memory_tokens:"阶段记忆 token",safety_tokens:"安全余量 token",recent_turns:"近期保留消息组",
-  project:"项目原件目录",work:"实例工作目录的根目录",references:"只读参考目录",writable_project_paths:"允许写入的项目子目录",writable_directories:"允许写入的其他目录",inherit_project:"继承项目环境默认值",shell:"Shell 参数",environment:"环境变量",
+  system:"系统指令",agent_md:"Agent 运行指令",temperature:"温度",reasoning_effort:"推理强度",max_output_tokens:"最大输出 token 数",
+  context_window_tokens:"上下文窗口（token）",token_parameter:"供应商输出参数",timeout_seconds:"请求超时（秒）",local:"本地工具",functions:"Python 函数工具",
+  mcp:"MCP 服务绑定",server_id:"服务标识",tools:"允许的工具",skills:"Skills",path:"目录",required:"执行前必需",input_tokens:"最大输入 token 数",
+  pressure:"自动压缩阈值（比例）",tool_inline_tokens:"工具输出上限（token）",memory_tokens:"摘要长度（token）",safety_tokens:"预留 token 数",recent_turns:"保留的最近对话轮数",
+  project:"项目目录",work:"实例工作目录的根目录",references:"只读目录",writable_project_paths:"允许写入的项目子目录",writable_directories:"允许写入的其他目录",inherit_project:"使用项目环境设置",shell:"Shell 参数",environment:"环境变量",
   command_timeout_seconds:"命令超时（秒）",graph:"执行图",graph_version:"代码图版本",program:"进程程序与参数",program_uses_model:"程序需要模型",budget:"运行预算",
   delivery:"交付要求",text_required:"要求正文",min_artifacts:"最少产物数",output_schema:"结构化结果 JSON Schema",max_model_calls:"最大模型调用次数",
-  max_total_input_tokens:"累计总输入上限（含缓存，可选）",max_uncached_input_tokens:"累计输入预算（扣除缓存命中，可选）",max_cost:"费用预算上限（按估算预留）",currency:"币种",finalization_fraction:"收尾预留比例",recovery_fraction:"恢复预留比例",max_output_tokens_budget:"累计输出 token 上限",max_tool_calls:"最大工具调用次数",max_elapsed_seconds:"最长工作时间（秒）",
-  max_stalled_model_calls:"无新证据的模型调用上限",departments:"获准伙伴 Agent标识",can_request:"允许向伙伴请求工作",communication:"通信权限",manager:"manager",
+  max_total_input_tokens:"总输入 token 上限（含缓存）",max_uncached_input_tokens:"未缓存输入 token 上限",max_cost:"费用上限",currency:"币种",finalization_fraction:"为完成任务预留的预算比例",recovery_fraction:"为恢复任务预留的预算比例",max_output_tokens_budget:"累计输出 token 上限",max_tool_calls:"最大工具调用次数",max_elapsed_seconds:"运行时限（秒）",
+  max_stalled_model_calls:"无进展时的模型调用上限",departments:"获准伙伴 Agent标识",can_request:"允许向伙伴请求工作",communication:"通信权限",manager:"manager",
   instructions:"运行指令",context:"上下文与记忆",workspace:"工作环境",execution:"执行与交付",max_steps:"图步数上限（可选）",
   transport:"连接方式",command:"程序与参数",cwd:"程序启动目录",url:"服务地址",environment_refs:"环境变量秘密引用",header_refs:"HTTP 头秘密引用",program_timeout_seconds:"单次进程执行超时（秒）",revision:"Skill 修订（留空采用最新）"
-  ,outputs:"业务输出",input:"工作输入",agent_id:"Agent 能力标识",items:"映射列表",outcome:"结果策略",left:"左值",operator:"比较方式",right:"右值",value:"值",arguments:"函数参数",workflow_id:"子图标识",inputs:"子图输入",prompt:"等待提示"
+  ,outputs:"业务输出",input:"输入",agent_id:"Agent 能力标识",items:"映射列表",outcome:"结果策略",left:"左值",operator:"比较方式",right:"右值",value:"值",arguments:"函数参数",workflow_id:"子图标识",inputs:"子图输入",prompt:"等待提示"
 };
-Object.assign(labels,{summary_model:"独立摘要模型（可选）",summary:"摘要生成",thinking:"思考模式",max_attempts:"摘要尝试总上限",pricing:"计费价格",usage_format:"供应商用量格式",input_per_million:"非缓存输入 / 百万 token",output_per_million:"输出 / 百万 token",cache_read_per_million:"缓存读取 / 百万 token",cache_write_per_million:"缓存写入 / 百万 token",cache_upper_bound_per_million:"缓存未知时的保守单价上界",sandbox:"沙箱后端",network:"沙箱网络",command_output_bytes:"每路命令输出保留上限（字节）",command_inline_bytes:"命令内联输出上限（字节）"});
+Object.assign(labels,{summary_model:"独立摘要模型（可选）",summary:"摘要生成",thinking:"思考模式",max_attempts:"摘要尝试总上限",pricing:"计费价格",usage_format:"供应商用量格式",input_per_million:"非缓存输入 / 百万 token",output_per_million:"输出 / 百万 token",cache_read_per_million:"缓存读取 / 百万 token",cache_write_per_million:"缓存写入 / 百万 token",cache_upper_bound_per_million:"缓存未知时的保守单价上界",sandbox:"沙箱模式",network:"网络访问",command_output_bytes:"每路命令输出保留上限（字节）",command_inline_bytes:"命令内联输出上限（字节）"});
 const englishTitles = {
   id: "ID", description: "Responsibilities", base_url: "API URL", credential_ref: "Credential reference", loading: "Tool schema loading",
-  system: "Responsibilities and system instructions", agent_md: "Agent instructions", context_window_tokens: "Model context window (tokens)",
+  system: "System instructions", agent_md: "Agent instructions", context_window_tokens: "Context window (tokens)",
   max_output_tokens: "Maximum output tokens per call", token_parameter: "Provider output parameter", functions: "Python function tools",
-  mcp: "MCP service bindings", required: "Required before execution", pressure: "Memory update threshold", recent_turns: "Recent message groups",
-  project: "Project source directory", work: "Instance workspace root", references: "Read-only reference directories", inherit_project: "Inherit project environment",
+  mcp: "MCP service bindings", required: "Required before execution", pressure: "Auto-compaction threshold (ratio)", recent_turns: "Recent turns to keep",
+  input_tokens: "Max input tokens", tool_inline_tokens: "Tool output token limit", memory_tokens: "Summary length (tokens)", safety_tokens: "Reserved tokens",
+  project: "Project directory", work: "Instance workspace root", references: "Read-only directories", inherit_project: "Use project environment settings",
   program: "Executable and arguments", delivery: "Delivery requirements", min_artifacts: "Minimum artifact count", output_schema: "Output JSON Schema",
-  max_total_input_tokens: "Total input limit including cached tokens (optional)", max_uncached_input_tokens: "Uncached input limit (optional)",
-  max_cost: "Cost limit (estimated reservation)", max_output_tokens_budget: "Total output token limit", max_stalled_model_calls: "Maximum model calls without new evidence",
+  max_total_input_tokens: "Total input token limit (including cached tokens)", max_uncached_input_tokens: "Uncached input token limit",
+  max_cost: "Cost limit", max_output_tokens_budget: "Total output token limit", max_stalled_model_calls: "Maximum model calls without progress",
+  max_elapsed_seconds: "Time limit (seconds)", budget: "Run budget", max_model_calls: "Maximum model calls", max_tool_calls: "Maximum tool calls",
+  finalization_fraction: "Budget fraction reserved for task completion", recovery_fraction: "Budget fraction reserved for recovery",
   departments: "Allowed partner agent IDs", can_request: "Allow requests to partners", context: "Context and memory", execution: "Execution and delivery",
   max_steps: "Maximum workflow steps (optional)", environment_refs: "Environment secret references", header_refs: "HTTP header secret references",
   revision: "Skill revision (blank for latest)", graph: "Execution graph", graph_version: "Code graph version", cwd: "Working directory", url: "Service URL",
   summary_model: "Separate summary model (optional)", summary: "Summary generation", thinking: "Thinking mode", usage_format: "Provider usage format",
-  cache_upper_bound_per_million: "Maximum price per million tokens with unknown cache status", sandbox: "Sandbox backend", network: "Sandbox network access",
+  cache_upper_bound_per_million: "Maximum price per million tokens with unknown cache status", sandbox: "Sandbox mode", network: "Network access",
   command_output_bytes: "Retained command output per stream (bytes)", command_inline_bytes: "Inline command output limit (bytes)"
 };
 function bindAttribute(node, name, zh, en) {
@@ -127,12 +130,22 @@ export function formField({schema,root,get,set,name,path=[],changed=()=>{},basic
   let input;
   if (spec.enum || spec.const!==undefined) {
     input=document.createElement("select");
-    for (const choice of [...(spec.nullable?[null]:[]),...(spec.enum||[spec.const])]) {const option=document.createElement("option"); option.value=choice??""; option.textContent=choice??languageLabel("未设置","Unset"); if(choice==null){option.dataset.uiZh="未设置";option.dataset.uiEn="Unset";} input.append(option);}
+    const choices=name==="network"?{allow:["允许","Allow"],deny:["禁止","Deny"],unset:["默认","Default"]}:
+      name==="sandbox"?{native:["原生沙箱","Native sandbox"],trusted:["受信任执行","Trusted execution"]}:{};
+    for (const choice of [...(spec.nullable?[null]:[]),...(spec.enum||[spec.const])]) {
+      const option=document.createElement("option");
+      option.value=choice??"";
+      const text=choices[choice??"unset"]||(choice==null?["未设置","Unset"]:null);
+      if(text){[option.dataset.uiZh,option.dataset.uiEn]=text;option.textContent=languageLabel(...text);}
+      else option.textContent=choice;
+      input.append(option);
+    }
     input.value=value??""; input.addEventListener("change",()=>update(input.value||null));
   } else if (spec.type==="boolean") {
     input=document.createElement("input"); input.type="checkbox"; input.checked=!!value; input.addEventListener("change",()=>update(input.checked));
   } else if (spec.type==="integer" || spec.type==="number") {
     input=document.createElement("input"); input.type="number"; input.step=spec.type==="integer"?"1":"any"; input.value=value??"";
+    if (name==="input_tokens"&&path.includes("context")&&spec.nullable) bindAttribute(input,"placeholder","自动","Auto");
     if (spec.minimum!==undefined) input.min=spec.minimum; if (spec.maximum!==undefined) input.max=spec.maximum;
     input.addEventListener("input",()=>{if(input.value!=="" && Number.isFinite(Number(input.value))) update(Number(input.value)); else if(spec.nullable)update(null);});
   } else {
@@ -151,7 +164,12 @@ export function formField({schema,root,get,set,name,path=[],changed=()=>{},basic
     if (name==="credential_ref") bindAttribute(input,"placeholder","env:MODEL_API_KEY 或已保存的 vault: 引用","env:MODEL_API_KEY or a saved vault: reference");
   }
   input.id=identity;
-  if (spec.description) {const hint=document.createElement("span"); hint.className="hint-icon"; hint.title=spec.description; hint.setAttribute("role","img"); hint.setAttribute("aria-label",spec.description); hint.innerHTML=icon("info"); label.append(hint);}
+  if (name==="max_cost"&&path.includes("budget")) {
+    const hint=document.createElement("span");
+    hint.className="hint-icon";hint.setAttribute("role","img");hint.innerHTML=icon("info");
+    for(const attr of ["title","aria-label"])bindAttribute(hint,attr,"按预计用量检查此上限，实际费用以供应商报告为准。","The limit uses estimated usage. Actual charges follow the provider’s report.");
+    label.append(hint);
+  }else if (spec.description) {const hint=document.createElement("span"); hint.className="hint-icon"; hint.title=spec.description; hint.setAttribute("role","img"); hint.setAttribute("aria-label",spec.description); hint.innerHTML=icon("info"); label.append(hint);}
   if (FOLDER_FIELDS.has(name) && input.tagName==="INPUT" && input.type==="text") {
     const wrap=document.createElement("div"); wrap.className="path-picker";
     const pickBtn=document.createElement("button"); pickBtn.type="button"; pickBtn.className="icon-btn"; for(const attr of ["title","aria-label"]) bindAttribute(pickBtn,attr,"选择"+title,"Choose "+englishTitle); pickBtn.innerHTML=icon("folder");
@@ -163,5 +181,12 @@ export function formField({schema,root,get,set,name,path=[],changed=()=>{},basic
     pickBtn.addEventListener("click",async()=>{pickBtn.disabled=true;try{const picked=await pickPath({mode:"folder",category:"workspace_dir",title:languageLabel("选择"+title,"Choose "+englishTitle)});if(!picked.cancelled){const existing=input.value.split("\n").map(v=>v.trim()).filter(Boolean);if(!existing.includes(picked.path)){existing.push(picked.path);input.value=existing.join("\n");input.dispatchEvent(new Event("input",{bubbles:true}));}}}catch(error){notify(error.message,true);}finally{pickBtn.disabled=false;}});
     box.append(input,pickBtn); return box;
   }
-  box.append(input); return box;
+  box.append(input);
+  if(name==="input_tokens"&&path.includes("context")&&spec.nullable){
+    const hint=document.createElement("small");
+    hint.className="form-hint";hint.id=identity+"-hint";
+    hint.innerHTML=uiText("留空时，按模型上下文窗口、已知的输出上限和预留空间计算。","Leave blank to calculate the limit from the model’s context window, known output limit and reserved space.");
+    input.setAttribute("aria-describedby",hint.id);box.append(hint);
+  }
+  return box;
 }

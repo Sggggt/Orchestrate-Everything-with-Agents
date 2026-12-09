@@ -34,7 +34,13 @@ def project_message(row, model, run_id):
     target = [model.base_url, model.model, model.credential_ref, model.thinking, model.protocol]
     if origin == target or origin is None and row["run_id"] == run_id:
         return message
+    return portable_message(message)
+
+
+def portable_message(message):
+    """Drop route-bound continuation extensions while retaining tool pairing."""
+    portable = {"role", "content", "tool_calls", "tool_call_id", "name"}
     result = {key: value for key, value in message.items() if key in portable}
-    if calls:
-        result["tool_calls"] = [{key: value for key, value in call.items() if key in {"id", "type", "function"}} for call in calls]
+    if message.get("tool_calls"):
+        result["tool_calls"] = [{key: value for key, value in call.items() if key in {"id", "type", "function"}} for call in message["tool_calls"]]
     return result

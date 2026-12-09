@@ -176,3 +176,56 @@ test("archived architecture instructions fold into activity without impersonatin
   assert.match(html,/来源：架构节点指令/);assert.match(html,/<strong>Node guidance<\/strong>/);
   assert.doesNotMatch(html,/from-user|你 ·/);
 });
+
+test("context ring uses the model window and distinguishes estimates and missing capacity",async()=>{
+  const {contextMeterHTML}=await import("../src/oea/web/static/conversation.mjs");
+  const usage={input_tokens:32000,input_limit_tokens:64000,context_window_tokens:128000};
+  assert.match(contextMeterHTML(usage),/stroke-dasharray="25 100"/);
+  assert.match(contextMeterHTML({...usage,estimated:true}),/About 25%/);
+  assert.doesNotMatch(contextMeterHTML({...usage,context_window_tokens:null}),/\d%|class="meter-fill"/);
+  assert.match(contextMeterHTML(null),/No input recorded/);
+});
+
+test("task details show the result, the needed decision and a truncated goal notice",async()=>{
+  const {taskDetailHTML}=await import("../src/oea/web/static/runs.mjs");
+  const html=taskDetailHTML({id:"private-task",state:"waiting",created_at:1,
+    display:{title:"Review"},goal:"Decide whether to publish.",goal_truncated:true,
+    wait:{mode:"human",kind:"input",prompt:"Publish this version?"},
+    actions:[{id:"private-action",name:"internal-tool",state:"completed"}]},
+    {},{text:"**Draft ready**"},"project");
+  assert.match(html,/<strong>Draft ready<\/strong>/);
+  assert.match(html,/Publish this version\?/);
+  assert.match(html,/Open the conversation to read the full goal/);
+  assert.match(html,/data-reply/);
+  assert.doesNotMatch(html,/private-task|private-action|internal-tool|receipts/);
+});
+
+test("task details keep confirmation bindings and explain saved failure causes without exposing raw errors",async()=>{
+  const {taskDetailHTML}=await import("../src/oea/web/static/runs.mjs");
+  const run={state:"needs_review",created_at:1,
+    error:{code:"RUN_FAILED",diagnostic:{reason:"MODEL_OUTPUT_LIMIT_REQUIRED"},safe_message:"Internal failure detail"},
+    actions:[{id:"review-1",name:"exec_command",state:"needs_review"}]};
+  const html=taskDetailHTML(run,null,null,"project");
+  assert.match(html,/最大输出 token 数/);
+  assert.match(html,/data-confirm="review-1"/);
+  assert.match(html,/确认执行结果/);
+  assert.doesNotMatch(html,/exec_command|Internal failure detail|MODEL_OUTPUT_LIMIT_REQUIRED/);
+  const unknown=taskDetailHTML({...run,error:{code:"UNKNOWN",safe_message:"Internal failure detail"}},null,null,"project");
+  assert.match(unknown,/打开对话查看原因/);
+  assert.doesNotMatch(unknown,/Internal failure detail/);
+});
+
+test("resuming only refreshes the model when explicitly selected",async()=>{
+  const {resumeParameters}=await import("../src/oea/web/static/runs.mjs");
+  const values=new FormData();
+  values.set("input","");
+  values.set("max_steps","");
+  const original={run_id:"saved-task",idempotency_key:"resume-key"};
+  assert.deepEqual(resumeParameters("saved-task","resume-key",values),original);
+  values.set("refresh_model","on");
+  values.set("input","Continue with the updated configuration");
+  values.set("max_steps","24");
+  assert.deepEqual(resumeParameters("saved-task","resume-key",values),{
+    ...original,refresh_model:true,input:"Continue with the updated configuration",execution_limits:{max_steps:24}
+  });
+});

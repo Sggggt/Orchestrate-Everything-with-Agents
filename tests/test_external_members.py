@@ -119,7 +119,7 @@ class ExternalMemberMigrationTests(unittest.TestCase):
             self.assertEqual(report["format_version"], "8.0")
             self.assertEqual(hashlib.sha256((source / "oea.sqlite").read_bytes()).hexdigest(), digest)
             with closing(sqlite3.connect(target / "oea.sqlite")) as db:
-                self.assertEqual(dict(db.execute("SELECT key,value FROM metadata"))["schema_revision"], "13")
+                self.assertEqual(dict(db.execute("SELECT key,value FROM metadata"))["schema_revision"], "14")
                 self.assertEqual(db.execute("SELECT json_extract(source_json,'$.kind'),body FROM messages").fetchone(), ("external", "Original"))
                 self.assertEqual(db.execute("SELECT COUNT(*) FROM external_members WHERE is_alias=0").fetchone()[0], 1)
                 self.assertEqual(db.execute("PRAGMA foreign_key_check").fetchall(), [])

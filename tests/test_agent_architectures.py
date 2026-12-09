@@ -364,6 +364,8 @@ class ArchitectureTests(unittest.IsolatedAsyncioTestCase):
         next(node for node in graph.value["nodes"] if node["id"] == "model")["config"] = {"instruction": "Current node guidance"}
         handle = await self.run_graph(graph, "loop-guidance")
         self.assertEqual(len(requests), 4)
+        for before, after in zip(requests, requests[1:]):
+            self.assertEqual(after[:len(before)], before, "Tool continuations must preserve the full prepared prefix")
         for messages in requests:
             self.assertEqual(sum(message.get("content") == "Current node guidance" for message in messages), 1)
         history = await self.host.instances.history(self.instance["id"], "p", limit=100)

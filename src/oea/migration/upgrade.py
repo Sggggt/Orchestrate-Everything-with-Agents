@@ -404,8 +404,8 @@ def upgrade_state(data_dir=None, *, target=None, apply=False, in_place=False, ba
         tables = {row[0] for row in original.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         metadata = dict(original.execute("SELECT key,value FROM metadata")) if "metadata" in tables else {}
     if metadata.get("protocol_version") in {"4.0", "5.0", "6.0", "7.0", "8.0"}:
-        from oea.migration.external_accounts import upgrade_external_accounts
-        return upgrade_external_accounts(source, target=target, apply=apply, in_place=in_place, backup_dir=backup_dir)
+        from oea.migration.context import upgrade_context
+        return upgrade_context(source, target=target, apply=apply, in_place=in_place, backup_dir=backup_dir)
     require(not in_place and backup_dir is None, "MIGRATION_TARGET_REQUIRED", "Older protocol upgrades require a new target")
     from oea.migration.box import chain
     return chain(_upgrade_to_v4 if metadata.get("protocol_version") == "3.0" else _upgrade_to_v3, source, target=target, apply=apply)

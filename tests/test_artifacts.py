@@ -152,7 +152,7 @@ class UploadTests(unittest.IsolatedAsyncioTestCase):
         systems, results = [], []
         class ReaderModel:
             async def complete(self, model, messages, **options):
-                systems.append(messages[0]["content"])
+                systems.append("\n".join(message["content"] for message in messages if isinstance(message.get("content"), str)))
                 loaded = [message["content"] for message in messages if message["role"] == "tool"]
                 if loaded:
                     results.append(loaded[-1])

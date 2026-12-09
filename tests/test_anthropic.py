@@ -43,7 +43,7 @@ def finish(reason="end_turn"):
 
 class AnthropicTests(unittest.IsolatedAsyncioTestCase):
     def model(self, **values):
-        return Model(protocol="anthropic", base_url="https://example.invalid/v1", model="model", credential_ref="vault:example", **values)
+        return Model(protocol="anthropic", base_url="https://example.invalid/v1", model="model", credential_ref="vault:example", **{"max_output_tokens": 4096, **values})
 
     async def api(self, chunks, *, open_tail=False):
         self.requests, self.stream = [], Stream(chunks, open_tail=open_tail)
@@ -79,7 +79,7 @@ class AnthropicTests(unittest.IsolatedAsyncioTestCase):
         original = json.dumps(messages)
         tools = [{"type": "function", "function": {"name": "inspect", "description": "Inspect", "parameters": {"type": "object"}}}]
         body = json.loads(prepare_request(self.model(thinking="enabled", reasoning_effort="high"), messages, tools=tools, output_tokens=128).content)
-        self.assertEqual(body["system"], [{"type": "text", "text": "System"}])
+        self.assertEqual(body["system"], [{"type": "text", "text": "System", "cache_control": {"type": "ephemeral"}}])
         self.assertEqual(body["messages"][0]["content"][1]["source"], {"type": "base64", "media_type": "image/png", "data": "AA=="})
         self.assertEqual(body["messages"][1]["content"][0]["type"], "tool_use")
         self.assertEqual([part["tool_use_id"] for part in body["messages"][2]["content"]], ["a", "b"])
@@ -179,7 +179,7 @@ class AnthropicTests(unittest.IsolatedAsyncioTestCase):
     def test_existing_connections_default_to_openai(self):
         model = Model(base_url="https://example.invalid/v1", model="model")
         self.assertEqual((model.protocol, model.usage_format), ("openai", "openai"))
-        self.assertEqual(json.loads(prepare_request(model, []).content)["max_completion_tokens"], 4096)
+        self.assertNotIn("max_completion_tokens", json.loads(prepare_request(model, []).content))
 
     async def test_http_host_tool_receipts_and_restart_preserve_native_protocol(self):
         from oea import AgentDefinition, FunctionTool, RunSpec, Tools
@@ -220,7 +220,7 @@ class AnthropicTests(unittest.IsolatedAsyncioTestCase):
                 async with Host(root) as host:
                     host.register_tool(FunctionTool(inspect))
                     await host.projects.create("Example", project_id="p")
-                    saved = await host.model_profiles.save("Native", Model(protocol="anthropic", model="model", thinking="enabled",
+                    saved = await host.model_profiles.save("Native", Model(protocol="anthropic", model="model", thinking="enabled", max_output_tokens=4096,
                         base_url=f"http://127.0.0.1:{server.server_port}/v1"))
                     saved = await host.model_profiles.set_credential(saved["id"], "test-credential", saved["revision"])
                     await host.agents.save(AgentDefinition(id="worker", name="Worker", project_id="p", model_ref=saved["id"],

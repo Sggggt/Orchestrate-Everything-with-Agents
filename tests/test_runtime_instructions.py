@@ -43,7 +43,10 @@ class ConfiguredInstructionTests(unittest.IsolatedAsyncioTestCase):
         first = await context.instructions()
         self.assertIn("exec_command runs commands", first)
         self.assertIn("apply_patch makes structured edits", first)
-        self.assertIn('"sandbox":"trusted"', first)
+        boundary = next(message["content"] for message in context.instruction_facts if message["role"] == "user"
+                        and message["content"].startswith("Configured execution boundary: "))
+        self.assertIn('"sandbox":"trusted"', boundary)
+        self.assertNotIn("Configured execution boundary", first)
         saved = await self.host.agents.get("worker")
         await self.host.agents.save(AgentDefinition.model_validate(saved["definition"]).model_copy(update={"tools": Tools()}),
             expected_revision=saved["revision"])
@@ -51,6 +54,7 @@ class ConfiguredInstructionTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("exec_command runs commands", second)
         self.assertNotIn("apply_patch makes structured edits", second)
         self.assertNotIn("Configured execution boundary", second)
+        self.assertFalse(any(message["content"].startswith("Configured execution boundary: ") for message in context.instruction_facts))
         self.assertIn("Edit the requested document.", second)
         self.assertIn("OEA platform rules are fixed by the host", second)
 

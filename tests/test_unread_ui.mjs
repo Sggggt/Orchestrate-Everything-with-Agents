@@ -63,3 +63,15 @@ test("only human requests highlight tabs and a workflow request retains its own 
 test("external receipts stay distinct and legacy user targets are hidden",()=>{
  assert.deepEqual(recipientLabels({deliveries:[{kind:"external",member_id:"a",instance_id:null,name:"Codex"},{kind:"external",member_id:"b",instance_id:null,name:"Antigravity"},{kind:"user",member_id:"user",instance_id:null,name:"User"}]},state),["群聊","@Codex","@Antigravity"]);
 });
+
+test("instance and workflow tabs use independent per-reader counts",()=>{
+  const input={id:"question",mode:"human",workflow_run_id:"flow",node_title:"Question",unread:true};
+  const tabs={...state,openTabs:["i"],inputRequests:[input],unread:{...state.unread,instances:{i:2}}};
+  const findTab=(html,selector)=>html.split(selector)[1].split("</button>")[0];
+  const unread=shell(tabs);
+  assert.match(findTab(unread,'data-instance="i"'),/2 条未读消息/);
+  assert.match(findTab(unread,'data-input-request="question"'),/1 条未读消息/);
+  const seen=shell({...tabs,unread:{...state.unread,instances:{}},inputRequests:[{...input,unread:false}]});
+  assert.doesNotMatch(findTab(seen,'data-instance="i"'),/unread-badge/);
+  assert.doesNotMatch(findTab(seen,'data-input-request="question"'),/unread-badge/);
+});

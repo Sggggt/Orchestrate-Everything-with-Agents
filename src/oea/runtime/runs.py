@@ -119,7 +119,7 @@ class Runs:
             snapshot = self.host.skills.pin(db, snapshot, instance["project_id"])
         if model_probe:
             snapshot = snapshot.model_copy(update={
-                "model": snapshot.model.model_copy(update={"max_output_tokens": min(snapshot.model.max_output_tokens, 128)}),
+                "model": snapshot.model.model_copy(update={"max_output_tokens": min(snapshot.model.max_output_tokens, 128) if snapshot.model.max_output_tokens is not None else 128}),
                 "instructions": Instructions(system="Reply READY to verify the model connection."), "tools": Tools(), "skills": (),
                 "workspace": Workspace(), "context": ContextPolicy(input_tokens=2048),
                 "execution": Execution(budget=Budget(max_model_calls=1, max_total_input_tokens=2048, max_output_tokens=128, max_tool_calls=1,
@@ -334,11 +334,12 @@ class Runs:
 
     def read_inspection(self, db, run_id):
         run = self.read(db, run_id)
+        goal = one(db, "SELECT COALESCE(m.body,json_extract(r.input_json,'$')) AS body FROM runs r LEFT JOIN messages m ON m.id=r.source_message_id WHERE r.id=?", (run_id,))["body"] or ""
         actions = rows(db, "SELECT a.id,a.name,a.state,a.side_effects,a.error_json,a.result_json IS NOT NULL AS result_available,json_extract(a.result_json,'$.isError') AS result_is_error,json_extract(a.result_json,'$.exit_code') AS exit_code,COALESCE(json_extract(a.result_json,'$.command_session_id'),CASE WHEN a.name='exec_command' THEN a.id END) AS command_session_id,json_extract(a.input_json,'$.attempt') AS attempt_facts,json_extract(a.result_json,'$.content_view') AS content_view,(SELECT COUNT(*) FROM model_failures f WHERE f.action_id=a.id) AS archived_count FROM actions a WHERE a.run_id=? ORDER BY a.rowid DESC LIMIT 25", (run_id,))
         rejected = rows(db, "SELECT position,data_json FROM events WHERE run_id=? AND kind='tool.rejected' ORDER BY position DESC LIMIT 25", (run_id,))
         activity = one(db, "SELECT * FROM run_activity WHERE run_id=?", (run_id,))
         projection = one(db, "SELECT id,json_extract(input_json,'$.projection') AS projection,json_extract(result_json,'$.input_comparison') AS comparison FROM actions WHERE run_id=? AND name='model.complete' AND json_extract(input_json,'$.purpose')='model' ORDER BY rowid DESC LIMIT 1", (run_id,))
-        return {**run, "actions": [{"id": row["id"], "name": row["name"], "state": row["state"],
+        return {**run, "goal": goal[:16384], "goal_truncated": len(goal) > 16384, "actions": [{"id": row["id"], "name": row["name"], "state": row["state"],
                                    "side_effects": row["side_effects"], "command_session_id": row["command_session_id"], "error": json.loads(row["error_json"]) if row["error_json"] else None, "result_available": bool(row["result_available"]), "result_is_error": bool(row["result_is_error"]) if row["result_is_error"] is not None else None, "exit_code": row["exit_code"], "archived_count": row["archived_count"], "attempt_facts": json.loads(row["attempt_facts"]) if row["attempt_facts"] else None, "content_view": json.loads(row["content_view"]) if row["content_view"] else None} for row in actions],
                 "rejections": [{"position": row["position"], **json.loads(row["data_json"])} for row in rejected],
                 "activity": {"stalled_model_calls": activity["stalled_model_calls"], "blocker": json.loads(activity["blocker_json"]) if activity["blocker_json"] else None, "blocker_repeats": activity["blocker_repeats"]} if activity else None,

@@ -1,6 +1,6 @@
 # Offline migration to protocol 8
 
-Offline conversion reads a stopped source. Protocol-four state can use a separate target or the backed-up [in-place upgrade to schema 13](#manager-roles). Earlier formats use a separate target. Normal startup accepts only the current protocol and schema; it never migrates a database or selects an old execution path.
+Offline conversion reads a stopped source. Protocol-four and newer state can use a separate target or the backed-up [in-place upgrade to schema 14](#context-and-input-notifications-in-450). Earlier formats use a separate target. Normal startup accepts only the current protocol and schema; it never migrates a database or selects an old execution path.
 
 ```console
 oea migrate --source /path/to/old-state
@@ -58,7 +58,7 @@ OEA 3.4.7 uses state schema revision 5 to record instance removal while retainin
 
 ## OEA 4.0 API Box upgrade
 
-OEA 4.0 introduced control protocol 4.0 and schema revision 6. The current conversion chain first imports the API Box, then produces protocol 8.0 and schema 13. Main, summary and manager model settings and credentials remain distinct. Definitions retain model references; original Run configurations and receipts are archived. Compatible ordinary graph positions require explicit continuation. Retired manager and older unsupported execution versions remain readable, without replay.
+OEA 4.0 introduced control protocol 4.0 and schema revision 6. The current conversion chain first imports the API Box, then produces protocol 8.0 and schema 14. Main, summary and manager model settings and credentials remain distinct. Definitions retain model references; original Run configurations and receipts are archived. Compatible ordinary graph positions require explicit continuation. Retired manager and older unsupported execution versions remain readable, without replay.
 
 Conversion verifies record counts, references, artifact hashes, credentials and source stability before marking the new target usable. Only credentials without retained references are removed from the new vault; MCP credentials, pending actions and source backups remain. Budgets and usage are unchanged. After verifying the target, update the matching runtime, switch the data entry explicitly and reconnect control MCP clients. A source checkout is not a published installation package.
 
@@ -112,3 +112,9 @@ Install the matching product and genuinely compiled native component, restart th
 ## Registered external accounts in 4.4.0
 
 Registration numbers are persisted in the existing OEA environment. Login occupancy belongs to the SDK/MCP connection and remains separate from group membership and management authorization. The converter retains original membership/read facts as aliases; known product identities share one historical registered account, and explicit exits remain visible without receiving new deliveries. See [registered external identities](../collaboration.md#registered-external-identities).
+
+## Context and input notifications in 4.5.0
+
+OEA 4.5.0 uses control protocol 8.0 and state schema revision 14. The offline upgrade adds per-reader input-notification read records. It preserves configuration, messages, original action receipts, usage, application ownership and graph checkpoints. Existing pending questions are initially unread for each reader; reading them does not answer or resume them.
+
+Stop the Host, inspect `oea upgrade-state --data-dir STATE_DIRECTORY --in-place`, then apply with a new `--backup-dir` and `--apply`, or select a separate `--target`. Keep the backup until verification completes. Normal startup never applies this transition. Explicit context limits already stored in Agent definitions and accepted Runs are retained.

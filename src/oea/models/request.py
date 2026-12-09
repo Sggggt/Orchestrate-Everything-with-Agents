@@ -12,7 +12,7 @@ from oea.models.protocols import protocol_for
 @dataclass(frozen=True, slots=True)
 class PreparedRequest:
     content: bytes
-    output_tokens: int
+    output_tokens: int | None
     measurement: dict
 
 

@@ -66,6 +66,9 @@ print(json.dumps({'version':oea.__version__,'metadata_version':version('orchestr
              "test_api_box_migration", "test_migration_structure", "test_configuration", "test_runtime_instructions", "test_manager", "test_manager_migration", "test_messages", "test_external_members", "test_external_accounts", "test_mcp",
              "test_workflows", "test_workflow_scope", "test_workflow_catalog", "test_workflow_migration",
              "test_input_requests", "test_reply_dialogs", "test_process"]
+    cases += ["test_context", "test_context_selection", "test_context_commands", "test_context_recovery",
+              "test_context_contract_audit", "test_summary", "test_output_limits_audit", "test_workbench_context_http",
+              "test_context_migration", "test_budget", "test_measurement_receipts", "test_agent_architectures"]
     if args.native:
         environment["OEA_TEST_NATIVE_COMPONENT"] = installed["binary"]
         environment["OEA_TEST_NATIVE_NETWORK_ALLOW"] = "1"

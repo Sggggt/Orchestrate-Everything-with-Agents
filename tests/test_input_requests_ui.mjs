@@ -57,3 +57,29 @@ test("human reply locks and releases the ordinary composer without changing its 
     assert.equal(conversationWaitLabel({state:"waiting",wait}),label);
   }
 });
+
+test("a question stays unread until its panel is displayed to a visible reader",async t=>{
+  const {markVisibleRequest}=await import("../src/oea/web/static/input-requests.mjs");
+  const old=globalThis.document;
+  t.after(()=>{if(old===undefined)delete globalThis.document;else globalThis.document=old;});
+  globalThis.document={visibilityState:"hidden",querySelector:()=>null};
+  const request={id:"waiting",state:"pending",unread:true};
+  const root={isConnected:true,dataset:{request:"waiting",displayed:"waiting"}};
+  const calls=[];
+  const app={state:{project:{id:"project"},inputRequests:[request]},refreshFrame(){},
+    rpc:async(method,params)=>calls.push([method,params])};
+  await markVisibleRequest(app,root);
+  globalThis.document.visibilityState="visible";
+  root.dataset.displayed="earlier";
+  await markVisibleRequest(app,root);
+  assert.equal(calls.length,0);
+  root.dataset.displayed="waiting";
+  await markVisibleRequest(app,root);
+  await markVisibleRequest(app,root);
+  assert.deepEqual(calls,[["inputs.mark_read",{request_id:"waiting",project_id:"project"}]]);
+  assert.equal(request.state,"pending");
+  assert.equal(request.unread,false);
+  app.rpc=async()=>({items:[{...request,unread:true}],cursor:null});
+  await loadInputRequests(app);
+  assert.equal(app.state.inputRequests[0].unread,false);
+});

@@ -14,7 +14,7 @@ from oea.storage.persistence import encode, new_id, one, rows
 
 
 def schema():
-    text = Path(__file__).parents[1].joinpath("storage/schema-v8.sql").read_text(encoding="utf-8")
+    text = Path(__file__).with_name("schema-v8-r13.sql").read_text(encoding="utf-8")
     return text, hashlib.sha256(text.encode()).hexdigest()
 
 

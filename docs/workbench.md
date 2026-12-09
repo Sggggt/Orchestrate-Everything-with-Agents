@@ -20,4 +20,4 @@ Both native backends currently use pipes; `tty=true` returns `CAPABILITY_UNAVAIL
 
 Natural language, Markdown and files are normal results. Strict schemas, minimum artifact counts and required tool evidence are opt-in. See [SDK](sdk.md), [workspace](workspace/README.md), [tools](tools/README.md) and [process Agents](stdio/README.md).
 
-Run details include **文件候选** for unpublished files. Choose patch receipts or the run's output directory, then verify an individual file's current content version. Changed or missing sources retain the original observation and prompt review of conclusions that used that version. Directory browsing is bounded and does not publish files or create work.
+Select **Browse files** in **Task details** to find unpublished files. Choose patch receipts or the run's output directory, then verify an individual file's current content version. Changed or missing sources retain the original observation and prompt review of conclusions that used that version. Directory browsing is bounded and does not publish files or create work.

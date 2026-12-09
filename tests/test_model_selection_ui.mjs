@@ -40,3 +40,14 @@ test("Box selection follows opaque page cursors and distinguishes aliases for th
   assert.match(modelOptions(models,"b"),/value="b" selected>b&lt; · upstream/);
   assert.match(modelOptions(models,"removed"),/selected disabled value="removed"/);
 });
+
+test("Box output limits follow the selected protocol and preserve explicitly saved values",async()=>{
+  const {modelForSave}=await import("../src/oea/web/static/api-box.mjs");
+  const openai={protocol:"openai",model:"example"},anthropic={...openai,protocol:"anthropic"};
+  assert.equal(modelForSave({max_output_tokens:null},openai).max_output_tokens,null);
+  assert.throws(()=>modelForSave({protocol:"openai"},anthropic),/Anthropic/);
+  assert.throws(()=>modelForSave({max_output_tokens:0},openai));
+  const explicit={max_output_tokens:262144,timeout_seconds:120,usage_format:"anthropic"};
+  assert.deepEqual(modelForSave(explicit,openai),{...explicit,...openai});
+  assert.equal(modelForSave(explicit,anthropic).max_output_tokens,262144);
+});

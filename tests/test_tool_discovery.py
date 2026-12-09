@@ -124,6 +124,10 @@ class DiscoveryTests(unittest.IsolatedAsyncioTestCase):
             self.business.calls.append(request["arguments"])
             return {"text": "Original evidence. " * 2000}
         self.business.invoke = invoke
+        saved = await self.host.agents.get("worker")
+        definition = AgentDefinition.model_validate(saved["definition"])
+        definition.context.tool_inline_tokens = 2048
+        await self.host.agents.save(definition, expected_revision=saved["revision"])
         requests = []
         class ModelFixture:
             async def complete(inner, model, messages, **options):
@@ -188,6 +192,10 @@ class DiscoveryTests(unittest.IsolatedAsyncioTestCase):
                 calls.append(1)
                 return call("load", "tool_guide", {"name": "calculate", "pin": True})
         self.host.model_api = ModelFixture()
+        saved = await self.host.agents.get("worker")
+        definition = AgentDefinition.model_validate(saved["definition"])
+        definition.context.input_tokens = 32768
+        await self.host.agents.save(definition, expected_revision=saved["revision"])
         run = await self.submit()
         async with asyncio.timeout(5):
             while True:
@@ -331,9 +339,9 @@ class DiscoveryTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(error["evidence_ref"]["action_id"], action_id)
             receipt = await self.host.runs.action(action_id)
             self.assertEqual(json.loads(receipt["text"]), original)
-        self.assertNotIn("The same tool failure recurred", inputs[1][0]["content"])
-        self.assertIn("The same tool failure recurred", inputs[2][0]["content"])
-        self.assertNotIn("The same tool failure recurred", inputs[3][0]["content"])
+        self.assertNotIn("The same tool failure recurred", json.dumps(inputs[1]))
+        self.assertIn("The same tool failure recurred", json.dumps(inputs[2]))
+        self.assertIn("Earlier transient guidance is superseded", inputs[3][-1]["content"])
         inspection = await self.host.runs.inspect(run.id)
         self.assertEqual(inspection["rejections"], [])
         self.assertEqual(inspection["budget"]["usage"]["tool_calls"], 3)

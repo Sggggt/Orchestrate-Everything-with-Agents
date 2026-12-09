@@ -2,7 +2,7 @@
 
 English · [简体中文](user-guide.zh-CN.md) · [Documentation](README.md)
 
-This guide describes OEA 4.4.1 for local conversations, tools, collaboration and workflows. Control protocol is 8.0, OAP is 1.0 and state schema is revision 13. Browser labels appear alongside English descriptions. Use the matching source or installed-package version when following the SDK and MCP examples.
+This guide describes OEA 4.5.0 for local conversations, tools, collaboration and workflows. Control protocol is 8.0, OAP is 1.0 and state schema is revision 14. Browser labels appear alongside English descriptions. Use the matching source or installed-package version when following the SDK and MCP examples.
 
 
 The overview instance picker and instance management show only instances from the selected session, including when loading more entries. Workflow instances belong to their engine-owned sessions and remain available in the workflow interface.
@@ -114,7 +114,7 @@ Start with a small text task so you can verify the model configuration before ad
 5. Save the configuration with the checkmark control labelled **保存配置**. Use **检查已保存配置** to inspect missing fields, credential availability, tool bindings, program lookup and path readiness. This check does not call a model.
 6. Return to **工作台 → 总览** (Workbench → Overview), then choose **进入对话** on the Agent card. With no existing instance, OEA opens a draft conversation; the first message creates the stable instance.
 7. Send a small goal, such as asking for a concise explanation of a familiar programming concept. State the expected language and deliverable. `Enter` sends; `Shift + Enter` inserts a newline.
-8. Read the reply and check the Run state. Open **任务详情** (Task details) for timing, usage and errors. Expand **执行活动 → 查看调用记录** to inspect the original action evidence when needed.
+8. Open **Task details** to read the goal and result, download published files or respond to a request. To inspect a model or tool call, expand **Execution activity** in the conversation and select **View call history**.
 
 A saved configuration or an **已配置** label shows setup information. Successful real execution and a useful deliverable require their own results. Starting OEA or adding an Agent does not automatically submit demonstration work.
 
@@ -155,12 +155,12 @@ Open an Agent's gear control to edit its settings. Save changes before starting 
 | --- | --- |
 | **概览与画布** — Overview and canvas | Configuration availability, active version, candidate selection and the clickable canvas preview |
 | **基本信息与职责** — Basic information and responsibility | Name and instructions; main model selection belongs to creation and conversation |
-| **常用能力** — Common capabilities | Plugins, local/MCP tools, Skills, environment and working input size |
+| **工具与运行设置** — Tools and run settings | Plugins, local/MCP tools, Skills, environment and maximum input tokens |
 | **通信与协调** — Communication and coordination | Partner Agents, manager enablement, model linking and instructions |
 
 The desktop settings page preserves advanced fields it does not display. Edit full configuration through source/SDK or explicit configuration export/import. Click the canvas preview to edit nodes, state, mappings and subgraphs in the full-screen workbench. Save a candidate without changing execution, then confirm **切换版本** to publish and apply it. Select another candidate to preview it; confirm deletion to remove a draft while retaining published versions. Trials use independent instances. Switching applies only to subsequently accepted tasks; existing tasks and resumptions keep their original graph. Historical attention or usage does not block the change. See [Agent architectures](agent-architectures.md).
 
-The built-in model transport supports OpenAI-compatible Chat Completions and native Anthropic Messages. Enter the provider's API base prefix; OEA appends `/chat/completions` or `/messages` according to the selected protocol. Choose options supported by that provider. The model's context-window setting and reserved output must fit its actual limits. Increase input capacity only when the model supports it. Model output, recent history, tools and images all consume context.
+API Box supports OpenAI-compatible Chat Completions and Anthropic Messages. Enter the provider’s API base URL. OEA appends `/chat/completions` or `/messages` for the selected protocol. Set **Context window (tokens)** to the capacity published for your model, or leave it blank if unknown. **Max output tokens** is required for Anthropic. OpenAI-compatible models can use the provider default when the field is blank and the task supplies no limit. In Agent settings, leave **Max input tokens** blank to calculate the input limit from the model window, known output limit and reserved space.
 
 Manage model connections and write-only credentials in API Box. Box names are unique; upstream model identifiers may repeat. Main conversations select subsequent-task models, while managers follow the Agent default or select an independent Box reference in settings. Accepted Runs keep their resolved model.
 
@@ -179,7 +179,7 @@ oea schema agent
 
 ### Local file and command tools
 
-Local capabilities include reading and searching files, writing and editing files, running commands, reading images and publishing artifacts. Bind only the tools needed by the task in **常用能力**.
+Local capabilities include reading and searching files, writing and editing files, running commands, reading images and publishing artifacts. Bind only the tools needed by the task in **Tools and run settings**.
 
 In **工作目录与环境**, distinguish:
 
@@ -212,7 +212,7 @@ For a first file task, enable reading, writing and artifact publishing, attach a
 1. Open **插件 → MCP**. Choose **从其他客户端导入工具** to select registrations from a detected client or a selected TOML/JSON file. Choose **从本地配置添加工具** to select `mcp.json` or its folder and review the preview. **手动添加工具** remains available for explicit program or HTTP settings.
 2. Select only the services you intend to import. Imported non-empty credentials are stored in the vault; existing registrations are skipped. MCP registrations are global, while use and receipts retain their project, Agent and Run authorization boundaries. Import saves configuration; connection and discovery are separate actions.
 3. Discover the service's current tool catalog. A saved service, a successful discovery and a successful tool call are separate results.
-4. Bind the selected service and upstream tool names to the Agent in **常用能力**, then save its configuration.
+4. Bind the selected service and upstream tool names to the Agent in **Tools and run settings**, then save its configuration.
 5. Run one small, intended task and inspect the original tool receipt. An explicit tool trial can itself perform the tool's documented action.
 
 The platform control MCP in [section 13](#mcp) operates OEA itself. Business MCP supplies capabilities to work performed through OEA. Keep those connections separate. See [workbench](workbench.md) and [MCP](mcp.md) for details.
@@ -225,7 +225,7 @@ A Skill supplies instructions; its tools still need their own grants.
 1. Prepare an external directory containing `SKILL.md` and any referenced files.
 2. Open **插件 → Skills**, choose **添加技能**, and select `SKILL.md` or its folder with the system selector. Review the preview before choosing **添加技能**.
 3. Confirm its description, Markdown, reference files and visibility. The default is **全局可见**. Independent Skills may be restricted to one project; plugin-owned or plugin-referenced Skills must stay global.
-4. Bind the Skill to an Agent in **常用能力**. Mark it required when its instructions must be loaded before execution, then save the Agent.
+4. Bind the Skill to an Agent in **Tools and run settings**. Mark it required when its instructions must be loaded before execution, then save the Agent.
 5. Validate it with one relevant task and check the actual result and execution evidence.
 
 Registration retains a content revision. After changing source files, refresh the registered Skill to adopt that revision. Disabling or removing a registration withdraws its availability and preserves its original directory. An accepted configuration can pin a Skill revision; check the binding when adopting an update.
@@ -342,16 +342,16 @@ Waiting workflows preserve their native interrupt and child receipts. Use the or
 | `cancelled` | The Run is cancelled | Inspect any separate unresolved external actions |
 | `needs_review` | An action outcome requires verification | Check the real effect before recording a conclusion or continuing |
 
-Task details show elapsed time, budget accounting and diagnostics. Execution activities link to original model and tool calls. Provider-reported tokens, estimates, in-flight reservations and unresolved usage are separate values; unknown usage is shown as unknown. Token totals alone do not establish a billing amount.
+In **Task details**, input and output token counts reflect what the provider reported for this task. The ring beside the model selector below the message box shows the most recent model input, including cached tokens, as a share of the full context window. Open the ring for the counts. Estimates are labeled, and an unknown window size has no percentage.
 
 The conversation shows “Reconnecting” while restoring a model or progress connection, with up to five attempts. Model reconnects use the original Run and budget. Partial output is available from the original attempt receipt. Browser reconnects resume from the last observed event.
 
-Root and child work, summaries and recovery share the original budget. The UI distinguishes this Run, root work and the shared ledger. To set cumulative input and output limits, open **常用能力** and find **运行预算** in Agent settings. The input budget deducts confirmed cache hits at settlement. Pricing and the optional advanced total-input ceiling still include cached usage. Finalization and recovery draw from the original budget. Per-request generation limits and cumulative output limits are separate.
+The root task, its subtasks, summaries and recovery share the original budget. In Agent settings, open **Tools and run settings** and find **Run budget** to set cumulative input and output limits. The uncached input limit deducts confirmed cache hits at settlement. Pricing and the optional total input limit still account for cached tokens.
 
 ### Continue safely
 
 - For new follow-up work, send a new goal to the instance.
-- To continue suspended or failed work, use the original Run through the SDK or MCP recovery operation, or reply to a valid associated wait. The browser conversation composer sends new work; it is not a general checkpoint-resume control.
+- When **Resume task** appears in **Task details**, use it to continue the original task. The original model settings apply by default. If you have updated the model in API Box, select **Use current model settings** to apply the change. For a pending question, use **Reply and continue**. SDK and MCP clients can use the corresponding resume or reply operation.
 - If a response was lost, read the original receipt. Programmatic retries of the same intended submission keep its original idempotency key and content; new intended work uses a new key.
 - Request stopping with the conversation's stop control. Check the eventual execution evidence: a request to stop, a confirmed stop and an unknown external result are separate observations.
 - If a tool may already have changed an external system, verify the original effect. Confirmation records evidence and the real result; it does not resend the action. The shared operations include `runs.confirm_action` and `mcp.confirm_call`.
@@ -457,7 +457,7 @@ With the host stopped, activate its Python environment and install the new match
 
 ### State upgrades and migration
 
-OEA 4.4.1 uses schema revision 13 and control protocol 8.0, unchanged from 4.4.0. That patch upgrade needs no state migration. For earlier state, stop the Host, inspect oea upgrade-state --data-dir STATE_DIRECTORY --in-place, then supply a new --backup-dir and --apply. Original identities, configuration archives, receipts, artifacts, credentials, budgets and checkpoints are retained. Retired manager business checkpoints remain held for review rather than running as the new management graph. See [offline migration](migration/README.md#manager-roles).
+OEA 4.5.0 uses schema revision 14 and control protocol 8.0, with per-reader input notification state. Existing state requires an offline upgrade. Stop the Host, inspect oea upgrade-state --data-dir STATE_DIRECTORY --in-place, then supply a new --backup-dir and --apply. Original identities, configuration archives, receipts, artifacts, credentials, budgets and checkpoints are retained. Retired manager business checkpoints remain held for review rather than running as the new management graph. See [offline migration](migration/README.md#manager-roles).
 
 Inspect protocol-2 state with `oea upgrade-state --data-dir SOURCE`, then convert with `--target NEW_TARGET --apply`. Old graphs and unknown effects remain for review and are not replayed. Other supported legacy formats use `oea migrate`, also into a separate new target.
 

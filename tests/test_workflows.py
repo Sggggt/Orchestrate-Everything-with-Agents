@@ -15,6 +15,15 @@ from oea.runtime.host import Host
 from oea.storage.persistence import one, rows
 
 
+def task_input(messages):
+    """Select fixture business input separately from host factual envelopes."""
+    facts = ("Host-verified workflow position: ", "Configured node task:\n", "Configured handoff requirements:\n",
+             "Configured execution boundary: ", "Coordination identity: ", "Assigned source artifacts ",
+             "Current shared cost boundary: ", "Current managed-instance state ")
+    return next(message["content"] for message in reversed(messages)
+                if message["role"] == "user" and not str(message.get("content", "")).startswith(facts))
+
+
 class EchoModel:
     """Protocol fixture; graph, persistence and tool boundaries remain real."""
     def __init__(self, count=0):
@@ -31,7 +40,7 @@ class EchoModel:
             self.ready.set()
         try:
             await self.release.wait()
-            text = next(message["content"] for message in reversed(messages) if message["role"] == "user")
+            text = task_input(messages)
             return Completion(text=str(text), usage={"prompt_tokens": 30, "completion_tokens": 2})
         finally:
             self.active -= 1
@@ -419,7 +428,7 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
     async def test_map_all_settled_retains_each_actual_failure(self):
         class MixedModel:
             async def complete(self, model, messages, **kwargs):
-                value = json.loads(next(message["content"] for message in reversed(messages) if message["role"] == "user"))
+                value = json.loads(task_input(messages))
                 return Completion(text="" if value["value"] == 1 else str(value["value"]), usage={"prompt_tokens": 30, "completion_tokens": 2})
         self.host.model_api = MixedModel()
         graph = (WorkflowBuilder().node("start", "start").node("batch", "map", agent_id="worker", outcome="all_settled", input={"value": "{{item}}"})
@@ -585,6 +594,12 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_map_has_no_hidden_128_member_capacity(self):
         from oea import Budget
+        # The protocol fixture returns short index JSON. Bound each request
+        # explicitly so its shared-budget reservations do not consume the
+        # entire work allowance when the model has no default output cap.
+        definition = self.host.definitions["worker"]
+        reference = await register_model(self.host, Model(base_url="https://example.invalid/v1", model="protocol-fixture", max_output_tokens=64))
+        await self.host.agents.save(definition.model_copy(update={"model_ref": reference}), expected_revision=1)
         graph = (WorkflowBuilder().node("start", "start").node("batch", "map", agent_id="worker", input={"index": "{{index}}"})
                  .node("end", "end", outputs={"items": "{{nodes.batch.outputs}}"}).connect("start", "batch").connect("batch", "end"))
         run = await self.run_graph(graph, {"items": list(range(129))}, budget=Budget(max_model_calls=256, max_output_tokens=1_048_576))

@@ -13,7 +13,7 @@ import test_workflow_scope as workflow_support
 
 
 def facts(messages, prefix):
-    return json.loads(next(line[len(prefix):] for item in messages if item["role"] == "system"
+    return json.loads(next(line[len(prefix):] for item in reversed(messages) if item["role"] == "user"
         for line in str(item["content"]).splitlines() if line.startswith(prefix)))
 
 

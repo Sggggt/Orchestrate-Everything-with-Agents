@@ -110,6 +110,8 @@ def tool_reference(value, reference):
 def reference_message(message, row):
     reference = {"kind": "history", "id": row["id"], "after": row["position"] - 1, "read_operation": "read_history", "limit": 1}
     content = message.get("content")
+    if message.get("provider_content"):
+        return message
     if not isinstance(content, str) or not content:
         return message
     if message["role"] == "tool":

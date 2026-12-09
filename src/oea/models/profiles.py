@@ -99,6 +99,8 @@ class ModelProfiles:
                 "cursor": values[limit - 1]["position"] if len(values) > limit else None}
 
     async def save(self, name: str, model: Model, *, id: str | None = None, expected_revision: int | None = None, enabled: bool = True):
+        require(model.protocol != "anthropic" or model.max_output_tokens is not None, "MODEL_OUTPUT_LIMIT_REQUIRED",
+                "Anthropic Messages requires a positive max_output_tokens value; set the model output limit before saving")
         require(0 < len(name.strip()) <= 120, "INVALID_REQUEST", "Use a bounded unique model name")
         require(model.credential_ref is None, "INVALID_REQUEST", "Write credentials through models.set_credential")
         identity = id or new_id("model")

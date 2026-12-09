@@ -111,7 +111,7 @@ class Host:
             self.tools.register(CoordinationTool(self, name))
         for area, service, names in (("external_agents", self.external_agents, ("register", "login", "logout", "disconnect", "list")),
                                      ("members", self.members, ("join", "leave", "list", "inbox", "mark_read")),
-                                     ("inputs", self.inputs, ("list", "get", "reply")),
+                                     ("inputs", self.inputs, ("list", "get", "mark_read", "reply")),
                                      ("projects", self.projects, ("create", "get", "list", "update", "delete")),
                                      ("agents", self.agents, ("save", "get", "list", "schema", "check", "probe", "remove", "set_model", "create")),
                                      ("sessions", self.sessions, ("create", "get", "list", "update", "set_archived", "set_mode", "summary", "unread")),

@@ -44,7 +44,7 @@ Validation errors expose at most five safe field paths and constraint types with
 
 `RunSpec.display` accepts optional `title`, `stage` and `item_label` strings of at most 120 characters. They are display metadata, not instructions or acceptance facts, and do not change the work's idempotency identity; a reused key retains its original display metadata. Workflow Agent nodes set them from node titles and IDs; map nodes can resolve an explicit `item_label` template. Run IDs and original receipts remain available in details.
 
-Reply requests retain control protocol 8.0: inputs.list/get/reply supervises original requests. wait_for_input explicitly selects human or agent mode; sender provenance and direct-human eligibility are enforced by the host, including program and custom-graph suspensions. See [reply semantics](collaboration.md#reply-requests-and-tool-choice).
+Reply requests retain control protocol 8.0: inputs.list/get/reply supervises original requests. inputs.list/get includes the current reader's unread state; inputs.mark_read acknowledges a displayed request without answering or resuming it. wait_for_input explicitly selects human or agent mode; sender provenance and direct-human eligibility are enforced by the host, including program and custom-graph suspensions. See [reply semantics](collaboration.md#reply-requests-and-tool-choice).
 
 ## External collaboration
 

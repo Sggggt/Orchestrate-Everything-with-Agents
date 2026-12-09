@@ -41,7 +41,7 @@ class ReplyModel:
         if name == "responder":
             if self.calls[name] == 1:
                 if self.answer is None:
-                    identity = next(line for item in messages if item["role"] == "system" for line in str(item["content"]).splitlines() if line.startswith("Coordination identity: "))
+                    identity = next(line for item in messages if isinstance(item.get("content"), str) for line in str(item["content"]).splitlines() if line.startswith("Coordination identity: "))
                     facts = json.loads(identity.split(": ", 1)[1])
                     requester = facts["requester"]
                     assert requester["kind"] == "instance"
@@ -112,6 +112,29 @@ class InputRequestTests(unittest.IsolatedAsyncioTestCase):
         history = await self.host.instances.history(self.instance["id"], "p")
         self.assertIn("CSV", [item["text"] for item in history["items"] if item["role"] == "user"])
         self.assertFalse(any("Previous boundary:" in item["text"] for item in history["items"] if item["role"] == "user"))
+
+    async def test_question_read_state_is_reader_owned_and_does_not_answer(self):
+        run = await self.start(human=True)
+        request = await self.request(run)
+        params = {"request_id": request["id"], "project_id": "p"}
+        async def get(reader):
+            return await self.host.registry.call("inputs.get", params, consumer_id=reader)
+        self.assertTrue((await get("reader-a"))["unread"])
+        await self.host.registry.call("inputs.mark_read", params, consumer_id="reader-a")
+        self.assertFalse((await get("reader-a"))["unread"])
+        self.assertTrue((await get("reader-b"))["unread"])
+        self.assertEqual((await get("reader-a"))["state"], "pending")
+        self.assertEqual((await self.host.runs.get(run.id))["state"], "waiting")
+        page = await self.host.registry.call("inputs.list", {"project_id": "p", "mode": "human"}, consumer_id="reader-a")
+        self.assertFalse(page["items"][0]["unread"])
+        with self.assertRaises(RuntimeFault):
+            await self.host.registry.call("inputs.mark_read", {**params, "project_id": "another"}, consumer_id="reader-a")
+        await self.host.registry.call("inputs.mark_read", params, consumer_id="reader-a")
+        self.assertEqual(await self.host.store.call(lambda db: one(db, "SELECT COUNT(*) AS n FROM input_request_reads")["n"]), 1)
+        await self.host.aclose()
+        self.host = await Host(self.root / "state", model_api=self.model).__aenter__()
+        self.assertFalse((await get("reader-a"))["unread"])
+        self.assertTrue((await get("reader-b"))["unread"])
 
     async def test_registered_requester_can_reply_after_new_conversation_login(self):
         self.model.mode = "agent"
@@ -315,7 +338,7 @@ class InputRequestTests(unittest.IsolatedAsyncioTestCase):
                 reference.executescript(schema)
                 for table in ("runs", "workflow_runs"):
                     rebuild(db, reference, table)
-            for table in ("external_account_intents", "external_account_aliases", "external_account_logins", "external_accounts"):
+            for table in ("input_request_reads", "external_account_intents", "external_account_aliases", "external_account_logins", "external_accounts"):
                 db.execute("DROP TABLE " + table)
             db.execute("UPDATE metadata SET value='6.0' WHERE key='protocol_version'")
             db.execute("UPDATE metadata SET value='10' WHERE key='schema_revision'")

@@ -4,7 +4,7 @@ API Box is a user-scoped directory of model connections. Each entry has a unique
 
 Choose an Agent default during creation. Main-instance conversations can select a model for subsequent new tasks or update the Agent default. Other instances keep their explicit choices. Manager settings default to following the Agent model (`manager.model_ref=None`); unlinking selects an independent model reference. Manager instance overrides remain unavailable. An accepted Run pins its resolved configuration and version; changing a selection does not replace an active Run. Resume preserves the pinned model unless explicit refresh is requested. Disabling or revoking a connection blocks subsequent requests.
 
-Independent summary-model references are preserved. API Box is available without a selected project. Connection probes use the existing short, isolated Run with an explicit project/session/Agent context, at most one model call and 128 output tokens. Configuration readiness, a successful connection, tool availability and business correctness are separate facts.
+Independent summary-model references are preserved. API Box is available without a selected project. After correcting a connection, the task's resume form offers **Use current model settings**; leaving it unchecked retains the accepted snapshot. Connection probes use the existing short, isolated Run with an explicit project/session/Agent context, at most one model call and 128 output tokens. Configuration readiness, a successful connection, tool availability and business correctness are separate facts.
 
 Model execution, usage normalization, cached-token accounting, request limits and root-budget inheritance retain their existing contracts. No new budget mechanism is introduced.
 
@@ -13,6 +13,12 @@ For installations predating 4.0, upgrade stopped earlier state into a separate t
 Exact `models`, `agents`, `instances` and `runs` parameters are maintained by the shared typed registry.
 
 The connection form offers provider presets, an explicit protocol selector and optional model-list retrieval. Retrieving a list does not prove generation works. A saved credential can be reused only with its original address and protocol; changing either unbinds the credential from the new configuration while preserving immutable historical versions. Enter a replacement key when changing providers. Advanced fields not displayed in the form remain intact, and prices retain decimal precision.
+
+## Generation limits and timeouts
+
+`max_output_tokens` defaults to `null`; OEA does not insert a universal generation limit. OpenAI-compatible requests omit the selected output-limit parameter when neither the model nor the accepted task supplies a limit. Anthropic Messages requires a positive `max_tokens`, so its model connection must declare an output limit. Existing numeric settings remain unchanged. A finite accepted task output budget can narrow the outgoing request. An unknown limit is not a zero-token allowance; hard cost limits require a defensible reservation before sending.
+
+The default request timeout is 600 seconds, matching the [OpenAI Python SDK](https://github.com/openai/openai-python/blob/main/src/openai/_constants.py) and [Anthropic Python SDK](https://github.com/anthropics/anthropic-sdk-python/blob/main/src/anthropic/_constants.py). Three total attempts are a maximum for existing bounded summary recovery, not a promise that every failure is retried. Unknown sends and deterministic protocol errors retain their original reconciliation rules.
 
 ## Wire protocols
 

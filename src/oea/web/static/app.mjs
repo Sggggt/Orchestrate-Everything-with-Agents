@@ -1,7 +1,7 @@
 import { $, iconButton, rpc, element, modal, notify, empty } from "./ui.mjs";
 import { connectionLabels, shell, overview, workspacePages } from "./workbench-shell.mjs";
 import { setMessage, message as uiMessage, uiText, label as languageLabel, uiAttr, switchPreference } from "./preferences.mjs";
-import {loadInputRequests,renderInputPanel,humanRequests} from "./input-requests.mjs";
+import {loadInputRequests,renderInputPanel,humanRequests,markVisibleRequest} from "./input-requests.mjs";
 import { pickPath } from "./file-picker.mjs";
 import { renderSettings,selectSettingsAgent } from "./settings.mjs";
 import { bindWorkbench,renderAgentCatalog,renderArtifactsPage,renderConversation,disposeConversation,openInstance,openAgent } from "./workbench-pages.mjs";
@@ -144,6 +144,9 @@ app.updateCanvasRoute=()=>{const r=app.state.canvasRoute;if(!r)return;const para
 app.openAgentCanvas=route=>app.navigate("agent-canvas",{canvasRoute:{...route,project_id:app.state.project.id},push:true});
 app.refreshFrame=()=>frame(true);
 app.inputError=error=>notify(error.message,true);
+const markOpenRequest=()=>markVisibleRequest(app,document.querySelector("#page [data-input-panel]")).catch(app.inputError);
+document.addEventListener?.("visibilitychange",markOpenRequest);
+document.addEventListener?.("oea-modal-close",markOpenRequest);
 app.openInput=async id=>{
   let row=humanRequests(app.state).find(request=>request.id===id);
   if(!row){await loadInputRequests(app);row=humanRequests(app.state).find(request=>request.id===id);}
@@ -226,6 +229,7 @@ function connect(){connectGlobal();
 }
 async function scheduleRefresh(fact){
   for(const listener of app.runListeners)listener(fact);
+  if(fact.kind==="input.read"&&fact.data.consumer_id===localStorage.getItem("oea-consumer")){await app.refreshInputs();return;}
   if(["input.requested","input.replied","input.closed"].includes(fact.kind)){try{await app.refreshInputs();}catch(error){notify(error.message,true);}return;}
   if(["plugin.saved","plugin.removed"].includes(fact.kind)){if(app.state.page==="plugins")await app.onPluginEvent?.(fact);if(app.state.page==="agent-settings")await app.onAgentEvent?.(fact);return;}
   if(fact.kind==="model.completed"){

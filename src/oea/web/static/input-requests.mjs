@@ -38,15 +38,32 @@ export async function loadInputRequests(app){
     if(state.project?.id!==project||state.inputRevision!==revision)return;
     items.push(...page.items);cursor=page.cursor;
   }while(cursor!=null);
+  // A list response may have been read before a concurrent mark-read committed.
+  const seen=new Set((state.inputRequests||[]).filter(row=>row.unread===false).map(row=>row.id));
+  for(const item of items)if(seen.has(item.id))item.unread=false;
   state.inputRequests=items;
   const pending=new Set(items.map(item=>item.id));
   for(const id of state.inputDrafts?.keys()||[])if(!pending.has(id))state.inputDrafts.delete(id);
 }
 
+export async function markVisibleRequest(app,root){
+  const request=app.state.inputRequests?.find(item=>item.id===root?.dataset.request);
+  if(!request?.unread||!root.isConnected||root.dataset.displayed!==request.id||
+    root.dataset.marking===request.id||document.visibilityState!=="visible"||document.querySelector(".v2-dialog-backdrop,.modal-backdrop"))return;
+  const project_id=app.state.project?.id;
+  root.dataset.marking=request.id;
+  try{
+    await app.rpc("inputs.mark_read",{request_id:request.id,project_id});
+    if(app.state.project?.id!==project_id)return;
+    const current=app.state.inputRequests.find(item=>item.id===request.id);
+    if(current?.unread){current.unread=false;app.refreshFrame();}
+  }finally{if(root.dataset.marking===request.id)delete root.dataset.marking;}
+}
+
 export async function renderInputPanel(app,root,request){
   const state=app.state,project_id=state.project?.id;
   if(!request){root.replaceChildren();delete root.dataset.request;return;}
-  if(root.dataset.request===request.id)return;
+  if(root.dataset.request===request.id)return markVisibleRequest(app,root);
   root.dataset.request=request.id;
   const detail=await app.rpc("inputs.get",{project_id,request_id:request.id}).catch(error=>{delete root.dataset.request;throw error;});
   if(root.dataset.request!==request.id||state.project?.id!==project_id||!root.isConnected)return;
@@ -65,4 +82,6 @@ export async function renderInputPanel(app,root,request){
       await app.refreshInputs();
     }catch(error){app.inputError(error);}finally{button.disabled=false;editor.readOnly=false;}
   };
+  root.dataset.displayed=request.id;
+  await markVisibleRequest(app,root);
 }
