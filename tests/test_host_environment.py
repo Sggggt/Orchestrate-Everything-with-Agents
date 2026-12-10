@@ -94,6 +94,35 @@ class HostEnvironmentTests(unittest.TestCase):
         self.assertNotIn(str(Path("/dev")), policy["readonly"])
         self.assertIn(str(Path("/usr")), policy["readonly"])
 
+    def test_linux_host_mounts_delegate_only_readable_traversable_top_level_entries(self):
+        from oea.workspace.environment import linux_host_mounts
+        directories = {name:self.root / name for name in ("usr","lost+found","root","no-traverse","execute-only","proc","dev","sys")}
+        for path in directories.values():
+            path.mkdir()
+        readable,blocked = self.root / "readable.txt",self.root / "blocked.txt"
+        readable.write_bytes(b"public")
+        blocked.write_bytes(b"private")
+        granted = {directories["usr"]:os.R_OK | os.X_OK,directories["no-traverse"]:os.R_OK,
+                   directories["execute-only"]:os.X_OK,readable:os.R_OK}
+        entries = (*directories.values(),readable,blocked)
+        explicit, runtime, denied = (self.root / name for name in ("configured","runtime","excluded"))
+        paths = replace(self.paths,readable_roots=(Path("/"),),reference_dirs=(explicit,),denied_directories=(denied,))
+        linux_host_mounts.cache_clear()
+        self.addCleanup(linux_host_mounts.cache_clear)
+        with patch.object(Path,"iterdir",return_value=iter(entries)) as listed,patch("oea.workspace.environment.os.access",side_effect=lambda path,mode: granted.get(path,0) & mode == mode) as access,patch("oea.workspace.environment.sys.platform","linux"):
+            self.assertEqual(linux_host_mounts(),(directories["usr"],readable))
+            policy = ExecutionEnvironment(paths,self.settings).filesystem_policy((str(runtime),))
+        self.assertEqual(listed.call_count,1)
+        self.assertEqual(access.call_count,7)
+        self.assertIn(str(directories["usr"]),policy["readonly"])
+        self.assertIn(str(readable),policy["readonly"])
+        for name in ("lost+found","root","no-traverse","execute-only","proc","dev","sys"):
+            self.assertNotIn(str(directories[name]),policy["readonly"])
+        self.assertNotIn(str(blocked),policy["readonly"])
+        self.assertIn(str(explicit),policy["readonly"])
+        self.assertIn(str(runtime),policy["readonly"])
+        self.assertIn(str(denied),policy["denied"])
+
     def test_read_scope_intersection_retains_only_current_read_grants(self):
         source = self.root / "reference"
         narrowed = self.settings.model_copy(update={"read_scope":"configured", "references":(source,)})

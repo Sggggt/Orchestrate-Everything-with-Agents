@@ -36,7 +36,10 @@ def host_read_roots():
 def linux_host_mounts():
     # A later bind of / would hide MXC's private proc/dev namespaces. Only
     # enumerate root entries once; never traverse the host filesystem.
-    return tuple(path for path in Path("/").iterdir() if path.name not in {"proc", "dev", "sys"})
+    # MXC can delegate only readable entries; directories also need traversal.
+    return tuple(path for path in Path("/").iterdir()
+                 if path.name not in {"proc", "dev", "sys"}
+                 and os.access(path, os.R_OK | (os.X_OK if path.is_dir() else 0)))
 
 
 def worker_error(error, exit_code):
