@@ -2,6 +2,8 @@
 
 Shared configuration, domain types, errors and schema validation. Construction and import do not start a Host.
 
+Workspace write access uses `write_scope="project"` or `"configured"`. ProjectWorkspace defaults to configured access; an omitted Agent value inherits the project. An explicit Agent write mode selects its own write lists, including an empty configured list. Project/custom modes do not combine their write grants. These optional fields and the shared TOML conversion operations retain control protocol 8.0, OAP 1.0 and state schema 16; old stored records preserve their previous inheritance.
+
 `contracts/paging.py` defines result and response-page limits; `contracts/execution.py` provides the public `ResumeExecutionLimits`. `RunSpec.display` uses `RunDisplay` for deterministic task titles, stages and item labels. Operation and tool validation share safe field diagnostics without echoing submitted values.
 
 Source: [src/oea/contracts/](../../src/oea/contracts/)

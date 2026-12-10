@@ -9,7 +9,7 @@ import { avatar,agentCards,unreadBadge } from "./workbench-shell.mjs";
 import { showRun } from "./runs.mjs";
 import { showTaskHistory } from "./task-history.mjs";
 import { markdown } from "./markdown.mjs";
-import { formField } from "./configuration-form.mjs";
+import { renderWorkspaceSettings, openWorkspaceConfiguration } from "./workspace-settings.mjs";
 import { addInstance } from "./chat.mjs";
 
 export { renderConversation,disposeConversation } from "./conversation.mjs";
@@ -117,12 +117,12 @@ export async function openInstance(app,identity,current){
   await app.navigate("conversation");
 }
 function projectSettings(app){
-  const s=app.state;let workspace=structuredClone(s.project.workspace||{});
+  const s=app.state,revision=s.project.revision;let workspace=structuredClone(s.project.workspace||{}),folder=s.project.folder;
   const content=element(`<form><label class="field">${uiText("项目名称", "Project name")}<input id="rename-project" required maxlength="80" value="${escape(s.project.name)}"></label><dl class="v2-kv"><dt>${uiText("原件目录", "Source directory")}</dt><dd>${escape(s.project.folder||languageLabel("尚未绑定", "Unbound"))}</dd><dt>${uiText("数据位置", "Data location")}</dt><dd>${escape(s.status.data_dir)}</dd></dl><div id="project-environment"></div><div class="inline-actions"><button type="button" class="icon-btn danger-text" id="delete-project" ${uiAttr("title", "永久删除项目", "Permanently delete project")} ${uiAttr("aria-label", "永久删除项目", "Permanently delete project")}>${icon("trash")}</button><button type="submit" class="icon-btn primary" ${uiAttr("title", "保存设置", "Save settings")} ${uiAttr("aria-label", "保存设置", "Save settings")}>${icon("check")}</button></div></form>`),close=modal(uiMessage("项目设置", "Project settings"),content);
-  const schema={...s.schema.$defs.Workspace,properties:Object.fromEntries(Object.entries(s.schema.$defs.Workspace.properties).filter(([key])=>["work","references","writable_project_paths","writable_directories","shell","environment","network"].includes(key)))};
-  schema.properties.network={...schema.properties.network.anyOf.find(value=>value.type!=="null"),default:"deny"};
-  $("#project-environment",content).append(formField({schema,root:s.schema,get:()=>workspace,set:value=>workspace=value,name:"workspace"}));
-  content.onsubmit=async event=>{event.preventDefault();try{Object.assign(s.project,await rpc("projects.update",{project_id:s.project.id,name:$("#rename-project",content).value,workspace,expected_revision:s.project.revision}));close();app.refreshFrame();await app.render();}catch(error){notify(error.message,true);}};
+  const renderEnvironment=()=>$("#project-environment",content).replaceChildren(renderWorkspaceSettings({get:()=>workspace,set:value=>workspace=value,project:{...s.project,workspace:{},folder},onProjectFolder:value=>{folder=value;},
+    onConfigure:()=>openWorkspaceConfiguration({kind:"project_workspace",get:()=>workspace,set:value=>workspace=value,changed:renderEnvironment})}));
+  renderEnvironment();
+  content.onsubmit=async event=>{event.preventDefault();try{Object.assign(s.project,await rpc("projects.update",{project_id:s.project.id,name:$("#rename-project",content).value,folder,workspace,expected_revision:revision}));close();app.refreshFrame();await app.render();}catch(error){notify(error.message,true);}};
   $("#delete-project",content).onclick=()=>{close();deleteProject(app,s.project);};
 }
 function deleteProject(app,project){

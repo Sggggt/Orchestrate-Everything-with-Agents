@@ -21,9 +21,23 @@ def covers(policy, root):
     return False
 
 
+def retains_filesystem(before, after):
+    """Compare the finite path boundaries, including more-specific exceptions."""
+    def level(policy, path):
+        matches = [(len(Path(root).parts), intent) for key, intent in (("readwrite",2),("readonly",1),("denied",0))
+                   for root in policy[key] if path.is_relative_to(Path(root))]
+        if not matches:
+            return 0
+        deepest = max(depth for depth,_ in matches)
+        return min(intent for depth,intent in matches if depth == deepest)
+    boundaries = {Path(root) for policy in (before,after) for roots in policy.values() for root in roots}
+    return all(level(before,path) <= level(after,path) for path in boundaries)
+
+
 class NativeScope:
     def __init__(self, owner, instance_id):
         self.owner, self.instance_id = owner, instance_id
+        self.configuration_revision = owner.configuration_revision
 
     def refresh(self, paths):
         return self.owner.host.protect_workspace(paths, self.instance_id)
@@ -33,8 +47,19 @@ class NativeScope:
 
     async def spawn(self, environment, launch, kind):
         owner = self.owner
+        context = owner.host.active.get(environment.paths.output_dir.name) if kind in {"program","command"} else None
+        revision = self.configuration_revision
+        refreshed = False
         await owner.prepare(environment.paths, self.instance_id)
         while True:
+            if context is not None and revision != owner.configuration_revision:
+                from oea.stdio.agent import PROGRAM_TOOL
+                await owner.host.authorize(context.run["id"],PROGRAM_TOOL if kind == "program" else "exec_command")
+                paths,settings = await owner.host.resolve_workspace(context.run["id"])
+                revision = paths.native_scope.configuration_revision
+                environment = replace(environment,paths=paths,settings=settings)
+                refreshed = True
+                continue  # A configuration change during resolution invalidates that snapshot too.
             environment = replace(environment, paths=self.refresh(environment.paths))
             policy = environment.filesystem_policy()
             waiting = [future for roots, future, identity in owner.transitions if identity != self.instance_id and any(covers(policy, root) for root in roots)]
@@ -43,6 +68,12 @@ class NativeScope:
             await asyncio.gather(*(asyncio.shield(future) for future in waiting))
         ready = asyncio.get_running_loop().create_future()
         ticket = {"policy": policy, "ready": ready, "kind": kind, "instance_id": self.instance_id}
+        if kind == "program":
+            ticket.update(program_context=context,
+                          settings=environment.settings, user_denied=environment.paths.denied_directories,
+                          environment_revision=environment.describe()["revision"])
+        elif kind == "command":
+            ticket["command_context"] = context
         owner.tickets[ready] = ticket
         try:
             process, tree = await launch(environment, policy)
@@ -57,6 +88,8 @@ class NativeScope:
                 owner.tickets.pop(ready, None)
             raise
         ticket.update(process=process, tree=tree)
+        if kind == "command" and refreshed:
+            process.resolved_environment = environment.describe()
         ready.set_result(process)
         watcher = asyncio.create_task(owner.finished(ready, ticket))
         owner.watchers.add(watcher)
@@ -70,10 +103,54 @@ class NativeScopes:
         self.physical = set()
         self.tickets, self.transitions = {}, []
         self.watchers = set()
+        self.configuration_revision = 0
 
     def initialize(self):
         roots = (*self.host.protected_storage_roots, *(root for roots in self.host.private_workspace_roots.values() for root in roots))
         self.physical = {root for root in roots if root.exists()}
+
+    async def revalidate_programs(self, *, agent_id=None, project_id=None, app_id=None, binding_id=None):
+        from oea.workspace.environment import ExecutionEnvironment
+        for ticket in tuple(self.tickets.values()):
+            context = ticket.get("program_context")
+            if context is None or ticket.get("stopped") or (agent_id and context.instance["agent_id"] != agent_id) or (project_id and context.instance["project_id"] != project_id) or (app_id and context.scope.app_id != app_id) or (binding_id and context.scope.binding_id != binding_id):
+                continue
+            saved = self.host.definitions.get(context.instance["agent_id"])
+            revoke = saved is None or not saved.enabled
+            if not revoke:
+                try:
+                    current = context.current_definition()
+                    paths, settings = await self.host.resolve_workspace(context.run["id"])
+                    environment = ExecutionEnvironment(paths, settings)
+                    revoke = current.execution.program != context.definition.execution.program
+                    if not revoke and environment.describe()["revision"] != ticket["environment_revision"]:
+                        before = ticket["settings"]
+                        # SDK-added system read baselines are not all present in
+                        # the request roots. A new explicit deny conservatively
+                        # rebuilds only this owner's process permission boundary.
+                        revoke = (before.network == "allow" and settings.network != "allow"
+                                  or before.sandbox == "trusted" and settings.sandbox == "native"
+                                  or before.environment_mode != "isolated" and settings.environment_mode == "isolated"
+                                  or any(settings.environment.get(key) != value for key,value in before.environment.items())
+                                  or any(not any(path.is_relative_to(root) for root in ticket["user_denied"]) for path in paths.denied_directories)
+                                  or not retains_filesystem(ticket["policy"],environment.filesystem_policy()))
+                except RuntimeFault as error:
+                    if error.code not in {"PERMISSION_DENIED", "REQUIRED_SKILL_UNAVAILABLE", "STALE_RUN"}:
+                        raise
+                    revoke = True
+            if revoke:
+                await self.stop(ticket)
+
+    async def wait_command_launches(self, *, agent_id=None, project_id=None, app_id=None, binding_id=None):
+        for ticket in tuple(self.tickets.values()):
+            context = ticket.get("command_context")
+            if context is None or (agent_id and context.instance["agent_id"] != agent_id) or (project_id and context.instance["project_id"] != project_id) or (app_id and context.scope.app_id != app_id) or (binding_id and context.scope.binding_id != binding_id):
+                continue
+            # start() registers its owner without yielding after spawn returns.
+            # Revalidation can then use the original command-session checks.
+            await asyncio.shield(ticket["ready"])
+            if not ticket.get("stopped") and ticket.get("process") is None:
+                await self.stop(ticket)  # An unknown launch cannot prove revocation.
 
     async def finished(self, ready, ticket):
         try:

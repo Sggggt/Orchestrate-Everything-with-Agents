@@ -124,8 +124,13 @@ def install_integration(client: str, *, data_dir: Path | None = None, replace: b
         resources = []
         if client == "codex":
             source = _target(application, "client-plugins/codex", data)
-            target = _target(profile, "plugins/cache/oea/oea/local", data)
+            version = json.loads((plugin / "plugin.json").read_text(encoding="utf-8"))["version"]
+            target = _target(profile, "plugins/cache/oea/oea/" + version, data)
             resources.append((source, staging / "bundle", source_backup / "distribution"))
+            legacy_cache = _target(profile, "plugins/cache/oea/oea/local", data)
+            if legacy_cache.exists():
+                conflicts.append(legacy_cache)
+                resources.append((legacy_cache, None, client_backup / "legacy-cache"))
             marketplaces = _table(settings, "marketplaces")
             current = marketplaces.get("oea")
             if current is not None:

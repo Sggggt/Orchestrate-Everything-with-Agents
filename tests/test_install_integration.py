@@ -9,6 +9,7 @@ import tempfile
 import tomllib
 import unittest
 from unittest.mock import patch
+from oea import __version__
 
 from oea.contracts.errors import RuntimeFault
 from oea.interfaces.cli import main, parser
@@ -42,7 +43,7 @@ class InstallIntegrationTests(unittest.TestCase):
         self.assertTrue(receipt["installed"])
         self.assertFalse(receipt["enabled"])
         plugin = Path(receipt["plugin_path"])
-        self.assertEqual(plugin, self.codex / "plugins/cache/oea/oea/local")
+        self.assertEqual(plugin, self.codex / "plugins/cache/oea/oea" / __version__)
         self.assertTrue((plugin / "skills/orchestrate-everything-with-agents/SKILL.md").is_file())
         saved = tomllib.loads(config.read_text(encoding="utf-8"))
         self.assertEqual(saved["model"], "chosen")
@@ -126,7 +127,7 @@ class InstallIntegrationTests(unittest.TestCase):
             with self.assertRaises(OSError):
                 install_integration("codex")
         self.assertEqual(config.read_bytes(), original)
-        self.assertFalse((self.codex / "plugins/cache/oea/oea/local").exists())
+        self.assertFalse((self.codex / "plugins/cache/oea/oea" / __version__).exists())
         self.assertFalse((self.oea / "client-plugins/codex").exists())
 
     def test_invalid_config_and_host_state_target_are_rejected_without_replacing_files(self):
@@ -151,9 +152,23 @@ class InstallIntegrationTests(unittest.TestCase):
                 install_integration("codex")
         self.assertEqual(error.exception.code, "CLIENT_PROFILE_UNAVAILABLE")
         self.assertEqual(config.read_bytes(), original)
-        self.assertFalse((self.codex / "plugins/cache/oea/oea/local").exists())
+        self.assertFalse((self.codex / "plugins/cache/oea/oea" / __version__).exists())
         self.assertFalse((self.oea / "client-plugins/codex").exists())
 
+    def test_legacy_local_cache_is_backed_up_before_using_the_versioned_cache(self):
+        old = self.codex / "plugins/cache/oea/oea/local"
+        old.mkdir(parents=True)
+        (old / "plugin.json").write_text('{"name":"oea","version":"previous"}',encoding="utf-8")
+        with self.assertRaises(RuntimeFault) as conflict:
+            install_integration("codex")
+        self.assertEqual(conflict.exception.code,"INTEGRATION_CONFLICT")
+        self.assertTrue(old.is_dir())
+        result = install_integration("codex",replace=True)
+        self.assertEqual(Path(result["plugin_path"]).name,__version__)
+        self.assertFalse(old.exists())
+        self.assertTrue(any(Path(path).is_dir() and (Path(path) / "plugin.json").is_file()
+                            and json.loads((Path(path) / "plugin.json").read_text(encoding="utf-8"))["version"] == "previous"
+                            for path in result["backup_paths"]))
     def test_cli_rejects_removed_split_installation_commands(self):
         with contextlib.redirect_stderr(io.StringIO()):
             for command in ("export-skill", "export-integration"):

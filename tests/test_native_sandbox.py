@@ -247,6 +247,25 @@ class NativeWorkspaceTests(__import__("test_workspace").WorkspaceTests):
         native.start()
         self.addCleanup(native.stop)
 
+    async def test_project_write_mode_covers_file_tools_and_commands(self):
+        from oea.workspace.environment import WorkspacePaths
+        extra = self.root / "extra"
+        extra.mkdir()
+        self.settings.write_scope = "project"
+        self.settings.writable_directories = (extra,)
+        self.paths = WorkspacePaths.prepare(self.settings,"instance","run-one",self.root / "state")
+        written = await self.invoke("apply_patch",{"operation":"add","path":str(self.project / "created.txt"),"content":"managed"})
+        self.assertNotIn("isError",written,written)
+        script = "from pathlib import Path;import errno,sys;Path(sys.argv[1]).write_text('command');\ntry: Path(sys.argv[2]).write_text('outside')\nexcept OSError as error:\n assert error.errno in (errno.EACCES,errno.EPERM,errno.EROFS),error\n print('denied')\nelse: raise AssertionError('inactive custom grant became writable')"
+        result = await self.invoke("exec_command",{"argv":[sys.executable,"-B","-c",script,str(self.project / "command.txt"),str(extra / "denied.txt")]})
+        while result["state"] == "running":
+            result = await self.invoke("write_stdin",{"command_session_id":result["command_session_id"],"yield_time_ms":1000})
+        self.assertEqual(result["exit_code"],0,result)
+        self.assertEqual(result["stdout"].strip(),"denied")
+        self.assertEqual((self.project / "created.txt").read_text(),"managed")
+        self.assertEqual((self.project / "command.txt").read_text(),"command")
+        self.assertFalse((extra / "denied.txt").exists())
+
     async def test_default_shell_and_discovered_development_programs(self):
         async def completed(arguments):
             result = await self.invoke("exec_command", {**arguments, "yield_time_ms":1000})

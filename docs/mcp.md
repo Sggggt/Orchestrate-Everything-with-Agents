@@ -41,6 +41,10 @@ Business MCP services are separate from platform control. Save a service with na
 
 For a controller's explicit tool trial use `mcp.call` and retain its original key. Read `mcp.call_result`; request cancellation with `mcp.cancel_call`. An unknown external outcome requires evidence through `mcp.confirm_call`; confirmation does not resend the invocation. See the [SDK](sdk.md) and [MCP module](mcp/README.md).
 
+## Workspace configuration files
+
+Workspace files use the shared `configuration` area: `render` produces a `[workspace]` TOML document and `parse` validates it into Workspace or ProjectWorkspace values. Both are read-only conversion operations; use `agents.save` or `projects.update` with the current revision to apply the result. `projects.update` accepts an explicit `folder` binding without moving files. Discover the exact current schema before calling these additions; no separate MCP-specific configuration semantics apply.
+
 ## External collaboration
 
 External Agent products participate as peer chat members while keeping management authorization separate. Explicitly join with `members.join`, discover targets with `members.list`, read the current conversation's durable directed inbox with `members.inbox`, acknowledge with `members.mark_read`, and leave with `members.leave`. Send external member IDs in `external_mentions`. Write user-facing replies directly in chat without a user mention. Existing internal recipient fields retain their meaning. SDK, HTTP and the two control MCP tools share these operations and receipts. See [external chat members](collaboration.md#external-chat-members) for scope, reconnect, pagination and read semantics.

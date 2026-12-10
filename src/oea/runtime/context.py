@@ -367,7 +367,7 @@ class RunContext:
             run_facts.append("Assigned source artifacts (read text with read_artifact; references grant no additional tool authority):\n" + encode(self.assigned_artifacts))
         if self.instance["role"] != "manager" and (business or self.definition.execution.program):
             paths, workspace = await self.host.resolve_workspace(self.run["id"])
-            run_facts.append("Configured execution boundary: " + encode({"sandbox": workspace.sandbox, "network": workspace.network, "read_scope": workspace.read_scope, "environment_mode": workspace.environment_mode, "shared_changes":workspace.shared_changes,
+            run_facts.append("Configured execution boundary: " + encode({"sandbox": workspace.sandbox, "network": workspace.network, "read_scope": workspace.read_scope, "write_scope":workspace.write_scope, "environment_mode": workspace.environment_mode, "shared_changes":workspace.shared_changes,
                 "paths": paths.as_dict()}))
             sections.append("Workspace paths do not grant tools. Keep read-only inputs unchanged; write only through authorized capabilities within the effective writable paths. Unavailable isolation never falls back silently.")
         if self.scope.source == "platform" and contacts:

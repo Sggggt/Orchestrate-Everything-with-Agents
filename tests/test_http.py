@@ -116,6 +116,15 @@ class HTTPTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(replay["deliveries"][0]["run_id"], run_id)
         self.assertEqual(self.model.calls, 1)
 
+    async def test_workspace_toml_uses_the_shared_configuration_contract(self):
+        rendered = await self.client.call("configuration.render",{"kind":"workspace","value":{
+            "write_scope":"configured","environment":{"CUSTOM":"preserved"}}})
+        self.assertEqual(rendered["filename"],"config.toml")
+        self.assertIn("[workspace.environment]",rendered["content"])
+        parsed = await self.client.call("configuration.parse",{"kind":"workspace","content":rendered["content"]})
+        self.assertEqual(parsed["value"]["write_scope"],"configured")
+        self.assertEqual(parsed["value"]["environment"],{"CUSTOM":"preserved"})
+
     async def test_streamed_upload_exceeds_rpc_body_limit_and_keeps_original_source(self):
         await self.client.call("projects.create", {"name": "Project", "project_id": "p"})
         session = await self.client.call("sessions.create", {"project_id": "p"})

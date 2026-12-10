@@ -44,9 +44,9 @@ class ApplicationGrant(Configuration):
 
     @model_validator(mode="after")
     def explicit_workspace(self):
-        if self.workspace.read_scope == "host" or self.workspace.environment_mode == "host":
+        if self.workspace.read_scope == "host" or self.workspace.write_scope == "project" or self.workspace.environment_mode == "host":
             raise ValueError("Application grants require configured directories and an isolated environment")
-        object.__setattr__(self, "workspace", self.workspace.model_copy(update={"read_scope": "configured", "environment_mode": "isolated", "network": self.workspace.network or "deny"}))
+        object.__setattr__(self, "workspace", self.workspace.model_copy(update={"read_scope": "configured", "write_scope": "configured", "environment_mode": "isolated", "network": self.workspace.network or "deny"}))
         if self.workspace.project or self.workspace.work or self.workspace.writable_project_paths:
             raise ValueError("Application workspaces are host-owned; use explicit reference or writable directories")
         if self.workspace.inherit_project:

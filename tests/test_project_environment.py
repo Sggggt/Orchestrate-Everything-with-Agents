@@ -88,6 +88,28 @@ class ProjectEnvironmentTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(saved["process_stopped"])
         self.assertEqual(saved["termination"], "permission_changed")
 
+    async def test_project_directory_binding_is_revisioned_and_revokes_old_commands(self):
+        first, second = self.root / "first-project", self.root / "second-project"
+        first.mkdir()
+        second.mkdir()
+        current = await self.host.projects.get("p")
+        bound = await self.host.projects.update("p","Project",folder=first,workspace=ProjectWorkspace(write_scope="project"),expected_revision=current["revision"])
+        run, _ = await self.active()
+        paths, settings = await self.host.resolve_workspace(run.id)
+        self.assertEqual(paths.resolve(str(first / "allowed.txt"),write=True), first / "allowed.txt")
+        receipt = await self.host.command_sessions.start({"run_id":run.id,"action_id":"project-binding","arguments":{
+            "argv":[sys.executable,"-B","-c","import time; time.sleep(30)"],"yield_time_ms":0}},ExecutionEnvironment(paths,settings))
+        with self.assertRaises(RuntimeFault) as stale:
+            await self.host.projects.update("p","Project",folder=second,expected_revision=current["revision"])
+        self.assertEqual(stale.exception.code,"REVISION_CONFLICT")
+        await self.host.projects.update("p","Project",folder=second,expected_revision=bound["revision"])
+        observed = await self.host.command_sessions.observe(run.id,{"command_session_id":receipt["command_session_id"]})
+        self.assertTrue(observed["process_stopped"])
+        self.assertEqual(observed["termination"],"permission_changed")
+        retained, _ = await self.host.resolve_workspace(run.id)
+        with self.assertRaises(RuntimeFault):
+            retained.resolve(str(second / "must-not-expand.txt"),write=True)
+
     async def second_run(self, definition):
         await self.host.agents.save(definition)
         instance = await self.host.instances.create(self.session["id"], definition.id, name="Second")

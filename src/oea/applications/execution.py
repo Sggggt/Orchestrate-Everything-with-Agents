@@ -39,14 +39,16 @@ def assemble(definition, grant, project_workspace: ProjectWorkspace, project_fol
         "functions": tuple(name for name in definition.tools.functions if name in grant.tools.functions),
         "mcp": tuple(mcp),
     })
-    references = (*source.references, *source.writable_directories, *((source.project,) if source.project else ()))
     writes = (*source.writable_directories, *((source.project / name for name in source.writable_project_paths) if source.project else ()))
+    if source.write_scope == "project":
+        writes = (source.project,) if source.project else ()
+    references = (*source.references, *writes, *((source.project,) if source.project else ()))
     def intersect(requested, available):
         return directory_intersection(tuple(path.expanduser().resolve() for path in requested),
                                       tuple(path.expanduser().resolve() for path in available))
     settings = grant.workspace.model_copy(update={
         "inherit_project": False, "project": None, "work": None,
-        "read_scope": "configured", "environment_mode": "isolated",
+        "read_scope": "configured", "write_scope": "configured", "environment_mode": "isolated",
         "shared_changes": source.shared_changes and grant.workspace.shared_changes,
         "denied_directories": tuple(dict.fromkeys((*source.denied_directories, *grant.workspace.denied_directories))),
         "references": tuple(grant.workspace.references) if source.read_scope == "host" else intersect(grant.workspace.references, references),

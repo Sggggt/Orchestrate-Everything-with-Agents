@@ -541,9 +541,11 @@ OEA 可同时为多个第三方 Agent 产品提供群聊协作。外部 Agent �
 
 ## 宿主开发环境与目录权限（4.6.0）
 
-普通 platform 实例默认使用 `read_scope="host"`、`environment_mode="host"` 和 `network="allow"`，可读取宿主用户的本地文件，并使用已安装开发程序及 SDK 配置。OEA 状态和其他实例保持私有。项目和额外业务目录的写权限仍须通过 `writable_project_paths` 或 `writable_directories` 显式配置；实例私有 work、output 和临时目录默认可写。这些默认值不会自动启用工具或命令执行权限。
+普通 platform 实例默认使用 `read_scope="host"`、`environment_mode="host"` 和 `network="allow"`，可读取宿主用户的本地文件，并使用已安装开发程序及 SDK 配置。OEA 状态和其他实例保持私有。写入默认采用自定义目录，业务目录须显式授权；实例私有 work、output 和临时目录默认可写。这些默认值不会自动启用工具或命令执行权限。
 
-工作环境的高级设置可选 `read_scope="configured"`，将读取限制到已配置目录和私有目录；可选 `environment_mode="isolated"` 使用私有 home/profile。`references` 增加只读目录，`denied_directories` 禁止目录读写，优先于更深层写授权。文件工具和命令共用有效权限。宿主开发环境继承 OS 路径、home/profile、SDK/编译器和虚拟环境配置、代理与证书路径，不整包继承模型、MCP 和控制凭据；`environment` 可覆盖指定变量。临时文件及常见工具缓存默认放在实例私有目录，工具需要其他位置写入时应配置可写目录或环境变量。
+项目与 Agent 的工作环境界面只有三项：只读环境（用户环境或自定义目录）、联网开关、写入环境（项目目录或自定义目录）。项目写入授权绑定的整个项目目录；自定义写入只采用当前写清单，切换模式保留未启用清单，但不授予其中的写权。其余设置使用“配置文件”入口编辑、导入或下载带 `[workspace]` 分区的 `config.toml`。解析后仍需保存设置，沿用原修订与权限校验；外部编辑文件不会自动生效。详见[工作环境与 TOML](workspace/README.md#workspace-settings-and-configtoml)。
+
+配置文件可设置 `environment_mode="isolated"` 使用私有 home/profile。`references` 增加只读目录，`denied_directories` 禁止目录读写，优先于更深层写授权。文件工具和命令共用有效权限。宿主开发环境继承 OS 路径、home/profile、SDK/编译器和虚拟环境配置、代理与证书路径，不整包继承模型、MCP 和控制凭据；`environment` 可覆盖指定变量。临时文件及常见工具缓存默认放在实例私有目录。
 
 Agent 继承项目默认值并可显式覆盖；已接受 Run 使用接受快照与当前权限的交集，收窄权限会停止受影响命令并保留原回执。应用调用始终按显式目录、隔离环境和已授予网络/变量装配；manager 不获得业务执行权限。工作流保留原有授权继承语义。
 

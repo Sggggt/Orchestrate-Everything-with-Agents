@@ -168,6 +168,23 @@ class APIBoxPluginTests(unittest.IsolatedAsyncioTestCase):
         await self.host.agents.save(parent.model_copy(update={"creation": AgentCreation()}), expected_revision=2)
         self.assertNotIn("create_agent", self.host.active[run.id].tool_names())
 
+    async def test_factory_cannot_expand_custom_writes_by_selecting_project_mode(self):
+        from oea.contracts.configuration import Workspace
+        project = self.root / "project"
+        allowed = project / "approved"
+        allowed.mkdir(parents=True)
+        parent = self.definition.model_copy(update={"workspace":Workspace(project=project,write_scope="configured",writable_directories=(allowed,)),
+            "plugins":("agent-factory",),"creation":AgentCreation(enabled=True,model_refs=(self.first["id"],))})
+        await self.host.agents.save(parent,expected_revision=1)
+        run = await self.active()
+        child = AgentDefinition(id="child",name="Child",project_id="p",model_ref=self.first["id"],
+                                workspace=Workspace(project=project,write_scope="project"))
+        result = await self.host.tools.invoke(run.id,"create_agent",{"definition":child.model_dump(mode="json")},"project-escalation")
+        self.assertEqual(result["error"]["code"],"PERMISSION_DENIED")
+        child = child.model_copy(update={"workspace":Workspace(project=allowed,write_scope="project")})
+        accepted = await self.host.tools.invoke(run.id,"create_agent",{"definition":child.model_dump(mode="json")},"granted-project")
+        self.assertEqual(accepted.get("agent_id"),"child",accepted)
+
     async def test_creation_checks_persisted_revocation_before_committing(self):
         parent = self.definition.model_copy(update={"plugins": ("agent-factory",), "creation": AgentCreation(enabled=True, model_refs=(self.first["id"],))})
         await self.host.agents.save(parent, expected_revision=1)

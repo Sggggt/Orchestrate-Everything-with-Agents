@@ -20,6 +20,8 @@ Generated collaboration guidance must explain actual addressing: mentions target
 
 Generated environment guidance must follow the current grant and project inheritance. Host reads do not grant business-directory writes, tools or command execution; writes remain explicit. Shared-file guidance should define responsibilities and use managed read/open and private drafts only when `edit_file` is granted, retaining the normal small `apply_patch` path. Real conflicts require current content, retained original proposals and visible action evidence, followed by authorized communication and merging. Do not invent manual occupancy/hash bookkeeping or assume blanket write protection. Managed receipts establish authorship; Shell read sets are not tracked and detected external changes have unknown writers. Hidden authors and unknown provenance remain distinct, with OAP/workflow communication boundaries preserved.
 
+Generated workspace examples should distinguish project write access from custom directory lists. These modes do not combine inactive write grants; selecting a project does not bypass the creator's current directory limits. Configuration-file parsing prepares a typed draft and does not apply grants by itself.
+
 Manager guidance should keep plans, acceptance checks and evidence references in working memory, use current instance-state and shared budget hints, and read full worker evidence on demand. Child execution, summaries and recovery retain the original root budget and reserves; do not introduce a second budget system or per-instance quotas.
 
 ## Reply requests and tool choice

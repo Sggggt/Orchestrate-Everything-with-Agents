@@ -1,6 +1,6 @@
 # catalog module interface
 
-The single management entry point for projects, Agent definitions, sessions and instances.
+The single management entry point for projects, Agent definitions, sessions and instances. `configuration_files.py` provides the shared, side-effect-free TOML Workspace renderer/parser registered as `configuration.render` and `configuration.parse`; typed values still save through the original project or Agent operations.
 
 Source: [src/oea/catalog/](../../src/oea/catalog/)
 
@@ -10,7 +10,7 @@ Source: [src/oea/catalog/](../../src/oea/catalog/)
 - `catalog/service.py`: `Projects`
   - `async create(self, name: str, *, folder: Path | None=None, project_id: str | None=None, workspace: ProjectWorkspace | None=None)`
   - `async get(self, project_id: str)`
-  - `async update(self, project_id: str, name: str, *, workspace: ProjectWorkspace | None=None, expected_revision: int | None=None)`
+  - `async update(self, project_id: str, name: str, *, workspace: ProjectWorkspace | None=None, folder: Path | None=None, expected_revision: int | None=None)`
   - `async delete(self, project_id: str, confirm_name: str, idempotency_key: str)`
   - `async list(self, *, cursor: int=0, limit: int=25)`
 - `catalog/service.py`: `Agents`

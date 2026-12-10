@@ -6,7 +6,7 @@ Install OEA first, then install its complete client plugin with one OEA CLI comm
 oea install-integration --client codex
 ```
 
-The command installs the bundled MCP and complete Skill, registers the local OEA marketplace, writes the installed plugin cache and merges only the OEA plugin settings into Codex config.toml. It does not require a separate Codex CLI or a manual Install action. Reload Codex after installation, then ask OEA to read host.status. OEA's Host must be running for that connection check; plugin installation itself works offline and starts no Host or model.
+The command installs the bundled MCP and complete Skill, registers the local OEA marketplace, writes the versioned installed plugin cache and merges only the OEA plugin settings into Codex config.toml. Replacement backs up an older unversioned local cache before removing it from active discovery. It does not require a separate Codex CLI or a manual Install action. Reload Codex after installation, then ask OEA to read host.status. OEA's Host must be running for that connection check; plugin installation itself works offline and starts no Host or model.
 
 The installed MCP pins this OEA runtime and data directory. Use `--data-dir EXISTING_STATE_DIRECTORY` for a custom Host. Codex profiles follow CODEX_HOME or the standard ~/.codex directory. Other client settings and explicit plugin enable/disable choices are retained.
 

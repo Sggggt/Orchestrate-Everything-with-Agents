@@ -109,6 +109,7 @@ class CommandSessions:
                           error=error.as_dict() if isinstance(error, RuntimeFault) else {"code": "COMMAND_START_FAILED", "message": str(error)})
             self.save(record)
             return self.result(record, args)
+        record["environment"] = getattr(process,"resolved_environment",record["environment"])
         if getattr(process, "started", None):
             record["environment"]["capabilities"] = process.started["capabilities"]
             record["workload_pid"] = process.started["pid"]

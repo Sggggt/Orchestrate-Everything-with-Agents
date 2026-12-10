@@ -28,6 +28,7 @@ class Node {
   append(...nodes){this.children.push(...nodes);}
   replaceChildren(...nodes){this.children=[...nodes];}
   addEventListener(){}
+  setAttribute(name,value){this[name]=value;}
 }
 
 test("active sessions, paginated archive restoration and confirmed project deletion stay in sync",async t=>{
@@ -44,6 +45,7 @@ test("active sessions, paginated archive restoration and confirmed project delet
     element:html=>new Node(html),
     modal(title,content){const dialog={title,content};dialogs.push(dialog);const close=()=>{close.onclose?.();dialogs.splice(dialogs.indexOf(dialog),1);};dialog.close=close;return close;},
     notify:(message,error)=>notifications.push({message,error}),
+    pickPath:async()=>({cancelled:false,path:"/chosen-project"}),
     async rpc(operation,params={}){
       calls.push({operation,params:structuredClone(params)});
       let result;
@@ -73,6 +75,7 @@ test("active sessions, paginated archive restoration and confirmed project delet
   globalThis.EventSource=class{constructor(){streams.push(this);}close(){this.closed=true;}};
   const hooks=registerHooks({load(url,context,nextLoad){
     if(url.endsWith("/ui.mjs"))return {format:"module",shortCircuit:true,source:`export * from ${JSON.stringify(url+"?original")};export const $=(...args)=>globalThis.__archiveUI.$(...args),rpc=(...args)=>globalThis.__archiveUI.rpc(...args),element=(...args)=>globalThis.__archiveUI.element(...args),modal=(...args)=>globalThis.__archiveUI.modal(...args),notify=(...args)=>globalThis.__archiveUI.notify(...args);`};
+    if(url.endsWith("/file-picker.mjs"))return {format:"module",shortCircuit:true,source:`export * from ${JSON.stringify(url+"?original")};export const pickPath=(...args)=>globalThis.__archiveUI.pickPath(...args);`};
     return nextLoad(url,context);
   }});
   t.after(()=>{hooks.deregister();for(const [key,value] of previous)if(value===undefined)delete globalThis[key];else globalThis[key]=value;});
@@ -178,6 +181,20 @@ test("active sessions, paginated archive restoration and confirmed project delet
       await settle(()=>app.state[field].length===0);
       assert.ok(calls.some(value=>value.operation===({agents:"agents.list",mcp:"mcp.list",skills:"skills.list"})[field]));
     }
+  });
+  await t.test("project workspace TOML and folder edits retain the original revision and hidden values",async t=>{
+    const walk=node=>[node,...node.children.flatMap(walk)],find=(node,key,value)=>walk(node).find(item=>value===undefined?key in item.dataset:item.dataset[key]===value);
+    app.state.project.revision=7;app.state.project.folder=null;app.state.project.workspace={network:"allow",environment:{CUSTOM:"retained"},shell:["custom-shell"],write_scope:"configured"};
+    const requests=[],originalRPC=ui.rpc;
+    t.mock.method(ui,"rpc",async(operation,params)=>{requests.push({operation,params:structuredClone(params)});if(operation==="configuration.render")return {filename:"config.toml",content:'[workspace]\nnetwork = "allow"\n'};if(operation==="configuration.parse")return {value:{network:"deny",environment:{CUSTOM:"retained"},shell:["custom-shell"],write_scope:"project"}};if(operation==="projects.update")return {...app.state.project,...params,revision:8};return originalRPC(operation,params);});
+    action("project-settings");const settings=dialogs.at(-1),area=settings.content.querySelector("#project-environment");
+    const select=find(area,"workspaceField","write_scope");select.value="project";select.onchange();
+    await find(area,"workspaceProject").children.find(node=>node.type==="button").onclick();
+    await find(area,"workspaceConfig").onclick();const editor=dialogs.at(-1).content;
+    find(editor,"workspaceToml").value='[workspace]\nnetwork = "deny"\n';await editor.onsubmit({preventDefault(){}});
+    assert.equal(requests.find(item=>item.operation==="configuration.render").params.kind,"project_workspace");assert.equal(requests.find(item=>item.operation==="configuration.parse").params.kind,"project_workspace");
+    app.state.project.revision=99;settings.content.querySelector("#rename-project").value="Project";await settings.content.onsubmit({preventDefault(){}});
+    const saved=requests.find(item=>item.operation==="projects.update").params;assert.equal(saved.expected_revision,7);assert.equal(saved.folder,"/chosen-project");assert.equal(saved.workspace.network,"deny");assert.deepEqual(saved.workspace.environment,{CUSTOM:"retained"});assert.deepEqual(saved.workspace.shell,["custom-shell"]);
   });
   await t.test("project deletion requires the exact name and clears the deleted scope",async()=>{
     storage.set("oea-session:p","old");storage.set("oea-events:p","10");app.state.openTabs=["old-tab"];

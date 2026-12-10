@@ -6,7 +6,7 @@ Directory authorization, native execution, command sessions, patches and media r
 | --- | --- |
 | paths.py | Local state/installation layout and safe child paths |
 | environment.py | WorkspacePaths, effective environments, toolchain discovery and unified launch |
-| scopes.py | Short permission transitions before managed external private directory creation or recovery |
+| scopes.py | Owned-process permission revalidation and short transitions before private directory creation or recovery |
 | native.py | Component location/version, separate control channel and observed termination receipts |
 | commands.py | Durable command sessions, incremental output, input, timeouts, termination and original logs |
 | patches.py | Same-file compare-and-write, unique-context patches and revision conflicts |
@@ -33,6 +33,30 @@ Same-file locking covers only that file. Commands and external editors must coor
 The default user root is ~/.oea with state under data/. OEA_HOME can select an absolute local root; oea paths only reports locations. PlatformClient connects to an existing Host. State, builds and mutable caches remain outside source and synchronized directories.
 
 Exact parameters come from the shared registry. Dependencies are contracts, security, stdio, tools and the [native component](../native/README.md).
+
+## Workspace settings and config.toml
+
+The project and Agent settings expose three controls: read-only access (`host` or `configured`), network access (allowed by default), and write access (`project` or `configured`). New ordinary configurations use the host development environment and host reads. Writes default to custom directories with no business-directory grant until explicitly configured; private work, output and temporary directories stay writable. Selecting project write access grants the bound project directory. Project and custom write modes are mutually exclusive; switching modes preserves the inactive directory lists without granting them.
+
+The **Configuration file** entry opens an editable `config.toml` with a `[workspace]` table. It supports comments, import and download. Shell, environment overrides, private directory roots, exclusions, monitoring and command limits are edited there. `configuration.render` and `configuration.parse` reuse the typed Workspace or ProjectWorkspace contract; parsing only updates the settings draft. The original Agent save or project update applies it with the current revision and authorization checks. A file does not become active merely because it was downloaded or edited externally. No filesystem watcher or second configuration store is introduced.
+
+An Agent's omitted fields retain project inheritance. An explicit `write_scope="configured"` uses that Agent's own write lists, including an empty list that grants no business writes. Existing records without the field retain their previous directory-inheritance behavior. Ordinary permission edits preserve hidden configuration. Binding or changing a project folder uses `projects.update(folder=..., expected_revision=...)`, does not move files, and revalidates affected command permissions. Application calls continue to require explicit configured write grants.
+
+Permission narrowing also stops affected owned stdio program trees through the same native-scope registration and actual stopped receipts. Project-folder changes and project/custom write-mode revocation cannot leave an old program writing with its previous grant. Unrelated Agents, projects and application bindings remain scoped independently. Newly added explicit denied directories conservatively rebuild the owning program boundary because the SDK can provide implicit system read roots beyond the host's positive path list; no SDK baseline is duplicated or polled.
+
+```toml
+[workspace]
+read_scope = "host"
+environment_mode = "host"
+network = "allow"
+write_scope = "configured"
+writable_directories = []
+
+[workspace.environment]
+# Optional development environment overrides.
+```
+
+The file entry follows the editable, sectioned configuration approach in the [Codex configuration guide](https://learn.chatgpt.com/docs/config-file/config-basic). The compact interface and explicit scopes also draw on [Claude Code settings](https://code.claude.com/docs/en/settings), which use JSON rather than TOML. OEA retains its own project/Agent inheritance and permission contracts.
 
 ## Managed shared-file awareness
 

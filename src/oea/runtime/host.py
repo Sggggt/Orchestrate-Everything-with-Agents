@@ -15,6 +15,7 @@ from oea.applications.business import ApplicationBusiness
 from oea.applications.access import PlatformAccess
 from oea.budgets.service import Budgets
 from oea.catalog.service import Agents, Instances, Projects, Sessions, need
+from oea.catalog.configuration_files import ConfigurationFiles
 from oea.contracts.configuration import AgentDefinition, RunConfiguration, PROTOCOL_VERSION
 from oea.context.store import ContextStore
 from oea.contracts.errors import RuntimeFault, require
@@ -138,6 +139,8 @@ class Host:
                 self.registry.register(area + "." + name, getattr(service, name), read_only=name in {"get", "list", "catalog", "sources"})
         self.registry.register("workspace.edit", self.file_changes.execute)
         self.registry.register("workspace.changes", self.file_changes.inspect, read_only=True)
+        self.registry.register("configuration.render", ConfigurationFiles.render, read_only=True)
+        self.registry.register("configuration.parse", ConfigurationFiles.parse, read_only=True)
         self.registry.register("host.status", self.status, read_only=True)
         self.registry.register("host.describe", self.describe, read_only=True)
         self.registry.register("host.guide", self.guide, read_only=True)
@@ -504,9 +507,11 @@ class Host:
         return paths, settings
 
     async def revalidate_commands(self, *, agent_id=None, project_id=None, app_id=None, binding_id=None):
+        self.native_scopes.configuration_revision += 1
         for context in self.active.values():
             if not (agent_id and context.instance["agent_id"] != agent_id or project_id and context.instance["project_id"] != project_id or app_id and context.scope.app_id != app_id or binding_id and context.scope.binding_id != binding_id):
                 context.file_change_enabled = None
+        await self.native_scopes.wait_command_launches(agent_id=agent_id,project_id=project_id,app_id=app_id,binding_id=binding_id)
         """Configuration changes revoke affected live command environments."""
         for owner in tuple(self.command_sessions.live.values()):
             run_id = owner["record"]["run_id"]
@@ -529,6 +534,7 @@ class Host:
             changed = owner["record"]["environment"]["revision"] != ExecutionEnvironment(paths, settings).describe()["revision"]
             if changed or not current.enabled or "exec_command" not in current.tools.local:
                 await self.command_sessions.stop(owner, "permission_changed")
+        await self.native_scopes.revalidate_programs(agent_id=agent_id,project_id=project_id,app_id=app_id,binding_id=binding_id)
 
     def launch(self, run_id):
         if self.closing:

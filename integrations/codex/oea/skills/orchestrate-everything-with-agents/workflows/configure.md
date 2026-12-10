@@ -18,7 +18,7 @@ OpenAI 接入的输出上限可留空并沿用供应商默认值；Anthropic 接
 2. 按[协作模式](collaboration.md#模式与角色)确定执行入口。manager 配置开启、会话选择 collaborative、manager 实例已经创建是三个独立事实；开启配置本身不启动模型。
 3. 编辑 main 的业务职责；需要 manager 时只写其分工、进度、伙伴沟通、成果验收和汇总职责。OEA 注入共用通用规则，并按有效配置装载权限、能力和工具说明；这些系统说明不能直接编辑，instructions 只保存职责与具体指令，不复制平台能力教程。按需读取[角色指令模板](../references/system-prompts.md)。
 4. 为普通 Agent 绑定实际 local/functions/mcp 工具、插件与 Skills；Python 函数先在宿主注册。manager 的图和管理工具由 OEA 固定，不接受 tools、skills、workspace、execution 覆盖，不绑定业务插件或工厂能力。其模型、摘要、Context、budget、职责及伙伴独立配置，业务执行交给普通实例。
-5. 项目提供目录、Shell、环境和网络默认值，Agent 可覆盖或关闭继承。新建普通 platform 配置默认读取宿主用户文件、使用宿主开发环境并允许出站网络；项目和额外业务目录的写权仍须明确配置，私有 work/output/temp 保持可写。高级设置可收窄读取、选择隔离环境、排除目录并覆盖变量；这些默认值不启用工具或宿主命令 grant。OAP 仍按显式授权隔离。旧配置离线升级保留原授权，不自动扩读。Skill 按需加载正文，required 只用于每次都必需的内容；业务工具参数默认 deferred。MCP 与插件为全局登记，独立 Skill 可按项目私有，插件绑定的 Skill 必须全局。
+5. 项目提供目录、Shell、环境和网络默认值，Agent 可覆盖或关闭继承。新建普通 platform 配置默认读取宿主用户文件、使用宿主开发环境并允许出站网络；写入默认自定义目录且业务写权须显式配置，私有 work/output/temp 保持可写。界面只提供只读环境、联网与写入环境三项；write_scope=project 授权绑定项目，configured 采用自定义写清单，模式互斥。其余工作环境通过 config.toml 入口配置；configuration.render/parse 只转换和校验草稿，仍按原保存操作与修订应用，不自动加载外部文件。这些默认值不启用工具或宿主命令 grant。OAP 仍按显式授权隔离。旧配置离线升级保留原授权，不自动扩读。Skill 按需加载正文，required 只用于每次都必需的内容；业务工具参数默认 deferred。MCP 与插件为全局登记，独立 Skill 可按项目私有，插件绑定的 Skill 必须全局。
 6. 核对下方通信范围、模型选择、材料、原根预算和验收条件。控制端新建可用 `agents.create` 并保留原幂等键；保存或修改用 `agents.save` 和 `expected_revision`。进程或模型内的 Agent 使用[Agent 工厂](plugins.md)获准工具，不创建管理客户端。普通 `Agent(...)` SDK 构造器会保存定义，执行既有定义用 `Agent.from_saved`。
 7. 读回定义，用 `agents.check` 核对模型和实际能力；普通实例还需核对目录及程序。缺少项按实际错误处理，不能通过反复保存开放权限。用户需要连接验证时才用 `agents.probe`；探测有独立用途，不计入业务实例数量，也不能作为 manager 或普通业务收件人。
 

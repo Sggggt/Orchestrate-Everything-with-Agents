@@ -6,6 +6,7 @@ import { defaults, formField, getAt, setAt, schemaAt } from "./configuration-for
 import { renderArchitecture } from "./architecture-settings.mjs";
 import { reveal } from "./motion.mjs";
 import { LOCAL_TOOLS, renderCheckGrid, renderMcpPermissionPicker, toggleItem } from "./capabilities.mjs";
+import { newWorkspaceSettings, renderWorkspaceSettings, openWorkspaceConfiguration } from "./workspace-settings.mjs";
 
 const drafts = new Map();
 let selected = null, tab = 0, createRequested = false;
@@ -22,22 +23,12 @@ export async function removeAgent(app, id, revision) {
 const groups = [
   ["概览与画布", "Overview and canvas", []],
   ["基本信息与职责", "Identity and responsibilities", [["instructions", "system"]]],
-  ["工具与运行设置", "Tools and run settings", [["workspace", "inherit_project"], ["workspace", "sandbox"], ["workspace", "network"], ["workspace", "project"], ["workspace", "references"], ["context", "input_tokens"], ["execution", "budget"]]],
+  ["工具与运行设置", "Tools and run settings", [["context", "input_tokens"], ["execution", "budget"]]],
   ["通信与协调", "Communication and coordination", []],
 ];
 const basic = {
-  workspace: ["inherit_project", "project", "work", "references", "writable_project_paths", "writable_directories", "sandbox", "network"],
   budget: ["max_uncached_input_tokens", "max_output_tokens", "max_cost", "currency", "max_elapsed_seconds"],
 };
-
-export function renderAdvancedEnvironment(fields, add) {
-  const section = element(`<details class="schema-object"><summary>${uiText("高级工作环境", "Advanced execution environment")}</summary><p>${uiText("系统读取默认只读；项目及其他业务目录写入须显式配置。", "Host reads are read-only; configure project and other business-directory writes explicitly.")}</p><div class="form-grid"></div></details>`);
-  fields.append(section);
-  const target = $(".form-grid", section);
-  for (const name of ["read_scope", "environment_mode", "denied_directories", "shared_changes", "work", "writable_project_paths", "writable_directories", "shell", "environment", "command_timeout_seconds", "command_output_bytes", "command_inline_bytes"]) {
-    add(["workspace", name], null, target);
-  }
-}
 
 function partnerFields(owner, agents, role, changed) {
   const prefix = `partners-${role}`;
@@ -169,7 +160,12 @@ export async function renderSettings(app, root) {
       await capabilitySelectors(app, definition, fields, changed);
     }
     for (const path of paths) add(path);
-    if (tab === 2) renderAdvancedEnvironment(fields, add);
+    if (tab === 2) {
+      const workspace=element(`<div data-workspace-settings></div>`);fields.append(workspace);
+      const renderWorkspace=()=>workspace.replaceChildren(renderWorkspaceSettings({get:()=>definition.workspace,set:value=>definition.workspace=value,project:s.project,changed,
+        onConfigure:()=>openWorkspaceConfiguration({get:()=>definition.workspace,set:value=>definition.workspace=value,changed:()=>{changed();renderWorkspace();}})}));
+      renderWorkspace();
+    }
     if (tab === 3) {
       const section = element(`<section class="communication-settings"><fieldset><legend>${uiText("主 Agent", "Lead agent")}</legend><div data-main-partners></div></fieldset><section class="manager-settings" aria-labelledby="manager-settings-title"><div class="manager-heading"><div><h3 id="manager-settings-title">${uiText("协调角色", "Manager role")}</h3><p>${uiText("由 Manager 分配实例工作并跟进结果。", "The manager assigns work to instances and follows up on results.")}</p></div><label class="communication-switch"><span>${uiText("启用协调角色", "Enable manager role")}</span><input type="checkbox" role="switch" id="enable-manager"></label></div><div data-manager-fields></div></section></section>`);
       fields.append(section);
@@ -279,7 +275,7 @@ async function newAgent(app, root) {
     const fields = form.elements, id = fields.identity.value;
     if (app.state.agents.some(row => row.definition.id === id)) { notify(uiMessage("此标识已存在。", "This ID already exists."), true); return; }
     const definition = defaults(app.state.schema, app.state.schema);
-    definition.manager ??= defaults(app.state.schema.$defs.Manager, app.state.schema);
+    definition.workspace={...(definition.workspace||{}),...newWorkspaceSettings()};
     Object.assign(definition, { id, name: fields.agentName.value, model_ref: fields.modelRef.value, project_id: projectId });
     drafts.set(projectId + ":" + id, { definition, revision: 0, dirty: true });
     selected = id; tab = 0; close(); renderSettings(app, root);

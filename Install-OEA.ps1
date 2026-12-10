@@ -81,6 +81,12 @@ if ($Editable) { $oeaInstallArguments += '--editable' }
 $oeaInstallArguments += ($(if ($Wheel) { $Wheel } else { $PSScriptRoot }) + '[web,mcp,workbench]')
 & $oeaRuntimePython @oeaInstallArguments
 if ($LASTEXITCODE -ne 0) { throw 'OEA installation did not complete. User data was not moved or removed.' }
+if ($Wheel) {
+    # Apply the selected wheel even when its version matches the installed one.
+    # Dependencies were resolved above; reinstall only the OEA distribution.
+    & $oeaRuntimePython -B -m pip install --no-compile --no-deps --force-reinstall $Wheel
+    if ($LASTEXITCODE -ne 0) { throw 'The selected OEA wheel could not be reapplied. Close OEA clients and retry with the Host stopped.' }
+}
 $oeaSite = Join-Path $oeaRuntime 'Lib\site-packages'
 # Editable installs must never leave bytecode in the source checkout.
 [IO.File]::WriteAllText((Join-Path $oeaSite '_oea_runtime.pth'), "import sys; sys.dont_write_bytecode = True`n", [Text.Encoding]::ASCII)

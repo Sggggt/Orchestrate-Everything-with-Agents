@@ -26,6 +26,7 @@ class HostEnvironmentTests(unittest.TestCase):
     def test_defaults_read_host_but_only_write_private_directories(self):
         outside = self.root / "source.txt"
         self.assertEqual((self.settings.read_scope, self.settings.environment_mode, self.settings.network), ("host", "host", "allow"))
+        self.assertEqual(self.settings.write_scope, "configured")
         self.assertEqual(self.paths.resolve(str(outside)), outside)
         with self.assertRaises(RuntimeFault):
             self.paths.resolve(str(outside), write=True)
@@ -35,6 +36,63 @@ class HostEnvironmentTests(unittest.TestCase):
         other = WorkspacePaths.prepare(self.settings, "two", "run", self.state)
         with self.assertRaises(RuntimeFault):
             self.paths.resolve(str(other.work_dir / "private.txt"))
+
+    def test_project_write_scope_is_explicit_and_excludes_other_write_directories(self):
+        project, extra = self.root / "project", self.root / "extra"
+        project.mkdir()
+        settings = Workspace(project=project, write_scope="project", writable_directories=(extra,), sandbox="trusted").resolved()
+        paths = WorkspacePaths.prepare(settings, "writer", "run", self.state)
+        self.assertEqual(paths.resolve(str(project / "source.txt"), write=True), project / "source.txt")
+        with self.assertRaises(RuntimeFault):
+            paths.resolve(str(extra / "result.txt"), write=True)
+        self.assertEqual(settings.writable_directories, (extra,))
+        self.assertEqual(paths.writable_directories, ())
+
+    def test_project_write_requires_a_bound_project(self):
+        with self.assertRaises(RuntimeFault) as failed:
+            WorkspacePaths.prepare(Workspace(write_scope="project").resolved(), "writer", "run", self.state)
+        self.assertEqual(failed.exception.code, "WORKSPACE_UNAVAILABLE")
+
+    def test_explicit_custom_write_scope_can_clear_inherited_writes(self):
+        defaults = ProjectWorkspace(write_scope="project", writable_directories=(self.root / "shared",))
+        inherited = Workspace().resolved(defaults)
+        self.assertEqual(inherited.write_scope, "project")
+        explicit = Workspace(write_scope="configured").resolved(defaults)
+        self.assertEqual(explicit.write_scope, "configured")
+        self.assertEqual(explicit.writable_directories, ())
+        legacy = Workspace.model_validate({"writable_directories": []}).resolved(ProjectWorkspace(writable_directories=(self.root / "shared",)))
+        self.assertEqual(legacy.writable_directories, (self.root / "shared",))
+
+    def test_changing_write_mode_intersects_the_original_scope(self):
+        project = self.root / "project"
+        project.mkdir()
+        selected = project / "selected"
+        before = Workspace(project=project, write_scope="project", sandbox="trusted").resolved()
+        paths = WorkspacePaths.prepare(before, "writer", "run", self.state)
+        after = before.model_copy(update={"write_scope":"configured", "writable_directories":(selected,)})
+        narrowed, _ = intersect_workspace(paths, before, after)
+        self.assertEqual(narrowed.resolve(str(selected / "allowed.txt"),write=True), selected / "allowed.txt")
+        with self.assertRaises(RuntimeFault):
+            narrowed.resolve(str(project / "other.txt"),write=True)
+        original = WorkspacePaths.prepare(after,"other","run",self.state)
+        retained, _ = intersect_workspace(original,after,before)
+        with self.assertRaises(RuntimeFault):
+            retained.resolve(str(project / "other.txt"),write=True)
+
+    def test_raw_legacy_workspace_retains_explicit_write_directories(self):
+        custom = self.root / "custom"
+        paths = WorkspacePaths.prepare(Workspace(writable_directories=(custom,),sandbox="trusted"),"legacy","run",self.state)
+        self.assertEqual(paths.resolve(str(custom / "result.txt"),write=True),custom / "result.txt")
+
+    def test_application_grants_intersect_active_project_writes(self):
+        project, extra = self.root / "project", self.root / "inactive-extra"
+        source = AgentDefinition(id="worker",name="Worker",workspace=Workspace(project=project,read_scope="configured",write_scope="project",writable_directories=(extra,)))
+        grant = ApplicationGrant(workspace=Workspace(inherit_project=False,references=(extra,),writable_directories=(project / "allowed",extra)))
+        effective = assemble(source,grant,ProjectWorkspace(),None)
+        self.assertEqual(effective.workspace.writable_directories,(project / "allowed",))
+        self.assertEqual(effective.workspace.references,())
+        with self.assertRaises(ValueError):
+            ApplicationGrant(workspace=Workspace(inherit_project=False,write_scope="project"))
 
     def test_deny_is_shared_by_file_resolver_and_native_request(self):
         blocked = self.root / "blocked"

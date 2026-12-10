@@ -71,6 +71,7 @@ print(json.dumps({'version':oea.__version__,'metadata_version':version('orchestr
               "test_context_migration", "test_budget", "test_measurement_receipts", "test_agent_architectures"]
     cases += ["test_host_environment", "test_environment_migration", "test_project_environment", "test_file_metadata",
               "test_shared_files", "test_shared_file_migration", "test_shared_file_model_loop", "test_private_workspace_scopes"]
+    cases += ["test_configuration_files", "test_api_box_plugins", "test_program_revocation"]
     if args.native:
         environment["OEA_TEST_NATIVE_COMPONENT"] = installed["binary"]
         environment["OEA_TEST_NATIVE_NETWORK_ALLOW"] = "1"

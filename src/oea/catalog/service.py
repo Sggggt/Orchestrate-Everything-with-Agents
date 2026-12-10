@@ -58,22 +58,24 @@ class Projects:
     async def get(self, project_id: str):
         return self.view(await self.host.store.call(lambda db: need(db, "projects", project_id)))
 
-    async def update(self, project_id: str, name: str, *, workspace: ProjectWorkspace | None = None, expected_revision: int | None = None):
+    async def update(self, project_id: str, name: str, *, workspace: ProjectWorkspace | None = None, folder: Path | None = None, expected_revision: int | None = None):
         """Rename a project or change inherited execution defaults, without moving files."""
         require(0 < len(name.strip()) <= 80, "INVALID_REQUEST", "Project name must contain 1 to 80 characters")
+        folder = str(Path(folder).expanduser().resolve()) if folder is not None else None
+        require(folder is None or Path(folder).is_dir(), "PROJECT_UNAVAILABLE", "Project folder is unavailable")
         def write(db):
             current = need(db, "projects", project_id)
             self.host.assert_project_available(project_id)
-            require(workspace is None or expected_revision == current["revision"], "REVISION_CONFLICT", "Project environment changed; read its current revision")
+            require(workspace is None and folder is None or expected_revision == current["revision"], "REVISION_CONFLICT", "Project environment changed; read its current revision")
             effective = workspace.model_dump_json() if workspace is not None else current["workspace_json"]
-            db.execute("UPDATE projects SET name=?,workspace_json=?,revision=revision+1 WHERE id=?", (name.strip(), effective, project_id))
+            db.execute("UPDATE projects SET name=?,workspace_json=?,folder=?,revision=revision+1 WHERE id=?", (name.strip(), effective, folder if folder is not None else current["folder"], project_id))
             event(db, "project.updated", project_id=project_id)
             return need(db, "projects", project_id)
         value = await self.host.store.call(write, transaction=True)
-        if workspace is not None:
+        if workspace is not None or folder is not None:
             for context in self.host.active.values():
                 if context.scope.source == "application" and context.instance["project_id"] == project_id:
-                    context.application_project = (workspace, value["folder"], value["revision"])
+                    context.application_project = (workspace or ProjectWorkspace.model_validate_json(value["workspace_json"]), value["folder"], value["revision"])
             await self.host.revalidate_commands(project_id=project_id)
         self.host.notify()
         return self.view(value)

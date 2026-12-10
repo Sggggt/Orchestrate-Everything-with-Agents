@@ -15,6 +15,8 @@ For MSVC-built Windows wheels, install the [Visual C++ runtime prerequisite](../
 
 Commands, process Agents, patch workers and file/image capture use one effective policy. Workloads receive approved material, private work/output/temp directories and read-only runtimes. Model credentials and controller tokens remain with the host. An authorized host broker may transfer an assigned immutable artifact without opening an arbitrary workload path.
 
+Configuration revocation rechecks owned commands and stdio programs. Affected process trees stop with the original receipts retained, including when a program launch is still becoming ready. Program revalidation runs at configuration changes, not through a background watcher; short file workers retain their existing bounded lifecycle. New explicit deny roots conservatively stop the owning program scope because SDK-provided system read baselines are not fully represented by the host's positive roots.
+
 Business streams use pipes. An authenticated, short-lived control connection carries version, start and terminal facts separately. Workload output cannot impersonate a terminal receipt. Yielding keeps the original process. Owner loss is unknown even when the OS subsequently cleans up the process.
 
 Both backends report `pty=false`. Windows CLI libraries may use Win32k inside the PSEC container UI namespace. External UI objects, clipboard access, input injection, desktop switching and system/display changes remain denied. This does not provide host desktop automation.

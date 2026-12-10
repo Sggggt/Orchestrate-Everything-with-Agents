@@ -161,6 +161,7 @@ class ProjectWorkspace(Configuration):
     shell: tuple[str, ...] = ()
     environment: dict[str, str] = Field(default_factory=dict)
     read_scope: Literal["host", "configured"] = "host"
+    write_scope: Literal["project", "configured"] = "configured"
     environment_mode: Literal["host", "isolated"] = "host"
     denied_directories: tuple[Path, ...] = ()
     shared_changes: bool = True
@@ -174,6 +175,7 @@ class Workspace(ProjectWorkspace):
     sandbox: Literal["native", "trusted"] = "native"
     network: Literal["deny", "allow"] | None = None
     read_scope: Literal["host", "configured"] | None = None
+    write_scope: Literal["project", "configured"] | None = None
     environment_mode: Literal["host", "isolated"] | None = None
     command_output_bytes: int = Field(default=16777216, ge=1024, le=1073741824)
     command_inline_bytes: int = Field(default=8192, ge=256, le=65536)
@@ -185,10 +187,12 @@ class Workspace(ProjectWorkspace):
         return self.model_copy(update={
             "inherit_project": False,
             "project": self.project or (Path(folder) if folder else None),
-            **{field: getattr(self, field) or getattr(defaults, field) for field in inherited},
+            **{field: (getattr(self, field) if self.write_scope is not None and field in {"writable_directories", "writable_project_paths"}
+                       else getattr(self, field) or getattr(defaults, field)) for field in inherited},
             "environment": {**defaults.environment, **self.environment},
             "network": self.network or defaults.network,
             "read_scope": self.read_scope or defaults.read_scope,
+            "write_scope": self.write_scope or defaults.write_scope,
             "environment_mode": self.environment_mode or defaults.environment_mode,
             "denied_directories": tuple(dict.fromkeys((*defaults.denied_directories, *self.denied_directories))),
             "shared_changes": self.shared_changes and defaults.shared_changes,

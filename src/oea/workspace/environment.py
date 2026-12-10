@@ -144,14 +144,18 @@ class WorkspacePaths:
             work = (base / instance_id).resolve()
             require(work.is_relative_to(base), "PERMISSION_DENIED", "Instance directory escaped its workspace")
         output = safe_child(work, "outputs/" + run_id)
+        write_scope = settings.write_scope or "configured"
         writable = []
-        for relative in settings.writable_project_paths:
+        if write_scope == "project":
+            require(project is not None, "WORKSPACE_UNAVAILABLE", "Project write access requires a project directory")
+            writable.append(project)
+        for relative in settings.writable_project_paths if write_scope == "configured" else ():
             require(project is not None, "INVALID_REQUEST", "Project write grants need a project")
             path = (project / relative).resolve()
             require(path.is_relative_to(project) and path != project, "PERMISSION_DENIED", "Choose a project subdirectory for writing")
             writable.append(path)
         references = tuple(path.expanduser().resolve() for path in settings.references)
-        external = tuple(path.expanduser().resolve() for path in settings.writable_directories)
+        external = tuple(path.expanduser().resolve() for path in settings.writable_directories) if write_scope == "configured" else ()
         require(all(not path.is_relative_to(state) and not state.is_relative_to(path) for path in (*references, *external)),
                 "PERMISSION_DENIED", "Explicit directories cannot expose host state")
         broad = settings.read_scope != "configured" and (scope is None or scope.source != "application")
@@ -285,21 +289,23 @@ def intersect_workspace(paths, before, after):
     references = {path.expanduser().resolve() for path in after.references}
     writable = {(current_project / relative).resolve() for relative in after.writable_project_paths} if current_project else set()
     external = {path.expanduser().resolve() for path in after.writable_directories}
+    current_writes = (current_project,) if after.write_scope == "project" and current_project else (*writable, *external) if after.write_scope != "project" else ()
     current_reads = host_read_roots() if after.read_scope != "configured" else (
         paths.work_dir, *paths.input_dirs, *((paths.temp_dir,) if paths.temp_dir else ()),
-        *references, *external, *writable, *((current_project,) if current_project else ()))
+        *references, *current_writes, *((current_project,) if current_project else ()))
     readable = directory_intersection(paths.roots(), current_reads)
     paths = replace(paths,
                     readable_roots=readable,
                     denied_directories=tuple(dict.fromkeys((*paths.denied_directories, *(path.expanduser().resolve() for path in after.denied_directories)))),
                     project_dir=paths.project_dir if current_project == paths.project_dir else None,
                     reference_dirs=directory_intersection(paths.reference_dirs, references),
-                    writable_project_dirs=directory_intersection(paths.writable_project_dirs, writable),
-                    writable_directories=directory_intersection(paths.writable_directories, external))
+                    writable_project_dirs=directory_intersection(paths.writable_project_dirs, current_writes),
+                    writable_directories=directory_intersection(paths.writable_directories, current_writes))
     settings = before.model_copy(update={
         "sandbox": "native" if "native" in {before.sandbox, after.sandbox} else "trusted",
         "network": "allow" if before.network == after.network == "allow" else "deny",
         "read_scope": "host" if before.read_scope != "configured" and after.read_scope != "configured" else "configured",
+        "write_scope": before.write_scope if before.write_scope == after.write_scope else "configured",
         "environment_mode": "host" if before.environment_mode != "isolated" and after.environment_mode != "isolated" else "isolated",
         "shared_changes": before.shared_changes and after.shared_changes,
         "environment": {key: value for key, value in before.environment.items() if after.environment.get(key) == value},

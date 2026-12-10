@@ -541,6 +541,14 @@ details.register-directory>summary::before,details.entry-menu>summary::before { 
 .communication-switch input:checked { background:var(--accent); }
 .communication-switch input::after { content:""; position:absolute; inset:3px auto auto 3px; width:14px; height:14px; border-radius:50%; background:var(--night-paper, white); }
 .communication-switch input:checked::after { left:17px; }
+.settings-fields > [data-workspace-settings] { grid-column:1/-1; min-width:0; }
+.workspace-network { max-width:320px; margin-bottom:20px; }
+.workspace-network .communication-switch { display:inline-flex; justify-content:flex-start; gap:10px; }
+.workspace-permissions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:20px; }
+.workspace-permission { min-width:0; }
+.workspace-permission > .field + .field { margin-top:14px; }
+.workspace-permission .form-hint { overflow-wrap:anywhere; }
+@media (max-width:800px) { .workspace-permissions { grid-template-columns:1fr; } }
 .manager-model { display:grid; gap:10px; padding:12px 16px 16px; border-radius:12px; background:var(--soft); }
 .manager-model select:disabled { opacity:.8; color:var(--ink); }
 .collaboration-page #collaboration-mode { min-height:34px; padding:5px 30px 5px 12px; background-color:var(--panel); border:1px solid var(--line); border-radius:999px; font-size:13px; color:var(--ink); }
