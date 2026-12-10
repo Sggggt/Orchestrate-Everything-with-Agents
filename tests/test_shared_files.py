@@ -353,13 +353,18 @@ class SharedFileTests(unittest.IsolatedAsyncioTestCase):
             self.skipTest("The deliberate Python helper interleave is covered before the native transport")
         first,second = await self.active("one"),await self.active("two")
         await self.invoke(second,"read",path=str(self.path))
-        from oea.workspace.patches import atomic_write
-        def overwrite(path,data):
-            info = atomic_write(path,data)
+        from oea.workspace.patches import digest_file
+        readbacks = []
+        def overwrite_before_readback(paths,path):
+            # Both the Win32 atomic_write and POSIX dir_fd/os.replace paths
+            # reach this boundary after replacement and before stable readback.
+            self.assertEqual(Path(path).read_bytes(),b"value = 'next'\n")
             Path(path).write_bytes(b"value = 'else'\n")
-            return info
-        with patch("oea.workspace.patches.atomic_write",side_effect=overwrite):
+            readbacks.append(path)
+            return digest_file(paths,path)
+        with patch("oea.workspace.patches.digest_file",side_effect=overwrite_before_readback):
             result = await self.host.tools.invoke(first.id,"apply_patch",{"path":str(self.path),"operation":"update","hunks":[{"old_text":"'base'","new_text":"'next'"}]},"overlapped-write")
+        self.assertEqual(readbacks,[str(self.path)])
         self.assertTrue(result["write_completed"])
         self.assertTrue(result["source_changed_after_write"])
         self.assertIn("draft_id",result)
