@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+from dataclasses import replace
 from pathlib import Path
 
 from oea.tools.gateway import ToolGateway
@@ -28,6 +29,7 @@ from oea.runtime.runs import Runs
 from oea.security.secrets import SecretVault
 from oea.workspace.service import SCHEMAS, FileWrites, LocalTool, WorkspacePaths
 from oea.workspace.commands import CommandSessions
+from oea.workspace.changes import FileChanges
 from oea.orchestration.service import Workflows
 from oea.orchestration.registry import AgentGraphs
 from oea.collaboration.messages import Messages
@@ -61,7 +63,10 @@ class Host:
         self.model_profiles = ModelProfiles(self)
         self.budgets = Budgets(self.store)
         self.command_sessions = CommandSessions(self.root / "commands", on_settle=self._command_settled)
-        self.contexts = ContextStore(self.store, redact=self.redact, command_facts=self.command_sessions.facts)
+        from oea.workspace.scopes import NativeScopes
+        self.native_scopes = NativeScopes(self)
+        self.file_changes = FileChanges(self)
+        self.contexts = ContextStore(self.store, redact=self.redact, command_facts=self.command_sessions.facts, file_facts=self.file_changes)
         self.tools = ToolGateway(self.store, authorize=self.authorize, record_usage=self.budgets.tool,
                                  record_progress=self.budgets.progress, redact=self.redact, on_settle=self.on_action_settle,
                                  authorize_intent=self.authorize_intent, on_intent_settle=self.on_intent_settle)
@@ -103,7 +108,7 @@ class Host:
         for name in ("plugin_options", "create_agent", "build_plugin"):
             self.tools.register(FactoryTool(self, name))
         for name in SCHEMAS:
-            self.tools.register(LocalTool(name, resolve_run=self.resolve_workspace, publish=self.artifacts.publish, commands_enabled=allow_commands, file_writes=self.file_writes, image_artifact=self.artifacts.image_for_run, sessions=self.command_sessions))
+            self.tools.register(LocalTool(name, resolve_run=self.resolve_workspace, publish=self.artifacts.publish, commands_enabled=allow_commands, file_writes=self.file_writes, image_artifact=self.artifacts.image_for_run, sessions=self.command_sessions, changes=self.file_changes))
         self.tools.register(ProcessAgentTool(self, enabled=allow_commands))
         for name in BUILTIN_SCHEMAS:
             self.tools.register(BuiltinTool(self, name))
@@ -131,6 +136,8 @@ class Host:
                                      ("plugins", self.plugins, ("list", "get", "catalog", "install", "update", "set_enabled", "remove", "bind", "configure_component", "build", "export", "sources", "add_source", "refresh_source", "remove_source"))):
             for name in names:
                 self.registry.register(area + "." + name, getattr(service, name), read_only=name in {"get", "list", "catalog", "sources"})
+        self.registry.register("workspace.edit", self.file_changes.execute)
+        self.registry.register("workspace.changes", self.file_changes.inspect, read_only=True)
         self.registry.register("host.status", self.status, read_only=True)
         self.registry.register("host.describe", self.describe, read_only=True)
         self.registry.register("host.guide", self.guide, read_only=True)
@@ -157,6 +164,16 @@ class Host:
         self.lock.acquire()
         try:
             await self.store.open()
+            bindings, protected = await self.store.call(lambda db: (rows(db, "SELECT id,workspace_json,EXISTS(SELECT 1 FROM workspace_file_reads f WHERE f.instance_id=i.id AND f.active=1) AS tracked FROM instances i"),rows(db,"SELECT key,value FROM metadata WHERE key IN ('protected_storage_roots','protected_storage_exceptions')")))
+            protected = {row["key"]:json.loads(row["value"]) for row in protected}
+            self.protected_storage_roots = tuple(Path(value).resolve() for value in protected.get("protected_storage_roots",()))
+            self.protected_storage_exceptions = {identity:tuple(Path(value).resolve() for value in values) for identity,values in protected.get("protected_storage_exceptions",{}).items()}
+            require(not any(self.root.is_relative_to(root) for root in self.protected_storage_roots),"STATE_PROTECTION_INVALID","A protected external storage root cannot contain current host state")
+            self.file_changes.tracked = {bound["id"] for bound in bindings if bound["tracked"]}
+            self.private_workspace_roots = {}
+            for bound in bindings:
+                self.remember_workspace(bound["id"], json.loads(bound["workspace_json"]))
+            self.native_scopes.initialize()
             await self.external_agents.open()
             self.vault = SecretVault(self.root)
             if self.model_api is None:
@@ -270,6 +287,7 @@ class Host:
             signal.set()
 
     def on_action_settle(self, run_id):
+        self.file_changes.schedule_gc()
         self.notify()
         self.mcp.after_settle()
         if self.closing or run_id not in self.reviewing or self.tools.has_inflight(run_id) or self.command_sessions.has_live(run_id):
@@ -446,11 +464,30 @@ class Host:
         after = (*current.tools.local, *current.tools.functions)
         require(name in before and name in after, "PERMISSION_DENIED", "Tool is not currently granted", run_id=run_id)
 
+    def remember_workspace(self, instance_id, binding):
+        roots = tuple(Path(binding[key]).resolve() for key in ("work_dir", "temp_dir") if binding.get(key))
+        roots = tuple(root for root in roots if not root.is_relative_to(self.root))
+        previous = self.private_workspace_roots.get(instance_id, ())
+        if roots:
+            self.private_workspace_roots[instance_id] = roots
+        else:
+            self.private_workspace_roots.pop(instance_id, None)
+        return roots != previous
+
+    def protect_workspace(self, paths, instance_id):
+        private = tuple(root for owner,roots in self.private_workspace_roots.items() if owner != instance_id for root in roots)
+        storage = self.protected_storage_roots
+        own = (paths.work_dir,*paths.input_dirs,*((paths.temp_dir,) if paths.temp_dir else ()))
+        exceptions = tuple(root for root in self.protected_storage_exceptions.get(instance_id,()) if root in own)
+        from oea.workspace.scopes import NativeScope
+        return replace(paths, private_directories=private, protected_storage_roots=storage, storage_work_roots=exceptions,
+                       native_scope=NativeScope(self.native_scopes, instance_id))
+
     async def resolve_workspace(self, run_id):
         context = self.active.get(run_id)
         require(context is not None, "STALE_RUN", "Run no longer owns this workspace")
         current = context.current_definition()
-        paths = context.paths
+        paths = self.protect_workspace(context.paths, context.instance["id"])
         project = await self.projects.get(context.instance["project_id"])
         from oea.contracts.configuration import ProjectWorkspace
         if context.scope.source == "application":
@@ -463,9 +500,13 @@ class Host:
         paths, settings = intersect_workspace(paths, context.definition.workspace, current_workspace)
         if context.deadline is not None:
             settings = settings.model_copy(update={"command_timeout_seconds": min(settings.command_timeout_seconds, max(.001, (context.deadline - now_ms()) / 1000))})
+        context.file_change_enabled = settings.shared_changes
         return paths, settings
 
     async def revalidate_commands(self, *, agent_id=None, project_id=None, app_id=None, binding_id=None):
+        for context in self.active.values():
+            if not (agent_id and context.instance["agent_id"] != agent_id or project_id and context.instance["project_id"] != project_id or app_id and context.scope.app_id != app_id or binding_id and context.scope.binding_id != binding_id):
+                context.file_change_enabled = None
         """Configuration changes revoke affected live command environments."""
         for owner in tuple(self.command_sessions.live.values()):
             run_id = owner["record"]["run_id"]
@@ -549,8 +590,17 @@ class Host:
                 self.applications.current_grant(scope)
             graph = await self.agent_graphs.resolve_execution(definition.execution, instance["project_id"],
                 allow_trusted=scope.source != "application" or self.applications.current_grant(scope).trusted_extensions)
-            paths = WorkspacePaths.prepare(definition.workspace, instance["id"], run_id, self.root, binding=json.loads(instance["workspace_json"]), scope=scope)
+            paths = self.protect_workspace(WorkspacePaths.for_instance(definition.workspace, instance["id"], run_id, self.root,
+                binding=json.loads(instance["workspace_json"]), scope=scope), instance["id"])
+            paths.authorize_target(paths.work_dir, write=True)
+            paths.authorize_target(paths.output_dir, write=True)
+            if paths.temp_dir is not None:
+                paths.authorize_target(paths.temp_dir, write=True)
+            await self.native_scopes.prepare(paths, instance["id"])
+            paths.materialize()
             await self.store.call(lambda db: db.execute("UPDATE instances SET workspace_json=? WHERE id=?", (encode(paths.as_dict()), instance["id"])), transaction=True)
+            self.remember_workspace(instance["id"], paths.as_dict())
+            paths = self.protect_workspace(paths, instance["id"])
             context = RunContext(self, run, instance, definition, paths, resumption=resumption, deadline=deadline, scope=scope, project=project)
             self.active[run_id] = context
             await self.mcp.bind(context)
@@ -736,6 +786,7 @@ class Host:
         await self.mcp.aclose()
         await self.tools.aclose()
         await self.command_sessions.close()
+        await self.file_changes.aclose()
         await asyncio.gather(*tuple(self.maintenance), return_exceptions=True)
         self.active.clear()
         for run_id in tuple(self.subscribers):

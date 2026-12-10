@@ -133,6 +133,7 @@ class Agents:
         absolute = lambda path: path.expanduser().resolve() if path is not None else None
         workspace = workspace.model_copy(update={"project": absolute(workspace.project), "work": absolute(workspace.work),
                                                  "references": tuple(absolute(path) for path in workspace.references),
+                                                 "denied_directories": tuple(absolute(path) for path in workspace.denied_directories),
                                                  "writable_directories": tuple(absolute(path) for path in workspace.writable_directories)})
         definition = definition.model_copy(update={"workspace": workspace,
             "skills": tuple(skill.model_copy(update={"path": absolute(skill.path)}) for skill in definition.skills)})

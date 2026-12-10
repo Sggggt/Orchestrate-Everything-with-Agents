@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 from oea.contracts.configuration import AgentDefinition, RunConfiguration
+from oea.migration.environment import workspace as legacy_workspace
 from oea.contracts.errors import require
 from oea.migration.box import hold_imported_work
 from oea.migration.settings import inspect_v4, rename_configurations
@@ -61,8 +62,10 @@ def _convert(db, source, report):
                  original["id"] if table == "instances" else original.get("instance_id"), "history", now_ms(), origin))
             value = configuration(json.loads(original["config_json"]))
             if table != "runs":
+                value["workspace"] = legacy_workspace(value.get("workspace"), inherit_network=True)
                 converted = AgentDefinition.model_validate(value).model_dump_json()
             elif original["model_role"] == "main" and "id" in value and "name" in value:
+                value["workspace"] = legacy_workspace(value.get("workspace"))
                 converted = RunConfiguration.model_validate(value).model_dump_json()
                 db.execute("UPDATE runs SET execution_version='5.0' WHERE id=? AND execution_version='4.0'", (original["id"],))
             else:

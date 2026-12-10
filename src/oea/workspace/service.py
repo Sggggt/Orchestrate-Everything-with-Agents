@@ -18,7 +18,12 @@ TEXT = {"type": "string"}
 PATH = {"type": "string", "description": "Absolute granted path, or relative to work_dir."}
 WAIT = {"type": "integer", "minimum": 0, "maximum": 30000}
 OFFSET = {"type": "integer", "minimum": 0}
+EDIT_HUNKS = {"type":"array", "minItems":1, "maxItems":1000, "items":schema({"old_text":TEXT,"new_text":TEXT},["old_text","new_text"])}
 SCHEMAS = {
+    "edit_file": schema({"operation":{"enum":["read","open","write","diff","commit","discard","undo","event"]},
+        "path":PATH, "draft_id":TEXT, "event_id":TEXT, "content":{"type":"string","maxLength":1048576},
+        "hunks":EDIT_HUNKS, "view":{"enum":["draft","base","diff","proposal"]}, "offset":OFFSET,
+        "limit":{"type":"integer","minimum":4,"maximum":1048576}},["operation"]),
     "exec_command": schema({"argv": {"type": "array", "items": TEXT, "minItems": 1}, "command": TEXT,
         "cwd": PATH, "env": {"type": "object", "additionalProperties": TEXT}, "yield_time_ms": WAIT,
         "tty": {"type": "boolean", "default": False, "description": "This release uses pipes; true returns CAPABILITY_UNAVAILABLE."},
@@ -36,7 +41,15 @@ SCHEMAS = {
     "view_image": schema({"path": PATH, "artifact_id": TEXT}, []) | {"oneOf": [{"required": ["path"]}, {"required": ["artifact_id"]}]},
     "publish_artifact": schema({"path": PATH, "name": TEXT}, ["path"]),
 }
+SCHEMAS["edit_file"]["allOf"] = [
+    {"if":{"properties":{"operation":{"const":"read"}}},"then":{"oneOf":[{"required":["path"]},{"required":["draft_id"]}]}},
+    {"if":{"properties":{"operation":{"const":"open"}}},"then":{"required":["path"]}},
+    {"if":{"properties":{"operation":{"enum":["write","diff","commit","discard"]}}},"then":{"required":["draft_id"]}},
+    {"if":{"properties":{"operation":{"const":"write"}}},"then":{"oneOf":[{"required":["content"]},{"required":["hunks"]}]}},
+    {"if":{"properties":{"operation":{"enum":["undo","event"]}}},"then":{"required":["event_id"]}},
+]
 DESCRIPTIONS = {
+    "edit_file":"Read any authorized UTF-8 file with path and operation=read. Shared business reads automatically retain their observed revision; private/system reads remain usable without shared monitoring. For editing, open a private draft, write by appending content or replacing unique context hunks, inspect read/diff pages, then commit against its baseline. Conflicts retain drafts. undo conditionally reverses this instance's original managed event; event reads authorized evidence. Shell read sets are not automatically tracked.",
     "exec_command": "Execute argv or configured Shell text in the effective environment. A short yield returns a running command_session_id; it does not stop the command. Use programs for text reading, searching and batch work.",
     "write_stdin": "Observe saved command output by byte offset, send input, close stdin, or terminate the owned command tree. Never rerun a command to recover its output.",
     "apply_patch": "Add, delete, or update a granted file with unique exact context hunks. Delete requires sha256; a stale optional expected_sha256 returns a conflict.",
@@ -46,8 +59,9 @@ DESCRIPTIONS = {
 
 
 class LocalTool:
-    def __init__(self, name, *, resolve_run, publish, commands_enabled=False, file_writes=None, image_artifact=None, sessions=None):
+    def __init__(self, name, *, resolve_run, publish, commands_enabled=False, file_writes=None, image_artifact=None, sessions=None, changes=None):
         self.name, self.resolve_run, self.publish = name, resolve_run, publish
+        self.changes = changes
         self.commands_enabled, self.image_artifact, self.sessions = commands_enabled, image_artifact, sessions
         self.file_writes = file_writes if file_writes is not None else FileWrites()
         self.spec = ToolSpec(name=name, description=DESCRIPTIONS[name], input_schema=SCHEMAS[name],
@@ -56,6 +70,9 @@ class LocalTool:
 
     def describe(self):
         return self.spec
+
+    def commit_file_effects(self, db, receipt, effects):
+        self.changes.commit_effects(db, receipt, effects)
 
     async def invoke(self, request):
         paths, settings = await self.resolve_run(request["run_id"])
@@ -83,8 +100,13 @@ class LocalTool:
                             details={"process_stopped": False, "cause": result.get("error")})
                     return result
                 return await self.sessions.observe(request["run_id"], args, environment)
+            if self.name == "edit_file":
+                require(self.changes is not None, "CAPABILITY_UNAVAILABLE", "Managed file editing is unavailable")
+                return await self.changes.edit(request, environment, self.file_writes)
             if self.name == "apply_patch":
                 target = paths.resolve(args["path"], write=True)
+                if self.changes is not None and self.changes.eligible(environment, target):
+                    return await self.changes.patch(request, environment, self.file_writes)
                 if settings.sandbox == "native":
                     result = await self.file_writes.run(target, lambda: environment.patch(args), asynchronous=True)
                 else:
@@ -92,7 +114,10 @@ class LocalTool:
                 return {**result, "environment": environment.describe()}
             path = paths.resolve(args["path"])
             if self.name == "view_image":
-                artifact = await self.publish(request["run_id"], path, path.name, validate_image=True)
+                if self.changes is not None and self.changes.eligible(environment,path):
+                    artifact = await self.file_writes.run(path,lambda:self.publish(request["run_id"],path,path.name,validate_image=True,observe_source=True,action_id=request["action_id"]),asynchronous=True)
+                else:
+                    artifact = await self.publish(request["run_id"], path, path.name, validate_image=True)
             else:
                 artifact = await self.publish(request["run_id"], path, args.get("name", path.name))
             return {"artifact": artifact, "image": self.name == "view_image"}

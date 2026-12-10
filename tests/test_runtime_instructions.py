@@ -10,6 +10,7 @@ from test_manager import ModelFixture
 from oea import AgentDefinition, Instructions, Model, RunSpec, Tools, Workspace
 from oea.contracts.configuration import CapabilityUse, UsePolicy
 from oea.runtime.host import Host
+from oea.runtime.instructions import TOOL_RULES
 from oea.runtime.scopes import node_scope
 
 
@@ -42,7 +43,7 @@ class ConfiguredInstructionTests(unittest.IsolatedAsyncioTestCase):
         context = await self.context()
         first = await context.instructions()
         self.assertIn("exec_command runs commands", first)
-        self.assertIn("apply_patch makes structured edits", first)
+        self.assertIn(TOOL_RULES["apply_patch"], first)
         boundary = next(message["content"] for message in context.instruction_facts if message["role"] == "user"
                         and message["content"].startswith("Configured execution boundary: "))
         self.assertIn('"sandbox":"trusted"', boundary)
@@ -52,7 +53,7 @@ class ConfiguredInstructionTests(unittest.IsolatedAsyncioTestCase):
             expected_revision=saved["revision"])
         second = await context.instructions()
         self.assertNotIn("exec_command runs commands", second)
-        self.assertNotIn("apply_patch makes structured edits", second)
+        self.assertNotIn(TOOL_RULES["apply_patch"], second)
         self.assertNotIn("Configured execution boundary", second)
         self.assertFalse(any(message["content"].startswith("Configured execution boundary: ") for message in context.instruction_facts))
         self.assertIn("Edit the requested document.", second)

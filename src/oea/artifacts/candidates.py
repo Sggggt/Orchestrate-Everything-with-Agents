@@ -42,6 +42,7 @@ class CandidateFiles:
             settings = current.workspace.resolved(ProjectWorkspace.model_validate(project["workspace"]), project["folder"])
         paths = WorkspacePaths.for_instance(saved.workspace, instance["id"], run_id, self.host.root,
                                            binding=json.loads(instance["workspace_json"]), scope=scope)
+        paths = self.host.protect_workspace(paths, instance["id"])
         paths, settings = intersect_workspace(paths, saved.workspace, settings)
         return ExecutionEnvironment(paths, settings)
 

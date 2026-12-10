@@ -12,7 +12,7 @@ import unittest
 import httpx
 
 from model_support import register_model
-from oea import AgentDefinition, ApplicationBinding, ApplicationClient, Completion, Model, PlatformClient, Tools
+from oea import AgentDefinition, ApplicationBinding, ApplicationClient, Completion, Model, PlatformClient, Tools, Workspace
 from oea.contracts.errors import RuntimeFault
 from oea.runtime.host import Host
 from oea.storage.persistence import one
@@ -43,7 +43,7 @@ class WorkbenchContextHTTPTests(unittest.IsolatedAsyncioTestCase):
         await self.a.call("projects.create", {"project_id": "p", "name": "Example"})
         reference = await register_model(self.host, Model(base_url="https://model.invalid", model="fixture", context_window_tokens=100000))
         await self.a.call("agents.save", {"definition": AgentDefinition(id="worker", name="Worker", project_id="p",
-            model_ref=reference, tools=Tools(loading="eager")).model_dump(mode="json")})
+            model_ref=reference, tools=Tools(loading="eager"), workspace=Workspace(read_scope="configured", environment_mode="isolated", network="deny")).model_dump(mode="json")})
         self.session = await self.a.call("sessions.create", {"project_id": "p"})
         self.instance = await self.a.call("instances.create", {"session_id": self.session["id"], "agent_id": "worker"})
 
@@ -127,6 +127,9 @@ class WorkbenchContextHTTPTests(unittest.IsolatedAsyncioTestCase):
             shutil.copy2(self.root / "oea.sqlite", source / "oea.sqlite")
             archived = Path(__file__).parents[1].joinpath("src/oea/migration/schema-v8-r13.sql").read_text(encoding="utf-8")
             with closing(sqlite3.connect(source / "oea.sqlite")) as db, db:
+                db.execute("DROP INDEX conversation_action_position")
+                for table in ("workspace_file_drafts","workspace_file_reads","workspace_file_events"):
+                    db.execute("DROP TABLE " + table)
                 db.execute("DROP TABLE input_request_reads")
                 db.execute("UPDATE metadata SET value='13' WHERE key='schema_revision'")
                 db.execute("UPDATE metadata SET value=? WHERE key='schema_sha256'", (hashlib.sha256(archived.encode()).hexdigest(),))

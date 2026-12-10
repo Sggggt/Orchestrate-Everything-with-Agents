@@ -41,13 +41,18 @@ def chain(convert, source, *, target=None, apply=False):
     # The old converter writes directly to the explicitly selected, previously
     # absent target. Its existing partial-target diagnostics remain available.
     previous = convert(source, target=destination, apply=True)
-    if previous.get("format_version") == "8.0":
+    if previous.get("format_version") == "8.0" and previous.get("schema_revision") == "16":
         return previous
     with tempfile.TemporaryDirectory(prefix="oea-finalize-", dir=destination.parent) as temporary:
         temporary = Path(temporary).resolve()
         converted, backup = temporary / "current", temporary / "previous"
         result = upgrade_state(destination, target=converted, apply=True)
         with closing(sqlite3.connect(converted / "oea.sqlite")) as database, database:
+            from oea.migration.state import protect_storage
+            protected = database.execute("SELECT value FROM metadata WHERE key='protected_storage_roots'").fetchone()
+            retained = [value for value in json.loads(protected[0]) if Path(value).resolve() != destination and not Path(value).resolve().is_relative_to(temporary)] if protected else []
+            database.execute("INSERT INTO metadata(key,value) VALUES('protected_storage_roots',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",(encode(retained),))
+            result["protected_storage_roots"] = protect_storage(database,source,allow_bound_work=True)
             for identity, path in database.execute("SELECT id,path FROM artifacts").fetchall():
                 relative = Path(path).relative_to(converted)
                 database.execute("UPDATE artifacts SET path=? WHERE id=?", (str(destination / relative), identity))
@@ -61,7 +66,7 @@ def chain(convert, source, *, target=None, apply=False):
             backup.rename(destination)
             raise
     result = {**previous, "format_version": result["format_version"], "schema_revision": result.get("schema_revision"), "source_protocol": previous.get("source_protocol", "legacy"),
-              "applied": True, "api_box": result,
+              "applied": True, "api_box": result, "protected_storage_roots":result.get("protected_storage_roots",[]),
               **{key: previous.get(key, 0) + result.get(key, 0) for key in ("models_imported", "legacy_model_fields_removed", "orphan_credentials_removed")}}
     (destination / "migration-report.json").write_text(encode(result), encoding="utf-8")
     return result

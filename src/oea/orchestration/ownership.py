@@ -6,11 +6,13 @@ from oea.contracts.errors import require
 from oea.storage.persistence import rows
 
 
+def node_identity(instance):
+    return (instance["workflow_run_id"],instance.get("workflow_node_id"),instance.get("node_owner_id")) if instance.get("workflow_run_id") else None
+
+
 def same_node(left, right):
-    return bool(left.get("workflow_run_id") and
-                (left["workflow_run_id"], left["workflow_node_id"]) ==
-                (right.get("workflow_run_id"), right.get("workflow_node_id"))
-                and left.get("node_owner_id") == right.get("node_owner_id"))
+    identity = node_identity(left)
+    return bool(identity and identity == node_identity(right))
 
 
 def actor(db, run_id):

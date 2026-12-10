@@ -367,9 +367,9 @@ class RunContext:
             run_facts.append("Assigned source artifacts (read text with read_artifact; references grant no additional tool authority):\n" + encode(self.assigned_artifacts))
         if self.instance["role"] != "manager" and (business or self.definition.execution.program):
             paths, workspace = await self.host.resolve_workspace(self.run["id"])
-            run_facts.append("Configured execution boundary: " + encode({"sandbox": workspace.sandbox, "network": workspace.network,
+            run_facts.append("Configured execution boundary: " + encode({"sandbox": workspace.sandbox, "network": workspace.network, "read_scope": workspace.read_scope, "environment_mode": workspace.environment_mode, "shared_changes":workspace.shared_changes,
                 "paths": paths.as_dict()}))
-            sections.append("Workspace paths do not grant tools. Keep original project inputs unchanged; writes require an authorized capability and effective writable paths. Unavailable isolation never falls back silently.")
+            sections.append("Workspace paths do not grant tools. Keep read-only inputs unchanged; write only through authorized capabilities within the effective writable paths. Unavailable isolation never falls back silently.")
         if self.scope.source == "platform" and contacts:
             run_facts.append("Coordination identity: " + encode({key: value for key, value in {"agent_id": self.instance["agent_id"], "instance_id": self.instance["id"], "role": self.instance["role"], **contacts}.items() if value is not None}))
         if settings.system:
@@ -632,6 +632,7 @@ class RunContext:
         observations = list(runtime_facts["observations"])
         instructions = await self.instructions(budget_hint=runtime_facts["budget_hint"], tool_names=names)
         observations.extend(getattr(self, "budget_observations", ()))
+        observations.extend(await self.host.file_changes.messages(self.run["id"]))
         runtime_facts["model_observations"] = observations
         input_observations = list(getattr(self, "instruction_facts", ()))
         if runtime_facts.get("node_instruction"):

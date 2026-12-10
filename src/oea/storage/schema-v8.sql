@@ -167,3 +167,19 @@ CREATE INDEX participant_deliveries_member ON participant_deliveries(member_id,m
 
 CREATE UNIQUE INDEX external_members_account ON external_members(session_id,registration_no) WHERE is_alias=0;
 ALTER TABLE input_requests ADD COLUMN recipient_registration_no INTEGER REFERENCES external_accounts(registration_no);
+
+CREATE TABLE workspace_file_events(position INTEGER PRIMARY KEY AUTOINCREMENT,id TEXT NOT NULL UNIQUE,project_id TEXT NOT NULL REFERENCES projects(id),scope_key TEXT NOT NULL,path_key TEXT NOT NULL,path TEXT NOT NULL,instance_id TEXT REFERENCES instances(id),run_id TEXT REFERENCES runs(id),action_id TEXT REFERENCES actions(id),kind TEXT NOT NULL,source TEXT NOT NULL,before_json TEXT NOT NULL,after_json TEXT NOT NULL,before_ref TEXT,after_ref TEXT,detail_json TEXT NOT NULL DEFAULT '{}',created_at INTEGER NOT NULL);
+CREATE INDEX workspace_events_path ON workspace_file_events(scope_key,path_key,position);
+CREATE INDEX workspace_events_owner ON workspace_file_events(project_id,instance_id,position);
+CREATE TABLE workspace_file_reads(instance_id TEXT NOT NULL REFERENCES instances(id),path_key TEXT NOT NULL,project_id TEXT NOT NULL REFERENCES projects(id),scope_key TEXT NOT NULL,path TEXT NOT NULL,run_id TEXT NOT NULL REFERENCES runs(id),action_id TEXT REFERENCES actions(id),baseline_json TEXT NOT NULL,current_json TEXT NOT NULL,base_ref TEXT,event_id TEXT REFERENCES workspace_file_events(id),active INTEGER NOT NULL DEFAULT 1,PRIMARY KEY(instance_id,path_key));
+CREATE INDEX workspace_reads_path ON workspace_file_reads(scope_key,path_key);
+CREATE TABLE workspace_file_drafts(id TEXT PRIMARY KEY,project_id TEXT NOT NULL REFERENCES projects(id),instance_id TEXT NOT NULL REFERENCES instances(id),scope_key TEXT NOT NULL,path_key TEXT NOT NULL,path TEXT NOT NULL,base_json TEXT NOT NULL,base_ref TEXT,edit_ref TEXT,status TEXT NOT NULL CHECK(status IN ('ready','conflicted','committed','discarded')),open_action_id TEXT REFERENCES actions(id),commit_action_id TEXT REFERENCES actions(id),created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL);
+CREATE INDEX workspace_drafts_owner ON workspace_file_drafts(instance_id,status,updated_at);
+CREATE INDEX workspace_reads_active ON workspace_file_reads(instance_id,active);
+CREATE INDEX workspace_reads_events ON workspace_file_reads(instance_id,event_id) WHERE event_id IS NOT NULL;
+CREATE INDEX workspace_reads_base_ref ON workspace_file_reads(base_ref);
+CREATE INDEX workspace_events_before_ref ON workspace_file_events(before_ref);
+CREATE INDEX workspace_events_after_ref ON workspace_file_events(after_ref);
+CREATE INDEX workspace_drafts_base_ref ON workspace_file_drafts(base_ref);
+CREATE INDEX workspace_drafts_edit_ref ON workspace_file_drafts(edit_ref);
+CREATE INDEX conversation_action_position ON conversation(action_id,position);

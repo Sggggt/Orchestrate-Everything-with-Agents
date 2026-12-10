@@ -3,7 +3,7 @@ import { icon, notify } from "./ui.mjs";
 import { pickPath } from "./file-picker.mjs";
 
 const FOLDER_FIELDS = new Set(["project", "work", "cwd"]);
-const FOLDER_LIST_FIELDS = new Set(["references", "writable_directories"]);
+const FOLDER_LIST_FIELDS = new Set(["references", "writable_directories", "denied_directories"]);
 
 // Rendering follows the server's configuration schema; labels are presentation.
 export const labels = {
@@ -21,8 +21,9 @@ export const labels = {
   transport:"连接方式",command:"程序与参数",cwd:"程序启动目录",url:"服务地址",environment_refs:"环境变量秘密引用",header_refs:"HTTP 头秘密引用",program_timeout_seconds:"单次进程执行超时（秒）",revision:"Skill 修订（留空采用最新）"
   ,outputs:"业务输出",input:"输入",agent_id:"Agent 能力标识",items:"映射列表",outcome:"结果策略",left:"左值",operator:"比较方式",right:"右值",value:"值",arguments:"函数参数",workflow_id:"子图标识",inputs:"子图输入",prompt:"等待提示"
 };
-Object.assign(labels,{summary_model:"独立摘要模型（可选）",summary:"摘要生成",thinking:"思考模式",max_attempts:"摘要尝试总上限",pricing:"计费价格",usage_format:"供应商用量格式",input_per_million:"非缓存输入 / 百万 token",output_per_million:"输出 / 百万 token",cache_read_per_million:"缓存读取 / 百万 token",cache_write_per_million:"缓存写入 / 百万 token",cache_upper_bound_per_million:"缓存未知时的保守单价上界",sandbox:"沙箱模式",network:"网络访问",command_output_bytes:"每路命令输出保留上限（字节）",command_inline_bytes:"命令内联输出上限（字节）"});
+Object.assign(labels,{shared_changes:"共享文件变更感知",read_scope:"文件读取范围",environment_mode:"运行环境",denied_directories:"禁止访问的目录",summary_model:"独立摘要模型（可选）",summary:"摘要生成",thinking:"思考模式",max_attempts:"摘要尝试总上限",pricing:"计费价格",usage_format:"供应商用量格式",input_per_million:"非缓存输入 / 百万 token",output_per_million:"输出 / 百万 token",cache_read_per_million:"缓存读取 / 百万 token",cache_write_per_million:"缓存写入 / 百万 token",cache_upper_bound_per_million:"缓存未知时的保守单价上界",sandbox:"沙箱模式",network:"网络访问",command_output_bytes:"每路命令输出保留上限（字节）",command_inline_bytes:"命令内联输出上限（字节）"});
 const englishTitles = {
+  shared_changes: "Shared file change awareness", read_scope: "File read access", environment_mode: "Execution environment", denied_directories: "Denied directories",
   id: "ID", description: "Responsibilities", base_url: "API URL", credential_ref: "Credential reference", loading: "Tool schema loading",
   system: "System instructions", agent_md: "Agent instructions", context_window_tokens: "Context window (tokens)",
   max_output_tokens: "Maximum output tokens per call", token_parameter: "Provider output parameter", functions: "Python function tools",
@@ -131,6 +132,8 @@ export function formField({schema,root,get,set,name,path=[],changed=()=>{},basic
   if (spec.enum || spec.const!==undefined) {
     input=document.createElement("select");
     const choices=name==="network"?{allow:["允许","Allow"],deny:["禁止","Deny"],unset:["默认","Default"]}:
+      name==="read_scope"?{host:["用户系统（只读）","User filesystem (read-only)"],configured:["仅配置目录","Configured directories"],unset:["沿用项目或默认","Use project or default"]}:
+      name==="environment_mode"?{host:["宿主环境","Host environment"],isolated:["隔离环境","Isolated environment"],unset:["沿用项目或默认","Use project or default"]}:
       name==="sandbox"?{native:["原生沙箱","Native sandbox"],trusted:["受信任执行","Trusted execution"]}:{};
     for (const choice of [...(spec.nullable?[null]:[]),...(spec.enum||[spec.const])]) {
       const option=document.createElement("option");

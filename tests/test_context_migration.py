@@ -7,7 +7,7 @@ import sqlite3
 import tempfile
 import unittest
 
-from oea.migration.context import schema
+from oea.migration.shared_files import schema
 from oea.migration.upgrade import upgrade_state
 
 
@@ -26,7 +26,7 @@ class ContextMigrationTests(unittest.TestCase):
     def verify(self, target):
         with closing(sqlite3.connect(target / "oea.sqlite")) as db:
             meta = dict(db.execute("SELECT key,value FROM metadata"))
-            self.assertEqual((meta["protocol_version"], meta["schema_revision"], meta["schema_sha256"]), ("8.0", "14", schema()[1]))
+            self.assertEqual((meta["protocol_version"], meta["schema_revision"], meta["schema_sha256"]), ("8.0", "16", schema()[1]))
             self.assertEqual(db.execute("SELECT id,name,created_at FROM projects").fetchall(), [("example", "Example", 1)])
             self.assertEqual(db.execute("SELECT COUNT(*) FROM input_request_reads").fetchone()[0], 0)
             self.assertEqual(db.execute("PRAGMA foreign_key_check").fetchall(), [])
@@ -41,7 +41,7 @@ class ContextMigrationTests(unittest.TestCase):
             self.assertEqual((source / "oea.sqlite").read_bytes(), original)
             target = root / "target"
             report = upgrade_state(source, target=target, apply=True)
-            self.assertEqual(report["schema_revision"], "14")
+            self.assertEqual(report["schema_revision"], "16")
             self.assertEqual((source / "oea.sqlite").read_bytes(), original)
             self.verify(target)
 

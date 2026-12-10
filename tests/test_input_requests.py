@@ -324,6 +324,9 @@ class InputRequestTests(unittest.IsolatedAsyncioTestCase):
         schema = Path(__file__).parents[1].joinpath("src/oea/migration/schema-v6-r10.sql").read_text(encoding="utf-8")
         with closing(sqlite3.connect(state / "oea.sqlite")) as db, db:
             db.execute("PRAGMA foreign_keys=OFF")
+            db.execute("DROP INDEX conversation_action_position")
+            for table in ("workspace_file_drafts","workspace_file_reads","workspace_file_events"):
+                db.execute("DROP TABLE " + table)
             db.execute("DROP TABLE participant_deliveries")
             db.execute("DROP TABLE external_members")
             db.execute("DROP INDEX resumptions_input_request")

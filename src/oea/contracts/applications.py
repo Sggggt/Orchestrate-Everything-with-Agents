@@ -38,12 +38,15 @@ class ApplicationGrant(Configuration):
     tools: Tools = Field(default_factory=Tools)
     skills: tuple[str, ...] = ()
     agent_md: bool = False
-    workspace: Workspace = Field(default_factory=lambda: Workspace(inherit_project=False))
+    workspace: Workspace = Field(default_factory=lambda: Workspace(inherit_project=False, read_scope="configured", environment_mode="isolated", network="deny"))
     budget: Budget = Field(default_factory=Budget)
     trusted_extensions: bool = False
 
     @model_validator(mode="after")
     def explicit_workspace(self):
+        if self.workspace.read_scope == "host" or self.workspace.environment_mode == "host":
+            raise ValueError("Application grants require configured directories and an isolated environment")
+        object.__setattr__(self, "workspace", self.workspace.model_copy(update={"read_scope": "configured", "environment_mode": "isolated", "network": self.workspace.network or "deny"}))
         if self.workspace.project or self.workspace.work or self.workspace.writable_project_paths:
             raise ValueError("Application workspaces are host-owned; use explicit reference or writable directories")
         if self.workspace.inherit_project:

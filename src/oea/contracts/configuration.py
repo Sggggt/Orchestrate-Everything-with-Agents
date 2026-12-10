@@ -101,7 +101,7 @@ class MCPBinding(Configuration):
 class Tools(Configuration):
     loading: Literal["deferred", "eager"] = "deferred"
     schema_budget_tokens: int | None = Field(default=None, ge=1)
-    local: tuple[Literal["exec_command", "write_stdin", "apply_patch", "view_image", "publish_artifact"], ...] = ()
+    local: tuple[Literal["exec_command", "write_stdin", "apply_patch", "edit_file", "view_image", "publish_artifact"], ...] = ()
     mcp: tuple[MCPBinding, ...] = ()
     functions: tuple[str, ...] = ()
 
@@ -160,7 +160,11 @@ class ProjectWorkspace(Configuration):
     writable_project_paths: tuple[str, ...] = ()
     shell: tuple[str, ...] = ()
     environment: dict[str, str] = Field(default_factory=dict)
-    network: Literal["deny", "allow"] = "deny"
+    read_scope: Literal["host", "configured"] = "host"
+    environment_mode: Literal["host", "isolated"] = "host"
+    denied_directories: tuple[Path, ...] = ()
+    shared_changes: bool = True
+    network: Literal["deny", "allow"] = "allow"
 
 
 class Workspace(ProjectWorkspace):
@@ -169,6 +173,8 @@ class Workspace(ProjectWorkspace):
     command_timeout_seconds: float = Field(default=120, gt=0, le=3600)
     sandbox: Literal["native", "trusted"] = "native"
     network: Literal["deny", "allow"] | None = None
+    read_scope: Literal["host", "configured"] | None = None
+    environment_mode: Literal["host", "isolated"] | None = None
     command_output_bytes: int = Field(default=16777216, ge=1024, le=1073741824)
     command_inline_bytes: int = Field(default=8192, ge=256, le=65536)
 
@@ -181,7 +187,11 @@ class Workspace(ProjectWorkspace):
             "project": self.project or (Path(folder) if folder else None),
             **{field: getattr(self, field) or getattr(defaults, field) for field in inherited},
             "environment": {**defaults.environment, **self.environment},
-            "network": self.network or defaults.network or "deny",
+            "network": self.network or defaults.network,
+            "read_scope": self.read_scope or defaults.read_scope,
+            "environment_mode": self.environment_mode or defaults.environment_mode,
+            "denied_directories": tuple(dict.fromkeys((*defaults.denied_directories, *self.denied_directories))),
+            "shared_changes": self.shared_changes and defaults.shared_changes,
         })
 
 
@@ -324,7 +334,7 @@ def manager_snapshot(definition):
     return definition.model_copy(update={"model_ref": manager.model_ref or definition.model_ref, "summary_model_ref": manager.summary_model_ref, "instructions": manager.instructions,
         "communication": manager.communication, "context": manager.context,
         "tools": Tools(), "skills": (), "plugins": (), "creation": AgentCreation(),
-        "workspace": Workspace(inherit_project=False), "execution": Execution(graph="manager", budget=manager.budget)})
+        "workspace": Workspace(inherit_project=False, read_scope="configured", environment_mode="isolated", network="deny"), "execution": Execution(graph="manager", budget=manager.budget)})
 
 
 class RunConfiguration(AgentDefinition):

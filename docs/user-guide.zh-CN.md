@@ -2,7 +2,7 @@
 
 [English](user-guide.md) · 简体中文 · [文档目录](README.md)
 
-本指南介绍 OEA 4.5.0 的本机对话、工具、协作和工作流。设置 Agent 和查看任务进度可参阅浏览器操作章节，接入外部客户端可参阅 SDK 和 MCP 章节。本版使用控制协议 8.0、OAP 1.0 和状态 Schema 14。
+本指南介绍 OEA 4.6.0 的本机对话、工具、协作和工作流。设置 Agent 和查看任务进度可参阅浏览器操作章节，接入外部客户端可参阅 SDK 和 MCP 章节。本版使用控制协议 8.0、OAP 1.0 和状态 Schema 16。
 
 
 总览页的实例选择与实例管理仅显示当前会话的实例，加载更多时保持相同范围。工作流实例归属引擎独立会话，继续从工作流页面查看。
@@ -199,6 +199,8 @@ oea serve --allow-commands
 
 Windows 启动器默认开放命令权限，PowerShell 可用 `-AllowCommands:$false` 关闭。`host.status.allow_commands` 报告当前宿主授权。已有宿主正在运行时，重新连接仍沿用原命令权限；需要改变启动权限时先处理活动工作，再停止该宿主。外部程序还需在选定环境中安装，并能通过配置的可执行文件路径找到。
 
+已绑定但不存在的外置私有目录仍保留逻辑排除。OEA 创建或恢复该目录前，会按实际文件权限停止受影响的命令和 stdio 程序，等待短文件操作完成并确认进程停止，再写入私有材料；其他实例继续运行。若外部软件要绕过 OEA 恢复这些托管目录，须先停止 Host。平台没有后台目录监视器，不能对这种外部恢复承诺瞬时隔离。
+
 ### 输入与交付文件
 
 通过对话中的附件按钮上传并分配任务文件，发送本次任务时保留自动插入的 `ArtifactRef` 引用行。文件已经保存在项目中，并不表示自动分配给所有 Agent。任务中应说明使用哪些来源、期望生成什么结果。
@@ -348,6 +350,8 @@ if __name__ == "__main__":
 
 根任务、子任务、摘要和恢复共用原预算。在 Agent 设置的**工具与运行设置**中找到**运行预算**，即可设置累计输入与输出上限。未缓存输入在结算时扣除已确认的缓存命中。费用和高级选项中的总输入上限仍计入缓存。
 
+单次输入上限包含实际装配的消息、当前事实和工具 Schema。需要压缩时，OEA 先将历史卸载为可读引用并核对实际大小，再按需摘要连续前缀，保留原回执。替换工作记忆必须实际生成摘要，不会静默调高上限。固定内容或最小保护视图确实无法容纳时才进入明确的上下文等待；摘要失败保留上一有效记忆和真实原因。
+
 ### 继续与恢复
 
 - 新的后续工作：向原实例发送新目标。
@@ -452,7 +456,7 @@ oea install-integration --client antigravity
 
 ### 状态升级与迁移
 
-OEA 4.5.0 使用控制协议 8.0、Schema 14。已有状态需要停止宿主，先用 oea upgrade-state --data-dir STATE_DIRECTORY --in-place 检查，再指定新的 --backup-dir 和 --apply。实例身份、历史原文、旧配置归档、原回执、产物、图检查点、秘密和预算保留；旧 manager 业务回合保持待复核，不强行套用新图或重放。见[离线升级](migration/README.md#context-and-input-notifications-in-450)。
+OEA 4.6.0 使用控制协议 8.0、Schema 16。升级链保留 Schema 14 的逐读者通知状态，通过 Schema 15 固定旧环境授权，再由 Schema 16 加入受管文件证据。旧状态需要停止宿主，先用 oea upgrade-state --data-dir STATE_DIRECTORY --in-place 检查，再指定新的 --backup-dir 和 --apply。实例身份、历史原文、旧配置归档、原回执、产物、图检查点、秘密和预算保留；旧 manager 业务回合保持待复核，不强行套用新图或重放。见[离线升级](migration/README.md#environment-permissions-in-460)。
 
 协议 2 状态先用 `oea upgrade-state --data-dir SOURCE` 离线检查，再以 `--target NEW_TARGET --apply` 转换；旧图与未知效果保留供核对，不重放。其他受支持旧格式使用 `oea migrate`，同样写入独立新目标。
 
@@ -531,6 +535,24 @@ OEA 可同时为多个第三方 Agent 产品提供群聊协作。外部 Agent �
 
 输入框提供外部 Agent、内部实例及适用的 manager 分组。external_mentions 指定外部成员，原 mentions/agent_mentions 保留含义。用户直接阅读消息，不设置用户提及目标。外部 Agent 通过 members.list 发现成员，members.inbox 增量读取自身定向收件，members.mark_read 明确确认已读。仅保存收件不表示开始处理或完成任务。
 
-断开 MCP 后继续收件，使用同一注册号登录补读；members.leave 主动退出才停止新投递，历史保留。连接 MCP 或仅查阅群聊不自动加入。本期不自动唤醒外部产品，不提供外部任务执行接口。旧状态须按[离线升级说明](migration/README.md#external-chat-members-in-440)迁移到协议八、Schema 14。
+断开 MCP 后继续收件，使用同一注册号登录补读；members.leave 主动退出才停止新投递，历史保留。连接 MCP 或仅查阅群聊不自动加入。本期不自动唤醒外部产品，不提供外部任务执行接口。旧状态须按[离线升级说明](migration/README.md#external-chat-members-in-440)迁移到协议八、Schema 16。
 
 外部成员使用保存在 .oea 环境中的持久注册号：优先登录已有空闲号，其他 Agent 占用时才注册新号，子 Agent 也遵守同一规则。群聊按账号显示历史成员，退出后保留、变灰并标注“（已退出）”；不按每个对话创建带哈希的条目。用户直接阅读群聊，不需要被 @。
+
+## 宿主开发环境与目录权限（4.6.0）
+
+普通 platform 实例默认使用 `read_scope="host"`、`environment_mode="host"` 和 `network="allow"`，可读取宿主用户的本地文件，并使用已安装开发程序及 SDK 配置。OEA 状态和其他实例保持私有。项目和额外业务目录的写权限仍须通过 `writable_project_paths` 或 `writable_directories` 显式配置；实例私有 work、output 和临时目录默认可写。这些默认值不会自动启用工具或命令执行权限。
+
+工作环境的高级设置可选 `read_scope="configured"`，将读取限制到已配置目录和私有目录；可选 `environment_mode="isolated"` 使用私有 home/profile。`references` 增加只读目录，`denied_directories` 禁止目录读写，优先于更深层写授权。文件工具和命令共用有效权限。宿主开发环境继承 OS 路径、home/profile、SDK/编译器和虚拟环境配置、代理与证书路径，不整包继承模型、MCP 和控制凭据；`environment` 可覆盖指定变量。临时文件及常见工具缓存默认放在实例私有目录，工具需要其他位置写入时应配置可写目录或环境变量。
+
+Agent 继承项目默认值并可显式覆盖；已接受 Run 使用接受快照与当前权限的交集，收窄权限会停止受影响命令并保留原回执。应用调用始终按显式目录、隔离环境和已授予网络/变量装配；manager 不获得业务执行权限。工作流保留原有授权继承语义。
+
+原生执行仍使用 MXC SDK 1.0.1、Windows PSEC / Linux Bubblewrap，不支持的策略明确失败。Linux 的 `network="allow"` 允许出站访问，但后端仍阻断入站与宿主 loopback，不等同于宿主无限制网络。
+
+Linux 的宿主文件读取保留后端私有进程与设备视图。新建外置私有实例目录会收窄其他宽读命令的有效策略，受影响命令按 `permission_changed` 真实停止；默认状态目录下新增实例不会停止其他实例。
+
+## 共享文件读取与冲突
+
+已获准时，对共享文本的实质读取使用“受管文件与草稿”（`edit_file`）。`read` 自动保留所读版本；`open`、`write`、`commit` 支持私有草稿，不要求手工登记或释放文件。小修改仍可直接用 `apply_patch`。基线冲突会保留原提案；当前协作权限允许时展示可证明的 Agent、实例、Run 和动作归属。先读当前内容、检查证据并协调合并，不覆盖其他人的成果，也不默认升级为人工审批。标为 `not_materialized` 的提案可用 `read(view="proposal")` 找回，须显式重建后才能提交；`undo` 是有条件的逆向编辑，当前版本不符时返回冲突。新建 SDK `ToolKit.local(files=True)` 包含编辑器，旧工具列表不会自动获得它。
+
+高级设置中的“共享文件变更感知”惰性启用，不启动目录监测服务或后台轮询，只检查仍活跃的业务文件引用；已归档且解决的历史自动休眠。Shell 搜索及脚本读集不会自动登记；检测到脚本修改时，写入者如实标为未知。按路径查看图片会观察该源；按产物 ID 读取保持不可变快照。修改可能需要复核，不代表业务一定失败。详见[受管文件契约](workspace/README.md#managed-shared-file-awareness)。

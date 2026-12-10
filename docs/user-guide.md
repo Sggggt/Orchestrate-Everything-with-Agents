@@ -2,7 +2,7 @@
 
 English · [简体中文](user-guide.zh-CN.md) · [Documentation](README.md)
 
-This guide describes OEA 4.5.0 for local conversations, tools, collaboration and workflows. Control protocol is 8.0, OAP is 1.0 and state schema is revision 14. Browser labels appear alongside English descriptions. Use the matching source or installed-package version when following the SDK and MCP examples.
+This guide describes OEA 4.6.0 for local conversations, tools, collaboration and workflows. Control protocol is 8.0, OAP is 1.0 and state schema is revision 16. Browser labels appear alongside English descriptions. Use the matching source or installed-package version when following the SDK and MCP examples.
 
 
 The overview instance picker and instance management show only instances from the selected session, including when loading more entries. Workflow instances belong to their engine-owned sessions and remain available in the workflow interface.
@@ -199,6 +199,8 @@ oea serve --allow-commands
 
 The Windows launcher enables commands by default; PowerShell accepts `-AllowCommands:$false` to opt out. `host.status.allow_commands` reports the current host grant. If a host is already running, reconnecting retains its original command grant; handle active work before stopping that host to change startup permissions. External programs must be installed in their selected environment and available by the configured executable path.
 
+Missing bound external private directories retain their logical exclusion. Before OEA creates or restores them, it stops affected commands and stdio programs and waits for short file workers to finish, confirming the old processes have stopped before writing private material. Unrelated instances continue running. External software restoring these managed directories outside OEA must stop the Host first; no background directory watcher provides instantaneous isolation for external restoration.
+
 ### Inputs and deliverables
 
 Use the attachment control in a conversation to upload and assign files to the task. Keep the inserted `ArtifactRef` line in the message when sending that task. An artifact stored in the project is not automatically assigned to every Agent. State which source to use and what output you expect.
@@ -348,6 +350,8 @@ The conversation shows “Reconnecting” while restoring a model or progress co
 
 The root task, its subtasks, summaries and recovery share the original budget. In Agent settings, open **Tools and run settings** and find **Run budget** to set cumulative input and output limits. The uncached input limit deducts confirmed cache hits at settlement. Pricing and the optional total input limit still account for cached tokens.
 
+The per-request input limit includes the assembled messages, current facts and tool schemas. When needed, OEA unloads history into readable references, checks the actual smaller view, and summarizes a contiguous prefix while keeping original receipts. Replacing working memory requires a real summary; configured limits do not silently increase. A genuine fixed/protected minimum that cannot fit remains an explicit context wait. Summary failure retains the previous valid memory and its original cause.
+
 ### Continue safely
 
 - For new follow-up work, send a new goal to the instance.
@@ -457,7 +461,7 @@ With the host stopped, activate its Python environment and install the new match
 
 ### State upgrades and migration
 
-OEA 4.5.0 uses schema revision 14 and control protocol 8.0, with per-reader input notification state. Existing state requires an offline upgrade. Stop the Host, inspect oea upgrade-state --data-dir STATE_DIRECTORY --in-place, then supply a new --backup-dir and --apply. Original identities, configuration archives, receipts, artifacts, credentials, budgets and checkpoints are retained. Retired manager business checkpoints remain held for review rather than running as the new management graph. See [offline migration](migration/README.md#manager-roles).
+OEA 4.6.0 uses schema revision 16 and control protocol 8.0. The chain retains schema-14 per-reader notification state, materializes legacy environment permissions through schema 15, then adds managed-file evidence in schema 16. Older state requires an offline upgrade. Stop the Host, inspect oea upgrade-state --data-dir STATE_DIRECTORY --in-place, then supply a new --backup-dir and --apply. Original identities, configuration archives, receipts, artifacts, credentials, budgets and checkpoints are retained. Retired manager business checkpoints remain held for review rather than running as the new management graph. See [offline migration](migration/README.md#environment-permissions-in-460).
 
 Inspect protocol-2 state with `oea upgrade-state --data-dir SOURCE`, then convert with `--target NEW_TARGET --apply`. Old graphs and unknown effects remain for review and are not replayed. Other supported legacy formats use `oea migrate`, also into a separate new target.
 
@@ -545,3 +549,21 @@ Disconnecting leaves membership and pending deliveries intact. Log in with the s
 Only platform session boards accept external targets. Member operations do not expose application sessions, workflow members or private instance inboxes, and they do not broaden any existing administrative authorization.
 
 External identities use persistent registration numbers in the .oea environment: reuse an existing free account first, and register only when existing numbers are occupied. Subagents follow the same rule. Chat history lists one member per account, retains departed members as disabled “left” entries, and never uses conversation hashes as labels. Users read chat directly without being mention recipients. See the [registered identity contract](collaboration.md#registered-external-identities).
+
+## Host development environment and directory access (4.6.0)
+
+Ordinary platform instances default to `read_scope="host"`, `environment_mode="host"` and `network="allow"`. They can read the host user's local files and use installed development programs and SDK configuration. OEA state and other instances remain private. Project and additional business-directory writes require explicit `writable_project_paths` or `writable_directories`; each instance's private work, output and temporary directories remain writable. This policy does not enable tools or command execution permissions by itself.
+
+Advanced workspace settings can select `read_scope="configured"` to limit reads to configured directories and private workspace paths, and `environment_mode="isolated"` for a private home/profile. `references` adds read directories; `denied_directories` excludes directories from reads and writes, including more-specific write grants. Shell and file tools share these effective grants. Development environment inheritance includes OS paths, home/profile, SDK/compiler locations, virtual-environment configuration, proxies and certificate paths; arbitrary model, MCP and controller credentials are not inherited. `environment` overrides selected variables. Temporary files and common tool caches default to private instance directories; tools that require other cache writes need an explicit writable directory or environment override.
+
+Project defaults are inherited unless the Agent overrides them; accepted Runs retain their snapshot intersected with current permissions. Narrowing permissions stops affected command sessions with their original receipts retained. Application calls always use configured directories and isolated environments with explicitly granted network/environment settings. Managers receive no business execution permissions. Workflow execution retains its existing authorized inheritance.
+
+Native execution continues to require MXC SDK 1.0.1 with Windows PSEC or Linux Bubblewrap. Unsupported policies fail explicitly. Linux `network="allow"` permits outbound traffic while inbound and host loopback access remain blocked by the backend. It does not provide unrestricted host networking.
+
+Linux host file reads preserve the backend's private process and device views. A newly bound external private instance directory narrows affected running commands, which stop with `permission_changed`; adding a default state-owned instance does not stop other instances.
+
+## Shared file reads and conflicts
+
+When granted, use **Managed files and drafts** (`edit_file`) for substantive shared text reads. `read` records the observed revision automatically; `open`, `write` and `commit` support a private draft without file-occupancy bookkeeping. Small edits can still use `apply_patch`. Conflicts preserve the proposal and identify a proven managed action when current collaboration permissions allow it; inspect the evidence, read the current file and coordinate before merging. A proposal marked `not_materialized` remains readable with `read(view="proposal")`; reconstruct it explicitly before commit. `undo` is a conditional reverse edit and conflicts if the current revision no longer matches. New SDK `ToolKit.local(files=True)` includes the editor; existing saved tool lists do not acquire it automatically.
+
+The advanced **Shared file change awareness** setting is lazy: no directory watchers or polling services run. Only active business-file references are checked; old resolved history sleeps automatically. Shell reads are not automatically tracked, and detected script changes have unknown writers. Direct image-path capture is observed, while immutable artifact references stay immutable. A change may require verification and does not by itself mean the task failed. See [managed file semantics](workspace/README.md#managed-shared-file-awareness).

@@ -190,6 +190,7 @@ class ToolGateway:
 
     def _commit(self, db, receipt, result):
         name, identity, run_id = receipt["name"], receipt["id"], receipt["run_id"]
+        file_effects = getattr(result, "file_effects", ())
         result = json.loads(encode(result))
         validate_contract(self.validators[name][1], result, code="TOOL_RESULT_INVALID", stage="tool.output", tool=name)
         require(isinstance(result, dict), "TOOL_RESULT_INVALID", "Tool results require a JSON object envelope")
@@ -201,6 +202,8 @@ class ToolGateway:
             require(previous is not None, "OWNER_DELETED", "The owning work was deleted; its late result was discarded")
             require(previous["result_json"] == encoded, "IDEMPOTENCY_CONFLICT", "An accepted action receipt has a different result")
             return json.loads(previous["result_json"])
+        if file_effects:
+            self.providers[name].commit_file_effects(db, receipt, file_effects)
         if self.record_progress and run_id is not None and not result.get("isError") and not result.get("truncated"):
             self.record_progress(db, run_id, name, result)
         event(db, "action.completed", run_id=run_id, intent_id=receipt.get("intent_id"), data={"action_id": identity, "isError": bool(result.get("isError"))})

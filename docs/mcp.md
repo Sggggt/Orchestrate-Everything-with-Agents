@@ -35,7 +35,7 @@ Delete active registrations with `agents.remove`, `mcp.remove`, or `skills.remov
 
 The wheel includes the complete native plugin resources for both clients. Local runtime paths and connection selections are written only into the installed copies, never the reusable package.
 
-`MCPServer.expose_to_controller` controls new external Agent calls for every client; Agent grants and caller-owned receipt reads retain their existing behavior. Earlier stored settings use a retired client-specific key. Stop the host and run the [offline settings migration](migration/README.md#controller-settings) before opening that state with 4.1.2.
+`MCPServer.expose_to_controller` controls new external Agent calls for every client; Agent grants and caller-owned receipt reads retain their existing behavior. Earlier stored settings use a retired client-specific key. Its [settings transition](migration/README.md#controller-settings) is part of the current [offline upgrade to schema 16](migration/README.md#environment-permissions-in-460). Stop the Host and inspect older state before applying the upgrade.
 
 Business MCP services are separate from platform control. Save a service with named secret references, discover its tools, then bind selected upstream names in `tools.mcp`. Discovery does not execute business work. Current project, service, Agent and Run grants are checked at invocation and replay. Consumer-scoped sessions are the default; explicit shared sessions share upstream conversational state.
 

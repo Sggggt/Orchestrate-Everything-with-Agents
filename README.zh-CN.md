@@ -82,12 +82,12 @@
 
 支持 **Windows x64** 与 **Linux x64**，需 **Python 3.12+**。官方平台安装包（Wheel）已内置预编译原生沙箱组件，普通安装无需配置 Rust 编译链（Windows 环境需先确保安装微软官方 [Visual C++ v14 x64 运行库](docs/getting-started.md#windows-runtime)）。
 
-从最新公开发行版（**[v4.5.0](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v4.5.0)**）下载匹配系统的安装包并启动宿主：
+从最新公开发行版（**[v4.6.0](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v4.6.0)**）下载匹配系统的安装包并启动宿主：
 
-本版完善上下文管理、可选输出上限和桌面工作台，详见 [4.5.0 变更说明](docs/releases/4.5.0.md)。
+本版提供宿主开发环境、受管共享文件编辑与上下文恢复，详见 [4.6.0 变更说明](docs/releases/4.6.0.md)。
 
 ```sh
-python -m pip install "./orchestrate_everything_with_agents-4.5.0-py3-none-win_amd64.whl[web,mcp,workbench]"
+python -m pip install "./orchestrate_everything_with_agents-4.6.0-py3-none-win_amd64.whl[web,mcp,workbench]"
 oea serve --allow-commands
 ```
 
@@ -97,7 +97,7 @@ oea serve --allow-commands
 oea open
 ```
 
-> **版本与升级：** **[OEA 4.5.0](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v4.5.0)** 完善上下文管理和桌面工作台（[变更说明](docs/releases/4.5.0.md)）。控制协议仍为 8.0；从较早状态格式升级至 Schema 14，需要先停止宿主、备份并显式[离线升级](docs/migration/README.md#context-and-input-notifications-in-450)，再使用匹配系统的安装包。
+> **升级：** OEA **4.6.0** 使用控制协议 **8.0** 和状态 Schema **16**。已有宿主须停止后显式[离线升级](docs/migration/README.md#environment-permissions-in-460)。旧目录与环境授权、已接受 Run、预算和原回执保留；旧配置不会自动获得宿主读取权限。平台安装包已包含匹配的原生组件。
 
 ### 2. 让外部 AI 客户端接管工作区（Codex & Antigravity 插件）
 

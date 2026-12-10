@@ -19,6 +19,8 @@ Use these steps for a new Agent. Saving its definition, creating an instance and
 
 All child work retains the original root budget and receipts. Ask an authorized controller for configuration checks, model probes or additional grants when needed; an executing Agent must not create an administrator client or fabricate unavailable tools. OAP application execution cannot use this platform creation or communication workflow.
 
+Child environment and directory choices follow the current creation grant and project inheritance; ordinary host-read defaults do not authorize business-directory writes or tool execution. Keep writes explicitly authorized and retain private workspace bindings. For shared files, define ownership of work and use managed read/open and private drafts only when `edit_file` is granted; small `apply_patch` edits remain available under their own grant. On a real conflict, inspect current content, the retained original proposal and visible action facts, then coordinate through existing authorized messages before merging. Do not require manual file occupancy or hashes. Managed receipts can prove authorship; arbitrary script reads are not tracked and detected external writers remain unknown. Unknown provenance and an author hidden by current permissions are different facts.
+
 Manager guidance should use current roster facts and shared budget headroom, keep plans/acceptance checks/evidence references in working memory, and read complete worker evidence on demand. Do not copy worker histories into manager instructions or create independent child budgets to reset spending.
 
 ## Reply requests and tool choice

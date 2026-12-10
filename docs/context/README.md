@@ -66,6 +66,8 @@ Keep a feasible view of every group before considering a contiguous summary pref
 
 Dynamic programming uses 2048 capacity bins, refined to 4096 when needed. Costs round upward and capacity downward, with rolling scores and compact backtracking; the summary-prefix phase needs only one unretained state. If quantization has no solution, check unquantized minimum views and use a deterministic fallback rather than triggering a false summary. Optimality applies only to current candidates, quantized costs and fixed utility. Recheck projected token estimates, then check actual encoded request bytes separately.
 
+Fixed costs use the actual assembly, including the marker for an empty observation snapshot. If a non-summary selection still exceeds the configured input budget, cached candidates permit one strictly smaller selection and then an actual minimum-reference check before the existing summary path. A replacement-memory allowance requires a real archived prefix; old memory is not omitted from accounting while still present. Each successful summary advances its durable cursor, and selection targets report the adopted fallback. The input limit is never raised to accommodate the result. Normal projections add no model calls or database reads for this correction.
+
 ## Command facts and compaction
 
 Historical tool results retain their original observation. After exec_command yields running, the call/result pair is complete even though its command session continues. Current trusted execution facts determine compaction eligibility. A later terminal message on another page, or terminal facts read only through session inspection, must not make an old running receipt permanently protect the whole prefix.

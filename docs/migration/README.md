@@ -1,6 +1,6 @@
 # Offline migration to protocol 8
 
-Offline conversion reads a stopped source. Protocol-four and newer state can use a separate target or the backed-up [in-place upgrade to schema 14](#context-and-input-notifications-in-450). Earlier formats use a separate target. Normal startup accepts only the current protocol and schema; it never migrates a database or selects an old execution path.
+Offline conversion reads a stopped source. OEA 4.6.0 uses control protocol 8.0 and state schema 16. Protocol-four and newer state can use a separate target or the backed-up [in-place upgrade to schema 16](#environment-permissions-in-460). Earlier formats use a separate target. Normal startup accepts only the current protocol and schema; it never migrates a database or selects an old execution path.
 
 ```console
 oea migrate --source /path/to/old-state
@@ -58,7 +58,7 @@ OEA 3.4.7 uses state schema revision 5 to record instance removal while retainin
 
 ## OEA 4.0 API Box upgrade
 
-OEA 4.0 introduced control protocol 4.0 and schema revision 6. The current conversion chain first imports the API Box, then produces protocol 8.0 and schema 14. Main, summary and manager model settings and credentials remain distinct. Definitions retain model references; original Run configurations and receipts are archived. Compatible ordinary graph positions require explicit continuation. Retired manager and older unsupported execution versions remain readable, without replay.
+OEA 4.0 introduced control protocol 4.0 and schema revision 6. The current conversion chain first imports the API Box, then produces protocol 8.0 and schema 16, including the later environment-permission and managed-file transitions. Main, summary and manager model settings and credentials remain distinct. Definitions retain model references; original Run configurations and receipts are archived. Compatible ordinary graph positions require explicit continuation. Retired manager and older unsupported execution versions remain readable, without replay.
 
 Conversion verifies record counts, references, artifact hashes, credentials and source stability before marking the new target usable. Only credentials without retained references are removed from the new vault; MCP credentials, pending actions and source backups remain. Budgets and usage are unchanged. After verifying the target, update the matching runtime, switch the data entry explicitly and reconnect control MCP clients. A source checkout is not a published installation package.
 
@@ -118,3 +118,15 @@ Registration numbers are persisted in the existing OEA environment. Login occupa
 OEA 4.5.0 uses control protocol 8.0 and state schema revision 14. The offline upgrade adds per-reader input-notification read records. It preserves configuration, messages, original action receipts, usage, application ownership and graph checkpoints. Existing pending questions are initially unread for each reader; reading them does not answer or resume them.
 
 Stop the Host, inspect `oea upgrade-state --data-dir STATE_DIRECTORY --in-place`, then apply with a new `--backup-dir` and `--apply`, or select a separate `--target`. Keep the backup until verification completes. Normal startup never applies this transition. Explicit context limits already stored in Agent definitions and accepted Runs are retained.
+
+## Environment permissions in 4.6.0
+
+OEA 4.6.0 uses control protocol 8.0 and state schema 16. Its schema-15 environment transition remains part of the offline chain. The offline upgrade fills missing legacy workspace fields with `read_scope="configured"` and `environment_mode="isolated"`, preserving explicit network settings and Agent network inheritance. Old configurations and accepted Run snapshots do not gain host filesystem or development-environment access. Project defaults, Agent/instance/Run configuration, configuration archives and application grants are normalized; directory bindings, business inputs, immutable graphs, plugin packages, identities, budgets and original action receipts remain intact.
+
+Stop the Host, inspect `oea upgrade-state --data-dir STATE_DIRECTORY --in-place`, then supply a new `--backup-dir` and `--apply`. Alternatively choose a new `--target`. Normal startup never performs this migration. New ordinary platform configurations use host defaults; legacy configurations require an explicit edit to opt in. Application grants remain isolated.
+
+## Managed file evidence in 4.6.0
+
+State schema 16 adds scoped managed-file events, active read baselines and private draft references. The offline chain recognizes the original schema-14/15 SQL fingerprint, materializes legacy environment permissions first when required, then adds these tables. Existing tool lists, identities, unknown actions, budgets and graph checkpoints are preserved; no business execution is replayed.
+
+An explicitly created in-place backup is registered as protected external storage. A new-target copy registers the original state and preserves only pre-existing instance directory bindings as narrow exceptions. These internal roots do not enter normal model facts. The Host loads this protection once and applies it to both file tools and native commands. Dry-run and new-target modes do not modify the original source. Backups and user business files are not deleted by this upgrade.

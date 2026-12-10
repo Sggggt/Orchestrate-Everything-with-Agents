@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from oea import AgentDefinition, WorkflowBuilder
+from oea import AgentDefinition, WorkflowBuilder, Workspace
 from oea.contracts.errors import RuntimeFault
 from oea.migration.structure import execution_repairs, repair_execution_tables
 from oea.migration.upgrade import upgrade_state
@@ -22,7 +22,7 @@ class StructureMigrationTests(unittest.IsolatedAsyncioTestCase):
         script = Path(__file__).parents[1].joinpath("src/oea/migration/schema-v5.sql").read_text(encoding="utf-8")
         legacy = script.replace("execution_version TEXT NOT NULL DEFAULT '5.0'", "execution_version TEXT NOT NULL DEFAULT '3.0'")
         legacy = legacy.replace("handled_at INTEGER,UNIQUE(workflow_id", "UNIQUE(workflow_id")
-        definition = AgentDefinition(id="worker", name="Worker", project_id="p").model_dump_json()
+        definition = AgentDefinition(id="worker", name="Worker", project_id="p", workspace=Workspace(read_scope="configured", environment_mode="isolated", network="deny")).model_dump_json()
         graph = WorkflowBuilder().node("start", "start").node("end", "end", outputs={}).connect("start", "end").build().model_dump_json()
         with closing(sqlite3.connect(root / "oea.sqlite")) as db, db:
             db.executescript(legacy)

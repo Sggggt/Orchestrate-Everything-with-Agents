@@ -158,9 +158,10 @@ def prune_text(text, token_budget, notice):
 
 
 class ContextStore:
-    def __init__(self, store, *, redact=lambda value: value, command_facts=None):
+    def __init__(self, store, *, redact=lambda value: value, command_facts=None, file_facts=None):
         self.store, self.redact = store, redact
         self.command_facts = command_facts
+        self.file_facts = file_facts
 
     @staticmethod
     def check_access(db, instance, source):
@@ -571,9 +572,15 @@ class ContextStore:
             require(new_cost < previous_cost, "CONTEXT_SUMMARY_FAILED", "Memory update did not reduce the selected input",
                     details={"input_tokens_before": previous_cost, "input_tokens_after": new_cost, "memory_ref": memory["id"] if memory else None})
             def save(db):
+                file_state = self.file_facts.checkpoint(db,instance["id"],through,body,memory["through_position"] if memory else 0) if self.file_facts is not None else None
+                if file_state is not None:
+                    references.extend(file_state["references"])
                 db.execute("INSERT INTO memories VALUES(?,?,?,?,?,?,?)",
                            (identity, instance["id"], run["id"], through, encode(references), body, now_ms()))
-            await self.store.call(save, transaction=True)
+                return file_state
+            file_state = await self.store.call(save, transaction=True)
+            if file_state is not None:
+                self.file_facts.checkpoint_committed(instance["id"],file_state)
             memory = {"id": identity, "body": body, "through_position": through, "source_ids_json": encode(references)}
             facts.memory(memory)
             return chosen, count
@@ -669,9 +676,9 @@ class ContextStore:
         if estimate["input_tokens"] <= trigger:
             return view, projection(estimate)
         groups, record_groups = history.groups, history.records
-        observation_messages = [message for update in observation_views
-            for message in (observations if update["action_id"] is None else observation_sources[update["action_id"]])]
-        fixed_tokens = estimated_tokens(self.redact([*fixed, *input_observations, *facts.messages(records), *observation_messages])) + estimate["components"]["tool_schemas"]
+        # Use the same assembly for fixed costs, including the visible marker
+        # that replaces an empty observation snapshot.
+        fixed_tokens = estimated_tokens(assemble(None, [])) + estimate["components"]["tool_schemas"]
         memory_tokens = estimated_tokens(memory_message(memory)) if memory else 0
         candidates, references = [], []
         for group, group_records in zip(groups, record_groups):
@@ -680,16 +687,53 @@ class ContextStore:
             candidates.append(Group(full_cost, ref_cost if ref_cost < full_cost else None, facts.blocked(group, group_records)))
             references.append(ref)
         available = budget - fixed_tokens - memory_tokens
+        minimum_cost = sum(group.reference if group.reference is not None else group.full for group in candidates)
+        target_base = fixed_tokens + memory_tokens
         target = min(available, trigger - (reserved_output or 0) - fixed_tokens - memory_tokens)
         chosen = select_views(candidates, target, recent_turns=policy.recent_turns or 0)
         if chosen is None:
-            chosen = select_views(candidates, min(available, trigger - fixed_tokens - memory_tokens), recent_turns=policy.recent_turns or 0)
+            target = min(available, trigger - fixed_tokens - memory_tokens)
+            chosen = select_views(candidates, target, recent_turns=policy.recent_turns or 0)
         if chosen is None:
-            chosen = select_views(candidates, available, recent_turns=policy.recent_turns or 0)
+            target = available
+            chosen = select_views(candidates, target, recent_turns=policy.recent_turns or 0)
         if chosen is None:
+            # Verify the actual minimum view before replacing working memory.
+            # Deduplication may make it fit even when additive costs do not.
+            target = minimum_cost
+            chosen = select_views(candidates, target, recent_turns=policy.recent_turns or 0)
+
+        original_view = view
+        def selected_view(selection):
+            if not selection.summarized and all(mode == "full" for mode in selection.modes):
+                return original_view, estimate
+            tail = [message for index, mode in enumerate(selection.modes) if mode != "summary"
+                    for message in (groups[index] if mode == "full" else references[index])]
+            tail_records = [row for index, mode in enumerate(selection.modes) if mode != "summary" for row in record_groups[index]]
+            value = deduplicate_skills(assemble(memory, tail, tail_records))
+            return value, estimate_input(value, tools)
+
+        view, final = selected_view(chosen)
+        if final["input_tokens"] > budget and chosen.cost > minimum_cost:
+            # One strictly smaller cached selection, followed at most by the
+            # minimum view. No model call or database read is needed here.
+            target = min(target, chosen.cost) - (final["input_tokens"] - budget)
+            reduced = select_views(candidates, target, recent_turns=policy.recent_turns or 0)
+            if reduced is not None:
+                chosen = reduced
+                view, final = selected_view(chosen)
+        if final["input_tokens"] > budget and chosen.cost > minimum_cost:
+            target = minimum_cost
+            chosen = select_views(candidates, target, recent_turns=policy.recent_turns or 0)
+            view, final = selected_view(chosen)
+        if final["input_tokens"] > budget:
             memory_overhead = estimated_tokens(memory_message({"id": "memory_" + "0" * 32, "body": ""}))
-            chosen = select_views(candidates, budget - fixed_tokens - (policy.memory_tokens if policy.memory_tokens is not None else 0) - memory_overhead,
-                                  recent_turns=policy.recent_turns or 0, allow_summary=True)
+            target_base = fixed_tokens + (policy.memory_tokens if policy.memory_tokens is not None else 0) + memory_overhead
+            # This allowance assumes replacement of the old memory. Force a
+            # real archived prefix; allow_summary alone can return zero summary
+            # groups when references fit its wider replacement allowance.
+            target = min(budget - target_base, minimum_cost - 1)
+            chosen = select_views(candidates, target, recent_turns=policy.recent_turns or 0, allow_summary=True)
         require(chosen is not None, "MODEL_CONTEXT_BUDGET", "Fixed facts and the minimum protected history views exceed the effective input budget",
                 origin="local", stage="context_selection", measurement=measurement("model_input_tokens", before, "token", "heuristic_estimate", limit=budget, limit_source="effective_input_budget"),
                 details={"components": estimate["components"], "fixed_tokens": fixed_tokens, "memory_tokens": memory_tokens})
@@ -700,14 +744,10 @@ class ContextStore:
                 archived_groups = archived_groups[count_groups:]
                 records = records[count_messages:]
                 facts.advance(records)
+            view, final = selected_view(chosen)
         for group_records, mode in zip(record_groups, chosen.modes):
             for row in group_records:
                 history_views[row["id"]] = "reference" if mode == "full" and history_views.get(row["id"]) == "reference" else mode
-        tail = [message for index, mode in enumerate(chosen.modes) if mode != "summary"
-                for message in (groups[index] if mode == "full" else references[index])]
-        tail_records = [row for index, mode in enumerate(chosen.modes) if mode != "summary" for row in record_groups[index]]
-        view = deduplicate_skills(assemble(memory, tail, tail_records))
-        final = estimate if chosen.summarized == 0 and all(mode == "full" for mode in chosen.modes) else estimate_input(view, tools)
         if final["input_tokens"] > budget and chosen.summarized:
             # Auto memory has no invented prose ceiling. Use the checkpoint's
             # actual size, then continue from its strictly advanced durable cursor.
@@ -719,6 +759,6 @@ class ContextStore:
         decision = {"groups": len(groups), "full_groups": chosen.modes.count("full"), "reference_groups": chosen.modes.count("reference"),
                     "summarized_groups": chosen.summarized, "quantum": chosen.quantum, "capacity": chosen.capacity,
                     "fallback": chosen.fallback, "utility": chosen.utility, "policy_revision": "context-selection-v2",
-                    "trigger_tokens": None if trigger == inf else trigger, "target_tokens": None if target == inf else target + fixed_tokens + memory_tokens,
+                    "trigger_tokens": None if trigger == inf else trigger, "target_tokens": None if target == inf else target + target_base,
                     "reduced": final["input_tokens"] < before}
         return view, projection(final, decision)

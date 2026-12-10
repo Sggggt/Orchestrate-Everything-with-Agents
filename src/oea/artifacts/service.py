@@ -52,12 +52,15 @@ class Artifacts:
         from oea.artifacts.candidates import CandidateFiles
         return await CandidateFiles(self.host).check(reference, project_id, check_source)
 
-    async def publish(self, run_id, source, name, *, media_type=None, expected_sha256=None, validate_image=False):
+    async def publish(self, run_id, source, name, *, media_type=None, expected_sha256=None, validate_image=False, observe_source=False, action_id=None):
         context = self.host.active.get(run_id)
         require(context is not None, "STALE_RUN", "Run no longer owns this publication")
         paths, settings = await self.host.resolve_workspace(run_id)
         source = paths.resolve(str(source))
         require(name and Path(name).name == name and name not in {".", ".."}, "ARTIFACT_INVALID", "Artifact name cannot contain directories")
+        from oea.workspace.environment import ExecutionEnvironment
+        from oea.workspace.file_io import metadata
+        observe_source = observe_source and self.host.file_changes.eligible(ExecutionEnvironment(paths,settings),source)
         identity = new_id("artifact")
         directory = self.host.root / "artifacts"
         directory.mkdir(exist_ok=True)
@@ -66,21 +69,26 @@ class Artifacts:
         def copy():
             fingerprint, size = hashlib.sha256(), 0
             with paths.open_read(str(source)) as original, destination.open("xb") as output:
+                before = metadata(os.fstat(original.fileno()),descriptor=original.fileno()) if observe_source else None
                 while chunk := original.read(1024 * 1024):
                     size += len(chunk)
                     require(size <= 50 * 1024 * 1024, "ARTIFACT_TOO_LARGE", "Artifact exceeds the publication size limit")
                     fingerprint.update(chunk)
                     output.write(chunk)
-            return size, fingerprint.hexdigest()
+                after = metadata(os.fstat(original.fileno()),descriptor=original.fileno()) if observe_source else None
+                require(not observe_source or before == after,"SOURCE_VERSION_CHANGED","Image source changed while it was captured")
+            return size, fingerprint.hexdigest(), after
 
         try:
             if settings.sandbox == "native":
                 from oea.workspace.environment import ExecutionEnvironment
                 from oea.contracts.configuration import MODEL_IMAGE_MAX_BYTES
-                size, fingerprint = await ExecutionEnvironment(paths, settings).copy_to(source, destination,
-                    max_bytes=MODEL_IMAGE_MAX_BYTES if validate_image else 50 * 1024 * 1024)
+                copied = await ExecutionEnvironment(paths, settings).copy_to(source, destination,
+                    max_bytes=MODEL_IMAGE_MAX_BYTES if validate_image else 50 * 1024 * 1024,collect=observe_source)
+                size,fingerprint = copied[:2]
+                source_state = copied[2] if observe_source else None
             else:
-                size, fingerprint = await file_io(copy)
+                size, fingerprint, source_state = await file_io(copy)
             if validate_image:
                 from oea.workspace.media import image_type
                 media_type, verified = await file_io(image_type, destination)
@@ -97,6 +105,13 @@ class Artifacts:
             require(run and run["state"] == "running", "STALE_RUN", "Run no longer owns this publication")
             db.execute("INSERT INTO artifacts(id,project_id,instance_id,run_id,name,path,sha256,bytes,media_type,created_at,session_id,origin) VALUES(?,?,?,?,?,?,?,?,?,?,?,'run')",
                        (identity, context.instance["project_id"], context.instance["id"], run_id, name, str(destination), fingerprint, size, media, now_ms(), context.instance["session_id"]))
+            if observe_source:
+                action = one(db,"SELECT id FROM actions WHERE id=? AND run_id=? AND name='view_image'",(action_id,run_id))
+                require(action is not None,"PERMISSION_DENIED","Live image observations require their original managed action")
+                state = {**source_state,"sha256":fingerprint}
+                material = {"before":state,"after":state,"before_ref":None,"after_ref":None}
+                effect = self.host.file_changes.effect(context,{"action_id":action_id},source,material,"read")
+                self.host.file_changes.commit_effects(db,{"id":action_id,"run_id":run_id},(effect,))
             event(db, "artifact.published", project_id=context.instance["project_id"], session_id=context.instance["session_id"],
                   instance_id=context.instance["id"], run_id=run_id, data=artifact.model_dump(mode="json"))
         await self.host.store.call(write, transaction=True)

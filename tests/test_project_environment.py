@@ -74,3 +74,56 @@ class ProjectEnvironmentTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(RuntimeFault) as failure:
             await self.host.projects.update("p", "Project", workspace=ProjectWorkspace(), expected_revision=project["revision"])
         self.assertEqual(failure.exception.code, "REVISION_CONFLICT")
+
+    async def test_host_modes_revocation_stops_original_command(self):
+        run, _ = await self.active()
+        paths, settings = await self.host.resolve_workspace(run.id)
+        receipt = await self.host.command_sessions.start({"run_id":run.id, "action_id":"read-scope-revocation",
+            "arguments":{"argv":[sys.executable,"-B","-c","import time; print('original',flush=True); time.sleep(30)"],
+                         "yield_time_ms":250}}, ExecutionEnvironment(paths, settings))
+        project = await self.host.projects.get("p")
+        policy = ProjectWorkspace.model_validate(project["workspace"]).model_copy(update={"read_scope":"configured", "environment_mode":"isolated"})
+        await self.host.projects.update("p", "Project", workspace=policy, expected_revision=project["revision"])
+        saved = await self.host.command_sessions.observe(run.id, {"command_session_id":receipt["command_session_id"]})
+        self.assertTrue(saved["process_stopped"])
+        self.assertEqual(saved["termination"], "permission_changed")
+
+    async def second_run(self, definition):
+        await self.host.agents.save(definition)
+        instance = await self.host.instances.create(self.session["id"], definition.id, name="Second")
+        run = await self.host.runs.submit(RunSpec(instance_id=instance["id"], input="Inspect environment", idempotency_key="second"))
+        for _ in range(500):
+            if run.id in self.host.active:
+                return run
+            await asyncio.sleep(.01)
+        self.fail("Second run did not initialize")
+
+    async def test_default_second_instance_does_not_stop_first_command(self):
+        run, definition = await self.active()
+        paths, settings = await self.host.resolve_workspace(run.id)
+        receipt = await self.host.command_sessions.start({"run_id":run.id, "action_id":"parallel-default",
+            "arguments":{"argv":[sys.executable,"-B","-c","import time; time.sleep(30)"], "yield_time_ms":0}}, ExecutionEnvironment(paths, settings))
+        await self.second_run(definition.model_copy(update={"id":"second"}))
+        saved = await self.host.command_sessions.observe(run.id, {"command_session_id":receipt["command_session_id"]})
+        self.assertFalse(saved["process_stopped"])
+        self.assertEqual(saved["state"], "running")
+        self.assertEqual(self.host.private_workspace_roots, {})
+
+    async def test_external_private_bindings_are_denied_across_instances(self):
+        run, definition = await self.active(Workspace(sandbox="trusted", work=self.root / "first-base"))
+        paths, settings = await self.host.resolve_workspace(run.id)
+        receipt = await self.host.command_sessions.start({"run_id":run.id, "action_id":"new-private-boundary",
+            "arguments":{"argv":[sys.executable,"-B","-c","import time; time.sleep(30)"], "yield_time_ms":0}}, ExecutionEnvironment(paths, settings))
+        second = await self.second_run(definition.model_copy(update={"id":"second", "workspace":Workspace(sandbox="trusted", work=self.root / "second-base")}))
+        first_paths, first_settings = await self.host.resolve_workspace(run.id)
+        second_paths, second_settings = await self.host.resolve_workspace(second.id)
+        for own, other, policy in ((first_paths, second_paths, first_settings), (second_paths, first_paths, second_settings)):
+            with self.assertRaises(RuntimeFault):
+                own.resolve(str(other.work_dir / "private.txt"))
+            native = ExecutionEnvironment(own, policy).filesystem_policy(())
+            self.assertNotIn(str(other.work_dir), str(own.as_dict()))
+            self.assertIn(str(other.work_dir), native["denied"])
+            self.assertIn(str(own.work_dir), native["readwrite"])
+        saved = await self.host.command_sessions.observe(run.id, {"command_session_id":receipt["command_session_id"]})
+        self.assertTrue(saved["process_stopped"])
+        self.assertEqual(saved["termination"], "permission_changed")

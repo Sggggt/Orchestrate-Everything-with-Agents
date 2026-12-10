@@ -162,14 +162,14 @@ class ApplicationExecutionTests(unittest.IsolatedAsyncioTestCase):
         for folder in (kept, removed):
             folder.mkdir(parents=True)
             (folder / "input.txt").write_text(folder.name, encoding="utf-8")
-        await self.host.projects.update("p", "Example", workspace=ProjectWorkspace(references=(shared,)), expected_revision=1)
+        await self.host.projects.update("p", "Example", workspace=ProjectWorkspace(read_scope="configured", references=(shared,)), expected_revision=1)
         grant = self.binding_spec.grant.model_copy(update={"workspace": Workspace(inherit_project=False, references=(shared,))})
         await self.host.applications.bind(self.binding_spec.model_copy(update={"grant": grant}), binding_id=self.binding["id"], expected_revision=1)
         run = await self.submit()
         await asyncio.wait_for(self.model.ready.wait(), 10)
         before, _ = await self.host.resolve_workspace(run.id)
         self.assertEqual(before.resolve(str(removed / "input.txt")), removed / "input.txt")
-        await self.host.projects.update("p", "Example", workspace=ProjectWorkspace(references=(kept,)), expected_revision=2)
+        await self.host.projects.update("p", "Example", workspace=ProjectWorkspace(read_scope="configured", references=(kept,)), expected_revision=2)
         after, _ = await self.host.resolve_workspace(run.id)
         self.assertEqual(after.work_dir, before.work_dir)
         with after.open_read(str(kept / "input.txt")) as source:

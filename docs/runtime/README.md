@@ -68,7 +68,7 @@ Source: [src/oea/runtime/](../../src/oea/runtime/)
   - `async action(self, action_id: str, *, offset: int=0, limit: int=8192, attempt_id: str | None=None)`
   - `async attempts(self, action_id: str, project_id: str, *, cursor: int=0, limit: int=25)`
   - `async result(self, run_id: str, *, timeout: float=0)`
-  - `async resume(self, run_id: str, idempotency_key: str, *, input: str | dict | None=None, refresh_model: bool=True, refresh_capabilities: bool=True, execution_limits: ResumeExecutionLimits | None=None)`
+  - `async resume(self, run_id: str, idempotency_key: str, *, input: str | dict | None=None, refresh_model: bool=False, refresh_capabilities: bool=True, execution_limits: ResumeExecutionLimits | None=None)`
   - `async cancel(self, run_id: str)`
   - `async confirm_action(self, action_id: str, project_id: str, idempotency_key: str, evidence: str, outcome: Literal['completed', 'not_applied'], *, result: dict | None=None)`
 

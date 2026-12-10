@@ -7,6 +7,7 @@ export const LOCAL_TOOLS = [
   ["exec_command", "执行命令","Run command"],
   ["write_stdin", "命令输入","Send command input"],
   ["apply_patch", "编辑文件","Edit files"],
+  ["edit_file", "受管文件与草稿","Managed files and drafts"],
   ["view_image", "查看图片","View images"],
   ["publish_artifact", "发布产物","Publish artifacts"],
 ];

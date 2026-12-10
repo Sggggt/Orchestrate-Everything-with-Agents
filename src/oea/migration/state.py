@@ -2,6 +2,7 @@
 
 from contextlib import closing
 import sqlite3
+import json
 import shutil
 from pathlib import Path
 
@@ -18,6 +19,25 @@ def _artifacts(db, source, files):
         require(path.is_relative_to(source / "artifacts"), "MIGRATION_ARTIFACT_INVALID", "Artifact is outside managed storage")
         item = material.get(path.relative_to(source).as_posix())
         require(item and item["bytes"] == row[2] and item["sha256"] == row[3], "MIGRATION_ARTIFACT_INVALID", "Artifact bytes differ from the original receipt")
+
+
+def protect_storage(db, *roots, allow_bound_work=False):
+    previous = db.execute("SELECT value FROM metadata WHERE key='protected_storage_roots'").fetchone()
+    values = json.loads(previous[0]) if previous else []
+    values = list(dict.fromkeys((*values, *(str(Path(root).resolve()) for root in roots))))
+    db.execute("INSERT INTO metadata(key,value) VALUES('protected_storage_roots',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (encode(values),))
+    if allow_bound_work:
+        previous = db.execute("SELECT value FROM metadata WHERE key='protected_storage_exceptions'").fetchone()
+        exceptions = json.loads(previous[0]) if previous else {}
+        for identity,binding in db.execute("SELECT id,workspace_json FROM instances"):
+            binding = json.loads(binding)
+            candidates = [binding.get("work_dir"),binding.get("temp_dir"),*binding.get("input_dirs",())]
+            selected = [str(Path(value).resolve()) for value in candidates if value and any(Path(value).resolve() != Path(root).resolve() and Path(value).resolve().is_relative_to(Path(root).resolve()) for root in roots)]
+            if selected:
+                exceptions[identity] = list(dict.fromkeys((*exceptions.get(identity,()),*selected)))
+        if exceptions:
+            db.execute("INSERT INTO metadata(key,value) VALUES('protected_storage_exceptions',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",(encode(exceptions),))
+    return values
 
 
 def upgrade_snapshot(data_dir=None, *, target=None, apply=False, in_place=False, backup_dir=None, reporter, converter, schema):
@@ -60,6 +80,7 @@ def upgrade_snapshot(data_dir=None, *, target=None, apply=False, in_place=False,
                     copied.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copyfile(source / relative, copied)
                     require(file_sha256(copied) == item["sha256"], "MIGRATION_SOURCE_CHANGED", "Backup bytes differ from source")
+                report["protected_storage_roots"] = protect_storage(original, destination)
                 converter(original, source, report)
                 report.update(applied=True, backup_dir=str(destination))
                 (destination / "migration-report.json").write_text(encode(report), encoding="utf-8")
@@ -79,6 +100,8 @@ def upgrade_snapshot(data_dir=None, *, target=None, apply=False, in_place=False,
             output.row_factory = sqlite3.Row
             original.backup(output)
             converter(output, source, report, incomplete=apply)
+            if apply:
+                report["protected_storage_roots"] = protect_storage(output, source, allow_bound_work=True)
             if apply:
                 for row in output.execute("SELECT id,path FROM artifacts").fetchall():
                     original_path = Path(row["path"]).resolve()

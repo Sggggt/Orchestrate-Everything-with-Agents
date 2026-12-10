@@ -9,6 +9,7 @@ import sys
 from oea.contracts.errors import RuntimeFault, require
 from oea.workspace.environment import WorkspacePaths
 from oea.workspace.patches import apply_patch
+from oea.workspace.file_io import read_file, metadata, digest_file
 
 
 def inspect_file(request, paths):
@@ -78,18 +79,38 @@ def main():
         paths = WorkspacePaths(**{key: tuple(Path(path) for path in value) if isinstance(value, list)
                                   else Path(value) if value is not None else None for key, value in values.items()})
         if request["operation"] == "patch":
-            print(json.dumps(apply_patch(request["arguments"], paths), ensure_ascii=False))
+            print(json.dumps(apply_patch(request["arguments"], paths, baseline=request.get("baseline"), collect=request.get("collect", False)), ensure_ascii=False))
+        elif request["operation"] == "file_snapshot":
+            print(json.dumps(read_file(paths, request["path"], limit=request["limit"])))
+        elif request["operation"] == "file_digest":
+            print(json.dumps(digest_file(paths,request["path"])))
+        elif request["operation"] == "file_metadata":
+            values = []
+            for value in request["file_paths"]:
+                path = paths.resolve(value)
+                try:
+                    values.append(metadata(path.stat(),path=path))
+                except FileNotFoundError:
+                    values.append(metadata())
+                except OSError:
+                    values.append({"observation_error":"FILE_UNAVAILABLE"})
+            print(json.dumps(values))
         elif request["operation"] in {"list_outputs", "inspect_file"}:
             function = list_outputs if request["operation"] == "list_outputs" else inspect_file
             print(json.dumps(function(request, paths), ensure_ascii=False))
         elif request["operation"] == "read":
             limit = request["max_bytes"]
             with paths.open_read(request["path"]) as source:
+                before = metadata(os.fstat(source.fileno()),descriptor=source.fileno()) if request.get("capture_metadata") else None
                 total = 0
                 while chunk := source.read(min(65536, limit - total + 1)):
                     total += len(chunk)
                     require(total <= limit, "FILE_TOO_LARGE", "File exceeds the requested byte limit")
                     sys.stdout.buffer.write(chunk)
+                if request.get("capture_metadata"):
+                    after = metadata(os.fstat(source.fileno()),descriptor=source.fileno())
+                    require(before == after,"SOURCE_VERSION_CHANGED","Image source changed while it was captured")
+                    print(json.dumps({"file_metadata":after}),file=sys.stderr)
         else:
             raise RuntimeFault("INVALID_REQUEST", "Unknown internal file operation")
     except RuntimeFault as error:

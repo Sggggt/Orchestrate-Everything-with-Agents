@@ -30,6 +30,15 @@ const basic = {
   budget: ["max_uncached_input_tokens", "max_output_tokens", "max_cost", "currency", "max_elapsed_seconds"],
 };
 
+export function renderAdvancedEnvironment(fields, add) {
+  const section = element(`<details class="schema-object"><summary>${uiText("高级工作环境", "Advanced execution environment")}</summary><p>${uiText("系统读取默认只读；项目及其他业务目录写入须显式配置。", "Host reads are read-only; configure project and other business-directory writes explicitly.")}</p><div class="form-grid"></div></details>`);
+  fields.append(section);
+  const target = $(".form-grid", section);
+  for (const name of ["read_scope", "environment_mode", "denied_directories", "shared_changes", "work", "writable_project_paths", "writable_directories", "shell", "environment", "command_timeout_seconds", "command_output_bytes", "command_inline_bytes"]) {
+    add(["workspace", name], null, target);
+  }
+}
+
 function partnerFields(owner, agents, role, changed) {
   const prefix = `partners-${role}`;
   const section = element(`<div class="partner-fields"><div class="field"><label for="${prefix}">${uiText("允许联系的伙伴", "Allowed contacts")}</label><div class="input-actions"><input id="${prefix}" list="${prefix}-options" ${uiAttr("placeholder", "选择伙伴或输入 Agent ID", "Select a partner or enter an agent ID")}><datalist id="${prefix}-options"></datalist>${iconButton("plus", uiMessage("添加伙伴", "Add partner"))}</div><div class="partner-list"></div></div></div>`);
@@ -160,6 +169,7 @@ export async function renderSettings(app, root) {
       await capabilitySelectors(app, definition, fields, changed);
     }
     for (const path of paths) add(path);
+    if (tab === 2) renderAdvancedEnvironment(fields, add);
     if (tab === 3) {
       const section = element(`<section class="communication-settings"><fieldset><legend>${uiText("主 Agent", "Lead agent")}</legend><div data-main-partners></div></fieldset><section class="manager-settings" aria-labelledby="manager-settings-title"><div class="manager-heading"><div><h3 id="manager-settings-title">${uiText("协调角色", "Manager role")}</h3><p>${uiText("由 Manager 分配实例工作并跟进结果。", "The manager assigns work to instances and follows up on results.")}</p></div><label class="communication-switch"><span>${uiText("启用协调角色", "Enable manager role")}</span><input type="checkbox" role="switch" id="enable-manager"></label></div><div data-manager-fields></div></section></section>`);
       fields.append(section);

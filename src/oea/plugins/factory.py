@@ -88,9 +88,12 @@ class AgentFactory:
             require(workspace.sandbox == "native" and not declared.environment and not declared.work,
                     "PERMISSION_DENIED", "Child execution must retain the authorized native environment")
             for limit in (context.definition.workspace, allowed):
+                require(workspace.read_scope != "host" or limit.read_scope != "configured", "PERMISSION_DENIED", "Child read access exceeds the creation scope")
+                require(workspace.environment_mode != "host" or limit.environment_mode != "isolated", "PERMISSION_DENIED", "Child environment exceeds the creation scope")
+                require(set(limit.denied_directories) <= set(workspace.denied_directories), "PERMISSION_DENIED", "Child must retain denied directories")
                 roots = (*limit.references, *limit.writable_directories, *((limit.project,) if limit.project else ()))
                 for path in (*workspace.references, *((workspace.project,) if workspace.project else ())):
-                    require(any(path.resolve().is_relative_to(root.resolve()) for root in roots), "PERMISSION_DENIED", "Child directory exceeds the creation scope")
+                    require(limit.read_scope != "configured" or any(path.resolve().is_relative_to(root.resolve()) for root in roots), "PERMISSION_DENIED", "Child directory exceeds the creation scope")
                 writes = (*limit.writable_directories, *((limit.project / part for part in limit.writable_project_paths) if limit.project else ()))
                 require(all(any(path.resolve().is_relative_to(root.resolve()) for root in writes) for path in workspace.writable_directories), "PERMISSION_DENIED", "Child write directory exceeds the creation scope")
                 require(set(workspace.writable_project_paths) <= set(limit.writable_project_paths) and (workspace.network == "deny" or limit.network == "allow"), "PERMISSION_DENIED", "Child workspace exceeds the current grant")
@@ -183,7 +186,7 @@ class FactoryTool:
                     "recursive": before.creation.recursive and current.creation.recursive,
                     "server_ids": sorted(servers), "skill_ids": sorted(skills),
                     "tools": {"local": sorted(set(before.tools.local) & set(current.tools.local)), "functions": sorted(set(before.tools.functions) & set(current.tools.functions))},
-                    "workspace": before.workspace.model_dump(mode="json", include={"inherit_project", "project", "references", "writable_directories", "writable_project_paths", "network", "shell", "sandbox"}),
+                    "workspace": before.workspace.model_dump(mode="json", include={"inherit_project", "project", "references", "writable_directories", "writable_project_paths", "network", "shell", "sandbox", "read_scope", "environment_mode", "denied_directories"}),
                     "execution": before.execution.model_dump(mode="json", include={"graph", "graph_version", "architecture", "program", "program_uses_model"})}
         if self.name == "create_agent":
             try:

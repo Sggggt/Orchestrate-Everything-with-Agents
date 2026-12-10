@@ -12,4 +12,6 @@ def atomic_write(path: Path, data: bytes):
         stream.write(data)
         stream.flush()
         os.fsync(stream.fileno())
+        written = os.fstat(stream.fileno())
     os.replace(temporary, path)
+    return written

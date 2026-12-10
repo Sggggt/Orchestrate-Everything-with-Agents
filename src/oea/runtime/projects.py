@@ -19,7 +19,8 @@ async def prepare_project_deletion(host, project_id):
     host.assert_open()
     def read(db):
         require(one(db, "SELECT 1 FROM projects WHERE id=?", (project_id,)), "NOT_FOUND", "Project does not exist")
-        return {"instances": {row["id"] for row in rows(db, "SELECT id FROM instances WHERE project_id=?", (project_id,))},
+        return {"file_refs": [row["reference"] for row in rows(db,"SELECT base_ref AS reference FROM workspace_file_drafts WHERE project_id=? UNION SELECT edit_ref FROM workspace_file_drafts WHERE project_id=? UNION SELECT base_ref FROM workspace_file_reads WHERE project_id=? UNION SELECT before_ref FROM workspace_file_events WHERE project_id=? UNION SELECT after_ref FROM workspace_file_events WHERE project_id=?",(project_id,)*5) if row["reference"]],
+                "instances": {row["id"] for row in rows(db, "SELECT id FROM instances WHERE project_id=?", (project_id,))},
                 "runs": {row["id"] for row in rows(db, "SELECT r.id FROM runs r JOIN instances i ON i.id=r.instance_id WHERE i.project_id=?", (project_id,))},
                 "workflows": {row["id"] for row in rows(db, "SELECT r.id FROM workflow_runs r JOIN workflows w ON w.id=r.workflow_id WHERE w.project_id=?", (project_id,))},
                 "intents": {row["id"] for row in rows(db, "SELECT id FROM tool_intents WHERE project_id=?", (project_id,))}}
@@ -61,6 +62,9 @@ async def on_project_deleted(host, project_id):
     scope = host.project_deletion_scopes.get(project_id, {"instances": set(), "runs": set(), "workflows": set()})
     if await host.store.call(lambda db: one(db, "SELECT 1 FROM projects WHERE id=?", (project_id,))):
         return
+    host.file_changes.retire_project(project_id,scope["instances"],scope.get("file_refs",()))
+    for identity in scope["instances"]:
+        host.protected_storage_exceptions.pop(identity,None)
     for identity, definition in tuple(host.definitions.items()):
         if definition.project_id == project_id:
             host.definitions.pop(identity, None)

@@ -1,186 +1,569 @@
-"""Several real Agent Runs share files through tools and actual Shell processes."""
+"""Real managed actions retain scoped baselines, conflict drafts and truthful writers."""
 
 import asyncio
-import hashlib
 import json
 import os
 from pathlib import Path
-import shlex
-import shutil
 import sys
 import tempfile
-import threading
-import time
 import unittest
 from unittest.mock import patch
+from oea.workspace.environment import ExecutionEnvironment
 
 from model_support import register_model
-
-from oea import AgentDefinition, Completion, Model, RunSpec, Tools, Workspace
+from oea import AgentDefinition, Communication, Model, ProjectWorkspace, RunSpec, Tools, Workspace, WorkflowBuilder
 from oea.runtime.host import Host
-from oea.storage.persistence import rows
-from oea.workspace.patches import patch_bytes
-
-
-class PlannedModel:
-    """Decisions are fixtures; Agents, grants, files, commands and receipts are real."""
-    def __init__(self):
-        self.plans = {}
-
-    async def complete(self, model, messages, **options):
-        observed = [json.loads(message["content"]) for message in messages if message["role"] == "tool"]
-        if observed:
-            latest = observed[-1]
-            if latest.get("state") == "running":
-                return Completion(tool_calls=({"id": "observe-" + str(len(observed)), "type": "function", "function": {"name": "write_stdin", "arguments": json.dumps({"command_session_id": latest["command_session_id"], "yield_time_ms": 1000})}},), finish_reason="tool_calls", usage={"prompt_tokens": 20, "completion_tokens": 3})
-            return Completion(text="Observed tool receipt", usage={"prompt_tokens": 20, "completion_tokens": 3})
-        tool, arguments = self.plans[model.model]
-        return Completion(tool_calls=({"id": "operation", "type": "function", "function": {"name": tool, "arguments": json.dumps(arguments)}},),
-            finish_reason="tool_calls", usage={"prompt_tokens": 20, "completion_tokens": 3})
+from oea.storage.persistence import one, rows
+from test_host import BarrierModel
 
 
 class SharedFileTests(unittest.IsolatedAsyncioTestCase):
+    sandbox = "trusted"
     async def asyncSetUp(self):
         self.temporary = tempfile.TemporaryDirectory(prefix="oea-shared-files-")
         self.root = Path(self.temporary.name)
-        self.project = self.root / "project"
-        self.shared = self.project / "shared"
-        self.shared.mkdir(parents=True)
-        self.target = self.shared / "counter.txt"
-        self.target.write_text("0", encoding="utf-8")
-        self.model = PlannedModel()
-        self.host = await Host(self.root / "state", model_api=self.model, allow_commands=True).__aenter__()
-        await self.host.projects.create("Project", project_id="p", folder=self.project)
+        self.business = self.root / "business"
+        self.business.mkdir()
+        self.path = self.business / "program.py"
+        self.path.write_bytes(b"value = 'base'\n")
+        self.model = BarrierModel()
+        self.host = await Host(self.root / "state",model_api=self.model,allow_commands=True).__aenter__()
+        await self.host.projects.create("Example",project_id="p",folder=self.business,
+            workspace=ProjectWorkspace(writable_directories=(self.business,)))
         self.session = await self.host.sessions.create("p")
-        executable = shutil.which("pwsh") or shutil.which("powershell.exe")
-        self.shell = (executable, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command") if executable else ("/bin/sh", "-c")
+        self.reference = await register_model(self.host,Model(base_url="https://model.invalid",model="fixture"))
+        self.count = 0
 
     async def asyncTearDown(self):
+        self.model.release.set()
         await self.host.aclose()
         self.temporary.cleanup()
 
-    async def agent(self, identity, tool, arguments):
-        self.model.plans[identity] = tool, arguments
-        await self.host.agents.save(AgentDefinition(id=identity, name=identity, project_id="p",
-            model_ref=await register_model(self.host, Model(base_url="https://model.invalid/v1", model=identity)), tools=Tools(local=(tool, "write_stdin") if tool == "exec_command" else (tool,)),
-            workspace=Workspace(sandbox="trusted", project=self.project, writable_project_paths=("shared",), shell=self.shell)))
-        instance = await self.host.instances.create(self.session["id"], identity)
-        return await self.host.runs.submit(RunSpec(instance_id=instance["id"], input="Apply the shared-file operation", idempotency_key="one-operation"))
+    async def active(self, name, *, writable=True, enabled=True, tools=None):
+        workspace = Workspace(sandbox=self.sandbox,read_scope="configured",environment_mode="isolated",shared_changes=enabled)
+        if not writable:
+            workspace = Workspace(sandbox=self.sandbox,inherit_project=False,project=self.business,read_scope="configured",environment_mode="isolated",shared_changes=enabled)
+        await self.host.agents.save(AgentDefinition(id=name,name=name,project_id="p",model_ref=self.reference,
+            workspace=workspace,tools=Tools(local=tools if tools is not None else ("edit_file","apply_patch","exec_command","write_stdin","view_image")),
+            communication=Communication(departments=("one","two"))))
+        instance = await self.host.instances.create(self.session["id"],name)
+        previous_calls = self.model.calls
+        run = await self.host.runs.submit(RunSpec(instance_id=instance["id"],input="Inspect the shared program",idempotency_key="start"))
+        for _ in range(500):
+            if run.id in self.host.active and self.model.calls > previous_calls:
+                return run
+            await asyncio.sleep(.01)
+        self.fail("Run did not initialize")
 
-    async def receipts(self, name):
-        values = await self.host.store.call(lambda db: rows(db, "SELECT id,run_id,state,result_json,error_json FROM actions WHERE name=? ORDER BY rowid", (name,)))
-        result = [{**value, "result": json.loads(value["result_json"]) if value["result_json"] else None} for value in values]
-        if name == "exec_command":
-            for value in result:
-                saved = self.host.command_sessions.load(value["id"], value["run_id"])
-                value["result"] = self.host.command_sessions.result(saved, {})
-        return result
+    async def invoke(self, run, operation, **args):
+        self.count += 1
+        return await self.host.tools.invoke(run.id,"edit_file",{"operation":operation,**args},"edit-"+str(self.count))
 
-    def script_command(self, arguments):
-        if os.name == "nt":
-            return "& " + " ".join("'" + str(value).replace("'", "''") + "'" for value in arguments)
-        return shlex.join(str(value) for value in arguments)
+    async def test_read_only_read_records_baseline_without_target_write_or_backup(self):
+        run = await self.active("one",writable=False)
+        result = await self.invoke(run,"read",path=str(self.path))
+        self.assertEqual(result["text"],"value = 'base'\n")
+        record = await self.host.store.call(lambda db:one(db,"SELECT * FROM workspace_file_reads"))
+        self.assertEqual(json.loads(record["baseline_json"])["sha256"],result["baseline"]["sha256"])
+        self.assertFalse(self.host.file_changes.root.exists())
+        opened = await self.invoke(run,"open",path=str(self.path))
+        denied = await self.invoke(run,"write",draft_id=opened["draft_id"],content="new\n")
+        self.assertEqual(denied["error"]["code"],"PERMISSION_DENIED")
 
-    async def test_eight_agents_write_and_edit_the_same_revision_have_one_winner(self):
-        sha = hashlib.sha256(b"0").hexdigest()
-        def delayed_patch(arguments, previous):
-            data = patch_bytes(arguments, previous)
-            if Path(arguments["path"]) == self.target:
-                time.sleep(0.05)
-            return data
-        with patch("oea.workspace.patches.patch_bytes", delayed_patch):
-            runs = []
-            for index in range(8):
-                identity = "writer" + str(index)
-                tool = "apply_patch"
-                arguments = {"path": str(self.target), "operation": "update", "expected_sha256": sha, "hunks": [{"old_text": "0", "new_text": identity}]}
-                runs.append(await self.agent(identity, tool, arguments))
-            await asyncio.gather(*(self.host.runs.result(run.id, timeout=15) for run in runs))
-        receipts = await self.receipts("apply_patch")
-        successful = [value for value in receipts if not value["result"].get("isError")]
-        conflicts = [value for value in receipts if value["result"].get("error", {}).get("code") == "REVISION_CONFLICT"]
-        self.assertEqual(len(successful), 1)
-        self.assertEqual(len(conflicts), 7)
-        self.assertTrue(all(value["state"] == "completed" for value in receipts))
-        self.assertEqual(hashlib.sha256(self.target.read_bytes()).hexdigest(), successful[0]["result"]["sha256"])
-        self.assertEqual(self.host.file_writes.entries, {})
+    async def test_managed_patch_has_true_owner_and_stale_reader_keeps_conflict_draft(self):
+        first, second = await self.active("one"), await self.active("two")
+        await self.invoke(second,"read",path=str(self.path))
+        result = await self.host.tools.invoke(first.id,"apply_patch",{"path":str(self.path),"operation":"update","hunks":[{"old_text":"'base'","new_text":"'first'"}]},"first-change")
+        self.assertIn("file_event_id",result)
+        facts = await self.host.file_changes.inspect(second.id)
+        self.assertEqual(facts["items"][0]["writer"]["agent_id"],"one")
+        event = await self.host.store.call(lambda db:one(db,"SELECT * FROM workspace_file_events"))
+        self.assertEqual((event["run_id"],event["instance_id"]),(first.id,self.host.active[first.id].instance["id"]))
+        conflict = await self.host.tools.invoke(second.id,"apply_patch",{"path":str(self.path),"operation":"update","hunks":[{"old_text":"'base'","new_text":"'second'"}]},"stale-change")
+        self.assertEqual(conflict["error"]["code"],"FILE_BASELINE_CHANGED")
+        self.assertEqual(self.path.read_text(),"value = 'first'\n")
+        draft = await self.host.store.call(lambda db:one(db,"SELECT * FROM workspace_file_drafts WHERE id=?",(conflict["draft_id"],)))
+        self.assertEqual(draft["status"],"conflicted")
+        facts = await self.host.file_changes.inspect(second.id)
+        self.assertEqual(facts["items"][0]["writer"]["agent_id"],"one")
 
-    async def test_different_files_are_not_serialized_by_a_global_write_lock(self):
-        targets = [self.shared / name for name in ("first.txt", "second.txt")]
-        for target in targets:
-            target.write_text("0", encoding="utf-8")
-        barrier = threading.Barrier(2)
-        def parallel_patch(arguments, previous):
-            data = patch_bytes(arguments, previous)
-            if Path(arguments["path"]) in targets:
-                barrier.wait(timeout=10)
-            return data
-        with patch("oea.workspace.patches.patch_bytes", parallel_patch):
-            runs = [await self.agent("writer" + str(index), "apply_patch", {"path": str(target), "operation": "update", "hunks": [{"old_text": "0", "new_text": "1"}], "expected_sha256": hashlib.sha256(b"0").hexdigest()}) for index, target in enumerate(targets)]
-            await asyncio.gather(*(self.host.runs.result(run.id, timeout=15) for run in runs))
-        self.assertTrue(all(not value["result"].get("isError") for value in await self.receipts("apply_patch")))
-        self.assertEqual([target.read_text(encoding="utf-8") for target in targets], ["1", "1"])
-
-    async def test_eight_shell_read_modify_write_commands_lose_updates_without_cooperation(self):
-        script = self.root / "increment.py"
-        script.write_text("import json,socket,sys\nfrom pathlib import Path\np=Path(sys.argv[1]); before=int(p.read_text())\ns=socket.create_connection(('127.0.0.1',int(sys.argv[2])))\ns.sendall(b'ready\\n'); s.recv(1); s.close()\np.write_text(str(before+1),encoding='utf-8')\nprint(json.dumps({'before':before,'after':before+1}))\n", encoding="utf-8")
-        ready, release, connections, handlers = asyncio.Event(), asyncio.Event(), [], set()
-        async def connected(reader, writer):
-            task = asyncio.current_task()
-            handlers.add(task)
-            try:
-                self.assertEqual(await reader.readline(), b"ready\n")
-                connections.append(writer)
-                if len(connections) == 8:
-                    ready.set()
+    async def test_two_draft_commits_share_the_owned_receipt_boundary(self):
+        first, second = await self.active("one"), await self.active("two")
+        a = await self.invoke(first,"open",path=str(self.path))
+        b = await self.invoke(second,"open",path=str(self.path))
+        await self.invoke(first,"write",draft_id=a["draft_id"],hunks=[{"old_text":"'base'","new_text":"'first'"}])
+        await self.invoke(second,"write",draft_id=b["draft_id"],hunks=[{"old_text":"'base'","new_text":"'second'"}])
+        written, release = asyncio.Event(), asyncio.Event()
+        finish = self.host.file_changes.finish
+        async def pause(request,result):
+            if request["run_id"] == first.id:
+                written.set()
                 await release.wait()
-                writer.write(b"G")
-                await writer.drain()
-            finally:
-                writer.close()
-                await writer.wait_closed()
-                handlers.discard(task)
-        server = await asyncio.start_server(connected, "127.0.0.1", 0)
-        port = server.sockets[0].getsockname()[1]
-        try:
-            runs = [await self.agent("shell" + str(index), "exec_command", {"command": self.script_command((sys.executable, "-B", script, self.target, port))}) for index in range(8)]
-            await asyncio.wait_for(ready.wait(), 30)
-            self.assertEqual(len(connections), 8)
+            return await finish(request,result)
+        with patch.object(self.host.file_changes,"finish",pause):
+            commit_a = asyncio.create_task(self.invoke(first,"commit",draft_id=a["draft_id"]))
+            await asyncio.wait_for(written.wait(),5)
+            commit_b = asyncio.create_task(self.invoke(second,"commit",draft_id=b["draft_id"]))
+            check = asyncio.create_task(self.host.file_changes.inspect(second.id))
+            await asyncio.sleep(.05)
+            self.assertFalse(commit_b.done())
             release.set()
-            await asyncio.gather(*(self.host.runs.result(run.id, timeout=30) for run in runs))
-            receipts = await self.receipts("exec_command")
-            self.assertEqual(len(receipts), 8)
-            self.assertTrue(all(value["result"]["exit_code"] == 0 for value in receipts))
-            self.assertTrue(all(json.loads(value["result"]["stdout"].strip())["before"] == 0 for value in receipts))
-            self.assertEqual(self.target.read_text(encoding="utf-8"), "1")
-        finally:
-            release.set()
-            server.close()
-            await server.wait_closed()
-            await asyncio.gather(*tuple(handlers), return_exceptions=True)
+            result_a,result_b,facts = await asyncio.gather(commit_a,commit_b,check)
+        self.assertEqual(result_a["status"],"committed")
+        self.assertEqual(result_b["error"]["code"],"FILE_BASELINE_CHANGED")
+        self.assertEqual(facts["items"][0]["writer"]["attribution"],"managed")
+        events = await self.host.store.call(lambda db:rows(db,"SELECT * FROM workspace_file_events"))
+        self.assertEqual(len(events),1)
+        receipt = await self.host.store.call(lambda db:one(db,"SELECT state FROM actions WHERE id=?",(events[0]["action_id"],)))
+        self.assertEqual(receipt["state"],"completed")
 
-    async def test_shell_write_can_bypass_a_file_tool_compare_and_replace_boundary(self):
-        blocked, release = threading.Event(), threading.Event()
-        def held_patch(arguments, previous):
-            data = patch_bytes(arguments, previous)
-            if Path(arguments["path"]) == self.target:
-                blocked.set()
-                if not release.wait(timeout=15):
-                    raise TimeoutError("Controlled test release was not received")
-            return data
-        with patch("oea.workspace.patches.patch_bytes", held_patch):
+    async def test_shell_same_length_change_preserving_mtime_has_unknown_writer(self):
+        first, second = await self.active("one"), await self.active("two")
+        await self.invoke(second,"read",path=str(self.path))
+        script = "import os;from pathlib import Path;p=Path(__import__('sys').argv[1]);s=p.stat();p.write_bytes(b\"value = 'else'\\n\");os.utime(p,ns=(s.st_atime_ns,s.st_mtime_ns))"
+        result = await self.host.tools.invoke(first.id,"exec_command",{"argv":[sys.executable,"-B","-c",script,str(self.path)],"yield_time_ms":10000},"shell-change")
+        self.assertEqual(result["exit_code"],0)
+        facts = await self.host.file_changes.inspect(second.id)
+        self.assertTrue(facts["items"][0]["content_changed"])
+        self.assertEqual(facts["items"][0]["writer"],{"attribution":"unknown"})
+        again = await self.host.file_changes.inspect(second.id)
+        self.assertEqual(facts,again)
+
+    async def test_undo_is_new_conditional_action_and_does_not_restore_over_other_edits(self):
+        run = await self.active("one")
+        first = await self.host.tools.invoke(run.id,"apply_patch",{"path":str(self.path),"operation":"update","hunks":[{"old_text":"'base'","new_text":"'first'"}]},"change")
+        undo = await self.invoke(run,"undo",event_id=first["file_event_id"])
+        self.assertEqual(undo["reversed_event_id"],first["file_event_id"])
+        self.assertEqual(self.path.read_text(),"value = 'base'\n")
+        self.path.write_bytes(b"other work\n")
+        denied = await self.invoke(run,"undo",event_id=first["file_event_id"])
+        self.assertEqual(denied["error"]["code"],"FILE_BASELINE_CHANGED")
+        self.assertEqual(self.path.read_bytes(),b"other work\n")
+
+    async def test_no_observation_objects_and_disabled_tracking_do_no_probe_work(self):
+        run = await self.active("one",enabled=False)
+        with patch.object(self.host.store,"call",side_effect=AssertionError("No file-observation database read expected")):
+            self.assertEqual(await self.host.file_changes.messages(run.id),[])
+
+    async def test_private_drafts_and_disabled_observation_are_still_editable(self):
+        run = await self.active("one",enabled=False)
+        path = self.host.active[run.id].paths.work_dir / "hello.py"
+        opened = await self.invoke(run,"open",path=str(path))
+        await self.invoke(run,"write",draft_id=opened["draft_id"],content="print('你好')\n")
+        result = await self.invoke(run,"commit",draft_id=opened["draft_id"])
+        self.assertEqual(result["status"],"committed")
+        self.assertEqual(path.read_text(encoding="utf-8"),"print('你好')\n")
+        self.assertEqual((await self.invoke(run,"read",path=str(path)))["text"],"print('你好')\n")
+        self.assertEqual(await self.host.store.call(lambda db:rows(db,"SELECT * FROM workspace_file_reads")),[])
+
+    async def test_invisible_writer_has_no_event_handle_and_event_get_is_denied(self):
+        first = await self.active("one")
+        self.session = await self.host.sessions.create("p")
+        second = await self.active("two")
+        await self.invoke(second,"read",path=str(self.path))
+        result = await self.host.tools.invoke(first.id,"apply_patch",{"path":str(self.path),"operation":"update","hunks":[{"old_text":"'base'","new_text":"'first'"}]},"hidden-change")
+        facts = await self.host.file_changes.inspect(second.id)
+        self.assertEqual(facts["items"][0]["writer"],{"attribution":"not_visible","reason":"outside_current_collaboration"})
+        self.assertNotIn("event_id",facts["items"][0])
+        denied = await self.invoke(second,"event",event_id=result["file_event_id"])
+        self.assertEqual(denied["error"]["code"],"PERMISSION_DENIED")
+
+    async def test_discarded_private_draft_copies_are_collected_by_reference(self):
+        run = await self.active("one")
+        opened = await self.invoke(run,"open",path=str(self.path))
+        await self.invoke(run,"write",draft_id=opened["draft_id"],content="more\n")
+        await self.invoke(run,"discard",draft_id=opened["draft_id"])
+        # The baseline remains active until its existing context is checkpointed.
+        await self.invoke(run,"read",path=str(self.path))
+        async with asyncio.timeout(5):
+            while self.host.file_changes.garbage:
+                task = self.host.file_changes.gc_task
+                if task is not None and not task.done():
+                    await task
+                else:
+                    await asyncio.sleep(.01)
+        self.assertEqual(list(self.host.file_changes.root.iterdir()),[])
+
+    async def test_checkpoint_sleeps_archived_reads_but_preserves_unresolved_and_drafts(self):
+        run = await self.active("one")
+        await self.invoke(run,"read",path=str(self.path))
+        instance = self.host.active[run.id].instance
+        record = await self.host.store.call(lambda db:one(db,"SELECT * FROM workspace_file_reads"))
+        def checkpoint(db):
+            # A source action is ordinary immutable history, not a new watch list.
+            db.execute("INSERT INTO conversation(id,instance_id,run_id,role,action_id,created_at) VALUES('file-read-history',?,?, 'tool',?,1)",(instance["id"],run.id,record["action_id"]))
+            return self.host.file_changes.checkpoint(db,instance["id"],10**9,"Continue another part of the task",0)
+        state = await self.host.store.call(checkpoint,transaction=True)
+        self.host.file_changes.checkpoint_committed(instance["id"],state)
+        self.assertFalse(state["active"])
+        with patch.object(self.host.store,"call",side_effect=AssertionError("Dormant history must not be scanned")):
+            self.assertEqual(await self.host.file_changes.messages(run.id),[])
+        await self.invoke(run,"read",path=str(self.path))
+        self.assertIn(instance["id"],self.host.file_changes.tracked)
+
+    async def test_thousand_dormant_reads_do_not_expand_metadata_or_hash_work(self):
+        run = await self.active("one")
+        await self.invoke(run,"read",path=str(self.path))
+        def history(db):
+            record = one(db,"SELECT * FROM workspace_file_reads")
+            for number in range(1000):
+                path = str(self.business / ("historical-"+str(number)+".txt"))
+                db.execute("INSERT INTO workspace_file_reads VALUES(?,?,?,?,?,?,?,?,?,?,NULL,0)",
+                    (record["instance_id"],os.path.normcase(path),record["project_id"],record["scope_key"],path,run.id,record["action_id"],record["baseline_json"],record["current_json"],None))
+        await self.host.store.call(history,transaction=True)
+        from oea.workspace.file_io import authorized_metadata
+        with patch("oea.workspace.file_io.authorized_metadata",wraps=authorized_metadata) as inspect_metadata, patch.object(ExecutionEnvironment,"observe_files",side_effect=AssertionError("Metadata-only checks must not start a native worker")), patch.object(self.host.file_changes,"snapshot",side_effect=AssertionError("Unchanged active file must not be hashed")):
+            value = await self.host.file_changes.inspect(run.id)
+        self.assertEqual(value["items"],[])
+        self.assertEqual(inspect_metadata.call_count,1)
+        self.assertEqual(len(await self.host.store.call(lambda db:self.host.file_changes.records(db,self.host.active[run.id].instance["id"]))),1)
+
+    async def test_current_observations_are_persisted_and_stable_across_two_model_requests(self):
+        run = await self.active("one")
+        instance = self.host.active[run.id].instance
+        await self.invoke(run,"read",path=str(self.path))
+        self.model.release.set()
+        await self.host.runs.result(run.id,timeout=10)
+        self.path.write_bytes(b"external revision\n")
+        observations = []
+        for number in (2,3):
+            self.model.release = asyncio.Event()
+            before = self.model.calls
+            next_run = await self.host.runs.submit(RunSpec(instance_id=instance["id"],input="Continue with the current shared file",idempotency_key="next-"+str(number)))
+            async with asyncio.timeout(10):
+                while self.model.calls == before:
+                    await asyncio.sleep(.01)
+            action = await self.host.store.call(lambda db:one(db,"SELECT input_json FROM actions WHERE run_id=? AND name='model.complete'",(next_run.id,)))
+            projection = json.loads(action["input_json"])["projection"]
+            current = projection["runtime_facts"]["model_observations"]
+            self.assertTrue(any("Current shared-file observations" in message.get("content","") for message in current))
+            observations.append(current)
+            self.model.release.set()
+            await self.host.runs.result(next_run.id,timeout=10)
+        self.assertEqual(observations[0],observations[1])
+
+    async def test_cross_workflow_node_event_details_are_rejected(self):
+        await self.active("one")
+        await self.active("two")
+        builder = (WorkflowBuilder().node("start","start")
+            .node("left","agent",agent_id="one",task="Inspect shared source")
+            .node("right","agent",agent_id="two",task="Inspect shared source")
+            .node("end","end",outputs={}).connect("start","left").connect("start","right").connect("left","end").connect("right","end"))
+        definition = await self.host.workflows.create("p","Node scopes",builder.build())
+        await self.host.registry.call("workflows.run",{"workflow_id":definition["id"],"inputs":{},"idempotency_key":"nodes","project_id":"p"},consumer_id="file-test",user_initiated=True)
+        async with asyncio.timeout(15):
+            while len([context for context in self.host.active.values() if context.scope.source == "workflow"]) < 2:
+                await asyncio.sleep(.01)
+        contexts = {context.instance["workflow_node_id"]:context for context in self.host.active.values() if context.scope.source == "workflow"}
+        left,right = contexts["left"],contexts["right"]
+        await self.host.tools.invoke(left.run["id"],"edit_file",{"operation":"read","path":str(self.path)},"node-read")
+        changed = await self.host.tools.invoke(right.run["id"],"apply_patch",{"path":str(self.path),"operation":"update","hunks":[{"old_text":"'base'","new_text":"'node'"}]},"node-write")
+        denied = await self.host.tools.invoke(left.run["id"],"edit_file",{"operation":"event","event_id":changed["file_event_id"]},"node-event")
+        self.assertEqual(denied["error"]["code"],"NOT_FOUND")
+        facts = await self.host.file_changes.inspect(left.run["id"])
+        self.assertEqual(facts["items"][0]["writer"],{"attribution":"unknown"})
+
+    async def test_ungranted_partner_event_details_are_rejected_in_same_session(self):
+        first,second = await self.active("one"),await self.active("two")
+        await self.invoke(second,"read",path=str(self.path))
+        definition = self.host.definitions["two"].model_copy(update={"communication":Communication()})
+        await self.host.agents.save(definition,expected_revision=1)
+        changed = await self.host.tools.invoke(first.id,"apply_patch",{"path":str(self.path),"operation":"update","hunks":[{"old_text":"'base'","new_text":"'next'"}]},"ungranted-event")
+        facts = await self.host.file_changes.inspect(second.id)
+        self.assertNotIn("event_id",facts["items"][0])
+        denied = await self.invoke(second,"event",event_id=changed["file_event_id"])
+        self.assertEqual(denied["error"]["code"],"PERMISSION_DENIED")
+
+    async def test_pending_draft_reference_survives_other_owner_gc_and_then_auto_collects(self):
+        first,second = await self.active("one"),await self.active("two")
+        a = await self.invoke(first,"open",path=str(self.path))
+        staged,release = asyncio.Event(),asyncio.Event()
+        provider = self.host.tools.providers["edit_file"]
+        invoke = provider.invoke
+        async def pause(request):
+            result = await invoke(request)
+            if request["run_id"] == second.id and request["arguments"]["operation"] == "open":
+                staged.set()
+                await release.wait()
+            return result
+        with patch.object(provider,"invoke",pause):
+            b_task = asyncio.create_task(self.invoke(second,"open",path=str(self.path)))
+            await asyncio.wait_for(staged.wait(),5)
+            await self.invoke(first,"discard",draft_id=a["draft_id"])
+            await self.invoke(first,"read",path=str(self.path))
+            self.assertTrue(list(self.host.file_changes.root.iterdir()))
+            self.assertTrue(self.host.file_changes.garbage)
+            release.set()
+            b = await b_task
+        retained = await self.invoke(second,"read",draft_id=b["draft_id"])
+        self.assertEqual(retained["text"],"value = 'base'\n")
+        await self.invoke(second,"discard",draft_id=b["draft_id"])
+        await self.invoke(second,"read",path=str(self.path))
+        async with asyncio.timeout(5):
+            while self.host.file_changes.garbage:
+                await asyncio.sleep(.01)
+        self.assertEqual(list(self.host.file_changes.root.iterdir()),[])
+
+    async def test_file_growth_hashes_only_changed_file_without_retaining_a_full_copy(self):
+        run = await self.active("one")
+        await self.invoke(run,"read",path=str(self.path))
+        from oea.workspace.patches import PATCH_MAX_BYTES
+        self.path.write_bytes(b"x"*(PATCH_MAX_BYTES+1))
+        result = await self.host.file_changes.inspect(run.id)
+        self.assertTrue(result["items"][0]["content_changed"])
+        self.assertEqual(result["items"][0]["writer"],{"attribution":"unknown"})
+        self.assertFalse(self.host.file_changes.root.exists())
+
+    async def test_same_content_external_rewrite_does_not_reuse_old_managed_writer(self):
+        first,second = await self.active("one"),await self.active("two")
+        await self.invoke(second,"read",path=str(self.path))
+        changed = await self.host.tools.invoke(first.id,"apply_patch",{"path":str(self.path),"operation":"update","hunks":[{"old_text":"'base'","new_text":"'next'"}]},"managed-before-external")
+        known = await self.host.file_changes.inspect(second.id)
+        self.assertEqual(known["items"][0]["writer"]["attribution"],"managed")
+        info = self.path.stat()
+        self.path.write_bytes(self.path.read_bytes())
+        os.utime(self.path,ns=(info.st_atime_ns,info.st_mtime_ns))
+        conflict = await self.host.tools.invoke(second.id,"apply_patch",{"path":str(self.path),"operation":"update","hunks":[{"old_text":"'base'","new_text":"'proposal'"}]},"conflict-after-external-rewrite")
+        self.assertEqual(conflict["error"]["code"],"FILE_BASELINE_CHANGED")
+        observed = await self.host.file_changes.inspect(second.id)
+        self.assertEqual(observed["items"][0]["writer"],{"attribution":"unknown"})
+        original = await self.invoke(second,"event",event_id=changed["file_event_id"])
+        self.assertEqual(original["writer"]["action_id"],changed["file_event_id"].split(":file:")[0])
+
+    async def test_read_returns_the_change_note_before_advancing_its_baseline(self):
+        first,second = await self.active("one"),await self.active("two")
+        before = await self.invoke(second,"read",path=str(self.path),limit=4)
+        await self.host.tools.invoke(first.id,"apply_patch",{"path":str(self.path),"operation":"update","hunks":[{"old_text":"'base'","new_text":"'next'"}]},"change-before-next-page")
+        after = await self.invoke(second,"read",path=str(self.path),offset=before["next_offset"],limit=4)
+        self.assertTrue(after["cursor_reset"])
+        self.assertEqual(after["changes_since_last_read"]["writer"]["agent_id"],"one")
+        self.assertEqual((await self.host.file_changes.inspect(second.id))["items"],[])
+
+    async def test_unchanged_read_pages_reuse_the_verified_fingerprint(self):
+        run = await self.active("one")
+        self.path.write_bytes(b"line\n"*10000)
+        first = await self.invoke(run,"read",path=str(self.path),limit=32)
+        with patch.object(self.host.file_changes,"snapshot",side_effect=AssertionError("Do not hash the full file again for its next page")):
+            second = await self.invoke(run,"read",path=str(self.path),offset=first["next_offset"],limit=32)
+        self.assertEqual(first["baseline"],second["baseline"])
+        self.assertEqual(second["offset"],first["next_offset"])
+
+    async def test_external_overwrite_between_atomic_write_and_readback_is_unknown(self):
+        if self.sandbox == "native":
+            self.skipTest("The deliberate Python helper interleave is covered before the native transport")
+        first,second = await self.active("one"),await self.active("two")
+        await self.invoke(second,"read",path=str(self.path))
+        from oea.workspace.patches import atomic_write
+        def overwrite(path,data):
+            info = atomic_write(path,data)
+            Path(path).write_bytes(b"value = 'else'\n")
+            return info
+        with patch("oea.workspace.patches.atomic_write",side_effect=overwrite):
+            result = await self.host.tools.invoke(first.id,"apply_patch",{"path":str(self.path),"operation":"update","hunks":[{"old_text":"'base'","new_text":"'next'"}]},"overlapped-write")
+        self.assertTrue(result["write_completed"])
+        self.assertTrue(result["source_changed_after_write"])
+        self.assertIn("draft_id",result)
+        self.assertEqual(self.path.read_bytes(),b"value = 'else'\n")
+        facts = await self.host.file_changes.inspect(second.id)
+        self.assertEqual(facts["items"][0]["writer"],{"attribution":"unknown"})
+        events = await self.host.store.call(lambda db:rows(db,"SELECT source,instance_id,after_json FROM workspace_file_events ORDER BY position"))
+        self.assertEqual([event["source"] for event in events],["managed","metadata"])
+        self.assertIsNotNone(events[0]["instance_id"])
+        self.assertIsNone(events[1]["instance_id"])
+        self.assertNotEqual(json.loads(events[0]["after_json"])["sha256"],json.loads(events[1]["after_json"])["sha256"])
+
+    async def test_live_read_query_uses_active_index_without_scanning_dormant_history(self):
+        run = await self.active("one")
+        await self.invoke(run,"read",path=str(self.path))
+        instance = self.host.active[run.id].instance["id"]
+        def measure(db):
+            steps = 0
+            def progress():
+                nonlocal steps
+                steps += 1
+                return False
+            db.set_progress_handler(progress,1,id="file-query-budget")
             try:
-                file_run = await self.agent("file-writer", "apply_patch", {"path": str(self.target), "operation": "update", "hunks": [{"old_text": "0", "new_text": "FILE"}], "expected_sha256": hashlib.sha256(b"0").hexdigest()})
-                self.assertTrue(await asyncio.to_thread(blocked.wait, 5))
-                script = self.root / "shell_write.py"
-                script.write_text("import sys\nfrom pathlib import Path\nPath(sys.argv[1]).write_text('SHELL',encoding='utf-8')\n", encoding="utf-8")
-                shell_run = await self.agent("shell-writer", "exec_command", {"command": self.script_command((sys.executable, "-B", script, self.target))})
-                await self.host.runs.result(shell_run.id, timeout=15)
-                self.assertEqual(self.target.read_text(encoding="utf-8"), "SHELL")
-                release.set()
-                await self.host.runs.result(file_run.id, timeout=10)
+                result = self.host.file_changes.records(db,instance)
             finally:
-                release.set()
-        self.assertEqual(self.target.read_text(encoding="utf-8"), "FILE")
-        self.assertFalse((await self.receipts("apply_patch"))[0]["result"].get("isError"))
-        self.assertEqual((await self.receipts("exec_command"))[0]["result"]["exit_code"], 0)
+                db.set_progress_handler(None,id="file-query-budget")
+            return steps,len(result)
+        before = await self.host.store.call(measure)
+        def historical(db):
+            record = one(db,"SELECT * FROM workspace_file_reads")
+            for number in range(1000):
+                value = str(self.business / ("dormant-"+str(number)+".txt"))
+                db.execute("INSERT INTO workspace_file_reads VALUES(?,?,?,?,?,?,?,?,?,?,NULL,0)",(instance,os.path.normcase(value),"p",record["scope_key"],value,run.id,record["action_id"],record["baseline_json"],record["current_json"],None))
+            return rows(db,"EXPLAIN QUERY PLAN SELECT * FROM workspace_file_reads WHERE instance_id=? AND active=1",(instance,))
+        plan = await self.host.store.call(historical,transaction=True)
+        after = await self.host.store.call(measure)
+        self.assertEqual((before[1],after[1]),(1,1))
+        self.assertLessEqual(after[0],before[0]+20)
+        self.assertTrue(any("workspace_reads_active" in record["detail"] and "active=?" in record["detail"] for record in plan),plan)
+
+    async def test_pending_fact_survives_checkpoint_and_host_restart(self):
+        run = await self.active("one")
+        context = self.host.active[run.id]
+        result = await self.invoke(run,"read",path=str(self.path))
+        call = {"id":"checkpoint-file-read","type":"function","function":{"name":"edit_file","arguments":json.dumps({"operation":"read","path":str(self.path)})}}
+        await self.host.contexts.append(context.run,context.instance,{"role":"assistant","content":"","tool_calls":[call]},"file-read-call")
+        await self.host.contexts.tool_result(context.run,context.instance,context.definition.context.model_copy(update={"tool_inline_tokens":8}),call,result,action_key="edit-"+str(self.count))
+        self.path.write_bytes(b"an external version\n")
+        pending = await self.host.file_changes.inspect(run.id)
+        self.assertEqual(pending["items"][0]["writer"],{"attribution":"unknown"})
+        def checkpoint(db):
+            through = one(db,"SELECT MAX(position) AS position FROM conversation WHERE instance_id=?",(context.instance["id"],))["position"]
+            state = self.host.file_changes.checkpoint(db,context.instance["id"],through,"An input still requires review; continue the work",0)
+            db.execute("INSERT INTO memories VALUES('file-memory',?,?,?,?,?,1)",(context.instance["id"],run.id,through,json.dumps(state["references"]),"An input still requires review; continue the work"))
+            return state
+        state = await self.host.store.call(checkpoint,transaction=True)
+        self.assertTrue(state["active"])
+        self.assertTrue(any(reference.startswith("active-file:") for reference in state["references"]))
+        self.host.file_changes.checkpoint_committed(context.instance["id"],state)
+        self.model.release.set()
+        await self.host.runs.result(run.id,timeout=10)
+        await self.host.aclose()
+        self.model.release = asyncio.Event()
+        before = self.model.calls
+        self.host = await Host(self.root / "state",model_api=self.model,allow_commands=True).__aenter__()
+        resumed = await self.host.runs.submit(RunSpec(instance_id=context.instance["id"],input="Continue after restart",idempotency_key="restart"))
+        async with asyncio.timeout(10):
+            while self.model.calls == before:
+                await asyncio.sleep(.01)
+        facts = await self.host.file_changes.inspect(resumed.id)
+        self.assertEqual(facts["items"][0]["current"],pending["items"][0]["current"])
+
+    async def test_project_deletion_retires_unknown_events_drafts_caches_and_exceptions(self):
+        run = await self.active("one")
+        context = self.host.active[run.id]
+        await self.invoke(run,"read",path=str(self.path))
+        self.path.write_bytes(b"external content\n")
+        await self.host.file_changes.inspect(run.id)
+        conflict = await self.host.tools.invoke(run.id,"apply_patch",{"path":str(self.path),"operation":"update","hunks":[{"old_text":"'base'","new_text":"'next'"}]},"delete-conflict")
+        self.assertIn("draft_id",conflict)
+        self.host.protected_storage_exceptions[context.instance["id"]] = (context.paths.work_dir,)
+        await self.host.store.call(lambda db:db.execute("INSERT INTO metadata(key,value) VALUES('protected_storage_exceptions',?)",(json.dumps({context.instance["id"]:[str(context.paths.work_dir)]}),)),transaction=True)
+        await self.host.projects.delete("p","Example","permanent-delete")
+        values = await self.host.store.call(lambda db:[one(db,"SELECT COUNT(*) AS n FROM "+table)["n"] for table in ("workspace_file_reads","workspace_file_drafts","workspace_file_events")])
+        self.assertEqual(values,[0,0,0])
+        self.assertNotIn(context.instance["id"],self.host.file_changes.tracked)
+        self.assertFalse(any(identity[0] == context.instance["id"] for identity in self.host.file_changes.baselines))
+        self.assertFalse(any(identity[0] == context.instance["id"] for identity in self.host.file_changes.read_cache))
+        self.assertNotIn(context.instance["id"],self.host.protected_storage_exceptions)
+        protected = await self.host.store.call(lambda db:one(db,"SELECT value FROM metadata WHERE key='protected_storage_exceptions'"))
+        self.assertEqual(json.loads(protected["value"]),{})
+        async with asyncio.timeout(5):
+            while self.host.file_changes.garbage:
+                await asyncio.sleep(.01)
+        self.assertEqual(list(self.host.file_changes.root.iterdir()),[])
+        self.assertEqual(self.path.read_bytes(),b"external content\n")
+
+    async def test_view_image_path_is_live_but_artifact_reference_stays_immutable(self):
+        import struct,zlib
+        def image(colour):
+            def chunk(kind,data):
+                return struct.pack(">I",len(data))+kind+data+struct.pack(">I",zlib.crc32(kind+data)&0xffffffff)
+            return b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack(">IIBBBBB",1,1,8,2,0,0,0))+chunk(b"IDAT",zlib.compress(b"\0"+bytes(colour)))+chunk(b"IEND",b"")
+        run = await self.active("one")
+        path = self.business / "diagram.png"
+        path.write_bytes(image((255,0,0)))
+        result = await self.host.tools.invoke(run.id,"view_image",{"path":str(path)},"source-image")
+        self.assertNotIn("isError",result,result)
+        rows_before = await self.host.store.call(lambda db:rows(db,"SELECT path FROM workspace_file_reads"))
+        self.assertEqual(rows_before,[{"path":str(path)}])
+        path.write_bytes(image((0,0,255)))
+        facts = await self.host.file_changes.inspect(run.id)
+        self.assertTrue(facts["items"][0]["content_changed"])
+        frozen = await self.host.tools.invoke(run.id,"view_image",{"artifact_id":result["artifact"]["id"]},"frozen-image")
+        self.assertNotIn("isError",frozen,frozen)
+        self.assertEqual(frozen["artifact"]["sha256"],result["artifact"]["sha256"])
+
+    async def test_unmaterialized_proposal_is_recoverable_across_run_and_restart(self):
+        run = await self.active("one")
+        instance = self.host.active[run.id].instance
+        await self.invoke(run,"read",path=str(self.path))
+        self.path.write_bytes(b"value = 'other'\n")
+        arguments = {"path":str(self.path),"operation":"update","hunks":[{"old_text":"'base'","new_text":"'intent-中文'"}]}
+        conflict = await self.host.tools.invoke(run.id,"apply_patch",arguments,"original-proposal")
+        self.assertEqual(conflict["proposal_status"],"not_materialized")
+        draft_id = conflict["draft_id"]
+        denied = await self.invoke(run,"commit",draft_id=draft_id)
+        self.assertEqual(denied["error"]["code"],"DRAFT_PROPOSAL_NOT_MATERIALIZED")
+        await self.invoke(run,"write",draft_id=draft_id,content="")
+        denied = await self.invoke(run,"commit",draft_id=draft_id)
+        self.assertEqual(denied["error"]["code"],"DRAFT_PROPOSAL_NOT_MATERIALIZED")
+        self.model.release.set()
+        await self.host.runs.result(run.id,timeout=10)
+        await self.host.aclose()
+        self.model.release = asyncio.Event()
+        self.host = await Host(self.root / "state",model_api=self.model,allow_commands=True).__aenter__()
+        before = self.model.calls
+        resumed = await self.host.runs.submit(RunSpec(instance_id=instance["id"],input="Recover the pending proposal",idempotency_key="recover-proposal"))
+        async with asyncio.timeout(10):
+            while self.model.calls == before:
+                await asyncio.sleep(.01)
+        pieces,offset = [],0
+        while True:
+            page = await self.invoke(resumed,"read",draft_id=draft_id,view="proposal",offset=offset,limit=13)
+            self.assertEqual(page["proposal_status"],"not_materialized")
+            self.assertEqual(page["proposal_action_id"],conflict["error"]["details"]["proposal_action_id"])
+            pieces.append(page["text"])
+            if page["next_offset"] is None:
+                break
+            offset = page["next_offset"]
+        self.assertEqual(json.loads("".join(pieces)),arguments)
+        await self.invoke(resumed,"write",draft_id=draft_id,hunks=[{"old_text":"'other'","new_text":"'intent-中文'"}])
+        applied = await self.invoke(resumed,"commit",draft_id=draft_id)
+        self.assertEqual(applied["status"],"committed")
+        self.assertEqual(self.path.read_text(encoding="utf-8"),"value = 'intent-中文'\n")
+
+    async def test_legacy_patch_and_shell_tools_can_use_an_explicit_current_revision(self):
+        run = await self.active("one",tools=("apply_patch","exec_command","write_stdin"))
+        await self.host.tools.invoke(run.id,"apply_patch",{"path":str(self.path),"operation":"update","hunks":[{"old_text":"'base'","new_text":"'first'"}]},"legacy-initial")
+        script = "from pathlib import Path;import sys,hashlib;p=Path(sys.argv[1]);p.write_bytes(b\"value = 'other'\\n\");print(hashlib.sha256(p.read_bytes()).hexdigest())"
+        reread = await self.host.tools.invoke(run.id,"exec_command",{"argv":[sys.executable,"-B","-c",script,str(self.path)],"yield_time_ms":10000},"legacy-shell-reread")
+        self.assertEqual(reread["exit_code"],0)
+        current_hash = reread["stdout"].strip()
+        arguments = {"path":str(self.path),"operation":"update","hunks":[{"old_text":"'other'","new_text":"'merged'"}]}
+        automatic = await self.host.tools.invoke(run.id,"apply_patch",arguments,"legacy-implicit-conflict")
+        self.assertEqual(automatic["error"]["code"],"FILE_BASELINE_CHANGED")
+        wrong = await self.host.tools.invoke(run.id,"apply_patch",{**arguments,"expected_sha256":"0"*64},"legacy-wrong-hash")
+        self.assertEqual(wrong["error"]["code"],"REVISION_CONFLICT")
+        self.assertEqual(self.path.read_bytes(),b"value = 'other'\n")
+        applied = await self.host.tools.invoke(run.id,"apply_patch",{**arguments,"expected_sha256":current_hash},"legacy-explicit-revision")
+        self.assertNotIn("isError",applied,applied)
+        self.assertEqual(self.path.read_bytes(),b"value = 'merged'\n")
+        self.assertNotIn("edit_file",self.host.active[run.id].tool_names())
+
+
+@unittest.skipUnless(os.environ.get("OEA_TEST_NATIVE_COMPONENT"), "Native component is not configured")
+class NativeSharedFileTests(SharedFileTests):
+    sandbox = "native"
+
+    async def asyncSetUp(self):
+        native = patch("oea.workspace.native.executable",return_value=Path(os.environ["OEA_TEST_NATIVE_COMPONENT"]))
+        native.start()
+        self.addCleanup(native.stop)
+        await super().asyncSetUp()
+
+    async def test_oap_cannot_get_platform_file_event_identity(self):
+        from oea.contracts.applications import ApplicationBinding, ApplicationGrant, ApplicationRun, ConversationCreate
+        ordinary = await self.active("one")
+        registered = await self.host.applications.create("Application")
+        app_id = registered["application"]["id"]
+        binding = await self.host.applications.bind(ApplicationBinding(app_id=app_id,project_id="p",agent_id="one",grant=ApplicationGrant(
+            tools=Tools(local=("edit_file",)),workspace=Workspace(inherit_project=False,read_scope="configured",environment_mode="isolated",network="deny",references=(self.business,),writable_directories=(self.business,)))))
+        conversation = await self.host.oap.create_conversation(app_id,ConversationCreate(binding_id=binding["id"]),"application")
+        before = self.model.calls
+        application = await self.host.oap.submit(app_id,conversation["id"],ApplicationRun(input="Read the authorized shared source"),"read")
+        async with asyncio.timeout(10):
+            while application.id not in self.host.active or self.model.calls == before:
+                await asyncio.sleep(.01)
+        await self.invoke(application,"read",path=str(self.path))
+        changed = await self.host.tools.invoke(ordinary.id,"apply_patch",{"path":str(self.path),"operation":"update","hunks":[{"old_text":"'base'","new_text":"'host'"}]},"platform-write")
+        facts = await self.host.file_changes.inspect(application.id)
+        self.assertEqual(facts["items"][0]["writer"],{"attribution":"unknown"})
+        self.assertNotIn(ordinary.id,json.dumps(facts))
+        denied = await self.invoke(application,"event",event_id=changed["file_event_id"])
+        self.assertEqual(denied["error"]["code"],"NOT_FOUND")
+        self.assertEqual(self.host.active[application.id].coordination_tools(),set())

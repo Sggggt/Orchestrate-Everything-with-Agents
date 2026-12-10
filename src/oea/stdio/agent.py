@@ -31,7 +31,7 @@ class ProcessAgentTool:
         paths, settings = await self.host.resolve_workspace(request["run_id"])
         execution = ExecutionEnvironment(paths, settings)
         process, tree = await execution.spawn(definition.execution.program, paths.work_dir,
-            timeout=definition.execution.program_timeout_seconds, limit=MAX_FRAME_BYTES)
+            timeout=definition.execution.program_timeout_seconds, limit=MAX_FRAME_BYTES, kind="program")
         log_directory = self.host.root / "programs" / request["action_id"]
         log_directory.mkdir(parents=True, exist_ok=True)
         log_path = log_directory / "stderr.bin"
@@ -157,6 +157,8 @@ class ProcessAgentTool:
                 "termination": "cancelled" if isinstance(error, asyncio.CancelledError) else "timeout"}
         except Exception as error:
             await tree.stop()
+            if getattr(process, "permission_changed", False):
+                return {"isError": True, "process_stopped": True, "exit_code": process.returncode, "termination": "permission_changed"}
             fault = error if isinstance(error, RuntimeFault) else RuntimeFault("PROGRAM_FAILED", "Process failed before its terminal boundary", details={"cause": type(error).__name__})
             return {"isError": True, "process_stopped": True, "exit_code": process.returncode, "error": self.host.redact(fault.as_dict())}
         finally:

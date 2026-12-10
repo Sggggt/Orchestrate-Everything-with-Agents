@@ -46,7 +46,10 @@ def assemble(definition, grant, project_workspace: ProjectWorkspace, project_fol
                                       tuple(path.expanduser().resolve() for path in available))
     settings = grant.workspace.model_copy(update={
         "inherit_project": False, "project": None, "work": None,
-        "references": intersect(grant.workspace.references, references),
+        "read_scope": "configured", "environment_mode": "isolated",
+        "shared_changes": source.shared_changes and grant.workspace.shared_changes,
+        "denied_directories": tuple(dict.fromkeys((*source.denied_directories, *grant.workspace.denied_directories))),
+        "references": tuple(grant.workspace.references) if source.read_scope == "host" else intersect(grant.workspace.references, references),
         "writable_directories": intersect(grant.workspace.writable_directories, writes),
         "network": "allow" if source.network == grant.workspace.network == "allow" else "deny",
         "environment": {key: value for key, value in grant.workspace.environment.items() if source.environment.get(key) == value},

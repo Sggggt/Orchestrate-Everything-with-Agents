@@ -185,6 +185,8 @@ class WorkspaceTests(unittest.IsolatedAsyncioTestCase):
         from unittest.mock import patch
         native = patch("oea.workspace.native.executable", return_value=Path(os.environ["OEA_TEST_NATIVE_COMPONENT"]))
         native.start()
+        self.settings = self.settings.model_copy(update={"read_scope": "configured", "environment_mode": "isolated", "network": "deny"})
+        self.paths = WorkspacePaths.prepare(self.settings, "instance", "run-one", self.root / "state")
         self.addCleanup(native.stop)
         self.settings.sandbox = "native"
         outside = self.root / "private.txt"

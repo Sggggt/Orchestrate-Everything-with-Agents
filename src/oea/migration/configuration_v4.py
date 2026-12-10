@@ -1,12 +1,28 @@
 """Offline-only protocol-four role decoders; never used by the Host."""
 
-from pydantic import Field
+from pydantic import Field, model_validator
+from typing import Literal
 
 from oea.contracts.configuration import (
     AgentDefinition as CurrentDefinition, Communication, Configuration, ContextPolicy,
     Execution, Instructions, Model, RunConfiguration as CurrentRunConfiguration,
-    SkillBinding, Tools, Workspace,
+    SkillBinding, Tools, Workspace as CurrentWorkspace,
 )
+
+class Workspace(CurrentWorkspace):
+    read_scope: Literal["host", "configured"] = "configured"
+    environment_mode: Literal["host", "isolated"] = "isolated"
+
+    @model_validator(mode="before")
+    @classmethod
+    def legacy_environment(cls, value):
+        if isinstance(value, dict):
+            value = dict(value)
+            for key, default in (("read_scope", "configured"), ("environment_mode", "isolated")):
+                if value.get(key) is None:
+                    value[key] = default
+        return value
+
 
 PROTOCOL_VERSION = "4.0"
 
@@ -34,10 +50,12 @@ class Manager(Configuration):
 
 
 class AgentDefinition(CurrentDefinition):
+    workspace: Workspace = Field(default_factory=Workspace)
     manager: Manager | None = Field(default_factory=Manager)
 
 
 class RunConfiguration(CurrentRunConfiguration):
+    workspace: Workspace = Field(default_factory=Workspace)
     manager: Manager | None = Field(default_factory=Manager)
 
 

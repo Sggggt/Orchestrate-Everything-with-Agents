@@ -3,7 +3,7 @@
 import json
 
 from oea.contracts.errors import require
-from oea.storage.persistence import event, now_ms, one, rows
+from oea.storage.persistence import event, now_ms, one, rows, encode
 
 
 INSTANCES = "SELECT id FROM instances WHERE project_id=:project_id"
@@ -51,7 +51,15 @@ def delete_project(db, project_id: str, confirm_name: str, key_hash: str, input_
     # Runs, messages and workflows contain intentional cross references. Defer their
     # checks until this one aggregate has been removed; foreign keys remain enabled.
     db.execute("PRAGMA defer_foreign_keys=ON")
+    protected = one(db,"SELECT value FROM metadata WHERE key='protected_storage_exceptions'")
+    if protected:
+        deleted_instances = {row["id"] for row in rows(db,INSTANCES,params)}
+        exceptions = {identity:values for identity,values in json.loads(protected["value"]).items() if identity not in deleted_instances}
+        db.execute("UPDATE metadata SET value=? WHERE key='protected_storage_exceptions'",(encode(exceptions),))
     statements = (
+        "DELETE FROM workspace_file_drafts WHERE project_id=:project_id",
+        "DELETE FROM workspace_file_reads WHERE project_id=:project_id",
+        "DELETE FROM workspace_file_events WHERE project_id=:project_id",
         "DELETE FROM input_request_reads WHERE request_id IN (SELECT id FROM input_requests WHERE project_id=:project_id)",
         "DELETE FROM input_requests WHERE project_id=:project_id",
         "DELETE FROM application_requests WHERE target IN (SELECT id FROM application_bindings WHERE project_id=:project_id) OR target IN (SELECT c.id FROM application_conversations c JOIN sessions s ON s.id=c.session_id WHERE s.project_id=:project_id)",

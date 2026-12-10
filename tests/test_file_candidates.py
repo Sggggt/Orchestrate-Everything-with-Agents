@@ -142,6 +142,7 @@ class CandidateTests(unittest.IsolatedAsyncioTestCase):
             await self.host.artifacts.candidate(first["items"][0]["reference"], "q", check_source=True)
 
     async def test_live_verification_obeys_current_directory_grants(self):
+        self.definition.workspace.read_scope = "configured"
         external = self.root / "granted"
         external.mkdir()
         self.model.target = str(external / "draft.md")

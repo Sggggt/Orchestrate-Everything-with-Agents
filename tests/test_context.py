@@ -6,6 +6,7 @@ import re
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from oea.contracts.configuration import AgentDefinition, RunConfiguration, ContextPolicy, Model
 from oea.context.store import ContextStore, estimated_tokens, message_groups
@@ -669,6 +670,99 @@ class ContextTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(third, [*second, response2])
         history = (await self.contexts.history("i"))["items"]
         self.assertTrue(all(entry["message"]["role"] == "assistant" for entry in history))
+
+    async def auto_memory_history(self, *, unresolved=False):
+        body = "m" * 24000
+        await self.store.call(lambda db: db.execute("INSERT INTO memories VALUES('prior','i','r',0,'[]',?,1)",(body,)),transaction=True)
+        messages = []
+        for index in range(7):
+            call = {"id":"memory-call-"+str(index),"type":"function","function":{"name":"apply_patch","arguments":encode({"path":"program.py","content":"x"*18000})}}
+            result = {"text":"Original evidence "*600}
+            if unresolved and index == 0:
+                result.update(isError=True,error={"code":"OUTCOME_UNCERTAIN"})
+            messages.extend([{"role":"assistant","tool_calls":[call]},
+                             {"role":"tool","tool_call_id":call["id"],"content":encode(result)}])
+        await self.append_messages(messages)
+        return body,messages,self.definition.model_copy(update={"context":ContextPolicy(input_tokens=48000)})
+
+    async def test_auto_memory_replacement_requires_a_real_summary_prefix_at_original_limit(self):
+        body,original,definition = await self.auto_memory_history()
+        summaries = []
+        async def summarize(messages, limit):
+            self.assertLessEqual(estimated_tokens(messages),48000)
+            summaries.append(messages)
+            return "Confirmed earlier work; original file actions and evidence remain readable."
+        view,plan = await self.contexts.project(self.run,self.instance,definition,"Continue the existing work.",[],summarize=summarize)
+        self.assertTrue(summaries)
+        self.assertLessEqual(plan["input_tokens"],48000)
+        self.assertGreater(plan["selection"]["summarized_groups"],0)
+        self.assertNotEqual(plan["memory_ref"],"prior")
+        self.assertEqual((await self.store.call(lambda db:one(db,"SELECT body FROM memories WHERE id='prior'")))["body"],body)
+        self.assertEqual([row["message"] for row in (await self.contexts.history("i"))["items"]],original)
+        message_groups(view)
+
+    async def test_non_summary_assembly_overshoot_reselects_cached_smaller_views(self):
+        from oea.context.selection import select_views
+        original = []
+        for index in range(5):
+            call = {"id":"cost-"+str(index),"function":{"name":"read_source","arguments":"{}"}}
+            original.extend([{"role":"assistant","tool_calls":[call]},
+                             {"role":"tool","tool_call_id":call["id"],"content":encode({"text":"CANDIDATE_DATA"+"x"*30000})}])
+        await self.append_messages(original)
+        definition = self.definition.model_copy(update={"context":ContextPolicy(input_tokens=48000)})
+        real_estimate = estimated_tokens
+        def underestimated_candidate(value):
+            measured = real_estimate(value)
+            if isinstance(value,list) and any(message.get("role") == "tool" and "CANDIDATE_DATA" in message.get("content","") for message in value):
+                return measured - 8000
+            return measured
+        async def no_summary(*args):
+            self.fail("Smaller readable references fit the same input limit")
+        with patch("oea.context.store.estimated_tokens",side_effect=underestimated_candidate),patch("oea.context.store.select_views",wraps=select_views) as selected:
+            view,plan = await self.contexts.project(self.run,self.instance,definition,"Review.",[],summarize=no_summary,output_tokens=0)
+        self.assertLessEqual(plan["input_tokens"],48000)
+        self.assertGreater(plan["selection"]["reference_groups"],0)
+        self.assertEqual(plan["selection"]["summarized_groups"],0)
+        self.assertLessEqual(selected.call_count,3)
+        self.assertEqual(plan["selection"]["target_tokens"],selected.call_args.args[1] + real_estimate([view[0],next(message for message in view if message.get("content") == json.loads(self.run["input_json"]))]) + real_estimate([]))
+        self.assertEqual([row["message"] for row in (await self.contexts.history("i"))["items"]],original)
+        message_groups(view)
+
+    async def test_empty_observation_marker_uses_its_actual_fixed_cost(self):
+        from oea.context.selection import select_views
+        async def no_summary(*args):
+            self.fail("References fit without a checkpoint")
+        old = [{"role":"user","content":"Old factual state"}]
+        _,prior = await self.contexts.project(self.run,self.instance,self.definition,"Review.",[],summarize=no_summary,observations=old)
+        await self.persist_model_projection(prior,observations=old)
+        await self.append_messages({"role":"user","content":"Evidence "*400} for _ in range(5))
+        definition = self.definition.model_copy(update={"context":ContextPolicy(input_tokens=4096,pressure=.8)})
+        with patch("oea.context.store.select_views",wraps=select_views) as selected:
+            view,plan = await self.contexts.project(self.run,self.instance,definition,"Review.",[],summarize=no_summary,observations=(),output_tokens=0)
+        marker = next(message for message in view if message.get("content","").startswith("Runtime observation update:"))
+        fixed = [view[0],{"role":"user","content":json.loads(self.run["input_json"])},*old,marker]
+        self.assertEqual(selected.call_args_list[0].args[1],int(4096*.8)-estimated_tokens(fixed)-estimated_tokens([]))
+        self.assertLessEqual(plan["input_tokens"],4096)
+
+    async def test_minimum_protected_history_over_limit_keeps_original_memory(self):
+        body,_,definition = await self.auto_memory_history(unresolved=True)
+        async def no_summary(*args):
+            self.fail("An unresolved prefix cannot be archived")
+        with self.assertRaises(RuntimeFault) as caught:
+            await self.contexts.project(self.run,self.instance,definition,"Continue.",[],summarize=no_summary)
+        self.assertEqual(caught.exception.code,"MODEL_CONTEXT_BUDGET")
+        self.assertEqual((await self.store.call(lambda db:one(db,"SELECT body FROM memories WHERE id='prior'")))["body"],body)
+
+    async def test_required_auto_memory_summary_failure_retains_its_real_cause(self):
+        body,_,definition = await self.auto_memory_history()
+        async def failed(*args):
+            raise RuntimeFault("MODEL_TIMEOUT","Summary has no response")
+        view,plan = await self.contexts.project(self.run,self.instance,definition,"Continue.",[],summarize=failed)
+        self.assertEqual(plan["selection"]["fallback"],"persistent_activity")
+        self.assertEqual(plan["selection"]["cause"]["code"],"CONTEXT_SUMMARY_FAILED")
+        self.assertEqual(plan["selection"]["cause"]["details"]["cause"]["code"],"MODEL_TIMEOUT")
+        self.assertEqual((await self.store.call(lambda db:one(db,"SELECT body FROM memories WHERE id='prior'")))["body"],body)
+        self.assertLessEqual(estimated_tokens(view),48000)
 
     def test_signed_provider_continuation_is_never_claimed_as_a_smaller_reference(self):
         from oea.context.views import reference_message

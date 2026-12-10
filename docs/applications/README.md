@@ -189,9 +189,11 @@ bindings and graph checkpoints. Earlier protocol transitions retain their own
 documented recovery restrictions. The source is never rewritten in place.
 This transition rotates the local control credential in the upgraded target;
 model credentials remain unchanged. Connect clients to that target and reopen
-the browser through `oea open` or the Windows launcher. Source-version upgrades
-follow the [schema revision 14 offline procedure](../migration/README.md#context-and-input-notifications-in-450)
-for protocol-four/five state, preserving application identities and OAP 1.0 isolation.
+the browser through `oea open` or the Windows launcher. Upgrades to OEA 4.6.0
+follow the [schema revision 16 offline procedure](../migration/README.md#environment-permissions-in-460)
+for supported older state, preserving application identities and OAP 1.0 isolation.
+The schema-15 environment transition does not grant application calls host defaults;
+schema 16 adds managed-file evidence without adding tools to existing grants.
 
 Normal platform SDK, control MCP, workbench lists, search, unread counts, events,
 downloads, candidates and result references exclude application business

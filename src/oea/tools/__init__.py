@@ -14,7 +14,7 @@ class ToolKit:
 
     @classmethod
     def local(cls, *, files=True, commands=False, images=False):
-        names = ["apply_patch", "publish_artifact"] if files else []
+        names = ["edit_file", "apply_patch", "publish_artifact"] if files else []
         if commands:
             names.extend(("exec_command", "write_stdin"))
         if images:

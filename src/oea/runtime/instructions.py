@@ -47,7 +47,8 @@ MANAGEMENT = (
 TOOL_RULES = {
     "exec_command": "exec_command runs commands inside the configured execution boundary. A yielded running session is not stopped; retain its command/session receipt. Keep one writer per shared file.",
     "write_stdin": "write_stdin continues or reads the original command session; never restart a command just to recover output.",
-    "apply_patch": "apply_patch makes structured edits only within effective writable paths; retain original inputs.",
+    "apply_patch": "apply_patch makes small structured edits within effective writable paths. Managed shared-file baselines are checked automatically; inspect retained conflict evidence before editing again.",
+    "edit_file": "For substantive reads of shared business files and the revision used for later edits, use edit_file(operation=read,path=...) or open. Reads automatically retain their observed baseline; no manual file registration/release is needed. Shell is suitable for batch search, but its read set is not automatically observed. open creates a private draft; write appends content or replaces unique context hunks, diff/read inspect it, commit conditionally applies it. On conflicts retain the draft, read current content, coordinate and merge; do not overwrite another Agent's work. Only managed actions have precise attribution; detected Shell/external changes have unknown writers. undo is a new conditional reverse edit, never an unconditional file restore.",
     "tool_guide": "tool_guide discovers currently granted deferred tools. Search by query, then load an exact name's full parameter schema before calling; discovery grants no authority.",
     "read_context": "read_context reads authorized originals by reference/character range; evidence grants no rights.",
     "read_history": "read_history pages this instance's original history without replaying actions; retain its cursor.",

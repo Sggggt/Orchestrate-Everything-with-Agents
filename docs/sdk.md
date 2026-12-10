@@ -311,3 +311,30 @@ The host supplies accepted requester identity, task-parent identity and a reply 
 External Agent products participate as peer chat members while keeping management authorization separate. Explicitly join with `members.join`, discover targets with `members.list`, read the current conversation's durable directed inbox with `members.inbox`, acknowledge with `members.mark_read`, and leave with `members.leave`. Send external member IDs in `external_mentions`. Write user-facing replies directly in chat without a user mention. Existing internal recipient fields retain their meaning. SDK, HTTP and the two control MCP tools share these operations and receipts. See [external chat members](collaboration.md#external-chat-members) for scope, reconnect, pagination and read semantics.
 
 External identities use persistent registration numbers in the .oea environment: reuse an existing free account first, and register only when existing numbers are occupied. Subagents follow the same rule. Chat history lists one member per account, retains departed members as disabled “left” entries, and never uses conversation hashes as labels. Users read chat directly without being mention recipients. See the [registered identity contract](collaboration.md#registered-external-identities).
+
+## Host development environment and directory access (4.6.0)
+
+Ordinary platform instances default to `read_scope="host"`, `environment_mode="host"` and `network="allow"`. They can read the host user's local files and use installed development programs and SDK configuration. OEA state and other instances remain private. Project and additional business-directory writes require explicit `writable_project_paths` or `writable_directories`; each instance's private work, output and temporary directories remain writable. This policy does not enable tools or command execution permissions by itself.
+
+Advanced workspace settings can select `read_scope="configured"` to limit reads to configured directories and private workspace paths, and `environment_mode="isolated"` for a private home/profile. `references` adds read directories; `denied_directories` excludes directories from reads and writes, including more-specific write grants. Shell and file tools share these effective grants. Development environment inheritance includes OS paths, home/profile, SDK/compiler locations, virtual-environment configuration, proxies and certificate paths; arbitrary model, MCP and controller credentials are not inherited. `environment` overrides selected variables. Temporary files and common tool caches default to private instance directories; tools that require other cache writes need an explicit writable directory or environment override.
+
+Project defaults are inherited unless the Agent overrides them; accepted Runs retain their snapshot intersected with current permissions. Narrowing permissions stops affected command sessions with their original receipts retained. Application calls always use configured directories and isolated environments with explicitly granted network/environment settings. Managers receive no business execution permissions. Workflow execution retains its existing authorized inheritance.
+
+Native execution continues to require MXC SDK 1.0.1 with Windows PSEC or Linux Bubblewrap. Unsupported policies fail explicitly. Linux `network="allow"` permits outbound traffic while inbound and host loopback access remain blocked by the backend. It does not provide unrestricted host networking.
+
+Linux host file reads preserve the backend's private process and device views. A newly bound external private instance directory narrows affected running commands, which stop with `permission_changed`; adding a default state-owned instance does not stop other instances.
+
+## Managed file operations
+
+New `ToolKit.local(files=True)` configurations include `edit_file`; old saved tool lists do not gain it automatically. On an active Run, the controller can call the same typed tool gateway:
+
+```python
+observed = await client.call("workspace.edit", {
+    "run_id": run.id,
+    "arguments": {"operation": "read", "path": shared_file},
+    "idempotency_key": "inspect-shared-source",
+})
+changes = await client.call("workspace.changes", {"run_id": run.id})
+```
+
+The managed read automatically records a baseline and reports a change relative to the previous read before advancing it. Drafts use `open`, append/unique-context `write`, `diff`/`read`, `commit` and `discard`. `undo` conditionally reverses an owned event. Original action keys retain their receipts; an unknown side effect is inspected rather than replayed. The [workspace contract](workspace/README.md#managed-shared-file-awareness) defines scope, attribution, pagination, current authorization and external-observation limits.

@@ -55,7 +55,7 @@ export function defaultGrant(grantSchema, rootSchema) {
     tools: { loading: "deferred", schema_budget_tokens: null, local: [], mcp: [], functions: [] },
     skills: [],
     agent_md: false,
-    workspace: { inherit_project: false, project: null, work: null, references: [], writable_project_paths: [], writable_directories: [], sandbox: "native", network: "deny", shell: [], environment: {}, command_timeout_seconds: 120, command_output_bytes: 1048576, command_inline_bytes: 8192 },
+    workspace: { inherit_project: false, read_scope: "configured", environment_mode: "isolated", denied_directories: [], project: null, work: null, references: [], writable_project_paths: [], writable_directories: [], sandbox: "native", network: "deny", shell: [], environment: {}, command_timeout_seconds: 120, command_output_bytes: 1048576, command_inline_bytes: 8192 },
     budget: { max_model_calls: null, max_total_input_tokens: null, max_uncached_input_tokens: null, max_output_tokens: null, max_cost: null, currency: "USD", finalization_fraction: 0.1, recovery_fraction: 0.1, max_tool_calls: null, max_elapsed_seconds: null, max_stalled_model_calls: null },
     trusted_extensions: false,
   };
