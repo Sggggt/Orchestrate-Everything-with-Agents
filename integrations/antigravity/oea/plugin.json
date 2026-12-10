@@ -1,7 +1,7 @@
 {
   "name": "oea",
   "displayName": "Orchestrate Everything with Agents",
-  "version": "4.6.1",
+  "version": "4.6.2",
   "description": "Collaboration infrastructure for third-party Agent products, with local OEA execution and separately authorized management.",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [

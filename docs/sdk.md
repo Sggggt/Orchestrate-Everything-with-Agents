@@ -144,7 +144,7 @@ Usage separates provider reports, estimates, reservations and unresolved calls. 
 
 The working input target is separate from the model's maximum window. Large sources remain accessible by references and selected ranges; repeated text is removed from the active projection before incremental summary.
 
-`ContextPolicy.summary` is a `SummaryPolicy`: summary generation limit, maximum attempts, thinking and reasoning settings are separate from the memory body target. `AgentDefinition.summary_model_ref` optionally selects an explicitly authorized summary configuration. Provider settings must be supported by that provider.
+`ContextPolicy.summary` is a `SummaryPolicy`: summary generation limit, maximum attempts, thinking and reasoning settings are separate from the memory body ceiling. `ContextPolicy.memory_tokens` defaults to 4096 and treats null as that default; an explicit positive integer overrides it. `AgentDefinition.summary_model_ref=None` follows the current conversation model, including an ordinary instance override; an explicit reference independently selects a saved summary configuration. Manager summary settings are separate. The browser exposes both choices without overwriting hidden summary-generation settings. Provider settings must be supported by that provider.
 
 Summary recovery is bounded, reuses original intent receipts and does not resend an unknown external result. Empty length-limited output may use a larger generation allowance. If no valid smaller summary is obtained, the previous memory plus every later durable fact/reference remains available. An input that still cannot fit suspends the original graph instead of silently dropping facts or rerunning the task.
 

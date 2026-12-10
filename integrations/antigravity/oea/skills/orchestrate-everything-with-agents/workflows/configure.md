@@ -8,7 +8,7 @@
 - 独立模型：保存用户选定的 API Box 稳定引用；不得因为连接缺失而静默换回主模型。
 - 明确关闭：`manager=null`。修改已有 Agent 时保留原选择，只有当前目标要求改变或选择不明时才询问。
 
-主模型使用 `model_ref`，摘要可另设 `summary_model_ref`；manager 的摘要引用也按实际需求决定。用 `models.save` 管理接入，`model.protocol` 选择 openai（缺省）或 anthropic，base_url 为 API 基础地址；秘密仅通过 `models.set_credential` 写入 Box。普通实例使用 `instances.set_model` 选择后续任务模型，manager 无实例覆盖。
+主模型使用 `model_ref`，摘要模型默认跟随当前对话模型（含普通实例覆盖），可显式设置 `summary_model_ref`。前端提供摘要模型与摘要正文长度上限，`context.memory_tokens` 默认 4096 token，旧空值沿用默认，可显式改为正整数；不得把它误作包含推理的生成额度。manager 的摘要选择独立。用 `models.save` 管理接入，`model.protocol` 选择 openai（缺省）或 anthropic，base_url 为 API 基础地址；秘密仅通过 `models.set_credential` 写入 Box。普通实例使用 `instances.set_model` 选择后续任务模型，manager 无实例覆盖。
 
 OpenAI 接入的输出上限可留空并沿用供应商默认值；Anthropic 接入必须填写正整数输出上限。已有明确上限保持原值，具体字段按当前操作的 Schema 读取。
 

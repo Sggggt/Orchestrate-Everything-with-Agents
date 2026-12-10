@@ -59,6 +59,43 @@ class SummaryTests(unittest.IsolatedAsyncioTestCase):
         await self.host.aclose()
         self.temporary.cleanup()
 
+    async def test_default_and_legacy_null_body_limit_are_4096_without_a_generation_limit(self):
+        for value in ({},{"memory_tokens":None},{"memory_tokens":4096}):
+            policy=ContextPolicy.model_validate(value)
+            self.assertEqual(policy.memory_tokens,4096)
+            self.assertIsNone(policy.summary.max_output_tokens)
+        self.assertEqual(ContextPolicy(memory_tokens=512,summary=SummaryPolicy(max_output_tokens=12288)).memory_tokens,512)
+
+    async def test_unspecified_summary_model_follows_instance_model_override(self):
+        follow=self.definition.model_copy(update={"summary_model_ref":None,"context":ContextPolicy()})
+        await self.host.agents.save(follow,expected_revision=1)
+        override=await register_model(self.host,Model(base_url="https://override.invalid/v1",model="conversation-override",max_output_tokens=8192))
+        instance=await self.host.instances.get(self.handle.instance_id)
+        await self.host.instances.set_model(self.handle.instance_id,"p",override,instance["model_revision"])
+        with patch.object(self.host,"launch"):
+            self.handle=await self.host.runs.submit(RunSpec(instance_id=self.handle.instance_id,input="Continue",idempotency_key="override-work"))
+        await self.host.store.call(lambda db:db.execute("UPDATE runs SET state='running' WHERE id=?",(self.handle.id,)),transaction=True)
+        context=await self.make_context()
+        api=SummaryAPI([Completion(text="Short working memory",usage={"prompt_tokens":20,"completion_tokens":10})]);self.host.model_api=api
+        self.assertIsNone(context.definition.summary_model)
+        self.assertEqual(await context.summarize(self.messages,8192),"Short working memory")
+        self.assertEqual(api.calls[0][0].model,"conversation-override")
+        self.assertEqual(context.definition.context.memory_tokens,4096)
+
+    async def test_explicit_summary_reference_survives_instance_main_override(self):
+        override=await register_model(self.host,Model(base_url="https://override.invalid/v1",model="conversation-override",max_output_tokens=8192))
+        instance=await self.host.instances.get(self.handle.instance_id)
+        await self.host.instances.set_model(self.handle.instance_id,"p",override,instance["model_revision"])
+        with patch.object(self.host,"launch"):
+            self.handle=await self.host.runs.submit(RunSpec(instance_id=self.handle.instance_id,input="Continue",idempotency_key="explicit-summary-work"))
+        await self.host.store.call(lambda db:db.execute("UPDATE runs SET state='running' WHERE id=?",(self.handle.id,)),transaction=True)
+        context=await self.make_context()
+        api=SummaryAPI([Completion(text="Explicit summary",usage={"prompt_tokens":20,"completion_tokens":10})]);self.host.model_api=api
+        self.assertEqual(await context.summarize(self.messages,8192),"Explicit summary")
+        self.assertEqual(context.definition.model.model,"conversation-override")
+        self.assertEqual(api.calls[0][0].model,"summary")
+        self.assertEqual(context.definition.context.memory_tokens,256)
+
     async def test_empty_length_retries_larger_generation_and_reuses_receipts_after_restart(self):
         api = SummaryAPI([
             Completion(finish_reason="length", usage={"prompt_tokens": 20, "completion_tokens": 4096, "completion_tokens_details": {"reasoning_tokens": 4096}}),

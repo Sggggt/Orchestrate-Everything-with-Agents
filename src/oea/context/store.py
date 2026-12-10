@@ -728,7 +728,9 @@ class ContextStore:
             view, final = selected_view(chosen)
         if final["input_tokens"] > budget:
             memory_overhead = estimated_tokens(memory_message({"id": "memory_" + "0" * 32, "body": ""}))
-            target_base = fixed_tokens + (policy.memory_tokens if policy.memory_tokens is not None else 0) + memory_overhead
+            # The prose limit is a ceiling, not a minimum-sized allocation.
+            # Check the generated memory's real size before accepting the view.
+            target_base = fixed_tokens + memory_overhead
             # This allowance assumes replacement of the old memory. Force a
             # real archived prefix; allow_summary alone can return zero summary
             # groups when references fit its wider replacement allowance.

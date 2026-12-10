@@ -1,9 +1,10 @@
 # Release notes
 
-Product versions are independent of control protocol, OAP, state schema, graph format and native SDK versions. Each note records the contracts affected by that version. Installation packages are available from the [OEA 4.6.1 release](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v4.6.1). The 4.6.0 source milestone is first packaged in 4.6.1. The 4.1.1 changes were first packaged in 4.1.2.
+Product versions are independent of control protocol, OAP, state schema, graph format and native SDK versions. Each note records the contracts affected by that version. Installation packages are available from the [OEA 4.6.2 release](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v4.6.2). The 4.6.0 source milestone is first packaged in 4.6.1. The 4.1.1 changes were first packaged in 4.1.2.
 
 | Version | Notes |
 | --- | --- |
+| 4.6.2 | [Summary model and body-length settings](4.6.2.md) |
 | 4.6.1 | [Host environments and shared-file distribution](4.6.1.md) |
 | 4.6.0 | [Host development environments and managed shared files](4.6.0.md) |
 | 4.5.0 | [Context management and a simpler desktop workbench](4.5.0.md) |

@@ -7,6 +7,7 @@ import { renderArchitecture } from "./architecture-settings.mjs";
 import { reveal } from "./motion.mjs";
 import { LOCAL_TOOLS, renderCheckGrid, renderMcpPermissionPicker, toggleItem } from "./capabilities.mjs";
 import { newWorkspaceSettings, renderWorkspaceSettings, openWorkspaceConfiguration } from "./workspace-settings.mjs";
+import { renderSummarySettings } from "./summary-settings.mjs";
 
 const drafts = new Map();
 let selected = null, tab = 0, createRequested = false;
@@ -157,7 +158,9 @@ export async function renderSettings(app, root) {
       }
     }
     if (tab === 2) {
-      await capabilitySelectors(app, definition, fields, changed);
+      const models = await capabilitySelectors(app, definition, fields, changed);
+      if (!fields.isConnected) return;
+      fields.append(renderSummarySettings({get:()=>draft.definition,models,changed}));
     }
     for (const path of paths) add(path);
     if (tab === 2) {
@@ -196,6 +199,7 @@ export async function renderSettings(app, root) {
           changed();
         };
         managerFields.append(model);
+        managerFields.append(renderSummarySettings({get:()=>definition.manager,models,changed}));
         add(["manager", "instructions", "system"], null, managerFields);
         managerFields.append(partnerFields(definition.manager, s.agents.filter(row => row.definition.id !== definition.id), "manager", changed));
       };
@@ -365,4 +369,5 @@ async function capabilitySelectors(app, definition, fields, changed) {
     }
     changed();
   });
+  return models;
 }

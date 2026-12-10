@@ -685,6 +685,51 @@ class ContextTests(unittest.IsolatedAsyncioTestCase):
         await self.append_messages(messages)
         return body,messages,self.definition.model_copy(update={"context":ContextPolicy(input_tokens=48000)})
 
+    async def assert_summary_ceiling_does_not_reserve_a_full_body(self,budget):
+        body="m"*(int(budget*.48)*3)
+        await self.store.call(lambda db:db.execute("INSERT INTO memories VALUES('prior','i','r',0,'[]',?,1)",(body,)),transaction=True)
+        history=[]
+        for index in range(6):
+            call={"id":"small-"+str(index),"function":{"name":"read_source","arguments":encode({"query":"x"*(int(budget*.075)*3)})}}
+            history.extend([{"role":"assistant","tool_calls":[call]}, {"role":"tool","tool_call_id":call["id"],"content":encode({"text":"e"*(int(budget*.2)*3)})}])
+        await self.append_messages(history)
+        definition=self.definition.model_copy(update={"context":ContextPolicy(input_tokens=budget)})
+        summaries=[]
+        async def summarize(messages,limit):
+            self.assertLessEqual(estimated_tokens(messages),budget)
+            self.assertIn("Keep at most 4096 tokens.",messages[-1]["content"])
+            summaries.append(messages)
+            return "Short confirmed working memory."
+        view,plan=await self.contexts.project(self.run,self.instance,definition,"Continue.",[],summarize=summarize)
+        self.assertTrue(summaries)
+        self.assertLessEqual(plan["input_tokens"],budget)
+        self.assertGreater(plan["selection"]["summarized_groups"],0)
+        self.assertEqual(definition.context.memory_tokens,4096)
+        self.assertEqual((await self.store.call(lambda db:one(db,"SELECT body FROM memories WHERE id='prior'")))["body"],body)
+        self.assertEqual([row["message"] for row in (await self.contexts.history("i"))["items"]],history)
+        message_groups(view)
+
+    async def test_default_4096_body_ceiling_fits_a_2600_input_budget(self):
+        await self.assert_summary_ceiling_does_not_reserve_a_full_body(2600)
+
+    async def test_default_4096_body_ceiling_fits_a_4096_input_budget(self):
+        await self.assert_summary_ceiling_does_not_reserve_a_full_body(4096)
+
+    async def test_generated_summary_must_obey_the_body_cap_and_preserve_prior_evidence(self):
+        await self.store.call(lambda db:db.execute("INSERT INTO memories VALUES('prior','i','r',0,'[]','Prior confirmed evidence',1)"),transaction=True)
+        original=[{"role":"user","content":"Confirmed fact "+str(index)} for index in range(260)]
+        await self.append_messages(original)
+        for cap in (4096,16):
+            with self.subTest(cap=cap):
+                definition=self.definition.model_copy(update={"context":ContextPolicy(input_tokens=32768,memory_tokens=cap)})
+                async def oversized(*args):return "x"*(cap*3+1)
+                with self.assertRaises(RuntimeFault) as failed:
+                    await self.contexts._project(self.run,self.instance,definition,"Review.",[],summarize=oversized)
+                self.assertEqual(failed.exception.code,"CONTEXT_SUMMARY_FAILED")
+                self.assertEqual(await self.store.call(lambda db:rows(db,"SELECT id,body FROM memories")),[{"id":"prior","body":"Prior confirmed evidence"}])
+        self.assertEqual(await self.store.call(lambda db:one(db,"SELECT COUNT(*) AS total FROM conversation")),{"total":260})
+        self.assertEqual([row["message"] for row in (await self.contexts.history("i",limit=100))["items"]],original[:100])
+
     async def test_auto_memory_replacement_requires_a_real_summary_prefix_at_original_limit(self):
         body,original,definition = await self.auto_memory_history()
         summaries = []

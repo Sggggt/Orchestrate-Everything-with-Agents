@@ -135,10 +135,15 @@ class ContextPolicy(Configuration):
     input_tokens: int | None = Field(default=None, ge=512)
     pressure: float | None = Field(default=None, gt=0, lt=1)
     tool_inline_tokens: int | None = Field(default=None, ge=1)
-    memory_tokens: int | None = Field(default=None, ge=1)
+    memory_tokens: int | None = Field(default=4096, ge=1)
     safety_tokens: int | None = Field(default=None, ge=0)
     recent_turns: int | None = Field(default=None, ge=1)
     summary: SummaryPolicy = Field(default_factory=SummaryPolicy)
+
+    @field_validator("memory_tokens", mode="before")
+    @classmethod
+    def default_memory_limit(cls, value):
+        return 4096 if value is None else value
 
 
 def context_safety_tokens(policy, model):

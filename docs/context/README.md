@@ -4,6 +4,8 @@ Continuation instructions arriving between incomplete tool receipts are projecte
 
 Original content, context references, history, phase memory and bounded model projections.
 
+Agent settings expose the summary model and summary body length limit; manager settings expose independent choices. A null `summary_model_ref` follows the current conversation model, including an ordinary instance model override. `context.memory_tokens` defaults to 4096; an existing null value resolves to that default, and an explicit positive integer overrides it. This is a body ceiling, not a fixed reservation or the reasoning/generation allowance in `context.summary.max_output_tokens`. Small input budgets use actual memory size and still validate the assembled input and original history references.
+
 Source: [src/oea/context/](../../src/oea/context/)
 
 ## Projection and history boundaries
