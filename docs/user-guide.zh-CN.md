@@ -2,7 +2,7 @@
 
 [English](user-guide.md) · 简体中文 · [文档目录](README.md)
 
-本指南介绍 OEA 4.6.0 的本机对话、工具、协作和工作流。设置 Agent 和查看任务进度可参阅浏览器操作章节，接入外部客户端可参阅 SDK 和 MCP 章节。本版使用控制协议 8.0、OAP 1.0 和状态 Schema 16。
+本指南介绍 OEA 4.6.1 的本机对话、工具、协作和工作流。设置 Agent 和查看任务进度可参阅浏览器操作章节，接入外部客户端可参阅 SDK 和 MCP 章节。本版使用控制协议 8.0、OAP 1.0 和状态 Schema 16。
 
 
 总览页的实例选择与实例管理仅显示当前会话的实例，加载更多时保持相同范围。工作流实例归属引擎独立会话，继续从工作流页面查看。
@@ -456,7 +456,7 @@ oea install-integration --client antigravity
 
 ### 状态升级与迁移
 
-OEA 4.6.0 使用控制协议 8.0、Schema 16。升级链保留 Schema 14 的逐读者通知状态，通过 Schema 15 固定旧环境授权，再由 Schema 16 加入受管文件证据。旧状态需要停止宿主，先用 oea upgrade-state --data-dir STATE_DIRECTORY --in-place 检查，再指定新的 --backup-dir 和 --apply。实例身份、历史原文、旧配置归档、原回执、产物、图检查点、秘密和预算保留；旧 manager 业务回合保持待复核，不强行套用新图或重放。见[离线升级](migration/README.md#environment-permissions-in-460)。
+OEA 4.6.1 使用控制协议 8.0、Schema 16。升级链保留 Schema 14 的逐读者通知状态，通过 Schema 15 固定旧环境授权，再由 Schema 16 加入受管文件证据。旧状态需要停止宿主，先用 oea upgrade-state --data-dir STATE_DIRECTORY --in-place 检查，再指定新的 --backup-dir 和 --apply。实例身份、历史原文、旧配置归档、原回执、产物、图检查点、秘密和预算保留；旧 manager 业务回合保持待复核，不强行套用新图或重放。见[离线升级](migration/README.md#environment-permissions-in-460)。
 
 协议 2 状态先用 `oea upgrade-state --data-dir SOURCE` 离线检查，再以 `--target NEW_TARGET --apply` 转换；旧图与未知效果保留供核对，不重放。其他受支持旧格式使用 `oea migrate`，同样写入独立新目标。
 

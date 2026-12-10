@@ -29,7 +29,7 @@ Source: [src/oea/storage/](../../src/oea/storage/)
 
 ## Dependencies and boundaries
 
-OEA 4.6.0 uses state schema revision 16 and control protocol 8.0. Plugin and MCP registrations have no project ownership. Standalone Skills can remain project-private; plugin-owned or referenced Skills are global. Normal startup accepts only the current schema. Older state requires an [offline upgrade](../migration/README.md#environment-permissions-in-460), never an implicit migration while opening the database.
+OEA 4.6.1 uses state schema revision 16 and control protocol 8.0. Plugin and MCP registrations have no project ownership. Standalone Skills can remain project-private; plugin-owned or referenced Skills are global. Normal startup accepts only the current schema. Older state requires an [offline upgrade](../migration/README.md#environment-permissions-in-460), never an implicit migration while opening the database.
 
 Dependencies: catalog, contracts, interfaces.
 

@@ -99,9 +99,12 @@ class SharedFileMigrationTests(unittest.IsolatedAsyncioTestCase):
                 settings = Workspace().resolved()
                 paths = host.protect_workspace(WorkspacePaths.prepare(settings,"reader","run",host.root),"reader")
                 environment = ExecutionEnvironment(paths,settings)
-                script = "from pathlib import Path;import sys;\ntry: Path(sys.argv[1]).read_bytes()\nexcept PermissionError: print('denied')\nelse: raise AssertionError('backup became readable')"
+                original = (backup / "private.txt").read_bytes()
+                script = "from pathlib import Path;import errno,sys;\ntry: Path(sys.argv[1]).read_bytes()\nexcept OSError as error:\n assert error.errno in (errno.EACCES,errno.EPERM,errno.ENOENT),error\n print('denied')\nelse: raise AssertionError('backup became readable')"
                 with patch("oea.workspace.native.executable",return_value=Path(os.environ["OEA_TEST_NATIVE_COMPONENT"])):
                     process,_ = await environment.spawn([sys.executable,"-B","-c",script,str(backup / "private.txt")],paths.work_dir)
                     stdout,stderr,_ = await __import__("asyncio").gather(process.stdout.read(),process.stderr.read(),process.wait())
                 self.assertEqual(process.returncode,0,stderr.decode(errors="replace"))
                 self.assertEqual(stdout.strip(),b"denied")
+                self.assertTrue((backup / "private.txt").is_file())
+                self.assertEqual((backup / "private.txt").read_bytes(),original)

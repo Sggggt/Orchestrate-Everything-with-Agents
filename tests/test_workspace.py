@@ -24,6 +24,7 @@ class WorkspaceTests(unittest.IsolatedAsyncioTestCase):
         (self.project / "source.txt").write_text("original evidence", encoding="utf-8")
         self.settings = Workspace(project=self.project, work=self.root / "工作目录", sandbox="trusted")
         self.sessions = CommandSessions(self.root / "commands")
+        (self.root / "state").mkdir()  # A real Host creates state before preparing external work.
         self.paths = WorkspacePaths.prepare(self.settings, "instance", "run-one", self.root / "state")
 
     async def asyncTearDown(self):

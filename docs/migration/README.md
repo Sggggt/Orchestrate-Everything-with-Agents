@@ -1,6 +1,6 @@
 # Offline migration to protocol 8
 
-Offline conversion reads a stopped source. OEA 4.6.0 uses control protocol 8.0 and state schema 16. Protocol-four and newer state can use a separate target or the backed-up [in-place upgrade to schema 16](#environment-permissions-in-460). Earlier formats use a separate target. Normal startup accepts only the current protocol and schema; it never migrates a database or selects an old execution path.
+Offline conversion reads a stopped source. OEA 4.6.1 uses control protocol 8.0 and state schema 16. Protocol-four and newer state can use a separate target or the backed-up [in-place upgrade to schema 16](#environment-permissions-in-460). Earlier formats use a separate target. Normal startup accepts only the current protocol and schema; it never migrates a database or selects an old execution path.
 
 ```console
 oea migrate --source /path/to/old-state
@@ -121,7 +121,7 @@ Stop the Host, inspect `oea upgrade-state --data-dir STATE_DIRECTORY --in-place`
 
 ## Environment permissions in 4.6.0
 
-OEA 4.6.0 uses control protocol 8.0 and state schema 16. Its schema-15 environment transition remains part of the offline chain. The offline upgrade fills missing legacy workspace fields with `read_scope="configured"` and `environment_mode="isolated"`, preserving explicit network settings and Agent network inheritance. Old configurations and accepted Run snapshots do not gain host filesystem or development-environment access. Project defaults, Agent/instance/Run configuration, configuration archives and application grants are normalized; directory bindings, business inputs, immutable graphs, plugin packages, identities, budgets and original action receipts remain intact.
+OEA 4.6.1 uses control protocol 8.0 and state schema 16. Its schema-15 environment transition remains part of the offline chain. The offline upgrade fills missing legacy workspace fields with `read_scope="configured"` and `environment_mode="isolated"`, preserving explicit network settings and Agent network inheritance. Old configurations and accepted Run snapshots do not gain host filesystem or development-environment access. Project defaults, Agent/instance/Run configuration, configuration archives and application grants are normalized; directory bindings, business inputs, immutable graphs, plugin packages, identities, budgets and original action receipts remain intact.
 
 Stop the Host, inspect `oea upgrade-state --data-dir STATE_DIRECTORY --in-place`, then supply a new `--backup-dir` and `--apply`. Alternatively choose a new `--target`. Normal startup never performs this migration. New ordinary platform configurations use host defaults; legacy configurations require an explicit edit to opt in. Application grants remain isolated.
 

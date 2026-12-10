@@ -82,12 +82,12 @@ Every interface in OEA talks to the exact same local Host, authorization rules, 
 
 Requires **Python 3.12+** on **Windows x64** or **Linux x64**. Prebuilt platform wheels bundle the compiled native sandbox component (no Rust toolchain needed; Windows wheels require the [Microsoft Visual C++ v14 x64 Redistributable](docs/getting-started.md#windows-runtime)).
 
-Download the matching wheel for the latest published release (**[v4.6.0](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v4.6.0)**), install, and launch:
+Download the matching wheel for the latest published release (**[v4.6.1](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v4.6.1)**), install, and launch:
 
-See the [4.6.0 release notes](docs/releases/4.6.0.md) for host development environments, managed shared-file edits and context recovery.
+See the [4.6.1 release notes](docs/releases/4.6.1.md) for host development environments, managed shared-file edits and context recovery.
 
 ```sh
-python -m pip install "./orchestrate_everything_with_agents-4.6.0-py3-none-win_amd64.whl[web,mcp,workbench]"
+python -m pip install "./orchestrate_everything_with_agents-4.6.1-py3-none-win_amd64.whl[web,mcp,workbench]"
 oea serve --allow-commands
 ```
 
@@ -97,7 +97,7 @@ In a second terminal, open an authenticated browser session (default origin `htt
 oea open
 ```
 
-> **Upgrade:** OEA **4.6.0** uses control protocol **8.0** and state schema **16**. Stop an existing Host and use the explicit [offline upgrade](docs/migration/README.md#environment-permissions-in-460). Legacy directory and environment grants, accepted Runs, budgets and original receipts are retained; old configurations do not automatically gain host access. Platform wheels include the matching native component.
+> **Upgrade:** OEA **4.6.1** uses control protocol **8.0** and state schema **16**. Stop an existing Host and use the explicit [offline upgrade](docs/migration/README.md#environment-permissions-in-460). Legacy directory and environment grants, accepted Runs, budgets and original receipts are retained; old configurations do not automatically gain host access. Platform wheels include the matching native component.
 
 ### 2. External AI Clients (Codex & Antigravity Integration)
 

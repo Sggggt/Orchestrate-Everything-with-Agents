@@ -5,24 +5,24 @@ OEA uses the `oea` entry point and Python 3.12+. Native local execution is avail
 <a id="quick-install"></a>
 ## Install a platform wheel
 
-Download the matching OEA 4.6.0 platform wheel and SHA256SUMS from the [release page](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v4.6.0). Wheels contain matching native assets. Source builds use the [native packaging procedure](native/README.md#build-and-package).
+Download the matching OEA 4.6.1 platform wheel and SHA256SUMS from the [release page](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v4.6.1). Wheels contain matching native assets. Source builds use the [native packaging procedure](native/README.md#build-and-package).
 
-OEA 4.6.0 ([release notes](releases/4.6.0.md)) uses control protocol 8.0 and state schema 16. Older state requires the explicit [offline upgrade](migration/README.md#environment-permissions-in-460). Keep the Host stopped while installing and upgrading state, preserve its data directory, then refresh client integrations and official Skill revisions.
+OEA 4.6.1 ([release notes](releases/4.6.1.md)) uses control protocol 8.0 and state schema 16. Older state requires the explicit [offline upgrade](migration/README.md#environment-permissions-in-460). Keep the Host stopped while installing and upgrading state, preserve its data directory, then refresh client integrations and official Skill revisions.
 
 | System | Download |
 | --- | --- |
-| Windows x64 | [Windows wheel](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.6.0/orchestrate_everything_with_agents-4.6.0-py3-none-win_amd64.whl) |
-| Linux x64 | [Linux wheel](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.6.0/orchestrate_everything_with_agents-4.6.0-py3-none-linux_x86_64.whl) |
-| Integrity check | [SHA256SUMS](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.6.0/SHA256SUMS) |
+| Windows x64 | [Windows wheel](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.6.1/orchestrate_everything_with_agents-4.6.1-py3-none-win_amd64.whl) |
+| Linux x64 | [Linux wheel](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.6.1/orchestrate_everything_with_agents-4.6.1-py3-none-linux_x86_64.whl) |
+| Integrity check | [SHA256SUMS](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.6.1/SHA256SUMS) |
 
 Run the installation command from the directory containing the downloaded file. Windows uses `win_amd64`; Linux uses `linux_x86_64`. The Linux wheel is built on Ubuntu 22.04, requires a compatible C runtime, and is not a manylinux wheel. Native Linux tools also require host policy to permit unprivileged user and network namespaces.
 
 Windows users should complete the [Visual C++ runtime prerequisite](#windows-runtime) before starting native tools.
 
-If you already have an OEA state directory, follow the [update instructions](#update-tool) before starting 4.6.0.
+If you already have an OEA state directory, follow the [update instructions](#update-tool) before starting 4.6.1.
 
 ```sh
-python -m pip install "./orchestrate_everything_with_agents-4.6.0-py3-none-win_amd64.whl[web,mcp,workbench]"
+python -m pip install "./orchestrate_everything_with_agents-4.6.1-py3-none-win_amd64.whl[web,mcp,workbench]"
 oea --version
 oea serve --allow-commands
 ```
@@ -70,7 +70,7 @@ Keep the environment outside the checkout, and use its Python for SDK scripts.
 
 ```powershell
 python -m venv "$env:USERPROFILE\.venvs\oea"
-& "$env:USERPROFILE\.venvs\oea\Scripts\python.exe" -m pip install "./orchestrate_everything_with_agents-4.6.0-py3-none-win_amd64.whl[web,mcp,workbench]"
+& "$env:USERPROFILE\.venvs\oea\Scripts\python.exe" -m pip install "./orchestrate_everything_with_agents-4.6.1-py3-none-win_amd64.whl[web,mcp,workbench]"
 & "$env:USERPROFILE\.venvs\oea\Scripts\oea.exe" serve --allow-commands
 ```
 
@@ -79,7 +79,7 @@ python -m venv "$env:USERPROFILE\.venvs\oea"
 
 ```bat
 python -m venv "%USERPROFILE%\.venvs\oea"
-"%USERPROFILE%\.venvs\oea\Scripts\python.exe" -m pip install "./orchestrate_everything_with_agents-4.6.0-py3-none-win_amd64.whl[web,mcp,workbench]"
+"%USERPROFILE%\.venvs\oea\Scripts\python.exe" -m pip install "./orchestrate_everything_with_agents-4.6.1-py3-none-win_amd64.whl[web,mcp,workbench]"
 "%USERPROFILE%\.venvs\oea\Scripts\oea.exe" serve --allow-commands
 ```
 
@@ -88,7 +88,7 @@ python -m venv "%USERPROFILE%\.venvs\oea"
 
 ```sh
 python3 -m venv "$HOME/.venvs/oea"
-"$HOME/.venvs/oea/bin/python" -m pip install "./orchestrate_everything_with_agents-4.6.0-py3-none-linux_x86_64.whl[web,mcp,workbench]"
+"$HOME/.venvs/oea/bin/python" -m pip install "./orchestrate_everything_with_agents-4.6.1-py3-none-linux_x86_64.whl[web,mcp,workbench]"
 "$HOME/.venvs/oea/bin/oea" serve --allow-commands
 ```
 
@@ -123,7 +123,7 @@ Refresh the browser after static frontend changes and restart an idle host after
 ## Windows convenience scripts
 
 ```powershell
-.\Install-OEA.ps1 -Wheel .\orchestrate_everything_with_agents-4.6.0-py3-none-win_amd64.whl
+.\Install-OEA.ps1 -Wheel .\orchestrate_everything_with_agents-4.6.1-py3-none-win_amd64.whl
 .\Start-Workspace.ps1
 ```
 
@@ -134,7 +134,7 @@ The launcher starts or reuses the host and opens the browser. New hosts enable c
 <a id="update-tool"></a>
 ## Update existing data and installations
 
-OEA 4.6.0 uses control protocol 8.0 and state schema 16. Older state, including schema 14 and 15, requires the [offline upgrade](migration/README.md#environment-permissions-in-460). Protocol-four and newer state can use a stopped, backed-up in-place upgrade or a separate target. Inspect with `oea upgrade-state --in-place`, then supply a new `--backup-dir` and `--apply`. Earlier formats require a separate target. The chain includes legacy environment permissions and managed-file tables while retaining identities, configurations, directory bindings, budgets, receipts and checkpoints.
+OEA 4.6.1 uses control protocol 8.0 and state schema 16. Older state, including schema 14 and 15, requires the [offline upgrade](migration/README.md#environment-permissions-in-460). Protocol-four and newer state can use a stopped, backed-up in-place upgrade or a separate target. Inspect with `oea upgrade-state --in-place`, then supply a new `--backup-dir` and `--apply`. Earlier formats require a separate target. The chain includes legacy environment permissions and managed-file tables while retaining identities, configurations, directory bindings, budgets, receipts and checkpoints.
 
 Continue with the [User Guide](user-guide.md), [中文指南](user-guide.zh-CN.md), [SDK](sdk.md) and [workflows](workflows.md).
 

@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "oea",
-  "version": "4.6.0",
+  "version": "4.6.1",
   "description": "Collaboration infrastructure for third-party Agent products, with local OEA execution and separately authorized management.",
   "author": {
     "name": "OEA contributors",

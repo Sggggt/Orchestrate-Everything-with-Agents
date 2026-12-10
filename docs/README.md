@@ -1,6 +1,6 @@
 # Documentation
 
-These guides describe OEA 4.6.0: control protocol 8.0, OAP 1.0, state schema revision 16 and MXC SDK 1.0.1. See the [release notes](releases/4.6.0.md) for development environments, managed shared files and context recovery. Product, protocol and schema versions are independent. Earlier release notes and historical migration sections retain their original versions. Start an existing installation's update with the [state upgrade instructions](getting-started.md#update-tool).
+These guides describe OEA 4.6.1: control protocol 8.0, OAP 1.0, state schema revision 16 and MXC SDK 1.0.1. See the [release notes](releases/4.6.1.md) for development environments, managed shared files and context recovery. Product, protocol and schema versions are independent. Earlier release notes and historical migration sections retain their original versions. Start an existing installation's update with the [state upgrade instructions](getting-started.md#update-tool).
 
 Start with the **[User Guide](user-guide.md)** or **[中文用户指南](user-guide.zh-CN.md)** for a complete path from installation and a first task to tools, collaboration, workflows and troubleshooting. Use the focused guides below for more detail.
 
