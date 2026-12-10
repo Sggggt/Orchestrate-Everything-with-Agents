@@ -97,7 +97,7 @@ In a second terminal, open an authenticated browser session (default origin `htt
 oea open
 ```
 
-> **Upgrade:** OEA **4.6.1** uses control protocol **8.0** and state schema **16**. Stop an existing Host and use the explicit [offline upgrade](docs/migration/README.md#environment-permissions-in-460). Legacy directory and environment grants, accepted Runs, budgets and original receipts are retained; old configurations do not automatically gain host access. Platform wheels include the matching native component.
+> **Upgrade:** OEA **4.6.1** uses control protocol **8.0** and state schema **16**. Stop an existing Host before updating. Older state schemas require the explicit [offline upgrade](docs/migration/README.md#environment-permissions-in-460); schema-16 state needs no conversion. Legacy directory and environment grants, accepted Runs, budgets and original receipts are retained; old configurations do not automatically gain host access. Platform wheels include the matching native component.
 
 ### 2. External AI Clients (Codex & Antigravity Integration)
 

@@ -97,7 +97,7 @@ oea serve --allow-commands
 oea open
 ```
 
-> **升级：** OEA **4.6.1** 使用控制协议 **8.0** 和状态 Schema **16**。已有宿主须停止后显式[离线升级](docs/migration/README.md#environment-permissions-in-460)。旧目录与环境授权、已接受 Run、预算和原回执保留；旧配置不会自动获得宿主读取权限。平台安装包已包含匹配的原生组件。
+> **升级：** OEA **4.6.1** 使用控制协议 **8.0** 和状态 Schema **16**。更新前须停止已有宿主；旧 Schema 状态需要显式[离线升级](docs/migration/README.md#environment-permissions-in-460)，Schema 16 状态无需转换。旧目录与环境授权、已接受 Run、预算和原回执保留；旧配置不会自动获得宿主读取权限。平台安装包已包含匹配的原生组件。
 
 ### 2. 让外部 AI 客户端接管工作区（Codex & Antigravity 插件）
 
