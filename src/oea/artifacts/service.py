@@ -219,7 +219,12 @@ class Artifacts:
                 require(size == record["bytes"] and fingerprint.hexdigest() == record["sha256"], "UPLOAD_CONTENT_MISMATCH", "Upload bytes do not match their accepted size and hash")
                 await file_io(output.flush)
                 await file_io(os.fsync, output.fileno())
-            await file_io(os.replace, temporary, destination)
+            try:
+                await file_io(os.rename, temporary, destination)
+            except FileExistsError:
+                # Windows does not replace an existing rename target. Another
+                # receive of this upload has already installed the same checked bytes.
+                pass
             return await self._commit_upload(record, destination, consumer)
         finally:
             if temporary.exists():

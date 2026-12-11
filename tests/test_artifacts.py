@@ -64,6 +64,20 @@ class UploadTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.host.store.call(lambda db: one(db, "SELECT COUNT(*) AS count FROM events WHERE kind='artifact.published'")["count"]), 1)
         self.assertEqual(len(list((self.host.root / "artifacts").iterdir())), 1)
 
+    async def test_retry_can_commit_a_complete_upload_while_a_reader_holds_the_file(self):
+        body = b"Original accepted evidence."
+        receipt = await self.accept(body)
+        directory = self.host.root / "artifacts"
+        directory.mkdir(exist_ok=True)
+        destination = directory / receipt["id"]
+        destination.write_bytes(body)
+        with destination.open("rb") as reader:
+            result = await self.stream(receipt["id"], body)
+            self.assertEqual(result["state"], "completed")
+            self.assertEqual(reader.read(), body)
+        self.assertEqual((await self.host.artifacts.read(receipt["id"], "p"))["text"].encode(), body)
+        self.assertEqual(list(directory.iterdir()), [destination])
+
     async def test_bad_content_and_spoofed_consumer_create_no_artifact(self):
         receipt = await self.accept(b"original")
         with self.assertRaises(RuntimeFault) as wrong:
