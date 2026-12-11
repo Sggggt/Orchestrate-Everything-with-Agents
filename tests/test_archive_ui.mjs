@@ -182,19 +182,18 @@ test("active sessions, paginated archive restoration and confirmed project delet
       assert.ok(calls.some(value=>value.operation===({agents:"agents.list",mcp:"mcp.list",skills:"skills.list"})[field]));
     }
   });
-  await t.test("project workspace TOML and folder edits retain the original revision and hidden values",async t=>{
-    const walk=node=>[node,...node.children.flatMap(walk)],find=(node,key,value)=>walk(node).find(item=>value===undefined?key in item.dataset:item.dataset[key]===value);
+  await t.test("project name and folder edits preserve hidden permissions and the original revision",async t=>{
     app.state.project.revision=7;app.state.project.folder=null;app.state.project.workspace={network:"allow",environment:{CUSTOM:"retained"},shell:["custom-shell"],write_scope:"configured"};
+    const workspace=structuredClone(app.state.project.workspace);
     const requests=[],originalRPC=ui.rpc;
-    t.mock.method(ui,"rpc",async(operation,params)=>{requests.push({operation,params:structuredClone(params)});if(operation==="configuration.render")return {filename:"config.toml",content:'[workspace]\nnetwork = "allow"\n'};if(operation==="configuration.parse")return {value:{network:"deny",environment:{CUSTOM:"retained"},shell:["custom-shell"],write_scope:"project"}};if(operation==="projects.update")return {...app.state.project,...params,revision:8};return originalRPC(operation,params);});
-    action("project-settings");const settings=dialogs.at(-1),area=settings.content.querySelector("#project-environment");
-    const select=find(area,"workspaceField","write_scope");select.value="project";select.onchange();
-    await find(area,"workspaceProject").children.find(node=>node.type==="button").onclick();
-    await find(area,"workspaceConfig").onclick();const editor=dialogs.at(-1).content;
-    find(editor,"workspaceToml").value='[workspace]\nnetwork = "deny"\n';await editor.onsubmit({preventDefault(){}});
-    assert.equal(requests.find(item=>item.operation==="configuration.render").params.kind,"project_workspace");assert.equal(requests.find(item=>item.operation==="configuration.parse").params.kind,"project_workspace");
+    t.mock.method(ui,"rpc",async(operation,params)=>{requests.push({operation,params:structuredClone(params)});if(operation==="projects.update")return {...app.state.project,...params,revision:8};return originalRPC(operation,params);});
+    action("project-settings");const settings=dialogs.at(-1);
+    assert.doesNotMatch(settings.content.innerHTML,/project-environment|工作环境|允许联网|只读环境|写入环境|配置文件/);
+    await settings.content.querySelector("#choose-project-folder").onclick();
+    assert.equal(settings.content.querySelector("#project-folder").value,"/chosen-project");
     app.state.project.revision=99;settings.content.querySelector("#rename-project").value="Project";await settings.content.onsubmit({preventDefault(){}});
-    const saved=requests.find(item=>item.operation==="projects.update").params;assert.equal(saved.expected_revision,7);assert.equal(saved.folder,"/chosen-project");assert.equal(saved.workspace.network,"deny");assert.deepEqual(saved.workspace.environment,{CUSTOM:"retained"});assert.deepEqual(saved.workspace.shell,["custom-shell"]);
+    const saved=requests.find(item=>item.operation==="projects.update").params;assert.equal(saved.expected_revision,7);assert.equal(saved.folder,"/chosen-project");assert.equal(Object.hasOwn(saved,"workspace"),false);assert.deepEqual(app.state.project.workspace,workspace);
+    assert.ok(!requests.some(item=>item.operation.startsWith("configuration.")));
   });
   await t.test("project deletion requires the exact name and clears the deleted scope",async()=>{
     storage.set("oea-session:p","old");storage.set("oea-events:p","10");app.state.openTabs=["old-tab"];
