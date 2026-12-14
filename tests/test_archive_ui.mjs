@@ -40,7 +40,9 @@ test("active sessions, paginated archive restoration and confirmed project delet
   const sessions=[{id:"old",name:"Old archived session",project_id:"p",archived:1,position:1},
     {id:"a",name:"First session",project_id:"p",archived:0,position:2},
     {id:"b",name:"Next session",project_id:"p",archived:0,position:3}];
+  let confirmation;
   const ui={
+    confirmRemoval(title,message,action){confirmation=action;},
     $(selector,root){if(root)return root.querySelector(selector);if(selector.includes("dialog-backdrop"))return dialogs.at(-1)?.content||null;return roots.get(selector)||null;},
     element:html=>new Node(html),
     modal(title,content){const dialog={title,content};dialogs.push(dialog);const close=()=>{close.onclose?.();dialogs.splice(dialogs.indexOf(dialog),1);};dialog.close=close;return close;},
@@ -74,7 +76,7 @@ test("active sessions, paginated archive restoration and confirmed project delet
   globalThis.localStorage={getItem:key=>storage.get(key)??null,setItem:(key,value)=>storage.set(key,String(value)),removeItem:key=>storage.delete(key)};
   globalThis.EventSource=class{constructor(){streams.push(this);}close(){this.closed=true;}};
   const hooks=registerHooks({load(url,context,nextLoad){
-    if(url.endsWith("/ui.mjs"))return {format:"module",shortCircuit:true,source:`export * from ${JSON.stringify(url+"?original")};export const $=(...args)=>globalThis.__archiveUI.$(...args),rpc=(...args)=>globalThis.__archiveUI.rpc(...args),element=(...args)=>globalThis.__archiveUI.element(...args),modal=(...args)=>globalThis.__archiveUI.modal(...args),notify=(...args)=>globalThis.__archiveUI.notify(...args);`};
+    if(url.endsWith("/ui.mjs"))return {format:"module",shortCircuit:true,source:`export * from ${JSON.stringify(url+"?original")};export const confirmRemoval=(...args)=>globalThis.__archiveUI.confirmRemoval(...args),$=(...args)=>globalThis.__archiveUI.$(...args),rpc=(...args)=>globalThis.__archiveUI.rpc(...args),element=(...args)=>globalThis.__archiveUI.element(...args),modal=(...args)=>globalThis.__archiveUI.modal(...args),notify=(...args)=>globalThis.__archiveUI.notify(...args);`};
     if(url.endsWith("/file-picker.mjs"))return {format:"module",shortCircuit:true,source:`export * from ${JSON.stringify(url+"?original")};export const pickPath=(...args)=>globalThis.__archiveUI.pickPath(...args);`};
     return nextLoad(url,context);
   }});
@@ -150,6 +152,28 @@ test("active sessions, paginated archive restoration and confirmed project delet
     assert.doesNotMatch(dialog.content.innerHTML,/data-restore-session="archive-26"/);
     dialog.close();
   });
+  await t.test("Trash deletes archived sessions and Agents by identity, with no name entry",async t=>{
+    const original=ui.rpc,actions=[];
+    t.mock.method(ui,"rpc",async(operation,params)=>{
+      if(operation==="agents.list"&&params.archived)return {items:[{definition:{id:"worker",name:"Worker"},revision:8}],cursor:null};
+      if(["sessions.delete","agents.remove"].includes(operation)){actions.push([operation,params]);return {};}
+      return original(operation,params);
+    });
+    await action("archive");
+    const dialog=dialogs.at(-1);
+    assert.doesNotMatch(dialog.content.innerHTML,/<input/);
+    const item=dialog.content.querySelectorAll("[data-delete-session]")[0];
+    item.onclick();
+    assert.equal(actions.length,0);
+    await confirmation();
+    assert.deepEqual(actions[0],["sessions.delete",{project_id:"p",session_id:item.dataset.deleteSession}]);
+    await dialog.content.querySelectorAll("[data-archive-tab]").find(button=>button.dataset.archiveTab==="agent").onclick();
+    dialog.content.querySelectorAll("[data-delete-agent]")[0].onclick();
+    await confirmation();
+    assert.deepEqual(actions[1],["agents.remove",{project_id:"p",agent_id:"worker",expected_revision:8}]);
+    assert.equal(dialog.content.querySelectorAll("[data-delete-agent]").length,0);
+    dialog.close();
+  });
   await t.test("quick jump excludes stale archived cache entries",async()=>{
     app.state.sessions.push(structuredClone(sessions[0]));action("search");
     const dialog=dialogs.at(-1),html=dialog.content.querySelector("#quick-results").innerHTML;
@@ -199,7 +223,7 @@ test("active sessions, paginated archive restoration and confirmed project delet
     storage.set("oea-session:p","old");storage.set("oea-events:p","10");app.state.openTabs=["old-tab"];
     action("project-settings");const settings=dialogs.at(-1);assert.doesNotMatch(settings.content.innerHTML,/归档项目|恢复项目/);
     settings.content.querySelector("#delete-project").onclick();const dialog=dialogs.at(-1);
-    assert.match(dialog.content.innerHTML,/无法恢复/);assert.match(dialog.content.innerHTML,/原件目录和外部备份会保留/);
+    assert.match(dialog.content.innerHTML,/无法恢复/);assert.match(dialog.content.innerHTML,/托管工作区.*原件、自定义外部目录和备份会保留/);
     const input=dialog.content.querySelector("#delete-project-name");input.value="Incorrect";
     await dialog.content.onsubmit({preventDefault(){}});assert.equal(calls.some(value=>value.operation==="projects.delete"),false);
     const originalRPC=ui.rpc;let lost=false;

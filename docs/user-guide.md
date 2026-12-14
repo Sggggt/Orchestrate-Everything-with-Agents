@@ -2,7 +2,7 @@
 
 English · [简体中文](user-guide.zh-CN.md) · [Documentation](README.md)
 
-This guide describes OEA 4.6.2 for local conversations, tools, collaboration and workflows. Control protocol is 8.0, OAP is 1.0 and state schema is revision 16. Browser labels appear alongside English descriptions. Use the matching source or installed-package version when following the SDK and MCP examples.
+This guide describes OEA 4.6.3 for local conversations, tools, collaboration and workflows. Control protocol is 8.0, OAP is 1.0 and state schema is revision 16. Browser labels appear alongside English descriptions. Use the matching source or installed-package version when following the SDK and MCP examples.
 
 
 The overview instance picker and instance management show only instances from the selected session, including when loading more entries. Workflow instances belong to their engine-owned sessions and remain available in the workflow interface.
@@ -134,7 +134,7 @@ Select the project and session before acting on their work. The main navigation 
 | **插件** — Plugins | Import and configure global plugins and MCP services; manage global or project-private Skills |
 | **应用接入** — Application access | Register external applications, grant selected Agents and save their OAP connection configuration |
 | **设置与配置** — Settings | Edit the selected Agent's configuration groups |
-| **回收站** — Recycle bin | Find and restore archived sessions for the current project |
+| **回收站** — Recycle bin | Restore or permanently delete archived sessions and Agents |
 
 API Box, plugins, MCP registrations and application identities are managed across the local Host. Independent Skills default to global visibility and may be made private to one project; plugin-owned or plugin-referenced Skills remain global. An Agent still needs explicit capability bindings to use visible components.
 
@@ -445,11 +445,15 @@ The bridge connects to the existing OEA host; it does not create a new workspace
 <a id="maintenance"></a>
 ## 14. Maintain your installation and data
 
-### Sessions and projects
+### Archiving and deleting workspaces
 
-Archive a session through its settings when you want it removed from the active list. Restore it through the current project's recycle bin. Closing a tab and archiving a session have different effects.
+Choose **Archive session** in session settings or **Archive agent** on an Agent card or in its settings. Use the matching Trash tab to restore or permanently delete the item. Neither session action requires typing its name. Resolve an Agent’s pending work before archiving it. Restoration preserves its prior enabled state.
 
-Project deletion requires the exact project name and takes priority over former work and ledger states. It revokes project work and permanently removes all owned platform records, unresolved usage and graph checkpoints. Already-issued external effects are not undone, and late results cannot recreate records. Original input directories, external work directories and offline backups remain. Review the affected project before confirming deletion; reuse the original request key if cleanup is interrupted.
+OEA moves ordinary instance directories from `<data_dir>/workspaces/<instance_id>` to `<data_dir>/archive/workspaces/<instance_id>`. Running work in an archived session finishes before its directory moves. If both the session and its Agent are archived, restore both to return the files. Archives still use disk space.
+
+Permanent deletion removes managed workspaces for all instances in the session or for that Agent across sessions. To delete one instance directly, open the instance count on its overview card and confirm deletion. This bypasses Trash. These operations retain historical receipts and published artifacts.
+
+Project deletion requires the exact project name and takes priority over former work and ledger states. It revokes project work and permanently removes all owned platform records, unresolved usage and graph checkpoints. Already-issued external effects are not undone, and late results cannot recreate records. OEA deletes managed project workspaces, including archives, workflow directories and application conversations. Original input directories, external work directories and offline backups remain. Review the affected project before confirming deletion; reuse the original request key if cleanup is interrupted.
 
 ### Stop, back up and update
 
@@ -461,7 +465,7 @@ With the host stopped, activate its Python environment and install the new match
 
 ### State upgrades and migration
 
-OEA 4.6.2 uses schema revision 16 and control protocol 8.0. The chain retains schema-14 per-reader notification state, materializes legacy environment permissions through schema 15, then adds managed-file evidence in schema 16. Older state requires an offline upgrade. Stop the Host, inspect oea upgrade-state --data-dir STATE_DIRECTORY --in-place, then supply a new --backup-dir and --apply. Original identities, configuration archives, receipts, artifacts, credentials, budgets and checkpoints are retained. Retired manager business checkpoints remain held for review rather than running as the new management graph. See [offline migration](migration/README.md#environment-permissions-in-460).
+OEA 4.6.3 uses schema revision 16 and control protocol 8.0. The chain retains schema-14 per-reader notification state, materializes legacy environment permissions through schema 15, then adds managed-file evidence in schema 16. Older state requires an offline upgrade. Stop the Host, inspect oea upgrade-state --data-dir STATE_DIRECTORY --in-place, then supply a new --backup-dir and --apply. Original identities, configuration archives, receipts, artifacts, credentials, budgets and checkpoints are retained. Retired manager business checkpoints remain held for review rather than running as the new management graph. See [offline migration](migration/README.md#environment-permissions-in-460).
 
 Inspect protocol-2 state with `oea upgrade-state --data-dir SOURCE`, then convert with `--target NEW_TARGET --apply`. Old graphs and unknown effects remain for review and are not replayed. Other supported legacy formats use `oea migrate`, also into a separate new target.
 

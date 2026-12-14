@@ -88,12 +88,21 @@ export function consumerId() {
     return consumer;
   } catch { return "browser"; }
 }
+const workspaceMessages={
+  AGENT_IN_USE:"请先处理这个 Agent 未结束或待核对的任务。",
+  AGENT_SHARED:"其他项目仍有这个 Agent 的实例，无法在当前项目归档或删除。",
+  SESSION_IN_USE:"会话中还有未结束或待核对的任务，请先恢复会话并处理这些任务。",
+  WORKSPACE_CONFLICT:"目标位置已有工作区。请检查原目录和归档目录，文件未覆盖。",
+  WORKSPACE_BUSY:"工作区暂时无法移动，请关闭占用文件的程序后重试。",
+  WORKSPACE_UNSAFE:"工作区路径不属于可操作的托管目录，未处理该目录。",
+  WORKSPACE_CLEANUP_PENDING:"删除已登记，部分工作区文件未能清理。请关闭占用文件的程序后重试。"
+};
 export async function rpc(operation,params={}) {
   const consumer=consumerId();
   let response;
   try {response=await fetch("/api/rpc",{method:"POST",headers:{"Content-Type":"application/json","X-OEA-Protocol-Version":controlProtocol,"X-OEA-Consumer-ID":consumer},body:JSON.stringify({protocol_version:controlProtocol,operation,params,request_id:crypto.randomUUID()})});}
   catch {throw new Error(languageLabel("连接中断。请先查询原回执，再继续原工作。","Connection lost. Check the original receipt before resuming."));}
-  const body=await response.json(); if(body.error){const detail=body.error.details?.errors?.map(item=>item.path.join(".")+": "+item.message).join("\n");throw Object.assign(new Error(body.error.safe_message+(detail?"\n"+detail:"")),body.error);} if(!response.ok)throw new Error(languageLabel("本地服务暂不可用","The local service is unavailable.")); return body.result;
+  const body=await response.json(); if(body.error){const detail=body.error.details?.errors?.map(item=>item.path.join(".")+": "+item.message).join("\n");const message=workspaceMessages[body.error.code];throw Object.assign(new Error((message?languageLabel(message,body.error.safe_message):body.error.safe_message)+(detail?"\n"+detail:"")),body.error);} if(!response.ok)throw new Error(languageLabel("本地服务暂不可用","The local service is unavailable.")); return body.result;
 }
 export function element(html) {const template=document.createElement("template");template.innerHTML=html.trim();return template.content.firstElementChild;}
 export function modal(title,content,{size="default"}={}) {

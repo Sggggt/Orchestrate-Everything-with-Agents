@@ -21,9 +21,9 @@ def summary(db, session_id, project_id, consumer_id):
     count = one(db, "SELECT COUNT(*) AS count FROM messages m LEFT JOIN board_read_positions p ON p.board_id=m.board_id AND p.consumer_id=? WHERE m.session_id=? AND m.position>COALESCE(p.position,0)", (consumer_id, session_id))["count"]
     position = one(db, "SELECT COALESCE(MAX(p.position),0) AS position FROM board_read_positions p JOIN boards b ON b.id=p.board_id WHERE p.consumer_id=? AND b.session_id=?", (consumer_id, session_id))["position"]
     instances = rows(db, "SELECT i.id,i.agent_id,SUM(CASE WHEN " + VISIBLE_REPLY + " THEN 1 ELSE 0 END) AS count "
-        "FROM instances i LEFT JOIN instance_read_positions p ON p.instance_id=i.id AND p.consumer_id=? "
+        "FROM instances i JOIN agent_definitions d ON d.id=i.agent_id LEFT JOIN instance_read_positions p ON p.instance_id=i.id AND p.consumer_id=? "
         "LEFT JOIN conversation c ON c.instance_id=i.id AND c.role='assistant' AND c.position>COALESCE(p.position,0) "
-        "LEFT JOIN actions a ON a.id=c.action_id WHERE i.session_id=? AND i.removed_at IS NULL GROUP BY i.id", (consumer_id, session_id))
+        "LEFT JOIN actions a ON a.id=c.action_id WHERE i.session_id=? AND i.removed_at IS NULL AND json_extract(d.config_json,'$.archived_enabled') IS NULL GROUP BY i.id", (consumer_id, session_id))
     agents = {}
     for instance in instances:
         totals = agents.setdefault(instance["agent_id"], {"count": 0, "instances": 0})

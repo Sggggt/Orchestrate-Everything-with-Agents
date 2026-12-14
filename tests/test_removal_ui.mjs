@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {createSkillIntegration} from "../src/oea/web/static/skill-directory.mjs";
 import {createMCPDirectory} from "../src/oea/web/static/mcp-directory.mjs";
-import {removeAgent} from "../src/oea/web/static/settings.mjs";
+import {archiveAgent} from "../src/oea/web/static/settings.mjs";
 
 test("missing Skill sources can be deleted directly from the list after confirmation",async()=>{
   const saved={id:"guide",name:"Guide",description:"Evidence",enabled:true,revision:"3",directory:"/missing-source",bound_agents:["worker"]};
@@ -38,13 +38,13 @@ test("MCP list deletion uses saved metadata without connecting or opening detail
   assert.doesNotMatch(component.page(),/data-id="service"/);
 });
 
-test("Agent deletion uses the shared operation and preserves historical selections",async()=>{
+test("Agent archival uses the shared operation and preserves historical selections",async()=>{
   const state={project:{id:"p"},agents:[{definition:{id:"worker"}}],instances:[{id:"i"}],runs:[{id:"r"}],openTabs:["i"]};
   const calls=[];
-  const app={state,rpc:async(operation,params)=>{calls.push({operation,params});assert.equal(operation,"agents.remove");return {removed:true};},reloadAgents:async()=>{state.agents=[];}};
+  const app={state,rpc:async(operation,params)=>{calls.push({operation,params});assert.equal(operation,"agents.set_archived");return {removed:true};},reloadAgents:async()=>{state.agents=[];}};
   const history={instances:state.instances,runs:state.runs,openTabs:state.openTabs};
-  assert.equal((await removeAgent(app,"worker",7)).removed,true);
-  assert.deepEqual(calls,[{operation:"agents.remove",params:{agent_id:"worker",project_id:"p",expected_revision:7}}]);
+  assert.equal((await archiveAgent(app,"worker",7)).removed,true);
+  assert.deepEqual(calls,[{operation:"agents.set_archived",params:{agent_id:"worker",project_id:"p",expected_revision:7,archived:true}}]);
   assert.deepEqual({instances:state.instances,runs:state.runs,openTabs:state.openTabs},history);
   assert.deepEqual(state.agents,[]);
 });

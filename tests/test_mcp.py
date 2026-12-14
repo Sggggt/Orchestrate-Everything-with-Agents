@@ -207,6 +207,13 @@ class MCPTests(unittest.IsolatedAsyncioTestCase):
                 params = {key: identity, "expected_revision": 1}
                 if scoped:
                     params["project_id"] = "p"
+                if area == "agents":
+                    direct = await self.call("agents.remove", params, consumer="deletion")
+                    self.assertTrue(direct.isError)
+                    self.assertIn("AGENT_NOT_ARCHIVED", direct.content[0].text)
+                    archived = value(await self.call("agents.set_archived", {**params, "archived": True}, consumer="deletion"))
+                    self.assertTrue(archived["archived"])
+                    params["expected_revision"] = archived["revision"]
                 result = await self.call(area + ".remove", params, consumer="deletion")
                 self.assertFalse(result.isError)
                 active = value(await self.call(area + ".list", {"project_id": "p"} if scoped else {}, consumer="deletion"))["items"]
@@ -215,6 +222,22 @@ class MCPTests(unittest.IsolatedAsyncioTestCase):
                 else:
                     self.assertEqual(active, [])
         self.assertEqual(self.host.mcp.connections, {})
+
+    async def test_session_trash_uses_shared_discovery_and_requires_no_name(self):
+        await self.host.projects.create("Project", project_id="p")
+        session = await self.host.sessions.create("p", "Work")
+        params = {"project_id": "p", "session_id": session["id"]}
+        async with self.connected():
+            for area, action in (("agents", "set_archived"), ("sessions", "delete")):
+                guide = value(await self.client.call_tool("platform_guide", {
+                    "consumer_id": "trash", "area": area, "action": action}))
+                self.assertFalse(guide["read_only"])
+                self.assertEqual(guide["parameters_schema"], self.host.registry.describe(area + "." + action)["parameters_schema"])
+            self.assertTrue((await self.call("sessions.delete", params, consumer="trash")).isError)
+            await self.call("sessions.set_archived", {**params, "archived": True}, consumer="trash")
+            deleted = value(await self.call("sessions.delete", params, consumer="trash"))
+            self.assertTrue(deleted["deleted"])
+            self.assertEqual((await self.host.sessions.list("p", archived=True))["items"], [])
 
     async def check_discovery(self):
         catalog = await self.client.list_tools()

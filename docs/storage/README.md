@@ -29,7 +29,7 @@ Source: [src/oea/storage/](../../src/oea/storage/)
 
 ## Dependencies and boundaries
 
-OEA 4.6.2 uses state schema revision 16 and control protocol 8.0. Plugin and MCP registrations have no project ownership. Standalone Skills can remain project-private; plugin-owned or referenced Skills are global. Normal startup accepts only the current schema. Older state requires an [offline upgrade](../migration/README.md#environment-permissions-in-460), never an implicit migration while opening the database.
+OEA 4.6.3 uses state schema revision 16 and control protocol 8.0. Plugin and MCP registrations have no project ownership. Standalone Skills can remain project-private; plugin-owned or referenced Skills are global. Normal startup accepts only the current schema. Older state requires an [offline upgrade](../migration/README.md#environment-permissions-in-460), never an implicit migration while opening the database.
 
 Dependencies: catalog, contracts, interfaces.
 
@@ -51,4 +51,4 @@ Phase memory versions follow append order. `memories_instance(instance_id)` uses
 
 The active schema is schema-v8.sql, revision 14. External accounts, connection-scoped logins, historical membership aliases and directed receipts persist separately. instances.purpose distinguishes work, workflow and model_probe; the partial manager index enforces one active business manager per Agent/session. Original role configurations are retained through imported_history, independently of the new configuration schema.
 
-Workflow instances persist execution, node, item and helper-family ownership. workflow_handoffs stores result-read grants by actual node owner and source Run, separately from business JSON. The supervisor directory includes workflows; ordinary rosters and manager counts exclude them. Project deletion removes these references with the owned aggregate.
+Workflow instances persist execution, node, item and helper-family ownership. workflow_handoffs stores result-read grants by actual node owner and source Run, separately from business JSON. The supervisor directory includes workflows; ordinary rosters and manager counts exclude them. Project deletion removes these references with the owned aggregate. The Host records exact owned directory names in the deletion transaction and removes those directories after commit. Interrupted cleanup resumes from the saved names. Session archive states are 0 for active, 1 for archived and 2 for permanently retired. Only the first two states appear in session lists.

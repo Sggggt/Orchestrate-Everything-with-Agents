@@ -251,7 +251,20 @@ async function scheduleRefresh(fact){
   if(fact.kind.startsWith("action.")||fact.kind.startsWith("mcp.call.")){app.onToolEvent?.(fact);return;}
   if(["architecture.created","architecture.saved","architecture.published","architecture.removed"].includes(fact.kind))app.onArchitectureEvent?.(fact);
   if(fact.kind.startsWith("architecture."))return;
-  if(fact.kind==="agent.saved"||fact.kind==="agent.removed"){await app.reloadAgents();await app.onAgentEvent?.(fact);if(["agents","overview","conversation"].includes(app.state.page))await app.render();app.refreshFrame();return;}
+  if(["agent.saved","agent.archived","agent.restored","agent.removed"].includes(fact.kind)){
+    await app.reloadAgents();
+    if(fact.kind!=="agent.saved"){
+      const s=app.state, id=fact.data?.agent_id;
+      if(fact.kind!=="agent.restored"){
+        s.conversationDrafts??=[];
+        const hidden=new Set([...s.instances,...s.conversationDrafts].filter(i=>i.agent_id===id).map(i=>i.id));
+        s.openTabs=s.openTabs.filter(key=>!hidden.has(key));
+        s.conversationDrafts=s.conversationDrafts.filter(i=>i.agent_id!==id);
+        if(s.selectedInstance?.agent_id===id){s.selectedInstance=null;s.page="overview";disposeConversation();}
+      }
+      await loadInstances();
+    }
+    await app.onAgentEvent?.(fact);if(["agents","overview","conversation"].includes(app.state.page))await app.render();app.refreshFrame();return;}
   if(fact.kind==="mcp.saved"||fact.kind==="mcp.disconnected"||fact.kind.startsWith("skill.")){
     if(fact.kind.startsWith("skill.")&&fact.project_id&&fact.project_id!==app.state.project?.id)return;
     const mcp=fact.kind.startsWith("mcp."),handled=await(mcp?app.onMCPEvent?.(fact):app.onSkillEvent?.(fact));

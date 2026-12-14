@@ -2,7 +2,7 @@ import { $, escape, icon, rpc, element, modal, notify, badge, date, confirmRemov
 import { message as uiMessage, uiText, label as languageLabel, uiAttr } from "./preferences.mjs";
 import {workflowInstanceTitle} from "./workflow-view.mjs";
 import {openWorkflowInstance} from "./workflows.mjs";
-import { removeAgent } from "./settings.mjs";
+import { archiveAgent } from "./settings.mjs";
 import { renderArtifactsPage,previewArtifact,uploadArtifact } from "./artifact-directory.mjs";
 export { renderArtifactsPage };
 import { avatar,agentCards,unreadBadge } from "./workbench-shell.mjs";
@@ -19,7 +19,17 @@ export function bindWorkbench(app,root){
   if($(".nav-scrim",root))$(".nav-scrim",root).onclick=()=>toggleNavigation(false);
   for(const button of root.querySelectorAll("[data-page]"))button.onclick=()=>app.navigate(button.dataset.page);
   for(const button of root.querySelectorAll("[data-configure-agent]"))button.onclick=()=>app.openSettings(button.dataset.configureAgent);
-  for(const button of root.querySelectorAll("[data-remove-agent]"))button.onclick=()=>{const row=app.state.agents.find(value=>value.definition.id===button.dataset.removeAgent);if(!row)return;confirmRemoval(uiMessage("删除 Agent", "Delete agent"),uiMessage("删除 {0} 后将停止接受新工作。历史和文件保留；未结束或待核对的工作会阻止删除。","Deleting {0} stops new work. History and files are kept. Resolve active work and pending reviews first.",row.definition.name),async()=>{await removeAgent(app,row.definition.id,row.revision);await app.render();app.refreshFrame();notify(uiMessage("Agent 已删除，历史和文件已保留。", "Agent deleted. History and files have been kept."));});};
+  for(const button of root.querySelectorAll("[data-archive-agent]"))button.onclick=async()=>{
+    const row=app.state.agents.find(value=>value.definition.id===button.dataset.archiveAgent);
+    if(!row)return;
+    button.disabled=true;
+    try{
+      await archiveAgent(app,row.definition.id,row.revision);
+      await app.render();app.refreshFrame();
+      notify(uiMessage("Agent 已归档，可从回收站恢复。","Agent archived. You can restore it from Trash."));
+    }
+    catch(error){button.disabled=false;notify(error.message,true);}
+  };
   for(const button of root.querySelectorAll("[data-agent-chat]"))button.onclick=()=>openAgent(app,button.dataset.agentChat);
   for(const button of root.querySelectorAll("[data-add-agent-instance]"))button.onclick=()=>addInstance(app,{agentId:button.dataset.addAgentInstance,onCreated:async()=>{await app.render();app.refreshFrame();}});
   for(const button of root.querySelectorAll("[data-manage-agent-instances]"))button.onclick=()=>openAgent(app,button.dataset.manageAgentInstances,{manage:true});
@@ -76,7 +86,7 @@ export async function openAgent(app,identity,{choose=false,manage=false}={}){
       for(const button of content.querySelectorAll("[data-remove-agent-instance]"))button.onclick=()=>{
         if(!current()){close();return;}
         const instance=instances.find(value=>value.id===button.dataset.removeAgentInstance);
-        confirmRemoval(uiMessage("删除实例", "Delete instance"),uiMessage("删除「{0}」后，将停止接收新工作。历史记录和产物会保留。","Deleting {0} stops new work. History and artifacts are kept.",instance.name),async()=>{
+        confirmRemoval(uiMessage("删除实例", "Delete instance"),uiMessage("将永久删除「{0}」和它的托管工作区，无法从回收站恢复。历史记录和已发布产物会保留。","Permanently delete {0} and its managed workspace? History and published artifacts will remain.",instance.name),async()=>{
           if(!current()){close();return;}
           try{await rpc("instances.remove",{instance_id:instance.id,project_id:projectId});}
           catch(error){if(error.code==="INSTANCE_IN_USE")throw new Error(languageLabel("该实例还有未结束或待核对的工作，请先处理后再删除。", "Resolve this instance’s active work and outstanding reviews before deleting it."));throw error;}
@@ -125,25 +135,92 @@ function projectSettings(app){
   $("#delete-project",content).onclick=()=>{close();deleteProject(app,s.project);};
 }
 function deleteProject(app,project){
-  const key=crypto.randomUUID(),content=element(`<form><p>${uiText("确认后将注销此项目的全部平台记录，包括归档会话、历史任务、未决动作和待核对用量，无法恢复。", "This permanently deletes all project records, including archived sessions, task history, pending actions and unreviewed usage.")}</p><p class="form-hint">${uiText("本项目的当前执行会被撤销。项目原件目录和外部备份会保留；已经发出的外部动作不会因注销而自动回滚。", "Active work will be cancelled. Source directories and external backups are retained. External actions already dispatched cannot be rolled back.")}</p><label class="field">${uiText("输入项目名称“", "Enter the project name “")}${escape(project.name)}${uiText("”以确认", "” to confirm")}<input id="delete-project-name" required autocomplete="off" spellcheck="false"></label><button class="icon-btn danger-text" type="submit" ${uiAttr("title", "确认永久删除项目", "Confirm permanent deletion")} ${uiAttr("aria-label", "确认永久删除项目", "Confirm permanent deletion")}>${icon("trash")}</button></form>`),close=modal(uiMessage("永久删除项目", "Permanently delete project"),content);
+  const key=crypto.randomUUID(),content=element(`<form><p>${uiText("确认后将注销此项目的全部平台记录，包括归档会话、历史任务、未决动作和待核对用量，无法恢复。", "This permanently deletes all project records, including archived sessions, task history, pending actions and unreviewed usage.")}</p><p class="form-hint">${uiText("平台会撤销当前执行，永久删除本项目的托管工作区，包括已归档的工作区。原件、自定义外部目录和备份会保留。已发出的外部动作无法自动撤回。", "Active work will be cancelled. All managed project workspaces, including archived ones, will be deleted. Source files, external directories and backups are kept. External actions already dispatched cannot be rolled back.")}</p><label class="field">${uiText("输入项目名称“", "Enter the project name “")}${escape(project.name)}${uiText("”以确认", "” to confirm")}<input id="delete-project-name" required autocomplete="off" spellcheck="false"></label><button class="icon-btn danger-text" type="submit" ${uiAttr("title", "确认永久删除项目", "Confirm permanent deletion")} ${uiAttr("aria-label", "确认永久删除项目", "Confirm permanent deletion")}>${icon("trash")}</button></form>`),close=modal(uiMessage("永久删除项目", "Permanently delete project"),content);
   content.onsubmit=async event=>{event.preventDefault();const name=$("#delete-project-name",content).value;if(name!==project.name){notify(uiMessage("项目名称不一致，请输入完整项目名称。", "Enter the full project name to confirm."),true);return;}const button=content.querySelector("button");button.disabled=true;try{await rpc("projects.delete",{project_id:project.id,confirm_name:name,idempotency_key:key});close();await app.reloadProjects({deletedId:project.id});}catch(error){notify(error.message,true);}finally{button.disabled=false;}};
 }
 function sessionSettings(app){
-  const s=app.state;if(!s.session)return;const session=s.session,content=element(`<form><label class="field">${uiText("会话名称", "Session name")}<input id="rename-session" required maxlength="80" value="${escape(session.name)}"></label><div class="inline-actions"><button type="button" class="icon-btn" id="archive-session" title="${session.archived?languageLabel("恢复会话", "Restore session"):languageLabel("归档会话（保留历史）", "Archive session and keep history")}" aria-label="${session.archived?languageLabel("恢复会话", "Restore session"):languageLabel("归档会话", "Archive session")}">${icon(session.archived?"refresh":"archive")}</button><button type="submit" class="icon-btn primary" ${uiAttr("title", "保存名称", "Save name")} ${uiAttr("aria-label", "保存名称", "Save name")}>${icon("check")}</button></div></form>`),close=modal(uiMessage("会话设置", "Session settings"),content);
+  const s=app.state;if(!s.session)return;const session=s.session,content=element(`<form><label class="field">${uiText("会话名称", "Session name")}<input id="rename-session" required maxlength="80" value="${escape(session.name)}"></label><div class="inline-actions"><button type="button" class="btn archive-session" id="archive-session" title="${session.archived?languageLabel("恢复会话", "Restore session"):languageLabel("归档会话（保留历史）", "Archive session and keep history")}" aria-label="${session.archived?languageLabel("恢复会话", "Restore session"):languageLabel("归档会话", "Archive session")}">${icon(session.archived?"refresh":"archive")}${session.archived?uiText("恢复会话","Restore session"):uiText("归档会话","Archive session")}</button><button type="submit" class="icon-btn primary" ${uiAttr("title", "保存名称", "Save name")} ${uiAttr("aria-label", "保存名称", "Save name")}>${icon("check")}</button></div></form>`),close=modal(uiMessage("会话设置", "Session settings"),content);
   content.onsubmit=async event=>{event.preventDefault();try{Object.assign(session,await rpc("sessions.update",{project_id:s.project.id,session_id:session.id,name:$("#rename-session",content).value}));close();app.refreshFrame();await app.render();}catch(error){notify(error.message,true);}};
   $("#archive-session",content).onclick=async()=>{try{Object.assign(session,await rpc("sessions.set_archived",{project_id:s.project.id,session_id:session.id,archived:!session.archived}));close();await app.reloadSessions();await app.navigate("overview");}catch(error){notify(error.message,true);}};
 }
 async function showArchive(app){
-  const s=app.state,projectId=s.project?.id,content=element('<div></div>'),close=modal(uiMessage("回收站", "Trash"),content);
-  let items=[],cursor=null,loading=false,closed=false;close.onclose=()=>{closed=true;};
-  const draw=()=>{
+  const projectId=app.state.project?.id;
+  const content=element('<div class="archive-view"></div>'),close=modal(uiMessage("回收站","Trash"),content);
+  let kind="session",items=[],cursor=null,loading=false,closed=false;
+  close.onclose=()=>{closed=true;};
+  const current=()=>!closed&&app.state.project?.id===projectId;
+
+  async function change(item,remove,source){
+    if(!current()||source!==kind)return;
+    const agent=source==="agent";
+    const params=agent?{project_id:projectId,agent_id:item.id,expected_revision:item.revision}
+                      :{project_id:projectId,session_id:item.id};
+    const method=remove?(agent?"agents.remove":"sessions.delete"):(agent?"agents.set_archived":"sessions.set_archived");
+    const result=await rpc(method,remove?params:{...params,archived:false});
+    if(!current())return;
+    if(kind===source){
+      items=items.filter(value=>value.id!==item.id);
+      draw();
+    }
+    if(agent)await Promise.all([app.reloadAgents(),app.reloadInstances()]);
+    else await app.reloadSessions(remove?{}:{restored:result});
+    if(current()){app.refreshFrame();await app.render();}
+  }
+
+  function draw(){
     if(closed)return;
-    content.innerHTML=`${items.length?`<h3>${uiText("已归档会话", "Archived sessions")}</h3>`:""}${items.map(value=>`<p>${escape(value.name)} <button class="icon-btn" data-restore-session="${escape(value.id)}" ${uiAttr("title", "恢复会话", "Restore session")} ${uiAttr("aria-label", "恢复会话", "Restore session")}>${icon("refresh")}</button></p>`).join("")||`<p class="form-hint">${loading?uiText("正在加载已归档会话…", "Loading archived sessions…"):projectId?uiText("暂无已归档会话。", "No archived sessions."):uiText("选择项目后查看已归档会话。", "Select a project to view archived sessions.")}</p>`}${cursor!=null?`<button class="btn" id="more-archive" ${loading?"disabled":""}>${loading?uiText("正在加载…", "Loading…"):uiText("加载更多会话", "Load more sessions")}</button>`:""}`;
-    for(const button of content.querySelectorAll("[data-restore-session]"))button.onclick=async()=>{button.disabled=true;try{const restored=await rpc("sessions.set_archived",{project_id:projectId,session_id:button.dataset.restoreSession,archived:false});items=items.filter(value=>value.id!==restored.id);if(s.project?.id===projectId){await app.reloadSessions({restored});app.refreshFrame();await app.render();}draw();}catch(error){button.disabled=false;notify(error.message,true);}};
-    if($("#more-archive",content))$("#more-archive",content).onclick=()=>load(true).catch(error=>notify(error.message,true));
-  };
-  const load=async more=>{if(loading)return;loading=true;draw();try{const page=await rpc("sessions.list",{project_id:projectId,archived:true,cursor:more?cursor:0,limit:25});items=more?[...items,...page.items]:page.items;cursor=page.cursor;}finally{loading=false;draw();}};
-  if(projectId)await load(false);else draw();
+    const scroll=$(".archive-list",content)?.scrollTop||0;
+    const agent=kind==="agent";
+    const empty=agent?uiText("暂无已归档的 Agent。","No archived agents."):uiText("暂无已归档会话。","No archived sessions.");
+    content.innerHTML=`<div class="archive-switch">
+      <button data-archive-tab="session" aria-pressed="${!agent}" ${loading?"disabled":""}>${uiText("会话","Sessions")}</button>
+      <button data-archive-tab="agent" aria-pressed="${agent}" ${loading?"disabled":""}>${uiText("Agent","Agents")}</button>
+    </div>
+    <div class="archive-list" aria-live="polite" aria-busy="${loading}">
+      ${items.map(item=>`<div class="archive-entry">
+        <span class="archive-symbol">${icon(agent?"agents":"chat")}</span>
+        <span class="archive-title">${escape(item.name)}</span>
+        <button class="archive-restore" data-restore-${kind}="${escape(item.id)}" ${uiAttr("aria-label","恢复 {0}","Restore {0}",item.name)}>${icon("refresh")}${uiText("恢复","Restore")}</button>
+        <button class="icon-btn danger-text" data-delete-${kind}="${escape(item.id)}" ${uiAttr("title","永久删除","Delete permanently")} ${uiAttr("aria-label","永久删除 {0}","Permanently delete {0}",item.name)}>${icon("trash")}</button>
+      </div>`).join("")||`<div class="archive-empty">${icon("archive")}${loading?uiText("正在加载…","Loading…"):empty}</div>`}
+      ${cursor!=null?`<button class="btn" id="more-archive" ${loading?"disabled":""}>${loading?uiText("正在加载…","Loading…"):uiText("加载更多","Load more")}</button>`:""}
+    </div>`;
+    if(scroll&&items.length)$(".archive-list",content).scrollTop=scroll;
+    for(const button of content.querySelectorAll("[data-archive-tab]"))button.onclick=()=>{
+      if(kind===button.dataset.archiveTab||loading)return;
+      kind=button.dataset.archiveTab;items=[];cursor=null;
+      return load();
+    };
+    for(const button of content.querySelectorAll(`[data-restore-${kind}]`))button.onclick=async()=>{
+      const item=items.find(value=>value.id===(agent?button.dataset.restoreAgent:button.dataset.restoreSession));
+      button.disabled=true;
+      try{await change(item,false,kind);}catch(error){button.disabled=false;notify(error.message,true);}
+    };
+    for(const button of content.querySelectorAll(`[data-delete-${kind}]`))button.onclick=()=>{
+      const item=items.find(value=>value.id===(agent?button.dataset.deleteAgent:button.dataset.deleteSession));
+      const title=agent?uiMessage("永久删除 Agent","Permanently delete agent"):uiMessage("永久删除会话","Permanently delete session");
+      const prompt=agent
+        ?uiMessage("将永久删除「{0}」及其托管实例工作区，包括其他会话中已归档的实例文件。此操作无法撤销。","Permanently delete {0} and its managed instance workspaces across sessions, including archived files? This cannot be undone.",item.name)
+        :uiMessage("将永久删除「{0}」及会话内所有实例的托管工作区。此操作无法撤销。","Permanently delete {0} and all managed workspaces in this session? This cannot be undone.",item.name);
+      const source=kind;
+      confirmRemoval(title,prompt,()=>change(item,true,source));
+    };
+    if(cursor!=null)$("#more-archive",content).onclick=load;
+  }
+
+  async function load(){
+    if(loading||!current())return;
+    loading=true;draw();
+    try{
+      const agent=kind==="agent";
+      const page=await rpc(agent?"agents.list":"sessions.list",{project_id:projectId,archived:true,cursor:cursor??0,limit:25});
+      if(!current())return;
+      items.push(...(agent?page.items.map(row=>({id:row.definition.id,name:row.definition.name,revision:row.revision})):page.items));
+      cursor=page.cursor;
+    }catch(error){notify(error.message,true);}
+    finally{loading=false;draw();}
+  }
+  if(projectId)await load();else draw();
 }
 function quickJump(app){
   const s=app.state,content=element(`<div><label class="field">${uiText("搜索或快速跳转", "Search or jump to")}<input id="quick-search" type="search" ${uiAttr("placeholder", "项目、会话、Agent 或实例名称", "Project, session, agent or instance name")}></label><div id="quick-results"></div></div>`),close=modal(uiMessage("快速跳转", "Quick navigation"),content);

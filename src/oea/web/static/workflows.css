@@ -111,7 +111,7 @@
 .wf-inspector h2 { font-size:12px; font-weight:600; margin:0; }
 .wf-inspector h3 { font-size:11px; margin:17px 0 10px; font-weight:600; }
 .wf-inspector-close { margin-left:auto; width:24px; height:24px; }
-.wf-inspector-body { flex:1; min-height:0; overflow-y:auto; overflow-x:hidden; overscroll-behavior:contain; scrollbar-gutter:stable; padding:16px 14px; scrollbar-width:thin; }
+.wf-inspector-body { flex:1; min-height:0; overflow-y:auto; overflow-x:hidden; overscroll-behavior:contain; scrollbar-gutter:stable; padding:16px 14px;  }
 .wf-inspector-body .field { font-size:11px; gap:7px; margin-bottom:15px; }
 .wf-inspector-body .field input,.wf-inspector-body .field textarea,.wf-inspector-body .field select { font-size:11px; padding:9px 10px; min-height:34px; width:100%; min-width:0; }
 .wf-inspector-body textarea { min-height:125px; resize:vertical; line-height:1.7; }

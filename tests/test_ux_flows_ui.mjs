@@ -164,7 +164,7 @@ test("motion, capabilities, and settings modules expose shared modular APIs", ()
   assert.equal(typeof transitionView, "function");
   assert.equal(reveal(null), null);
   assert.equal(typeof settingsModule.renderSettings, "function");
-  assert.equal(typeof settingsModule.removeAgent, "function");
+  assert.equal(typeof settingsModule.archiveAgent, "function");
   assert.ok(LOCAL_TOOLS.length >= 5);
   assert.deepEqual(toggleItem(["a"], "b", true), ["a", "b"]);
   assert.deepEqual(toggleItem(["a", "b"], "a", false), ["b"]);

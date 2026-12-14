@@ -16,24 +16,27 @@ Source: [src/oea/catalog/](../../src/oea/catalog/)
 - `catalog/service.py`: `Agents`
   - `async save(self, definition: AgentDefinition, *, expected_revision: int | None=None)`
   - `async get(self, agent_id: str)`
-  - `async list(self, project_id: str, *, cursor: int=0, limit: int=25, include_removed: bool=False)`
+  - `async list(self, project_id: str, *, cursor: int=0, limit: int=25, include_removed: bool=False, archived: bool=False)`
   - `async schema(self)`
   - `async set_model(self, agent_id: str, project_id: str, model_ref: str | None, expected_revision: int, *, role="main")`
   - `async create(self, definition: AgentDefinition, idempotency_key: str)`
   - `async check(self, agent_id: str, *, project_id: str | None=None)`
   - `async probe(self, agent_id: str, session_id: str, idempotency_key: str, *, role: Literal['main', 'manager']='main', model_ref: str | None=None)` accepts an independent model-connection probe and returns its original RunHandle. Read results and usage through runs.
-  - `async remove(self, agent_id: str, project_id: str, expected_revision: int)` removes the active registration while retaining history and files; unfinished or unresolved Runs block removal.
+  - `async set_archived(self, agent_id: str, project_id: str, expected_revision: int, archived: bool)` archives an idle Agent or restores its prior enabled state.
+  - `async remove(self, agent_id: str, project_id: str, expected_revision: int)` permanently removes an archived registration and its managed platform workspaces.
 - `catalog/service.py`: `Sessions`
   - `async create(self, project_id: str, name: str='Session', *, session_id: str | None=None)`
   - `async get(self, session_id: str)`
   - `async update(self, session_id: str, project_id: str, name: str)`
   - `async set_archived(self, session_id: str, project_id: str, archived: bool)`
+  - `async delete(self, session_id: str, project_id: str)` permanently retires an archived session and removes its managed workspaces.
   - `async summary(self, session_id: str, project_id: str, *, consumer_id: str | None=None)`
   - `async list(self, project_id: str, *, archived: bool | None=None, cursor: int=0, limit: int=25)`
   - `async set_mode(self, session_id: str, mode: str, expected_epoch: int)`
 - `catalog/service.py`: `Instances`
   - `async create(self, session_id: str, agent_id: str, *, name: str | None=None, role: str='main', model_ref: str | None=None)`
   - `view(self, row)`
+  - `async remove(self, instance_id: str, project_id: str)` deletes a platform instance and its managed workspace without an archive step.
   - `async get(self, instance_id: str)`
   - `async history(self, instance_id: str, project_id: str, *, before: int | None=None, after: int | None=None, limit: int=25, message_page: bool=False)`
   - `async message(self, instance_id: str, project_id: str, entry_id: str, *, offset: int=0, limit: int=65536)`
@@ -41,7 +44,7 @@ Source: [src/oea/catalog/](../../src/oea/catalog/)
 
 ## Dependencies and boundaries
 
-Agent `removed` is read-only lifecycle metadata changed through `agents.remove`. Ordinary lists hide removed registrations; `agents.list(include_removed=True)` verifies removal, and `agents.get` still reads retained configuration. Ordinary save never revives a removed identity. Repeated removal accepts the original or resulting revision; other revisions and cross-project requests fail. Referencing graph configuration is not rewritten automatically and must be reconfigured before later use.
+Agent `removed` and `archived_enabled` are read-only. Archiving withdraws registration and records the previous enabled state. Use `agents.list(archived=True)` for Trash or `include_removed=True` to include permanent removals. Ordinary save cannot reactivate either state. Use the current revision to restore or delete. Existing graph references remain intact. A shared Agent with instances in other projects cannot be retired through one project.
 
 Dependencies: context, contracts, storage, workspace.
 
@@ -51,13 +54,13 @@ Cross-module calls use explicit Python objects and injected services. The shared
 
 `projects.update(project_id, name)` renames only the project without moving directories. Projects support permanent deletion, not archive/restore. `projects.delete(project_id, confirm_name, idempotency_key)` requires the exact current name and a stable key for rereading the original receipt. After recreating the same project ID, an old key still returns only its old receipt and never deletes the new project. Reusing a key with a different confirmation name returns `IDEMPOTENCY_CONFLICT`. Responses omit the retired archived field; its physical column remains for stored state but no longer limits operations.
 
-Permanent deletion deregisters all project platform records: Agent definitions, sessions, instances, Runs, workflows, messages, context, actions, usage, artifact registrations, graph checkpoints and imported project history. Other projects, global definitions and shared content still referenced elsewhere remain. Original project/work directories, artifact files and offline backups remain; deletion does not promise secure disk erasure. Mixed-project migration snapshot manifests remain as backup metadata.
+Permanent deletion deregisters all project platform records: Agent definitions, sessions, instances, Runs, workflows, messages, context, actions, usage, artifact registrations, graph checkpoints and imported project history. Other projects, global definitions and shared content still referenced elsewhere remain. Managed project workspaces and their archives are deleted after commit. Original project directories, custom external work directories, artifact files and offline backups remain. Mixed-project migration snapshot manifests remain as backup metadata.
 
 After name confirmation, deletion takes priority over historical execution and accounting state. The kernel withdraws new work and capability calls, cancels project-local execution, uploads, discovery and control calls, then commits deletion. needs_review, unsettled usage and suspended records are deregistered without inventing success or settlement. External effects already issued may not roll back. Late tool results return `OWNER_DELETED` without recreating receipts. Aggregate deletion uses one SQLite transaction with foreign keys enabled; blocked cross-aggregate references roll the transaction back. Receipts count deregistered unresolved actions/usage without claiming their actual settlement amounts.
 
 Associated Agent and `workflow:` LangGraph checkpoints and writes are cleaned as well. Cross-database cleanup metadata stays temporarily on the original deletion receipt event and is removed when complete. After interruption, continue with the original project name and key rather than repeating business actions under another key. Source files and other projects' checkpoints remain intact.
 
-`sessions.update(session_id, project_id, name)` renames a session in its project. `sessions.set_archived(session_id, project_id, archived)` archives or restores it. Archiving preserves instances, conversations, Runs and artifacts; restore before creating instances, and accepted work is not cancelled. `sessions.list` filters active/trash pages in the database with archived=False/True and bounded cursors. Omission returns all sessions.
+`sessions.update(session_id, project_id, name)` renames a session in its project. `sessions.set_archived(session_id, project_id, archived)` archives or restores it. Archiving preserves instances, conversations, Runs and artifacts; restore before creating instances, and accepted work is not cancelled. `sessions.list` filters active/trash pages in the database with archived=False/True and bounded cursors. Omission returns active and archived sessions. Deleted sessions keep historical receipts and cannot be restored.
 
 
 ## Configuration, identity and checks

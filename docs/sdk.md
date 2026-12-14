@@ -312,6 +312,10 @@ External Agent products participate as peer chat members while keeping managemen
 
 External identities use persistent registration numbers in the .oea environment: reuse an existing free account first, and register only when existing numbers are occupied. Subagents follow the same rule. Chat history lists one member per account, retains departed members as disabled “left” entries, and never uses conversation hashes as labels. Users read chat directly without being mention recipients. See the [registered identity contract](collaboration.md#registered-external-identities).
 
+## Workspace lifecycle
+
+The [catalog operations](catalog/README.md) apply to both SDK and control clients. Archive or restore through `sessions.set_archived` or `agents.set_archived`. List Trash using `archived=True` on the corresponding list operation. Use the returned revision for Agent changes. Permanent `sessions.delete` and `agents.remove` require archived entries. `instances.remove` skips Trash. These operations physically remove the affected managed workspaces. Project deletion also clears its archived, workflow and application workspaces.
+
 ## Host development environment and directory access (4.6.0)
 
 Ordinary platform instances default to `read_scope="host"`, `environment_mode="host"` and `network="allow"`. They can read the host user's local files and use installed development programs and SDK configuration. OEA state and other instances remain private. Write access defaults to `write_scope="configured"` with explicit custom grants. `write_scope="project"` grants the bound project instead of inactive custom write lists; private work, output and temporary directories remain writable. An Agent's explicit configured mode uses its own write lists, including an empty list that removes inherited business writes. Missing fields retain existing inheritance. This policy does not enable tools or command execution permissions by itself.

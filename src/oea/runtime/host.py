@@ -67,6 +67,8 @@ class Host:
         from oea.workspace.scopes import NativeScopes
         self.native_scopes = NativeScopes(self)
         self.file_changes = FileChanges(self)
+        from oea.workspace.lifecycle import WorkspaceLifecycle
+        self.workspace_lifecycle = WorkspaceLifecycle(self)
         self.contexts = ContextStore(self.store, redact=self.redact, command_facts=self.command_sessions.facts, file_facts=self.file_changes)
         self.tools = ToolGateway(self.store, authorize=self.authorize, record_usage=self.budgets.tool,
                                  record_progress=self.budgets.progress, redact=self.redact, on_settle=self.on_action_settle,
@@ -119,8 +121,8 @@ class Host:
                                      ("members", self.members, ("join", "leave", "list", "inbox", "mark_read")),
                                      ("inputs", self.inputs, ("list", "get", "mark_read", "reply")),
                                      ("projects", self.projects, ("create", "get", "list", "update", "delete")),
-                                     ("agents", self.agents, ("save", "get", "list", "schema", "check", "probe", "remove", "set_model", "create")),
-                                     ("sessions", self.sessions, ("create", "get", "list", "update", "set_archived", "set_mode", "summary", "unread")),
+                                     ("agents", self.agents, ("save", "get", "list", "schema", "check", "probe", "set_archived", "remove", "set_model", "create")),
+                                     ("sessions", self.sessions, ("create", "get", "list", "update", "set_archived", "delete", "set_mode", "summary", "unread")),
                                      ("instances", self.instances, ("create", "get", "list", "directory", "history", "message", "mark_read", "remove", "set_model")),
                                      ("runs", self.runs, ("submit", "get", "list", "inspect", "action", "command", "attempts", "response", "result", "resume", "cancel", "confirm_action", "mark_handled")),
                                      ("artifacts", self.artifacts, ("get", "for_run", "read", "list", "candidates", "candidate", "begin_upload", "get_upload", "commit_upload")),
@@ -167,6 +169,7 @@ class Host:
         self.lock.acquire()
         try:
             await self.store.open()
+            await self.workspace_lifecycle.recover()
             bindings, protected = await self.store.call(lambda db: (rows(db, "SELECT id,workspace_json,EXISTS(SELECT 1 FROM workspace_file_reads f WHERE f.instance_id=i.id AND f.active=1) AS tracked FROM instances i"),rows(db,"SELECT key,value FROM metadata WHERE key IN ('protected_storage_roots','protected_storage_exceptions')")))
             protected = {row["key"]:json.loads(row["value"]) for row in protected}
             self.protected_storage_roots = tuple(Path(value).resolve() for value in protected.get("protected_storage_roots",()))
@@ -699,11 +702,17 @@ class Host:
             event(db, "run." + state, project_id=instance["project_id"], session_id=instance["session_id"], instance_id=instance["id"], run_id=run_id,
                   data={"state": state, "error": self.redact(error.as_dict()) if error else None, "wait": wait})
             following = self.messages.accept_pending(db, instance) if state in {"completed", "failed", "cancelled"} and locally_stopped and not unresolved else None
-            return run["workflow_run_id"] or True, instance["id"], following
+            return run["workflow_run_id"] or True, instance["id"], following, locally_stopped and not unresolved
         transition = await self.store.call(write, transaction=True)
         if not transition:
             return False
-        changed, instance_id, following = transition
+        changed, instance_id, following, stopped = transition
+        if instance_id in self.workspace_lifecycle.deferred and stopped:
+            try:
+                await self.store.call(lambda db: self.workspace_lifecycle.settle(db, instance_id))
+            except RuntimeFault as error:
+                await self.store.call(lambda db: event(db, "workspace.archive_pending", instance_id=instance_id,
+                                                      run_id=run_id, data={"code": error.code}), transaction=True)
         if state == "needs_review":
             self.reviewing.add(run_id)
         else:

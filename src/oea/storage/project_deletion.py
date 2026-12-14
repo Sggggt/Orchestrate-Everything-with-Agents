@@ -29,7 +29,7 @@ def deletion_receipt(db, project_id: str, key_hash: str, input_hash: str):
     return data["receipt"]
 
 
-def delete_project(db, project_id: str, confirm_name: str, key_hash: str, input_hash: str, *, assert_inactive) -> dict:
+def delete_project(db, project_id: str, confirm_name: str, key_hash: str, input_hash: str, *, assert_inactive, retire) -> dict:
     """Delete every owned record regardless of its former execution or ledger state."""
     previous = deletion_receipt(db, project_id, key_hash, input_hash)
     if previous is not None:
@@ -38,6 +38,7 @@ def delete_project(db, project_id: str, confirm_name: str, key_hash: str, input_
     require(project is not None, "NOT_FOUND", "Project does not exist")
     require(confirm_name == project["name"], "CONFIRMATION_REQUIRED", "Confirm the current project name to delete it permanently")
     assert_inactive(project_id)
+    retire(db, "project", project_id, request=encode([project_id, key_hash]))
     params = {"project_id": project_id}
     pending = one(db, f"SELECT (SELECT COUNT(*) FROM actions WHERE id IN ({ACTIONS}) AND state NOT IN ('completed','failed')) AS actions,"
                       f"(SELECT COUNT(*) FROM usage WHERE run_id IN ({RUNS}) AND state IN ('reserved','needs_review')) AS usage", params)

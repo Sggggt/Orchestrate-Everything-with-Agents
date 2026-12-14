@@ -249,6 +249,8 @@ class ManagementTests(unittest.IsolatedAsyncioTestCase):
         finally:
             release.set()
         self.assertEqual((await self.host.runs.result(accepted.id, timeout=10)).text, "Retained in-flight result")
+        await self.host.store.call(lambda db: None)
+        self.assertTrue((self.host.root / "archive" / "workspaces" / instance["id"]).is_dir())
 
     async def test_remove_instance_preserves_receipts_and_rejects_pending_or_foreign_work(self):
         entered, release = asyncio.Event(), asyncio.Event()
@@ -277,7 +279,10 @@ class ManagementTests(unittest.IsolatedAsyncioTestCase):
         finally:
             release.set()
         self.assertEqual((await self.host.runs.result(run.id, timeout=10)).text, "Completed")
+        directory = self.host.root / "workspaces" / instance["id"]
+        self.assertTrue(directory.exists())
         removed = await self.host.registry.call("instances.remove", params)
+        self.assertFalse(directory.exists())
         self.assertFalse(removed["reused"])
         self.assertEqual(await self.host.registry.call("instances.remove", params), removed | {"reused": True})
         self.assertEqual((await self.host.instances.list(session["id"]))["items"], [])

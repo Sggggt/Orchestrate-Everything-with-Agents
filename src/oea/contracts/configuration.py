@@ -314,6 +314,7 @@ class AgentDefinition(Configuration):
     project_id: str | None = None
     enabled: bool = True
     removed: bool = Field(default=False, json_schema_extra={"readOnly": True})
+    archived_enabled: bool | None = Field(default=None, exclude_if=lambda value: value is None, json_schema_extra={"readOnly": True})
     description: str = Field(default="", max_length=640)
     model_ref: str | None = None
     summary_model_ref: str | None = None

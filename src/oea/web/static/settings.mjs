@@ -1,4 +1,4 @@
-import { $, escape, icon, iconButton, rpc, element, modal, notify, empty, confirmRemoval } from "./ui.mjs";
+import { $, escape, icon, iconButton, rpc, element, modal, notify, empty } from "./ui.mjs";
 import { message as uiMessage, uiText, label as languageLabel, uiAttr } from "./preferences.mjs";
 import { pluginName } from "./library.mjs";
 import { listChoices, modelOptions } from "./api-box.mjs";
@@ -14,8 +14,8 @@ let selected = null, tab = 0, createRequested = false;
 
 export function selectSettingsAgent(id, create = false) { if (id) selected = id; tab = 0; createRequested = create; }
 export function clearRemovedAgent(app, id) { drafts.delete(app.state.project.id + ":" + id); if (selected === id) selected = null; }
-export async function removeAgent(app, id, revision) {
-  const result = await app.rpc("agents.remove", { agent_id: id, project_id: app.state.project.id, expected_revision: revision });
+export async function archiveAgent(app, id, revision) {
+  const result = await app.rpc("agents.set_archived", { agent_id: id, project_id: app.state.project.id, expected_revision: revision, archived: true });
   clearRemovedAgent(app, id);
   await app.reloadAgents();
   return result;
@@ -129,7 +129,7 @@ export async function renderSettings(app, root) {
       <div id="architecture-settings" ${tab !== 0 ? "hidden" : ""}></div><div id="config-fields" class="settings-fields"></div>
       <footer class="settings-management" role="group" ${uiAttr("aria-label", "Agent 管理", "Agent management")}>
         ${iconButton("shield", uiMessage("检查配置", "Check configuration"), { id: "check-agent", disabled: !draft.revision })}
-        ${iconButton("trash", uiMessage("删除 Agent", "Delete agent"), { id: "remove-agent", className: "danger-text", disabled: !draft.revision })}
+        ${iconButton("archive", uiMessage("归档 Agent", "Archive agent"), { id: "archive-agent", disabled: !draft.revision })}
       </footer></form>`);
     body.replaceChildren(form);
     const save = $("#save-agent", form);
@@ -223,13 +223,17 @@ export async function renderSettings(app, root) {
         checkButton.disabled = false;
       }
     };
-    $("#remove-agent", form).onclick = () => {
-      const id = draft.definition.id;
-      confirmRemoval(uiMessage("删除 Agent", "Delete agent"), uiMessage("删除 {0} 后将停止接受新工作。历史任务、回执、产物和源文件保留；未结束或待核对的工作会阻止删除。","Deleting {0} stops new work. Task history, receipts, artifacts and source files are kept. Resolve active work and pending reviews first.",draft.definition.name), async () => {
-        await removeAgent(app, id, draft.revision);
+    $("#archive-agent", form).onclick = async event => {
+      const button = event.currentTarget;
+      button.disabled = true;
+      try {
+        await archiveAgent(app, draft.definition.id, draft.revision);
+        notify(uiMessage("Agent 已归档，可从回收站恢复。", "Agent archived. You can restore it from Trash."));
         await renderSettings(app, root);
-        notify(uiMessage("Agent 已删除，历史和文件已保留。", "Agent deleted. History and files have been kept."));
-      });
+      } catch (error) {
+        button.disabled = false;
+        notify(error.message, true);
+      }
     };
     form.onsubmit = async event => {
       event.preventDefault();
@@ -250,7 +254,7 @@ export async function renderSettings(app, root) {
   if (!root.isConnected) return;
   if (createRequested) { createRequested = false; await newAgent(app, root); }
   app.onAgentEvent = fact => {
-    if (fact?.kind === "agent.removed") clearRemovedAgent(app, fact.data.agent_id);
+    if (["agent.archived", "agent.removed"].includes(fact?.kind)) clearRemovedAgent(app, fact.data.agent_id);
     if (s.page !== "agent-settings" || !root.isConnected) return;
     const current = selected && draftFor(app, selected);
     if (current?.dirty) {

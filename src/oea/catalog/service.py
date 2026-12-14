@@ -15,6 +15,7 @@ from oea.catalog import reading
 from oea.contracts.errors import RuntimeFault, require
 from oea.storage.persistence import encode, event, new_id, now_ms, one, rows
 from oea.storage.project_deletion import delete_project, deletion_receipt
+from oea.workspace.lifecycle import pending as pending_work
 
 
 def need(db, table, identity):
@@ -102,7 +103,8 @@ class Projects:
                     raise
         if previous is None:
             try:
-                value = await self.host.store.call(lambda db: delete_project(db, project_id, confirm_name, key_hash, input_hash, assert_inactive=self.host.assert_project_inactive), transaction=True)
+                value = await self.host.store.call(lambda db: delete_project(db, project_id, confirm_name, key_hash, input_hash,
+                    assert_inactive=self.host.assert_project_inactive, retire=self.host.workspace_lifecycle.retire), transaction=True)
             except apsw.ConstraintError:
                 self.host.project_deletion_scopes.pop(project_id, None)
                 raise RuntimeFault("PROJECT_REFERENCED", "Other platform records still reference this project; its deletion was rolled back") from None
@@ -114,6 +116,7 @@ class Projects:
         else:
             self.host.project_deletion_scopes.pop(project_id, None)
         self.host.notify()
+        await self.host.workspace_lifecycle.purge("project", encode([project_id, key_hash]))
         return value
 
     async def list(self, *, cursor: int = 0, limit: int = 25):
@@ -130,7 +133,6 @@ class Agents:
         definition = self.host.model_profiles.canonical(AgentDefinition.model_validate(definition))
         self.host.model_profiles.validate(definition)
         self.host.plugins.validate_bindings(definition)
-        require(not definition.removed, "INVALID_REQUEST", "Use agents.remove to delete an Agent")
         workspace = definition.workspace
         absolute = lambda path: path.expanduser().resolve() if path is not None else None
         workspace = workspace.model_copy(update={"project": absolute(workspace.project), "work": absolute(workspace.work),
@@ -148,6 +150,7 @@ class Agents:
         return {"definition": definition.model_dump(mode="json"), "revision": revision, "model_summary": self.host.model_profiles.summaries(definition)}
 
     def _save(self, db, definition, expected_revision):
+        require(not definition.removed and definition.archived_enabled is None, "INVALID_REQUEST", "Use Agent lifecycle operations")
         if definition.project_id:
             need(db, "projects", definition.project_id)
         previous = one(db, "SELECT * FROM agent_definitions WHERE id=?", (definition.id,))
@@ -196,12 +199,16 @@ class Agents:
         definition = AgentDefinition.model_validate_json(row["config_json"])
         return {"definition": definition.model_dump(mode="json"), "revision": row["revision"], "model_summary": self.host.model_profiles.summaries(definition)}
 
-    async def list(self, project_id: str, *, cursor: int = 0, limit: int = 25, include_removed: bool = False):
+    async def list(self, project_id: str, *, cursor: int = 0, limit: int = 25, include_removed: bool = False, archived: bool = False):
         require(type(limit) is int and 1 <= limit <= 100 and type(cursor) is int and 0 <= cursor < 2**63, "INVALID_REQUEST", "Use a bounded page")
         def read(db):
             need(db, "projects", project_id)
-            return rows(db, "SELECT rowid AS position,* FROM agent_definitions WHERE (project_id=? OR project_id IS NULL) AND rowid>? AND (? OR COALESCE(json_extract(config_json,'$.removed'),0)=0) ORDER BY rowid LIMIT ?",
-                        (project_id, cursor, int(include_removed), limit + 1))
+            query = "SELECT rowid AS position,* FROM agent_definitions WHERE (project_id=? OR project_id IS NULL) AND rowid>?"
+            if archived:
+                query += " AND json_extract(config_json,'$.archived_enabled') IS NOT NULL"
+            elif not include_removed:
+                query += " AND COALESCE(json_extract(config_json,'$.removed'),0)=0"
+            return rows(db, query + " ORDER BY rowid LIMIT ?", (project_id, cursor, limit + 1))
         values = await self.host.store.call(read)
         return {"items": [{"position": row["position"], "revision": row["revision"], "definition": json.loads(row["config_json"]), "model_summary": self.host.model_profiles.summaries(AgentDefinition.model_validate_json(row["config_json"]))} for row in values[:limit]],
                 "cursor": values[limit - 1]["position"] if len(values) > limit else None}
@@ -209,31 +216,72 @@ class Agents:
     async def schema(self):
         return AgentDefinition.model_json_schema()
 
-    async def remove(self, agent_id: str, project_id: str, expected_revision: int):
-        """Delete the active registration, retaining completed work and source files."""
+    def _lifecycle(self, db, project_id, agent_id, expected_revision, action):
+        need(db, "projects", project_id)
+        saved = need(db, "agent_definitions", agent_id)
+        definition = AgentDefinition.model_validate_json(saved["config_json"])
+        require(definition.project_id in {None, project_id}, "PERMISSION_DENIED", "Agent belongs to another project")
+        revision = saved["revision"]
+        archived = definition.archived_enabled is not None
+        deleted = definition.removed and not archived
+        if (action == "remove" and deleted) or (action == "archive" and archived):
+            require(expected_revision in {revision, revision - 1}, "REVISION_CONFLICT", "Agent configuration changed")
+            return definition, revision, True
+        require(expected_revision == revision, "REVISION_CONFLICT", "Agent configuration changed")
+        require(not deleted, "AGENT_REMOVED", "Deleted Agent identities cannot be reused")
+        if action == "restore" and not archived:
+            return definition, revision, True
+        if definition.project_id is None:
+            require(not one(db, "SELECT 1 FROM instances WHERE agent_id=? AND project_id<>? LIMIT 1", (agent_id, project_id)),
+                    "AGENT_SHARED", "This Agent has instances in another project")
+        pending = pending_work(db, "agent", agent_id)
+        detail = ({"source": "application", "pending": True} if pending["source"] == "application" else
+                  {"id": pending["id"], "state": pending["state"]}) if pending else {}
+        require(not pending, "AGENT_IN_USE", "Finish or cancel pending work and inspect unresolved actions first", details=detail)
+        require(action != "remove" or archived, "AGENT_NOT_ARCHIVED", "Archive the Agent before permanent deletion")
+        definition = definition.model_copy(update={
+            "removed": action != "restore", "enabled": definition.archived_enabled if action == "restore" else False,
+            "archived_enabled": definition.enabled if action == "archive" else None})
+        revision += 1
+
+        def write():
+            if action == "remove":
+                self.host.workspace_lifecycle.retire(db, "agent", agent_id)
+                db.execute("UPDATE instances SET removed_at=? WHERE agent_id=? AND removed_at IS NULL "
+                           "AND session_id IN (SELECT id FROM sessions WHERE source='platform')", (now_ms(), agent_id))
+            db.execute("UPDATE agent_definitions SET config_json=?,revision=?,updated_at=? WHERE id=?",
+                       (definition.model_dump_json(), revision, now_ms(), agent_id))
+            kind = {"archive": "agent.archived", "restore": "agent.restored", "remove": "agent.removed"}[action]
+            event(db, kind, project_id=definition.project_id, data={"agent_id": agent_id, "revision": revision})
+            return definition, revision, False
+
+        if action == "remove":
+            with db:
+                return write()
+        return self.host.workspace_lifecycle.move(db, "agent", agent_id, action == "archive", write)
+
+    async def _change(self, agent_id, project_id, expected_revision, action):
         self.host.assert_open()
-        def write(db):
-            need(db, "projects", project_id)
-            saved = need(db, "agent_definitions", agent_id)
-            definition = AgentDefinition.model_validate_json(saved["config_json"])
-            require(definition.project_id in {None, project_id}, "PERMISSION_DENIED", "Agent belongs to another project")
-            if definition.removed:
-                require(expected_revision in {saved["revision"], saved["revision"] - 1}, "REVISION_CONFLICT", "Agent configuration changed")
-                return saved["revision"], True
-            require(expected_revision == saved["revision"], "REVISION_CONFLICT", "Agent configuration changed")
-            pending = one(db, "SELECT r.id,r.state,s.source FROM runs r JOIN instances i ON i.id=r.instance_id JOIN sessions s ON s.id=i.session_id WHERE i.agent_id=? AND r.state IN ('accepted','running','waiting','needs_review') LIMIT 1", (agent_id,))
-            detail = ({"source": "application", "pending": True} if pending["source"] == "application" else {"id": pending["id"], "state": pending["state"]}) if pending else {}
-            require(not pending, "AGENT_IN_USE", "Finish or cancel the Agent's pending work and inspect unresolved actions before deletion", details=detail)
-            revision = saved["revision"] + 1
-            definition = definition.model_copy(update={"enabled": False, "removed": True})
-            db.execute("UPDATE agent_definitions SET config_json=?,revision=?,updated_at=? WHERE id=?", (definition.model_dump_json(), revision, now_ms(), agent_id))
-            event(db, "agent.removed", project_id=definition.project_id, data={"agent_id": agent_id, "revision": revision})
-            return revision, False
-        revision, reused = await self.host.store.call(write, transaction=True)
-        self.host.definitions.pop(agent_id, None)
+        definition, revision, reused = await self.host.store.call(
+            lambda db: self._lifecycle(db, project_id, agent_id, expected_revision, action))
+        if definition.removed:
+            self.host.definitions.pop(agent_id, None)
+        else:
+            self.host.definitions[agent_id] = definition
         if not reused:
             self.host.notify()
-        return {"agent_id": agent_id, "revision": revision, "removed": True, "enabled": False, "reused": reused}
+        if action == "remove":
+            await self.host.workspace_lifecycle.purge("agent", agent_id)
+        return {"agent_id": agent_id, "revision": revision, "removed": definition.removed,
+                "archived": definition.archived_enabled is not None, "enabled": definition.enabled, "reused": reused}
+
+    async def set_archived(self, agent_id: str, project_id: str, expected_revision: int, archived: bool):
+        """Archive an idle Agent or restore its prior enabled state and managed workspaces."""
+        return await self._change(agent_id, project_id, expected_revision, "archive" if archived else "restore")
+
+    async def remove(self, agent_id: str, project_id: str, expected_revision: int):
+        """Permanently retire an archived Agent and delete its managed platform workspaces."""
+        return await self._change(agent_id, project_id, expected_revision, "remove")
 
     async def set_model(self, agent_id: str, project_id: str, model_ref: str | None, expected_revision: int, *, role: Literal["main", "manager"] = "main"):
         """Update a role default without overwriting unrelated Agent settings."""
@@ -369,6 +417,7 @@ class Sessions:
         need(db, "projects", project_id)
         previous = one(db, "SELECT * FROM sessions WHERE id=?", (identity,))
         if previous:
+            require(previous["archived"] != 2, "SESSION_DELETED", "Deleted session identities cannot be reused")
             require(previous["project_id"] == project_id and previous["name"] == name and previous["source"] == source,
                     "IDEMPOTENCY_CONFLICT", "Session identity has different configuration")
             return previous
@@ -392,6 +441,7 @@ class Sessions:
         def write(db):
             session = need(db, "sessions", session_id)
             require(session["project_id"] == project_id, "PERMISSION_DENIED", "Session belongs to another project")
+            require(session["archived"] != 2, "SESSION_DELETED", "Deleted sessions cannot be renamed")
             db.execute("UPDATE sessions SET name=? WHERE id=?", (name.strip(), session_id))
             event(db, "session.updated", project_id=project_id, session_id=session_id)
             return need(db, "sessions", session_id)
@@ -400,16 +450,43 @@ class Sessions:
         return value
 
     async def set_archived(self, session_id: str, project_id: str, archived: bool):
-        """Archive or restore a session without cancelling existing work."""
-        def write(db):
+        """Move idle managed workspaces now and archive running ones when work settles."""
+        def change(db):
             session = need(db, "sessions", session_id)
-            require(session["project_id"] == project_id, "PERMISSION_DENIED", "Session belongs to another project")
-            db.execute("UPDATE sessions SET archived=? WHERE id=?", (int(archived), session_id))
-            event(db, "session.archived" if archived else "session.restored", project_id=project_id, session_id=session_id)
-            return need(db, "sessions", session_id)
-        value = await self.host.store.call(write, transaction=True)
+            require(session["project_id"] == project_id and session["source"] == "platform",
+                    "PERMISSION_DENIED", "Session is outside this platform project")
+            require(session["archived"] != 2, "SESSION_DELETED", "Deleted sessions cannot be restored")
+
+            def write():
+                if session["archived"] != int(archived):
+                    db.execute("UPDATE sessions SET archived=? WHERE id=?", (int(archived), session_id))
+                    event(db, "session.archived" if archived else "session.restored", project_id=project_id, session_id=session_id)
+                return need(db, "sessions", session_id)
+
+            return self.host.workspace_lifecycle.move(db, "session", session_id, archived, write)
+        value = await self.host.store.call(change)
         self.host.notify()
         return value
+
+    async def delete(self, session_id: str, project_id: str):
+        """Permanently retire an archived session and delete its managed workspaces."""
+        def write(db):
+            session = need(db, "sessions", session_id)
+            require(session["project_id"] == project_id and session["source"] == "platform",
+                    "PERMISSION_DENIED", "Session is outside this platform project")
+            if session["archived"] == 2:
+                return True
+            require(session["archived"] == 1, "SESSION_NOT_ARCHIVED", "Archive the session before deletion")
+            require(not pending_work(db, "session", session_id), "SESSION_IN_USE", "Resolve pending session work first")
+            self.host.workspace_lifecycle.retire(db, "session", session_id)
+            db.execute("UPDATE sessions SET archived=2 WHERE id=?", (session_id,))
+            db.execute("UPDATE instances SET removed_at=? WHERE session_id=? AND removed_at IS NULL", (now_ms(), session_id))
+            event(db, "session.deleted", project_id=project_id, session_id=session_id)
+            return False
+        reused = await self.host.store.call(write, transaction=True)
+        self.host.notify()
+        await self.host.workspace_lifecycle.purge("session", session_id)
+        return {"session_id": session_id, "deleted": True, "reused": reused}
 
     async def summary(self, session_id: str, project_id: str, *, consumer_id: str | None = None):
         """Read the workbench counts and reader-owned unread totals."""
@@ -437,7 +514,7 @@ class Sessions:
         require(type(cursor) is int and 0 <= cursor < 2**63 and type(limit) is int and 1 <= limit <= 100, "INVALID_REQUEST", "Read a bounded session page")
         def read(db):
             need(db, "projects", project_id)
-            query = "SELECT rowid AS position,* FROM sessions WHERE project_id=? AND source='platform' AND rowid>?"
+            query = "SELECT rowid AS position,* FROM sessions WHERE project_id=? AND source='platform' AND archived<>2 AND rowid>?"
             params = [project_id, cursor]
             if archived is not None:
                 query += " AND archived=?"
@@ -450,6 +527,7 @@ class Sessions:
         require(mode in {"direct", "collaborative"}, "INVALID_REQUEST", "Choose direct or collaborative")
         def write(db):
             session = need(db, "sessions", session_id)
+            require(session["archived"] != 2, "SESSION_DELETED", "Deleted sessions cannot be updated")
             require(session["epoch"] == expected_epoch, "REVISION_CONFLICT", "Session mode changed")
             if session["mode"] != mode:
                 if mode == "direct":
@@ -561,8 +639,10 @@ class Instances:
                         "PERMISSION_DENIED", "Session is outside this platform project")
             query = ("SELECT i.rowid AS position,i.*,w.workflow_id,d.name AS workflow_name,"
                      "(SELECT json_extract(n.value,'$.title') FROM json_each(w.graph_json,'$.nodes') n WHERE json_extract(n.value,'$.id')=i.workflow_node_id LIMIT 1) AS node_title "
-                     "FROM instances i JOIN sessions s ON s.id=i.session_id LEFT JOIN workflow_runs w ON w.id=i.workflow_run_id "
+                     "FROM instances i JOIN sessions s ON s.id=i.session_id JOIN agent_definitions a ON a.id=i.agent_id "
+                     "LEFT JOIN workflow_runs w ON w.id=i.workflow_run_id "
                      "LEFT JOIN workflows d ON d.id=w.workflow_id WHERE i.project_id=? AND i.rowid>? "
+                     "AND json_extract(a.config_json,'$.archived_enabled') IS NULL "
                      "AND i.removed_at IS NULL AND s.archived=0 AND s.source IN ('platform','workflow') AND i.purpose IN ('work','workflow')")
             params = [project_id, cursor]
             if session_id is not None:
@@ -590,7 +670,7 @@ class Instances:
         return self.view(result)
 
     async def remove(self, instance_id: str, project_id: str):
-        """Remove an idle platform instance from active use while preserving its history."""
+        """Delete an idle platform instance and its private workspace while retaining receipts."""
         self.host.assert_open()
 
         def write(db):
@@ -606,6 +686,7 @@ class Instances:
             require(not pending and not instance["active_run_id"], "INSTANCE_IN_USE",
                     "Finish or cancel the instance's pending work and inspect unresolved actions before deletion", details=pending or {})
             removed_at = now_ms()
+            self.host.workspace_lifecycle.retire(db, "instance", instance_id)
             db.execute("UPDATE instances SET removed_at=? WHERE id=?", (removed_at, instance_id))
             event(db, "instance.removed", project_id=project_id, session_id=session["id"], instance_id=instance_id,
                   data={"agent_id": instance["agent_id"], "removed_at": removed_at})
@@ -614,6 +695,7 @@ class Instances:
         removed_at, reused = await self.host.store.call(write, transaction=True)
         if not reused:
             self.host.notify()
+        await self.host.workspace_lifecycle.purge("instance", instance_id)
         return {"instance_id": instance_id, "removed_at": removed_at, "reused": reused}
 
     async def get(self, instance_id: str):
@@ -745,7 +827,7 @@ class Instances:
         def read(db):
             need(db, "sessions", session_id)
             consumer = reading.reader(consumer_id, required=False)
-            query = "SELECT i.rowid AS position,i.*," + (reading.instance_count_sql() if consumer else "NULL") + " AS unread_count FROM instances i WHERE i.session_id=? AND i.rowid>? AND i.removed_at IS NULL AND i.purpose='work'"
+            query = "SELECT i.rowid AS position,i.*," + (reading.instance_count_sql() if consumer else "NULL") + " AS unread_count FROM instances i JOIN agent_definitions a ON a.id=i.agent_id WHERE i.session_id=? AND i.rowid>? AND i.removed_at IS NULL AND i.purpose='work' AND json_extract(a.config_json,'$.archived_enabled') IS NULL"
             params = [consumer, session_id, cursor] if consumer else [session_id, cursor]
             if agent_id is not None:
                 query += " AND i.agent_id=?"

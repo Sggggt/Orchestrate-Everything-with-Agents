@@ -84,13 +84,13 @@ Cross-module calls use explicit Python objects and injected services. The shared
 
 ## Shared entry points and archive
 
-`projects.update`, `sessions.update` and `sessions.set_archived` rename projects/sessions and archive/restore sessions through the same catalog service. Archive rejects new work intents while preserving accepted work and original idempotency receipts.
+The catalog handles project and session renames, session and Agent archival, restoration and permanent deletion. Managed workspace moves have a rollback journal. Cleanup after deletion uses persisted directory ownership and resumes after interruption. Archive rejects new work intents while preserving accepted work and original idempotency receipts.
 
 `Host.history` exposes read-only history.summary/list/get/conversation/usage for facts preserved by offline migration. History never enters new model context or replays actions. mcp.codex_candidates, mcp.import_codex and mcp.remove reuse the business service for import and soft removal.
 
 ## Project lifecycle
 
-After exact-name confirmation, `projects.delete` withdraws new work/capability calls, cancels owned local tasks, discovery, control calls and uploads, then deregisters owned records in a domain transaction. Unresolved state/usage does not block deletion. The Host clears project configuration, tool validators, isolated MCP connections and Agent/workflow checkpoints, with cross-database cleanup resumable under the original key. External work is never falsely reported stopped; late results return OWNER_DELETED. Other projects and shared configuration remain usable. Deregistration is a lifecycle boundary, not capacity admission; physical work directories and offline backups remain.
+After exact-name confirmation, `projects.delete` withdraws new work/capability calls, cancels owned local tasks, discovery, control calls and uploads, then deregisters owned records in a domain transaction. Unresolved state/usage does not block deletion. The Host clears project configuration, tool validators, isolated MCP connections and Agent/workflow checkpoints, with cross-database cleanup resumable under the original key. External work is never falsely reported stopped; late results return OWNER_DELETED. Other projects and shared configuration remain usable. After commit, the Host deletes managed project workspaces and their archives. Project sources, external directories and offline backups remain.
 
 ## Original receipts and diagnostics
 

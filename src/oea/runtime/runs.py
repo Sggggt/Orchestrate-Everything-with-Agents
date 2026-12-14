@@ -279,7 +279,7 @@ class Runs:
             query = "SELECT r.rowid AS position," + RUN_VIEW_SELECT + ",i.name AS instance_name,i.agent_id,s.id AS session_id,s.name AS session_name,s.archived AS session_archived," + NEEDS_ATTENTION + " AS needs_attention," + \
                     "EXISTS(SELECT 1 FROM usage u WHERE u.run_id=r.id AND u.state='needs_review') AS usage_pending," + \
                     "substr(COALESCE(m.body,json_extract(r.input_json,'$')),1,240) AS goal FROM runs r JOIN instances i ON i.id=r.instance_id JOIN sessions s ON s.id=i.session_id LEFT JOIN messages m ON m.id=r.source_message_id " + \
-                    "WHERE i.project_id=? AND s.source='platform' AND (? IS NULL OR i.session_id=?) AND (? IS NULL OR i.id=?) AND (?=0 OR r.rowid<?)"
+                    "WHERE i.project_id=? AND s.source='platform' AND s.archived<>2 AND (? IS NULL OR i.session_id=?) AND (? IS NULL OR i.id=?) AND (?=0 OR r.rowid<?)"
             if view == 'attention':
                 query += ' AND ' + NEEDS_ATTENTION
             values = rows(db, query + " ORDER BY r.rowid DESC LIMIT ?", (project_id, session_id, session_id, instance_id, instance_id, cursor, cursor, limit + 1))
@@ -515,6 +515,7 @@ class Runs:
         require(instance["removed_at"] is None, "INSTANCE_REMOVED", "This instance no longer accepts work")
         current = AgentDefinition.model_validate_json(need(db, "agent_definitions", instance["agent_id"])["config_json"])
         require(current.enabled, "AGENT_DISABLED", "Agent is disabled")
+        require(not need(db, "sessions", instance["session_id"])["archived"], "SESSION_ARCHIVED", "Restore the session before resuming work")
         if instance["role"] == "manager" and instance["purpose"] == "work":
             require(need(db, "sessions", instance["session_id"])["mode"] == "collaborative" and current.manager is not None,
                     "MANAGER_UNAVAILABLE", "Manager work requires collaborative mode and a configured manager")

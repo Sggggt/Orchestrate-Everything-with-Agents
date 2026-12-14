@@ -69,13 +69,35 @@ svg.icon {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+/* Keep the hit target generous while the visible thumb stays narrow. */
+:root {
+  --scroll-thumb: rgb(77 85 78 / 28%);
+  --scroll-hover: rgb(77 85 78 / 46%);
+  --scroll-grab: rgb(77 85 78 / 64%);
 }
-::-webkit-scrollbar-thumb {
-  background: var(--night-blue-soft, #cdd0dc);
-  border-radius: 8px;
+[data-theme="dark"] {
+  --scroll-thumb: rgb(227 231 239 / 24%);
+  --scroll-hover: rgb(227 231 239 / 40%);
+  --scroll-grab: rgb(227 231 239 / 56%);
+}
+@media (forced-colors: none) {
+  @supports selector(::-webkit-scrollbar) {
+    ::-webkit-scrollbar { width: 12px; height: 12px; }
+    ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+    ::-webkit-scrollbar-thumb {
+      min-height: 32px;
+      min-width: 32px;
+      border: 3px solid transparent;
+      border-radius: 20px;
+      background: var(--scroll-thumb) padding-box;
+    }
+    ::-webkit-scrollbar-thumb:hover { background-color: var(--scroll-hover); }
+    ::-webkit-scrollbar-thumb:active { background-color: var(--scroll-grab); }
+  }
+  @supports not selector(::-webkit-scrollbar) {
+    :root { scrollbar-color: var(--scroll-thumb) transparent; }
+    * { scrollbar-width: thin; }
+  }
 }
 .sr-only {
   position: absolute;

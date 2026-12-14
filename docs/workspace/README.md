@@ -6,6 +6,7 @@ Directory authorization, native execution, command sessions, patches and media r
 | --- | --- |
 | paths.py | Local state/installation layout and safe child paths |
 | environment.py | WorkspacePaths, effective environments, toolchain discovery and unified launch |
+| lifecycle.py | Managed directory moves, rollback journal and post-commit removal |
 | scopes.py | Owned-process permission revalidation and short transitions before private directory creation or recovery |
 | native.py | Component location/version, separate control channel and observed termination receipts |
 | commands.py | Durable command sessions, incremental output, input, timeouts, termination and original logs |
@@ -33,6 +34,12 @@ Same-file locking covers only that file. Commands and external editors must coor
 The default user root is ~/.oea with state under data/. OEA_HOME can select an absolute local root; oea paths only reports locations. PlatformClient connects to an existing Host. State, builds and mutable caches remain outside source and synchronized directories.
 
 Exact parameters come from the shared registry. Dependencies are contracts, security, stdio, tools and the [native component](../native/README.md).
+
+## Archival and permanent removal
+
+The active instance binding stays stable. Archiving moves a managed platform directory to the same relative path under `<data_dir>/archive/`. The directory returns only when both its session and Agent are active. Accepted work can finish before its directory moves. Restoring a session created by an older version also works when its files are still at their original location.
+
+Direct instance deletion and permanent removal from Trash delete active and archived managed directories. Project deletion additionally clears its owned workflow and application conversation directories. External bindings, source directories and backups are excluded. If a file is locked, release it and retry the original operation. The Host also retries committed cleanup on startup.
 
 ## Workspace settings and config.toml
 

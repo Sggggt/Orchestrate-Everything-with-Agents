@@ -32,7 +32,7 @@ OpenAI 接入的输出上限可留空并沿用供应商默认值；Anthropic 接
 
 ## 删除与保留
 
-Agent/MCP/Skill 删除使用各自 remove 操作及当前 expected_revision，保留历史与源文件，关联配置不静默改写。Agent 未结束或待核对工作先核对原事实，不自动取消。项目永久删除仅在用户精确确认后使用 `projects.delete` 的原键继续，沿既有注销契约；原件、备份及其它项目保留，不伪造未知外部结果。
+会话和 Agent 用 `sessions.set_archived`、`agents.set_archived` 归档或恢复。确认永久删除时只对已归档对象调用 `sessions.delete` 或 `agents.remove`，Agent 使用当前 expected_revision。实例通过 `instances.remove` 直接删除。永久删除清理对应托管工作区。项目删除经完整名称确认后用 `projects.delete` 和稳定键，保留原件、外部目录及备份。MCP 和 Skill 继续使用各自的 remove 操作。
 
 ## 共享业务文件
 
