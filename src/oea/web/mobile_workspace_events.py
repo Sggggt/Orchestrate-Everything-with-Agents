@@ -1,0 +1,135 @@
+"""Observe one platform view and its current transient model attempt."""
+
+import asyncio
+from contextlib import aclosing
+
+from oea.contracts.errors import RuntimeFault
+from oea.storage.persistence import one, rows
+
+
+ENDINGS = {"run.completed", "run.cancelled", "run.failed", "run.waiting", "run.needs_review"}
+EVENT_PAGE = 128
+
+
+async def stop_task(task):
+    # Keep cancellation of the caller distinct from stopping its child.
+    task.cancel()
+    await asyncio.wait({task})
+    if not task.cancelled():
+        task.result()
+
+
+class Subscription:
+    def __init__(self, host, emit, active, request, board, run, cursor):
+        self.host, self.emit, self.active = host, emit, active
+        self.project_id, self.session_id = request.project_id, request.session_id
+        self.instance_id, self.board = request.instance_id, board
+        self.cursor = cursor
+        self.run_id = run["id"] if run and run["state"] in {"accepted", "running"} else None
+        self.listener = asyncio.create_task(self._listen())
+
+    async def close(self):
+        await stop_task(self.listener)
+
+    async def _changed(self, area):
+        if self.active():
+            event = {"kind": "changed", "area": area, "project_id": self.project_id, "session_id": self.session_id}
+            if area == "history":
+                event["instance_id"] = self.instance_id
+            await self.emit(event)
+
+    async def _progress(self, run_id):
+        try:
+            async with aclosing(self.host.events(run_id)) as stream:
+                async for frame in stream:
+                    if not self.active() or self.run_id != run_id:
+                        return
+                    if frame["kind"] == "model.delta":
+                        await self.emit({"kind": "delta", "instance_id": self.instance_id, "run_id": run_id,
+                            "attempt_id": frame["attempt_id"], "sequence": frame["sequence"], "text": frame["text"]})
+                    elif frame["kind"] == "resync":
+                        await self._changed("history")
+                    elif frame["kind"] == "run.snapshot":
+                        # A model may have started between accepting the work and subscribing.
+                        live = self.host.models.streams.active.get(run_id)
+                        if live and live["sequence"]:
+                            await self._changed("history")
+        except (OSError, asyncio.TimeoutError):
+            return
+        except RuntimeFault as error:
+            if error.code not in {"NOT_FOUND", "STORE_CLOSED"}:
+                raise
+
+    def _read(self, db):
+        # Advance past unrelated notifications too. Only take the event fields
+        # needed for invalidation, never project business payloads onto the wire.
+        end = one(db, "SELECT COALESCE(MAX(position),0) AS pos FROM events")["pos"]
+        events = rows(db, """SELECT position,kind,session_id,instance_id,run_id,
+            CASE WHEN kind='message.accepted' THEN json_extract(data_json,'$.board_id') END AS board_id
+            FROM events e WHERE position>? AND position<=? AND source='platform'
+            AND ((project_id=? AND (session_id=? OR kind GLOB 'session.*' OR kind GLOB 'agent.*' OR kind='project.deleted'))
+                 OR (project_id IS NULL AND (kind GLOB 'agent.*' OR kind IN ('model.saved','model.removed'))))
+            AND (instance_id IS NULL OR EXISTS(SELECT 1 FROM instances i WHERE i.id=e.instance_id AND i.purpose='work'))
+            AND (run_id IS NULL OR EXISTS(SELECT 1 FROM runs r WHERE r.id=e.run_id
+                AND r.workflow_run_id IS NULL AND r.root_workflow_run_id IS NULL))
+            ORDER BY position LIMIT ?""", (self.cursor, end, self.project_id, self.session_id, EVENT_PAGE))
+        return events, end
+
+    def _apply(self, event, areas):
+        kind, run_id = event["kind"], event["run_id"]
+        if kind.startswith("session.") or kind == "project.deleted":
+            areas.add("sessions")
+        if kind.startswith("agent.") or kind in {"model.saved", "model.removed"}:
+            areas.add("agents")
+        if event["session_id"] != self.session_id:
+            return
+        if event["board_id"] == self.board or kind in {"member.read", "member.left", "member.joined"}:
+            areas.add("chat")
+        if kind in {"instance.created", "instance.removed", "instance.model_changed", "session.mode_changed"}:
+            areas.add("instances")
+        if kind.startswith("run."):
+            areas.add("instances")
+            if kind in ENDINGS:
+                areas.add("chat")
+        if not self.instance_id or event["instance_id"] != self.instance_id:
+            return
+        if kind.startswith(("run.", "input.")) or kind in {"model.started", "model.completed", "model.failed"}:
+            areas.add("history")
+        if kind in {"run.started", "run.resume_requested"} or kind == "run.accepted" and not self.run_id:
+            self.run_id = run_id
+        elif kind in ENDINGS and self.run_id == run_id:
+            self.run_id = None
+
+    async def _listen(self):
+        progress = None
+        try:
+            while self.active() and self.host.opened and not self.host.closing:
+                changed = self.host.changed
+                events, end = await self.host.store.call(self._read)
+                areas, previous = set(), self.run_id
+                stop = False
+                for event in events:
+                    self._apply(event, areas)
+                    if event["kind"] == "project.deleted" or (
+                        event["session_id"] == self.session_id and event["kind"] == "session.deleted"
+                    ):
+                        stop = True
+                        break
+                if previous != self.run_id and progress:
+                    await stop_task(progress)
+                    progress = None
+                if not progress and self.run_id and not stop:
+                    progress = asyncio.create_task(self._progress(self.run_id))
+                for area in sorted(areas):
+                    await self._changed(area)
+                if stop:
+                    return
+                self.cursor = events[-1]["position"] if len(events) == EVENT_PAGE else end
+                if self.cursor == end:
+                    await changed.wait()
+        except (OSError, asyncio.TimeoutError):
+            # The TLS connection owns reconnection and will hydrate the next view.
+            return
+        finally:
+            if progress:
+                await stop_task(progress)

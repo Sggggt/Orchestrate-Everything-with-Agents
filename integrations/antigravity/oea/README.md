@@ -14,4 +14,6 @@ The plugin follows Antigravity's [documented manual plugin discovery location](h
 
 The workbench MCP page also offers **Install client plugin**. Its install icon calls the same installer; confirmed replacement creates backups. Close the client before replacing an occupied plugin, then reload it after installation.
 
+To use Antigravity conversations on Android, sign in to the Antigravity CLI on the computer and bind a directory to the OEA project. The phone connects through Antigravity ACP. Pairing is managed in the OEA workbench. The control MCP has no device management tools.
+
 OEA also serves as collaboration infrastructure for multiple third-party Agent products. Explicitly join a chosen chat with members.join, then exchange directed messages using external member IDs. Disconnection keeps deliveries; members.leave stops new ones. Chat membership is independent of management authority. The installed MCP declares the product name through OEA_CLIENT_PRODUCT; generic clients fall back to MCP client information.

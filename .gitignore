@@ -16,6 +16,14 @@ env/
 htmlcov/
 
 # Dependencies, builds and generated test results
+.gradle/
+.kotlin/
+/mobile/local.properties
+*.jks
+*.keystore
+*.apk
+*.aab
+*.idsig
 build/
 target/
 dist/

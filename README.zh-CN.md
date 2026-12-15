@@ -16,6 +16,14 @@
 
 你可以从一次单人对话起步，在真正需要隔离上下文时并行拉起多个独立实例，在可视化画布上白盒定制单个 Agent 的思考回路或跨步骤业务流水线，甚至邀请 **Codex**、**Antigravity** 等外部 AI 客户端以平等成员身份进入同一个持久群聊协同攻坚。
 
+### 4.7.0 新增 Android 移动工作台（实验性）
+
+在电脑上交给 Agent 的工作，离开书桌后也能跟进。用 Android 10 及以上手机扫码配对一次，即可切换这台电脑上的全部普通项目与会话。在群聊中 `@` 成员，在 Agent 对话中查看流式回复、回答提问或请求停止，也可以调整 Agent 的默认模型。
+
+**[下载 Android APK](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.7.0/oea-mobile-4.7.0.apk)** · [Windows x64](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.7.0/orchestrate_everything_with_agents-4.7.0-py3-none-win_amd64.whl) · [Linux x64](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.7.0/orchestrate_everything_with_agents-4.7.0-py3-none-linux_x86_64.whl) · [SHA256SUMS](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.7.0/SHA256SUMS) · [配对指南](docs/user-guide.zh-CN.md#android-手机直连)
+
+手机上的 **Codex** 和 **Antigravity** 标签通过电脑上已登录的官方 CLI 访问绑定项目目录中的可用对话。可新建或继续对话，按提示确认操作。独立桌面窗口仍由原客户端控制，Antigravity 只显示 CLI 支持的会话。
+
 <p align="center">
   <img src="docs/assets/workbench-overview-zh.png" alt="OEA 会话总览——统一管理科研细分 Agent、独立实例、任务记录与可溯源研究产物" width="100%">
 </p>
@@ -74,20 +82,20 @@
 
 ---
 
-## 四大接入入口，共享同一内核
+## 五种使用方式
 
-无论你偏爱图形界面、外部 AI 客户端、Python 代码还是独立应用后端，所有入口都复用同一套本机宿主、权限校验、配置 Schema 与 LangGraph 执行引擎。
+在电脑上启动一个 OEA 宿主，再按需连接浏览器、手机、外部客户端、Python 程序或独立应用。
 
 ### 1. 浏览器工作台（本机可视化指挥中心）
 
 支持 **Windows x64** 与 **Linux x64**，需 **Python 3.12+**。官方平台安装包（Wheel）已内置预编译原生沙箱组件，普通安装无需配置 Rust 编译链（Windows 环境需先确保安装微软官方 [Visual C++ v14 x64 运行库](docs/getting-started.md#windows-runtime)）。
 
-从最新公开发行版（**[v4.6.3](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v4.6.3)**）下载匹配系统的安装包并启动宿主：
+从 [v4.7.0 发行页](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v4.7.0) 下载系统对应的 wheel 和 `SHA256SUMS`，核对文件摘要。[发行说明](docs/releases/4.7.0.md) · [安装和升级](docs/getting-started.md)
 
-[4.6.3 版](docs/releases/4.6.3.md) 支持会话与 Agent 工作区归档、恢复和永久删除，滚动条随亮暗主题变化。
+在下载目录执行以下命令。Linux 用户请将文件名末尾的 `win_amd64` 换为 `linux_x86_64`。
 
 ```sh
-python -m pip install "./orchestrate_everything_with_agents-4.6.3-py3-none-win_amd64.whl[web,mcp,workbench]"
+python -m pip install "./orchestrate_everything_with_agents-4.7.0-py3-none-win_amd64.whl[web,mcp,workbench]"
 oea serve --allow-commands
 ```
 
@@ -97,9 +105,13 @@ oea serve --allow-commands
 oea open
 ```
 
-> **升级：** OEA **4.6.3** 使用控制协议 **8.0** 和状态 Schema **16**。更新前须停止已有宿主；旧 Schema 状态需要显式[离线升级](docs/migration/README.md#environment-permissions-in-460)，Schema 16 状态无需转换。旧目录与环境授权、已接受 Run、预算和原回执保留；旧配置不会自动获得宿主读取权限。平台安装包已包含匹配的原生组件。
+> **从 4.6.3 升级** 请先停止宿主，更新 wheel 和客户端插件。4.7.0 沿用控制协议 **8.0**、OAP **1.0**、状态 Schema **16**。已有 Schema 16 无需转换，更早的状态请按[离线升级](docs/migration/README.md#environment-permissions-in-460)处理。
 
-### 2. 让外部 AI 客户端接管工作区（Codex & Antigravity 插件）
+### 2. Android 移动工作台（实验性）
+
+在电脑工作台顶栏选择 **手机直连 → 开启直连**，手机扫码后核对地址，点击 **加密连接**。手机需要能访问所选 IP 和端口。每次只授权一台手机，使用 TLS 1.3 和独立的直连协议 2。应用私有会话与工作流内部执行保持隔离。要撤销授权，在电脑上点 **关闭直连并撤销配对**。[安装与配对](docs/user-guide.zh-CN.md#android-手机直连) · [第三方对话支持范围](mobile/README.md#provider-setup)
+
+### 3. 外部 AI 客户端（Codex 与 Antigravity 插件）
 
 只需在工作台 **插件 → MCP → 安装客户端插件** 中点击对应图标，或运行一行命令，即可将精简双工具控制 MCP（`platform_guide` + `platform_call`）与配套完整 Skill 一次性装入 **Codex** 或 **Antigravity**：
 
@@ -108,9 +120,9 @@ oea install-integration --client codex
 oea install-integration --client antigravity
 ```
 
-安装后重新加载客户端，你的外部 Agent 就能直接帮你装配 Agent、编排画布、检视回执或加入群聊协作。详见 **[MCP 与客户端插件指南](docs/mcp.md)**。
+重新加载客户端后，MCP 提供操作查询与调用，Skill 指引外部 Agent 选择工作流、核对回执和参与群聊。Android 直连独立配对，无需安装这些插件。详见 [MCP 与客户端插件指南](docs/mcp.md)。
 
-### 3. Python SDK（在代码中嵌入与编排）
+### 4. Python SDK（在代码中嵌入与编排）
 
 在你的 Python 环境中直接创建独立 `Agent`，或通过 `PlatformClient`、`WorkflowBuilder`、`ArchitectureClient` 连接已有本机宿主完成自动化编排：
 
@@ -143,7 +155,7 @@ async def run_pipeline(data_dir, project_id):
 
 可直接运行的示例脚本见 [`examples/`](examples/workflow.py)，完整接口说明见 **[Python SDK 指南](docs/sdk.md)**。
 
-### 4. 外部应用协议 OAP 1.0（`ApplicationClient`）
+### 5. 外部应用协议 OAP 1.0（`ApplicationClient`）
 
 如果你正在开发自己的本地业务应用或专属前端，希望调用 OEA 中已经打磨好的 Agent 能力：在工作台 **应用接入** 页登记独立应用凭据并授权指定 Agent，即可通过 **OAP 1.0**（`/api/oap/v1`）与 `ApplicationClient` 发起会话、上传文件与流式读取事件。应用作用域拥有独立目录与上下文，业务记录不会混入你的个人工作台。详见 **[应用接入与 OAP 指南](docs/applications/README.md)**。
 

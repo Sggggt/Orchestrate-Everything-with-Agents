@@ -45,6 +45,8 @@ def create_app(state_dir=None, *, host=None, allow_commands=False, client_url=No
             backend.assert_open()
         try:
             app.state.host = backend
+            from oea.web.mobile import MobileAccess
+            app.state.mobile = MobileAccess(backend)
             token_path = backend.root / "client-token"
             if not token_path.exists():
                 atomic_write(token_path, secrets.token_urlsafe(32).encode("utf-8"))
@@ -52,7 +54,10 @@ def create_app(state_dir=None, *, host=None, allow_commands=False, client_url=No
             app.state.browser_logins = BrowserLogins()
             if client_url:
                 atomic_write(backend.root / "client.json", encode({"url": client_url, "protocol_version": PROTOCOL_VERSION}).encode("utf-8"))
-            yield
+            try:
+                yield
+            finally:
+                await app.state.mobile.stop()
         finally:
             if host is None:
                 await backend.aclose()

@@ -1,0 +1,466 @@
+"""Narrow, user-initiated operations for a paired phone on the local Host."""
+
+import asyncio
+import hashlib
+import json
+from datetime import datetime
+from typing import Annotated
+
+from pydantic import Field, ValidationError
+
+from oea.contracts.configuration import Configuration
+from oea.contracts.domain import MessageSpec
+from oea.contracts.errors import RuntimeFault, require
+from oea.storage.persistence import encode, now_ms, one, rows
+from oea.web.mobile_workspace_events import Subscription
+
+
+Identity = Annotated[str, Field(min_length=1, max_length=256)]
+Key = Annotated[str, Field(pattern="^[0-9a-f]{32}$")]
+Recipients = Annotated[list[Identity], Field(max_length=256)]
+Text = Annotated[str, Field(min_length=1, max_length=65536)]
+PAGE_SIZE = 40
+# Leave room for the envelope, UTF-8 and metadata. Never split a single turn.
+PAGE_CHARACTERS = 240_000
+
+
+class Page(Configuration):
+    cursor: int | None = Field(None, ge=0, lt=2**63)
+
+
+class ProjectPage(Page):
+    project_id: Identity
+
+
+class Session(Configuration):
+    project_id: Identity
+    session_id: Identity
+
+
+class SessionPage(Session, Page):
+    pass
+
+
+class Watch(Session):
+    instance_id: Identity | None = None
+
+
+class Instance(Session):
+    instance_id: Identity
+
+
+class History(Instance, Page):
+    pass
+
+
+class NewSession(Configuration):
+    project_id: Identity
+    name: str = Field(min_length=1, max_length=80)
+    key: Key
+
+
+class NewInstance(Session):
+    agent_id: Identity
+    name: Identity | None = None
+    key: Key
+
+
+class AgentChanges(Configuration):
+    project_id: Identity
+    agent_id: Identity
+    revision: int = Field(gt=0)
+    name: str | None = Field(None, min_length=1, max_length=80)
+    description: str | None = Field(None, max_length=640)
+    enabled: bool | None = None
+    model_ref: Identity | None = None
+
+
+class Message(Session):
+    text: Text
+    key: Key
+    mentions: Recipients = Field(default_factory=list)
+    agent_mentions: Recipients = Field(default_factory=list)
+    external_mentions: Recipients = Field(default_factory=list)
+    notify_only: bool = False
+    reply_to: Identity | None = None
+
+
+class Submit(Instance):
+    text: Text
+    key: Key
+
+
+class Cancel(Instance):
+    run_id: Identity
+
+
+class Reply(Cancel):
+    request_id: Identity
+    text: Text
+    key: Key
+
+
+REQUESTS = {
+    "projects": Page, "models": Page, "agents": ProjectPage, "sessions": ProjectPage,
+    "session.create": NewSession, "agent.update": AgentChanges, "instances": SessionPage,
+    "instance.create": NewInstance, "members": SessionPage, "chat": SessionPage,
+    "chat.send": Message, "history": History, "run.send": Submit, "run.cancel": Cancel,
+    "input.reply": Reply, "watch": Watch,
+}
+
+
+def fields(value, *names):
+    return {key: value[key] for key in names}
+
+
+def session_view(session):
+    return fields(session, "id", "name") | {"archived": bool(session["archived"])}
+
+
+def agent_view(row):
+    definition = row["definition"]
+    model = row["model_summary"]["main"]
+    return fields(definition, "id", "name", "description", "enabled", "model_ref") | {
+        "model_name": model["name"] if model else None, "revision": row["revision"]}
+
+
+def message_view(row):
+    source = row["source"]
+    name = source.get("name") or "Agent"
+    if source.get("registration_no"):
+        name += f" #{source['registration_no']}"
+    return fields(row, "id", "position", "reply_to") | {
+        "name": name, "user": source["kind"] == "user", "text": row["content"],
+        "time": row["created_at"], "delivered": len(row["deliveries"]),
+        "read": sum(item["read_at"] is not None for item in row["deliveries"])}
+
+
+def issue_text(issue):
+    if issue["field"] == "reply_to":
+        return "引用的消息不在当前群聊中，已保留正文。"
+    if issue["reason"] == "WORK_NOT_ACCEPTED":
+        return "通知已送达，未能启动任务。"
+    target = {"mentions": "实例", "agent_mentions": "Manager", "external_mentions": "外部成员"}[issue["field"]]
+    return f"{target}当前不可用，通知未送达。"
+
+
+class Workspace:
+    def __init__(self, host, consumer_id, emit, active):
+        self.host, self.consumer_id = host, consumer_id
+        self.emit, self.active = emit, active
+        self.closed = False
+        self.subscription = None
+        self.watch_lock = asyncio.Lock()
+
+    def _authorize(self):
+        require(not self.closed and self.active(), "PERMISSION_DENIED", "手机连接已撤销。")
+
+    async def _operation(self, name, **params):
+        self._authorize()
+        return await self.host.registry.call(name, params, consumer_id=self.consumer_id, user_initiated=True)
+
+    def _session(self, db, request, *, write=False):
+        self._authorize()
+        session = self.host.members.scope(db, request.session_id, request.project_id)
+        require(session["archived"] != 2, "SESSION_DELETED", "会话已删除。")
+        require(not write or not session["archived"], "SESSION_ARCHIVED", "归档会话仅供查看。")
+        return session
+
+    def _board(self, db, request, *, write=False):
+        session = self._session(db, request, write=write)
+        # Match the desktop composer, never a project board or private inbox.
+        board = one(db, "SELECT id FROM boards WHERE project_id=? AND session_id=? "
+                    "AND scope='session' ORDER BY rowid LIMIT 1", (request.project_id, request.session_id))
+        require(board, "NOT_FOUND", "此会话没有公共群聊。")
+        return board["id"], session
+
+    def _instance(self, db, request, *, write=False):
+        self._session(db, request, write=write)
+        instance = one(db, """SELECT i.active_run_id FROM instances i JOIN agent_definitions a ON a.id=i.agent_id
+            WHERE i.project_id=? AND i.session_id=? AND i.id=? AND i.removed_at IS NULL AND i.purpose='work'
+            AND i.workflow_run_id IS NULL AND json_extract(a.config_json,'$.archived_enabled') IS NULL""",
+            (request.project_id, request.session_id, request.instance_id))
+        require(instance, "PERMISSION_DENIED", "对话不属于当前会话或已移除。")
+        return instance["active_run_id"]
+
+    async def _platform_runs(self, identities):
+        # A migrated, mixed instance may have old workflow turns. Check just
+        # the run identities on this page, never the instance's whole history.
+        if not identities:
+            return set()
+        saved = await self.host.store.call(lambda db: rows(db, """SELECT id FROM runs
+            WHERE id IN (SELECT value FROM json_each(?)) AND workflow_run_id IS NULL
+            AND root_workflow_run_id IS NULL""", (encode(list(identities)),)))
+        return {row["id"] for row in saved}
+
+    async def call(self, op, args):
+        self._authorize()
+        schema = REQUESTS.get(op)
+        require(schema, "METHOD_NOT_FOUND", "手机端不支持此操作。")
+        if op == "watch" and args == {}:
+            return await self._watch(None)
+        try:
+            request = schema.model_validate(args, strict=True)
+        except ValidationError:
+            raise RuntimeFault("INVALID_REQUEST", "操作参数无效，请检查输入。") from None
+        if isinstance(request, (Message, Submit, Reply)):
+            require(request.text.strip(), "INVALID_REQUEST", "请输入消息正文。")
+        result = await self._dispatch(op, request)
+        self._authorize()
+        return self.host.redact(result)
+
+    async def _dispatch(self, op, request):
+        if op == "watch":
+            return await self._watch(request)
+        if op == "chat":
+            return await self._chat(request)
+        if op == "history":
+            return await self._history(request)
+        if op == "members":
+            return await self._members(request)
+        if isinstance(request, Page):
+            return await self._directory(op, request)
+        if op in {"session.create", "instance.create"}:
+            return await self._create(op, request)
+        if op == "agent.update":
+            return await self._update(request)
+        if op == "chat.send":
+            return await self._send(request)
+        if op == "run.send":
+            await self.host.store.call(lambda db: self._instance(db, request, write=True))
+            run = await self._operation("runs.submit", spec={"instance_id": request.instance_id,
+                "input": request.text, "idempotency_key": self._key(request)})
+            return {"id": run.id, "state": run.state}
+        return await self._control(request)
+
+    def _key(self, request):
+        return f"mobile:{self.consumer_id}:{request.key}"
+
+    async def _directory(self, op, request):
+        params = {"cursor": request.cursor or 0, "limit": PAGE_SIZE}
+        if op == "instances":
+            await self.host.store.call(lambda db: self._session(db, request))
+            params["session_id"] = request.session_id
+        elif op in {"agents", "sessions"}:
+            params["project_id"] = request.project_id
+        page = await self._operation(op + ".list", **params)
+        if op == "instances":
+            visible = await self._platform_runs({row["active_run_id"] for row in page["items"] if row["active_run_id"]})
+        items = []
+        for row in page["items"]:
+            if op == "agents":
+                item = agent_view(row)
+            elif op == "sessions":
+                item = session_view(row)
+            elif op == "instances":
+                item = fields(row, "id", "name", "agent_id", "role")
+                if row["active_run_id"] in visible:
+                    item["active_run_id"] = row["active_run_id"]
+                item["model_ref"] = (row["model_summary"] or {}).get("id")
+                item["model_name"] = (row["model_summary"] or {}).get("name")
+            else:
+                item = fields(row, "id", "name")
+            items.append(item)
+        return {"items": items, "cursor": page["cursor"]}
+
+    async def _create(self, op, request):
+        # Use the catalog's intent store and create in the same transaction.
+        # Even an unnamed instance must have one identity across reconnects.
+        owner = (request.project_id, self.consumer_id, f"mobile:{op}:{request.key}")
+        fingerprint = hashlib.sha256(encode(request).encode()).hexdigest()
+
+        def accept(db):
+            self._authorize()
+            if isinstance(request, NewInstance):
+                self._session(db, request, write=True)
+            prior = one(db, "SELECT input_hash,result_json FROM plugin_intents "
+                        "WHERE project_id=? AND consumer_id=? AND idempotency_key=?", owner)
+            if prior:
+                require(prior["input_hash"] == fingerprint, "IDEMPOTENCY_CONFLICT", "同一请求的参数已改变。")
+                return json.loads(prior["result_json"])
+            if isinstance(request, NewSession):
+                saved = self.host.sessions._create(db, request.project_id, request.name)
+                result = fields(saved, "id", "name")
+            else:
+                name = request.name or f"对话 · {datetime.now():%Y-%m-%d %H:%M} · {request.key[:8]}"
+                saved = self.host.instances._create(db, request.session_id, request.agent_id, name=name)
+                result = fields(saved, "id", "name", "agent_id")
+            db.execute("INSERT INTO plugin_intents VALUES(?,?,?,?,?,?)", (*owner, fingerprint, encode(result), now_ms()))
+            return result
+
+        result = await self.host.store.call(accept, transaction=True)
+        self.host.notify()
+        return result
+
+    async def _update(self, request):
+        changes = request.model_dump(exclude_unset=True, exclude={"project_id", "agent_id", "revision"})
+        require(changes and all(v is not None or k == "model_ref" for k, v in changes.items()),
+                "INVALID_REQUEST", "请选择要修改的设置。")
+        if "name" in changes:
+            changes["name"] = changes["name"].strip()
+            require(changes["name"], "INVALID_REQUEST", "请输入 Agent 名称。")
+        saved = await self._operation("agents.get", agent_id=request.agent_id)
+        definition = saved["definition"]
+        require(definition["project_id"] in {None, request.project_id} and not definition["removed"],
+                "PERMISSION_DENIED", "当前项目中没有此 Agent。")
+        if definition["project_id"] is None:
+            await self._operation("projects.get", project_id=request.project_id)
+        require(saved["revision"] == request.revision, "REVISION_CONFLICT", "设置已改变，请刷新后再修改。")
+        if changes.get("model_ref"):
+            changes["model_ref"] = self.host.model_profiles.lookup(changes["model_ref"])["id"]
+        updated = await self._operation("agents.save", definition=definition | changes, expected_revision=request.revision)
+        return agent_view(updated)
+
+    async def _members(self, request):
+        session = await self.host.store.call(lambda db: self._session(db, request))
+        # Even cursors continue the instance directory. Odd cursors continue
+        # the external member directory without loading either list in full.
+        position, external = divmod(request.cursor or 0, 2)
+        items = []
+        if not external:
+            page = await self._operation("instances.list", session_id=request.session_id, cursor=position, limit=PAGE_SIZE)
+            for row in page["items"]:
+                definition = self.host.definitions.get(row["agent_id"])
+                if not definition:
+                    continue
+                manager = row["role"] == "manager"
+                if manager and (session["mode"] != "collaborative" or not definition.manager):
+                    continue
+                items.append({"kind": "manager" if manager else "instance",
+                    "id": row["agent_id"] if manager else row["id"],
+                    "name": definition.name if manager else f"{definition.name} · {row['name']}",
+                    "available": definition.enabled and not session["archived"]})
+            if page["cursor"] is not None:
+                return {"items": items, "cursor": page["cursor"] * 2}
+            position = 0
+        page = await self._operation("members.list", project_id=request.project_id, session_id=request.session_id,
+                                     cursor=position, limit=PAGE_SIZE)
+        for row in page["items"]:
+            items.append({"kind": "external", "id": row["id"], "name": f"{row['name']} #{row['registration_no']}",
+                          "available": row["can_notify"] and not session["archived"]})
+        return {"items": items, "cursor": page["cursor"] * 2 + 1 if page["cursor"] is not None else None}
+
+    async def _chat(self, request):
+        def read(db):
+            board_id, _ = self._board(db, request)
+            return self.host.messages.page(db, board_id, project_id=request.project_id,
+                                           before=request.cursor or None, order="desc", limit=PAGE_SIZE)
+        page = await self.host.store.call(read, transaction="read")
+        items, size = [], 0
+        for row in page["items"]:
+            if row["root_workflow_run_id"]:
+                continue
+            size += len(row["content"])
+            if items and size > PAGE_CHARACTERS:
+                page["cursor"] = items[-1]["position"]
+                break
+            items.append(message_view(row))
+        return {"items": items[::-1], "cursor": page["cursor"]}
+
+    async def _send(self, request):
+        board_id, _ = await self.host.store.call(lambda db: self._board(db, request, write=True))
+        spec = MessageSpec(board_id=board_id, content=request.text, idempotency_key=self._key(request),
+            mentions=request.mentions, agent_mentions=request.agent_mentions, external_mentions=request.external_mentions,
+            reply_to=request.reply_to, notify_only=request.notify_only)
+        receipt = await self.host.messages.send_public(spec, lambda db: self._session(db, request, write=True))
+        return {"id": receipt["id"], "delivered": len(receipt["deliveries"]),
+                "issues": [issue_text(issue) for issue in receipt["issues"]]}
+
+    def _current_run(self, db, request):
+        active = self._instance(db, request)
+        query = """SELECT id,state,error_json,wait_json,cancel_requested_at FROM runs
+            WHERE instance_id=? AND workflow_run_id IS NULL AND root_workflow_run_id IS NULL"""
+        run = (one(db, query + " AND id=?", (request.instance_id, active)) if active else
+               one(db, query + " ORDER BY rowid DESC LIMIT 1", (request.instance_id,)))
+        if not run:
+            return None
+        result = fields(run, "id", "state")
+        if run["error_json"]:
+            error = json.loads(run["error_json"])
+            result["error"] = error.get("safe_message") or error.get("code") or "任务未完成。"
+        if run["state"] == "waiting" and not run["cancel_requested_at"]:
+            wait = json.loads(run["wait_json"] or "{}")
+            question = one(db, "SELECT id,prompt FROM input_requests WHERE id=? AND run_id=? "
+                           "AND mode='human' AND state='pending'", (wait.get("request_id"), run["id"]))
+            if question:
+                result.update(request_id=question["id"], prompt=question["prompt"])
+        return result
+
+    async def _history(self, request):
+        run = await self.host.store.call(lambda db: self._current_run(db, request))
+        scope = {"project_id": request.project_id, "instance_id": request.instance_id}
+        page = await self._operation("instances.history", **scope, before=request.cursor or None,
+                                     limit=PAGE_SIZE, message_page=True)
+        visible = await self._platform_runs({row["run_id"] for row in page["items"]})
+        result = {"run": run, "cursor": page["cursor"]}
+        size = 0
+        if not request.cursor and run and run["state"] == "running":
+            stream = self.host.models.streams.read(run["id"], None, None, None)
+            if stream and all(entry["action_id"] != stream["action_id"] for entry in page["items"]):
+                result.update(live=stream["text"], sequence=stream["sequence"], attempt_id=stream["attempt_id"])
+                size = len(stream["text"])
+        items = []
+        for row in page["items"]:
+            source = row["source"] or {}
+            if row["run_id"] not in visible or source.get("kind") == "architecture" or not row["characters"]:
+                continue
+            size += row["characters"]
+            if items and size > PAGE_CHARACTERS:
+                result["cursor"] = position
+                break
+            position = row["position"]
+            parts, offset = [row["text"]], row["next_offset"]
+            while offset is not None:
+                piece = await self._operation("instances.message", **scope, entry_id=row["id"], offset=offset)
+                parts.append(piece["text"])
+                offset = piece["next_offset"]
+            role, text = row["role"], "".join(parts)
+            if role == "user" and source.get("kind") != "user":
+                role, text = "system", f"{source.get('name') or '协作输入'}\n{text}"
+            items.append({"id": row["id"], "role": role, "text": text, "time": row["created_at"]})
+        return result | {"items": items[::-1]}
+
+    async def _control(self, request):
+        def check(db):
+            self._instance(db, request, write=True)
+            run = one(db, "SELECT state FROM runs WHERE id=? AND instance_id=? AND workflow_run_id IS NULL "
+                      "AND root_workflow_run_id IS NULL", (request.run_id, request.instance_id))
+            require(run, "PERMISSION_DENIED", "任务不属于当前对话。")
+            if isinstance(request, Reply):
+                question = one(db, "SELECT 1 FROM input_requests WHERE id=? AND project_id=? AND session_id=? "
+                    "AND instance_id=? AND run_id=? AND workflow_run_id IS NULL AND mode='human'",
+                    (request.request_id, request.project_id, request.session_id, request.instance_id, request.run_id))
+                require(question, "PERMISSION_DENIED", "当前任务没有向你提出此问题。")
+            return run["state"]
+        state = await self.host.store.call(check)
+        if isinstance(request, Reply):
+            await self._operation("inputs.reply", request_id=request.request_id, input=request.text,
+                                  project_id=request.project_id, idempotency_key=self._key(request))
+            run = await self._operation("runs.get", run_id=request.run_id)
+        elif state in {"completed", "failed", "cancelled"}:
+            return {"id": request.run_id, "state": state}
+        else:
+            run = await self._operation("runs.cancel", run_id=request.run_id)
+        return fields(run, "id", "state")
+
+    async def _watch(self, request):
+        async with self.watch_lock:
+            if request:
+                def snapshot(db):
+                    board, session = self._board(db, request)
+                    run = self._current_run(db, request) if request.instance_id else None
+                    cursor = one(db, "SELECT COALESCE(MAX(position),0) AS pos FROM events")["pos"]
+                    return session_view(session), (board, run, cursor)
+                session, initial = await self.host.store.call(snapshot, transaction="read")
+            if self.subscription:
+                await self.subscription.close()
+                self.subscription = None
+            if request:
+                self._authorize()
+                self.subscription = Subscription(self.host, self.emit, self.active, request, *initial)
+                return {"session": session}
+        return {}
+
+    async def close(self):
+        self.closed = True
+        await self._watch(None)

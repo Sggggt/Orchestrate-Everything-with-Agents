@@ -1,4 +1,12 @@
 import { label } from "./preferences.mjs";
+// Keep generated identifiers in action data, outside visible names.
+export function conversationLabel(name) {
+  const value=String(name??"").replace(/\s*·\s*[a-f0-9]{8}$/i,"").trim();
+  if(!value || /^(?:work-[a-f0-9]{8}|(?:[a-z_]+_)?[a-f0-9]{16,}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i.test(value))
+    return label("对话","Conversation");
+  return value;
+}
+
 // Composer choices reflect business message reachability, including busy recipients.
 export function mentionTargets({session,agents,instances,externalMembers=[]}) {
   if(!session)return [];
@@ -8,8 +16,8 @@ export function mentionTargets({session,agents,instances,externalMembers=[]}) {
   const managers=session.mode==="collaborative"?available.filter(instance=>instance.role==="manager"&&definitions.get(instance.agent_id).manager):[];
   const targets=[
     ...externalMembers.filter(member=>member.session_id===session.id).map(member=>({value:"external:"+member.id,label:member.name+" #"+member.registration_no+(member.left_at!=null?label("（已退出）"," (left)"):""),title:label("注册号 #","Registration #")+member.registration_no,disabled:member.left_at!=null,mentionNames:[member.name,String(member.registration_no),"#"+member.registration_no],kind:"agents",category:label("外部 Agent","External agents")})),
-    ...managers.map(instance=>({value:"agent:"+instance.agent_id,label:definitions.get(instance.agent_id).name,title:"manager · "+instance.name+" · "+instance.agent_id,kind:"agents",category:"manager"})),
-    ...ordinary.map(instance=>({value:instance.id,label:definitions.get(instance.agent_id).name+" · "+instance.name,title:label("实例 · ","Instance · ")+instance.id,kind:"terminal",category:label("实例","Instance")}))
+    ...managers.map(instance=>({value:"agent:"+instance.agent_id,label:definitions.get(instance.agent_id).name,title:"manager · "+conversationLabel(instance.name)+" · "+instance.agent_id,kind:"agents",category:"manager"})),
+    ...ordinary.map(instance=>({value:instance.id,label:definitions.get(instance.agent_id).name+" · "+conversationLabel(instance.name),title:conversationLabel(instance.name),kind:"terminal",category:label("实例","Instance")}))
   ];
   return session.mode==="collaborative"&&ordinary.length?[{value:"all",label:label("所有实例","All instances"),title:label("当前会话的所有可用普通实例","All available work instances in this session"),kind:"grid",category:""},...targets]:targets;
 }

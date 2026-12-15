@@ -6,7 +6,7 @@ import asyncio
 from pathlib import Path
 
 from fastapi import APIRouter, Request
-from fastapi.responses import Response
+from fastapi.responses import Response, StreamingResponse
 from pydantic import Field, ValidationError
 from pydantic_core import from_json
 
@@ -93,6 +93,37 @@ class WriteAppConfigRequest(Configuration):
 def router():
     api = APIRouter(prefix="/api/ui")
     pick_lock = asyncio.Lock()
+
+    @api.get("/mobile")
+    async def mobile_status(request: Request):
+        from oea.web.mobile import local_ips
+        link = request.app.state.mobile.link
+        if link and link.server:
+            return _envelope(link.status())
+        return _envelope({"addresses": await asyncio.to_thread(local_ips)})
+
+    @api.post("/mobile")
+    async def mobile_start(request: Request):
+        from oea.web.mobile import Listen
+        spec = await _json_body(request, Listen, max_bytes=4096)
+        return _envelope(await request.app.state.mobile.start(spec))
+
+    @api.delete("/mobile/{identity}")
+    async def mobile_stop(request: Request, identity: str):
+        await request.app.state.mobile.stop(identity)
+        return _envelope({"stopped": True})
+
+    @api.get("/mobile/{identity}/events")
+    async def mobile_events(request: Request, identity: str):
+        link = request.app.state.mobile.link
+        async def states():
+            while link and link.id == identity and link.server:
+                changed = link.changed
+                state = "online" if link.active else "offline" if link.token else "pairing"
+                yield f"data: {state}\n\n"
+                await changed.wait()
+            yield "data: closed\n\n"
+        return StreamingResponse(states(), media_type="text/event-stream")
 
     def _picker_dirs(request: Request) -> dict[str, str]:
         store = getattr(request.app.state, "picker_dirs", None)

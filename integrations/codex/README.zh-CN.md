@@ -11,3 +11,5 @@ oea install-integration --client codex
 已有不同插件或旧的 OEA MCP/独立 Skill 时会明确报冲突。确认替换可加 `--replace`，原文件会备份，其他客户端配置保留。自定义宿主使用 `--data-dir EXISTING_STATE_DIRECTORY`。详细行为见 [README](README.md)。
 
 也可在工作台 MCP 页打开**安装客户端插件**，点击安装图标。它与 CLI 共用安装器，冲突确认后先备份再替换；客户端占用目录时先关闭，再完成安装和重新加载。
+
+要在手机上使用 Codex 对话，请在电脑上安装并登录 Codex CLI，给 OEA 项目绑定目录，再从电脑工作台开启手机直连。手机通过 Codex App Server 访问可用对话。控制 MCP 不提供设备管理操作。

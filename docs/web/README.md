@@ -17,6 +17,10 @@ Cross-module calls use explicit Python objects and injected services. The shared
 
 ## Management interface adapters
 
+The toolbar’s **Connect phone** dialog starts and inspects an [experimental Android connection](../../mobile/README.md) through authenticated local `POST` and `GET` requests to `/api/ui/mobile`. The browser follows status at `/api/ui/mobile/{id}/events` and revokes the pairing with `DELETE /api/ui/mobile/{id}`. Closing the dialog leaves the listener active.
+
+[Direct-link protocol 2](../mobile.md) uses a separate TLS 1.3 listener on one selected address and port. The Host maps specific mobile operations onto shared services. The phone has access to all ordinary workbench projects and sessions. It cannot forward arbitrary RPC calls or choose a working directory. Control HTTP, Host credentials and OAP remain local.
+
 Plugin, MCP, Skill, application and API Box setup provide guided import/connection previews. Plugin ZIP upload and connection export use browser system pickers, with standard upload/download when File System Access API is unavailable. Persistent source/program references use the Host's native picker for actual paths. Windows dialogs belong to the browser window without a Python GUI. Remote/headless environments can explicitly enter Host paths.
 
 local_ui.py adapts authenticated local workbench requests to shared MCP, plugin, Skill, model, application and client-installation services. desktop.py owns native pickers, browser-files.mjs browser file handles, and file-picker.mjs workbench path selection. Writes preserve unshown fields. Import, model discovery, connection verification and business completion are reported separately.

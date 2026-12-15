@@ -1,3 +1,4 @@
+import { conversationLabel } from "./chat-targets.mjs";
 import { $, escape, icon, rpc, element, modal, notify, badge, date, confirmRemoval } from "./ui.mjs";
 import { message as uiMessage, uiText, label as languageLabel, uiAttr } from "./preferences.mjs";
 import {workflowInstanceTitle} from "./workflow-view.mjs";
@@ -11,9 +12,12 @@ import { showTaskHistory } from "./task-history.mjs";
 import { markdown } from "./markdown.mjs";
 import { pickPath } from "./file-picker.mjs";
 import { addInstance } from "./chat.mjs";
+import { mobileDialog } from "./mobile.mjs";
 
 export { renderConversation,disposeConversation } from "./conversation.mjs";
 export function bindWorkbench(app,root){
+  const mobile=$("#mobile-link",root);
+  if(mobile)mobile.onclick=()=>mobileDialog();
   const toggleNavigation=open=>{app.state.mobileNavigationOpen=open;$(".layout")?.classList.toggle("navigation-open",open);$(".mobile-nav-toggle")?.setAttribute("aria-expanded",String(open));if(open)$(".sidebar-brand")?.focus();else $(".mobile-nav-toggle")?.focus();};
   if($(".mobile-nav-toggle",root))$(".mobile-nav-toggle",root).onclick=()=>toggleNavigation(!app.state.mobileNavigationOpen);
   if($(".nav-scrim",root))$(".nav-scrim",root).onclick=()=>toggleNavigation(false);
@@ -72,13 +76,12 @@ export async function openAgent(app,identity,{choose=false,manage=false}={}){
       $(".instance-picker",content).innerHTML=instances.map(instance=>{
         const run=s.runs.find(value=>value.instance_id===instance.id),state=instance.active_run_id?"running":run?.state;
         const workflow=instance.instance_kind==="workflow";
-        const title=workflow?workflowInstanceTitle(instance):instance.name;
+        const title=conversationLabel(workflow?workflowInstanceTitle(instance):instance.name);
         const kind=workflow?(instance.parent_instance_id?languageLabel("工作流助手", "Workflow assistant"):languageLabel("工作流", "Workflows")):instance.instance_kind==="manager"?languageLabel("管理实例", "Manage instances"):"";
-        const origin=workflow?[instance.workflow_name||instance.workflow_id,instance.workflow_run_id?.slice(-8)].filter(Boolean).join(" · "):run?date(run.updated_at||run.created_at):"";
-        const option=`<button class="instance-option ${instance.active_run_id?"":"is-idle"}" data-choose-instance="${escape(instance.id)}" title="${escape([title,instance.id,instance.workflow_run_id].filter(Boolean).join(" · "))}">
+        const option=`<button class="instance-option ${instance.active_run_id?"":"is-idle"}" data-choose-instance="${escape(instance.id)}" title="${escape(title)}">
           <div class="instance-option-heading"><span class="instance-title"><strong>${escape(title)}</strong>${kind?`<span class="instance-kind">${kind}</span>`:""}</span>${unreadBadge(instance.unread_count)}${state?badge(state):workflow?"":`<span class="v2-state">${uiText("尚未开始", "Not started")}</span>`}</div>
-          ${origin?`<span class="instance-origin">${escape(origin)}</span>`:""}${workflow?"":`<span class="instance-preview">${markdown(run?.goal||languageLabel("尚无消息", "No messages yet"))}</span>`}</button>`;
-        const removeLabel=escape(`删除实例 ${instance.name}`);
+          ${workflow?"":`<span class="instance-preview">${markdown(run?.goal||languageLabel("尚无消息", "No messages yet"))}</span>`}</button>`;
+        const removeLabel=escape(`删除实例 ${title}`);
         return manage&&instance.instance_kind!=="workflow"?`<div class="instance-management-row">${option}<button class="icon-btn danger-text" data-remove-agent-instance="${escape(instance.id)}" title="${removeLabel}" aria-label="${removeLabel}">${icon("trash")}</button></div>`:option;
       }).join("")||`<p class="quiet-state">${uiText("暂无实例。", "No instances yet.")}</p>`;
       $("#more-agent-instances",content).hidden=cursor==null;

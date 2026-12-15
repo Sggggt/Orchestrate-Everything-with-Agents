@@ -1,0 +1,360 @@
+package org.oea.mobile
+
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import androidx.core.net.toUri
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+
+internal val palette @Composable get() = MaterialTheme.colorScheme
+internal val titleWeight = FontWeight.SemiBold
+internal val cardShape = RoundedCornerShape(18.dp)
+
+@Composable
+internal fun Workbench(state: Screen, model: ChatModel) {
+    val route = state.route
+    var leave by remember { mutableStateOf(false) }
+    var recent by remember { mutableStateOf(false) }
+    BackHandler(route.page != Page.Projects && state.panel == null) { model.open(route.back()) }
+    LaunchedEffect(state.notice) {
+        if (state.notice != null) {
+            delay(3500)
+            model.notice(null)
+        }
+    }
+    if (leave) {
+        AlertDialog(onDismissRequest = { leave = false }, title = { Text("断开与电脑的连接？") },
+            text = { Text("断开会清除配对和未发送的草稿。下次连接前，请在电脑端重新开启直连。") },
+            confirmButton = { TextButton(onClick = { leave = false; model.disconnect() }) { Text("断开", color = palette.error) } },
+            dismissButton = { TextButton(onClick = { leave = false }) { Text("取消") } })
+    }
+    if (recent) Recent(state, { recent = false }) { recent = false; model.open(it) }
+    state.panel?.let { Options(it, model) }
+    Column(Modifier.widthIn(max = 760.dp).fillMaxSize()) {
+        Header(state, model, { recent = true }, { leave = true })
+        if (!state.online) {
+            Row(Modifier.fillMaxWidth().background(palette.primaryContainer).padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                val offline = state.phase == Phase.Offline
+                if (!offline) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                Text(when (state.phase) {
+                    Phase.Offline -> "连接中断，请检查电脑端直连状态"
+                    Phase.Closing -> "正在断开…"
+                    else -> "正在重连…"
+                }, Modifier.weight(1f).padding(10.dp), color = palette.onPrimaryContainer, fontSize = 14.sp)
+                if (offline) TextButton(onClick = model::resume) { Text("重试") }
+            }
+        }
+        if (state.panel == null) state.error?.let { Warning(it, model) }
+        state.notice?.let { text ->
+            Text(text, Modifier.fillMaxWidth().background(palette.primaryContainer).padding(12.dp),
+                color = palette.onPrimaryContainer, fontSize = 14.sp)
+        }
+        Box(Modifier.weight(1f)) {
+            key(route.identity()) {
+                if (route.isChat) Conversation(state, model) else DirectoryPage(state, model)
+            }
+            if (state.loading && !state.loaded) LinearProgressIndicator(Modifier.fillMaxWidth())
+        }
+        if (route.project != null && !route.isChat) Tabs(route, model)
+    }
+}
+
+@Composable
+private fun Header(state: Screen, model: ChatModel, recent: () -> Unit, leave: () -> Unit) {
+    val route = state.route
+    val projectHome = route.page in listOf(Page.Projects, Page.Sessions, Page.Providers, Page.Settings)
+    var menu by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().background(palette.surface).padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        if (projectHome) Image(painterResource(R.drawable.mark), null, Modifier.padding(6.dp).size(33.dp))
+        else IconButton(onClick = { model.open(route.back()) }) {
+            Icon(Icons.AutoMirrored.Rounded.ArrowBack, "返回")
+        }
+        Column(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable(
+            enabled = route.project != null, onClickLabel = if (projectHome) "切换项目" else "切换对话"
+        ) { model.open(if (projectHome) Route() else route.back()) }.padding(horizontal = 6.dp, vertical = 4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(if (projectHome) route.project?.let { titleForUi(it.name, "当前项目") } ?: "OEA 工作台" else route.title,
+                    Modifier.weight(1f, fill = false), fontSize = 18.sp, fontWeight = titleWeight,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (route.project != null) Icon(Icons.Rounded.ArrowDropDown, null, Modifier.size(20.dp))
+            }
+        }
+        if (state.recent.isNotEmpty()) IconButton(onClick = recent) {
+            Icon(painterResource(R.drawable.history), "最近对话", Modifier.size(22.dp))
+        }
+        IconButton(onClick = { model.refresh() }, enabled = state.online && !state.loading) {
+            Icon(Icons.Rounded.Refresh, "刷新")
+        }
+        Box {
+            IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "更多操作") }
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = palette.surface) {
+                Text(if (state.online) "已连接" else "未连接", Modifier.padding(horizontal = 16.dp, vertical = 8.dp), fontWeight = titleWeight)
+                HorizontalDivider()
+                if (route.project != null) {
+                    DropdownMenuItem(text = { Text("切换项目") }, onClick = { menu = false; model.open(Route()) })
+                    DropdownMenuItem(text = { Text("Agent 设置") }, onClick = {
+                        menu = false
+                        model.open(Route(Page.Settings, route.project))
+                    })
+                }
+                DropdownMenuItem(text = { Text("断开连接", color = palette.error) },
+                    onClick = { menu = false; leave() }, enabled = state.phase != Phase.Closing)
+            }
+        }
+    }
+    HorizontalDivider()
+}
+
+@Composable
+private fun Tabs(route: Route, model: ChatModel) {
+    HorizontalDivider()
+    Row(Modifier.fillMaxWidth().background(palette.surface).padding(horizontal = 4.dp, vertical = 6.dp)) {
+        val project = route.project
+        val tabs = listOf(
+            Route(Page.Sessions, project) to ("会话" to R.drawable.note),
+            Route(Page.Settings, project) to ("Agent 设置" to R.drawable.agent),
+            Route(Page.Providers, project, provider = "codex") to ("Codex" to R.drawable.terminal),
+            Route(Page.Providers, project, provider = "antigravity") to ("Antigravity" to R.drawable.terminal)
+        )
+        for ((target, label) in tabs) {
+            val selected = route == target || route.page == Page.Dialogs && target.page == Page.Sessions
+            val tint = if (selected) palette.primary else palette.onSurfaceVariant
+            Column(Modifier.weight(if (target.provider == "antigravity") 1.22f else 1f)
+                .clip(cardShape).clickable { model.open(target) }.padding(vertical = 3.dp),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.width(54.dp).height(30.dp)
+                    .background(if (selected) palette.primaryContainer else Color.Transparent, CircleShape),
+                    contentAlignment = Alignment.Center) {
+                    Icon(painterResource(label.second), null, Modifier.size(21.dp), tint)
+                }
+                Text(label.first, color = tint, fontSize = 14.sp,
+                    fontWeight = if (selected) titleWeight else FontWeight.Normal, maxLines = 1)
+            }
+        }
+    }
+}
+
+@Composable
+private fun DirectoryPage(state: Screen, model: ChatModel) {
+    val route = state.route
+    val list = state.directory
+    val page = route.page
+    var search by remember { mutableStateOf("") }
+    val rows = remember(search, list.items) {
+        if (search.isBlank()) list.items else list.items.filter { it.name.contains(search, ignoreCase = true) }
+    }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        item {
+            Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(if (page == Page.Dialogs) "对话" else route.title, Modifier.weight(1f),
+                    fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (route.archived) Text("只读", color = palette.onSurfaceVariant, fontSize = 15.sp)
+                else if (page == Page.Sessions || page == Page.Dialogs ||
+                    (page == Page.Providers && state.providerInfo?.available == true)) {
+                    Button(onClick = {
+                        when (page) {
+                            Page.Sessions -> model.panel(Panel.NewSession)
+                            Page.Dialogs -> model.panel(Panel.NewAgent)
+                            else -> model.create()
+                        }
+                    }, enabled = state.online && !model.busy, contentPadding = PaddingValues(horizontal = 14.dp)) {
+                        if (model.busy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                        else Icon(Icons.Rounded.Add, null, Modifier.size(18.dp))
+                        Text(if (page == Page.Sessions) " 新建会话" else " 新建对话")
+                    }
+                }
+            }
+        }
+        if (page == Page.Providers) item {
+            val detail = state.providerInfo?.detail?.takeIf { it.isNotBlank() }
+            val ready = state.providerInfo?.available == true
+            if (state.loaded && !ready) Text(detail ?: "当前电脑尚未接入 ${route.providerName}",
+                Modifier.padding(bottom = 6.dp), color = if (ready) palette.onSurfaceVariant else palette.error,
+                style = MaterialTheme.typography.bodyLarge)
+            DesktopHelp(route, model)
+        }
+        if (page == Page.Dialogs) item {
+            Shortcut(R.drawable.group, "协作群聊",
+                accent = true) { model.open(route.copy(page = Page.Group)) }
+            Spacer(Modifier.height(16.dp))
+            Text("Agent 对话", fontWeight = titleWeight, fontSize = 15.sp, color = palette.onSurfaceVariant)
+        }
+        if (list.items.size > 6 || search.isNotBlank()) item {
+            SearchField(search) { search = it }
+        }
+        items(rows, key = { it.id }) { row ->
+            val stateLabel = when {
+                row.entry.archived -> "已归档"
+                page == Page.Settings && !row.available -> "已停用"
+                row.kind == "manager" -> "Manager"
+                else -> ""
+            }
+            val icon = when (page) {
+                Page.Projects -> R.drawable.folder
+                Page.Sessions -> R.drawable.note
+                Page.Providers -> R.drawable.terminal
+                else -> R.drawable.agent
+            }
+            Shortcut(icon, titleForUi(row.name), stateLabel, row.state, edit = page == Page.Settings) {
+                if (page == Page.Settings) model.panel(Panel.Settings(row)) else model.open(route.open(row.entry))
+            }
+        }
+        if (list.cursor != null) item {
+            MoreButton("加载更多", state.online && !state.loading) { model.refresh(true) }
+        }
+        if (rows.isEmpty() && state.loaded && !(page == Page.Providers && state.providerInfo?.available != true)) item {
+            EmptyView(if (search.isNotBlank()) "已加载的列表中没有匹配项" else when (page) {
+                Page.Projects -> "暂无项目"
+                Page.Sessions -> "暂无会话"
+                Page.Dialogs -> "暂无 Agent 对话"
+                Page.Settings -> "当前项目还没有可配置的 Agent"
+                else -> "这个项目还没有${route.providerName} 对话"
+            })
+        }
+    }
+}
+
+@Composable
+private fun DesktopHelp(route: Route, model: ChatModel) {
+    var show by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val codex = route.provider == "codex"
+    TextButton(onClick = { show = true }, contentPadding = PaddingValues(horizontal = 2.dp)) {
+        Icon(Icons.Rounded.Info, null, Modifier.size(17.dp))
+        Text("桌面已有对话", fontSize = 15.sp)
+    }
+    if (show) AlertDialog(onDismissRequest = { show = false }, title = { Text("桌面已有对话") },
+        text = {
+            Text("本页显示当前项目可用的 ${route.providerName} 对话。OEA 不会接管独立运行的桌面窗口。\n\n" +
+                if (codex) "如需连接 Codex 桌面端，请在 ChatGPT 手机应用中使用 Codex 的远程连接功能。"
+                else "如需查看 Antigravity 的其他连接方式，请访问官方网站。")
+        }, dismissButton = { TextButton(onClick = { show = false }) { Text("关闭") } },
+        confirmButton = {
+            TextButton(onClick = {
+                val url = if (codex) "https://learn.chatgpt.com/docs/remote-connections" else "https://antigravity.google.com/"
+                show = false
+                try {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
+                } catch (_: ActivityNotFoundException) {
+                    model.errorMessage("未找到能打开此链接的应用")
+                }
+            }) { Text(if (codex) "在外部打开连接说明" else "在外部打开官网") }
+        })
+}
+
+@Composable
+internal fun SearchField(text: String, change: (String) -> Unit) {
+    OutlinedTextField(value = text, onValueChange = change, modifier = Modifier.fillMaxWidth(), singleLine = true,
+        leadingIcon = { Icon(Icons.Rounded.Search, null) }, placeholder = { Text("搜索已加载的列表") },
+        shape = RoundedCornerShape(16.dp), trailingIcon = {
+            if (text.isNotEmpty()) IconButton({ change("") }) { Icon(Icons.Rounded.Close, "清除") }
+        })
+}
+
+@Composable
+internal fun Shortcut(
+    icon: Int, title: String, detail: String = "", state: String = "", accent: Boolean = false,
+    edit: Boolean = false, onClick: () -> Unit
+) {
+    Surface(onClick = onClick, shape = cardShape, color = if (accent) palette.primaryContainer else palette.surface) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.size(42.dp).background(if (accent) palette.primary else palette.background, RoundedCornerShape(13.dp)),
+                contentAlignment = Alignment.Center) {
+                Icon(painterResource(icon), null, Modifier.size(23.dp), if (accent) palette.onPrimary else palette.primary)
+            }
+            Text(title, Modifier.weight(1f), fontWeight = titleWeight, fontSize = 16.sp,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (detail.isNotBlank()) Text(detail, fontSize = 15.sp, color = palette.onSurfaceVariant)
+            if (state.isNotBlank() && state != "idle") TaskState(state)
+            if (edit) Icon(Icons.Rounded.Settings, "设置", Modifier.size(19.dp), palette.onSurfaceVariant)
+            else Icon(painterResource(R.drawable.chevron), null, Modifier.size(16.dp), palette.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+internal fun TaskState(state: String) {
+    val label = when (state) {
+        "accepted" -> "排队中"
+        "running" -> "运行中"
+        "waiting" -> "等待中"
+        "cancelling" -> "停止中"
+        "cancelled", "interrupted" -> "已停止"
+        "needs_review" -> "待核对"
+        "failed" -> "失败"
+        "completed" -> "已完成"
+        else -> return
+    }
+    Text(label, color = when (state) {
+        "running", "accepted" -> palette.tertiary
+        "failed", "needs_review" -> palette.error
+        else -> palette.onSurfaceVariant
+    }, fontWeight = titleWeight, fontSize = 15.sp)
+}
+
+@Composable
+internal fun Warning(text: String, model: ChatModel) {
+    Row(Modifier.fillMaxWidth().background(palette.errorContainer).padding(start = 14.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Text(text, Modifier.weight(1f).padding(vertical = 8.dp), style = MaterialTheme.typography.bodyMedium,
+            color = palette.onErrorContainer, maxLines = 5, overflow = TextOverflow.Ellipsis)
+        IconButton(onClick = { model.errorMessage(null) }) { Icon(Icons.Rounded.Close, "关闭提示", tint = palette.onErrorContainer) }
+    }
+}
+
+@Composable
+internal fun EmptyView(text: String) {
+    Box(Modifier.fillMaxWidth().padding(30.dp), contentAlignment = Alignment.Center) {
+        Text(text, color = palette.onSurfaceVariant, fontSize = 14.sp)
+    }
+}
+
+@Composable
+internal fun MoreButton(title: String, enabled: Boolean, click: () -> Unit) {
+    TextButton(onClick = click, enabled = enabled, modifier = Modifier.fillMaxWidth()) { Text(title) }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun Recent(state: Screen, dismiss: () -> Unit, select: (Route) -> Unit) {
+    ModalBottomSheet(onDismissRequest = dismiss, containerColor = palette.background) {
+        Text("最近对话", Modifier.padding(horizontal = 20.dp), fontSize = 22.sp, fontWeight = titleWeight)
+        LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(state.recent) { route ->
+                val icon = when (route.page) {
+                    Page.Group -> R.drawable.group
+                    Page.Agent -> R.drawable.agent
+                    else -> R.drawable.terminal
+                }
+                Shortcut(icon, listOf(route.title, route.subtitle).filter { it.isNotBlank() }.joinToString(" · "), accent = route == state.route) { select(route) }
+            }
+        }
+    }
+}

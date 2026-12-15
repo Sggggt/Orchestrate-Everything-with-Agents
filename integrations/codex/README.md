@@ -15,3 +15,5 @@ Repeating an unchanged installation is a no-op. If a different OEA plugin or an 
 This plugin uses the [documented Codex plugin format, cache layout and plugin activation settings](https://developers.openai.com/plugins/build/plugins). The old standalone export, batch-script installation and independent Web configuration writer are removed; the workbench now invokes the shared installer directly.
 
 The workbench MCP page also offers **Install client plugin**. Its install icon calls the same installer; confirmed replacement creates backups. Close the client before replacing an occupied plugin, then reload it after installation.
+
+To use Codex conversations on Android, sign in to the Codex CLI on the computer and bind a directory to the OEA project. The phone connects through Codex App Server. Pairing is managed in the OEA workbench. The control MCP has no device management tools.

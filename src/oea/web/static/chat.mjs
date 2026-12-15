@@ -1,7 +1,7 @@
 import { $, dateMarkup, escape, icon, iconButton, rpc, element, modal, notify, empty } from "./ui.mjs";
 import { message as uiMessage, uiOption, uiText, label as languageLabel, uiAttr } from "./preferences.mjs";
 import { markdown } from "./markdown.mjs";
-import { mentionTargets,externalJoinInstruction } from "./chat-targets.mjs";
+import { mentionTargets,externalJoinInstruction,conversationLabel } from "./chat-targets.mjs";
 
 const drafts=new Map();let active=null;
 function draft(session){if(!drafts.has(session))drafts.set(session,{content:"",board_id:null,recipients:[],notifyOnly:false,reply:null,key:crypto.randomUUID()});return drafts.get(session);}
@@ -199,12 +199,12 @@ export function recipientLabels(message,state){
     const name=state.agents?.find(row=>row.definition.id===target)?.definition.name||target;
     return `@${name}（${reason==="RECIPIENT_AMBIGUOUS"?languageLabel("请指定实例", "Choose an instance"):reason==="SESSION_REQUIRED"?languageLabel("需指定会话实例", "Choose a session instance"):languageLabel("未送达", "Undelivered")}）`;
   });
-  return [message.board?.scope==="inbox"?languageLabel("私聊", "Private chat"):languageLabel("群聊", "Group chat"),...[...recipients].map(([id,value])=>"@"+(state.instances.find(item=>item.id===id)?.name||value.name||id)+(value.workIssue?languageLabel(`（未启动 · ${value.workIssue}）`,` (not started · ${value.workIssue})`):value.failed?languageLabel("（未送达）", " (undelivered)"):"")),...unresolved];
+  return [message.board?.scope==="inbox"?languageLabel("私聊", "Private chat"):languageLabel("群聊", "Group chat"),...[...recipients].map(([id,value])=>"@"+(conversationLabel(state.instances.find(item=>item.id===id)?.name||value.name||id))+(value.workIssue?languageLabel(`（未启动 · ${value.workIssue}）`,` (not started · ${value.workIssue})`):value.failed?languageLabel("（未送达）", " (undelivered)"):"")),...unresolved];
 }
 export function messageSource(message,state){
   const source=message.source,instance=state.instances.find(value=>value.id===source.instance_id);
   const name=source.kind==="external"&&source.registration_no?(source.product||source.name||languageLabel("外部 Agent","External Agent"))+" #"+source.registration_no:source.kind==="user"?languageLabel("你", "You"):source.name||instance?.name||state.agents.find(row=>row.definition.id===source.agent_id)?.definition.name||(source.kind==="external"?languageLabel("外部 Agent","External Agent"):"Agent");
-  return {name,agentId:source.agent_id||instance?.agent_id,instanceId:source.instance_id,kind:source.kind};
+  return {name:conversationLabel(name),agentId:source.agent_id||instance?.agent_id,instanceId:source.instance_id,kind:source.kind};
 }
 function sourceAvatar(message,state){
   const source=messageSource(message,state),target=source.kind==="manager"&&source.agentId?`data-message-agent="${escape(source.agentId)}"`:source.instanceId?`data-message-instance="${escape(source.instanceId)}"`:"";

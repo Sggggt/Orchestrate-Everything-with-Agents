@@ -1,0 +1,180 @@
+package org.oea.mobile
+
+import org.json.JSONObject
+
+internal fun JSONObject.string(key: String): String = if (isNull(key)) "" else getString(key)
+internal fun JSONObject.cursor(): Any? = if (isNull("cursor")) null else get("cursor")
+internal inline fun <T> JSONObject.rows(read: (JSONObject) -> T): List<T> {
+    val array = getJSONArray("items")
+    return List(array.length()) { read(array.getJSONObject(it)) }
+}
+
+internal enum class Phase { Restoring, Idle, Connecting, Online, Reconnecting, Offline, Closing }
+internal enum class Page { Projects, Sessions, Dialogs, Group, Agent, Settings, Providers, Thread }
+
+private val generatedSuffix = Regex("""(?i)\s*·\s*[0-9a-f]{8}$""")
+private val opaqueId = Regex("""(?i)\b(?:[a-z][a-z0-9_]*_)?(?:[0-9a-f]{16,}|[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})\b""")
+private val workId = Regex("""(?i)^work-[0-9a-f]{8}$""")
+private val memberNumber = Regex("""\s+#(?=\d+$)""")
+
+// Display labels only. Keep identifiers, editable values and message content untouched.
+internal fun titleForUi(raw: String, fallback: String = "对话"): String =
+    raw.replace(generatedSuffix, "").replace(workId, fallback).replace(opaqueId, "")
+        .replace(memberNumber, " ").trim(' ', '·', '-').ifBlank { fallback }
+
+internal data class Entry(val id: String, val name: String, val archived: Boolean = false) {
+    constructor(row: JSONObject) : this(row.getString("id"), row.string("name").ifBlank {
+        row.string("title").ifBlank { "新对话" }
+    }, row.optBoolean("archived"))
+
+    fun json(): JSONObject = JSONObject().put("id", id).put("name", name).put("archived", archived)
+}
+
+internal data class Item(
+    val entry: Entry, val detail: String, val kind: String, val available: Boolean,
+    val state: String, val agentId: String, val modelRef: String, val modelName: String, val revision: Long
+) {
+    constructor(row: JSONObject) : this(
+        Entry(row), row.string("description").ifBlank { row.string("detail") },
+        row.string("kind").ifBlank { row.string("role") },
+        row.optBoolean("available", row.optBoolean("enabled", true)),
+        if (row.string("active_run_id").isNotBlank()) "running" else row.string("state"),
+        row.string("agent_id"), row.string("model_ref"), row.string("model_name"), row.optLong("revision")
+    )
+    val id get() = entry.id
+    val name get() = entry.name
+    val defaultModelName get() = modelName.ifBlank { if (modelRef.isBlank()) "未指定模型" else "已设置模型" }
+}
+
+internal data class Route(
+    val page: Page = Page.Projects, val project: Entry? = null, val session: Entry? = null,
+    val provider: String? = null, val target: Entry? = null
+) {
+    val isChat get() = page == Page.Group || page == Page.Agent || page == Page.Thread
+    val archived get() = session?.archived == true
+    val title get() = when (page) {
+        Page.Projects -> "我的项目"
+        Page.Sessions -> "会话"
+        Page.Dialogs -> titleForUi(session!!.name, "会话")
+        Page.Group -> "协作群聊"
+        Page.Agent, Page.Thread -> titleForUi(target!!.name)
+        Page.Settings -> "Agent 设置"
+        Page.Providers -> providerName
+    }
+    val providerName get() = if (provider == "codex") "Codex" else "Antigravity"
+    val subtitle get() = listOfNotNull(project?.name, session?.name, provider?.let { providerName })
+        .joinToString(" / ") { titleForUi(it) }
+    val source get() = when (page) {
+        Page.Projects -> "projects"
+        Page.Sessions -> "sessions"
+        Page.Dialogs -> "instances"
+        Page.Group -> "chat"
+        Page.Agent -> "history"
+        Page.Settings -> "agents"
+        Page.Providers -> "provider.threads"
+        Page.Thread -> "provider.history"
+    }
+    fun back() = when (page) {
+        Page.Group, Page.Agent -> copy(page = Page.Dialogs, target = null)
+        Page.Thread -> copy(page = Page.Providers, target = null)
+        Page.Dialogs, Page.Settings, Page.Providers -> Route(Page.Sessions, project)
+        Page.Sessions, Page.Projects -> Route()
+    }
+    fun open(entry: Entry) = when (page) {
+        Page.Projects -> Route(Page.Sessions, project = entry)
+        Page.Sessions -> copy(page = Page.Dialogs, session = entry)
+        Page.Dialogs -> copy(page = Page.Agent, target = entry)
+        Page.Providers -> copy(page = Page.Thread, target = entry)
+        else -> error("Not a directory")
+    }
+    fun args() = JSONObject().put("project_id", project?.id).put("session_id", session?.id)
+        .put("provider", provider).put(if (provider == null) "instance_id" else "thread_id", target?.id)
+    fun matches(event: JSONObject): Boolean {
+        if (event.string("project_id") != project?.id) return false
+        if (provider != null) return provider == event.string("provider") &&
+            (target == null || target.id == event.string("thread_id"))
+        return event.string("session_id") == session?.id &&
+            (target == null || event.isNull("instance_id") || target.id == event.string("instance_id"))
+    }
+
+    // Labels and availability may change while a draft or a receipt is outstanding.
+    fun identity() = listOf(page.name, project?.id, session?.id, provider, target?.id)
+}
+
+internal data class Message(
+    val id: String, val role: String, val name: String, val text: String,
+    val time: Long = 0, val replyTo: String = "", val delivered: Int = 0, val read: Int = 0
+) {
+    constructor(row: JSONObject) : this(
+        row.getString("id"), if (row.optBoolean("user")) "user" else row.string("role"),
+        row.string("name"), row.string("text"), row.optLong("time"), row.string("reply_to"),
+        row.optInt("delivered"), row.optInt("read")
+    )
+}
+
+internal data class Task(
+    val id: String = "", val state: String = "", val request: String = "", val prompt: String = "",
+    val detail: String = "", val readOnly: Boolean = false
+) {
+    val running get() = state in setOf("accepted", "running", "waiting", "cancelling")
+    companion object {
+        fun read(data: JSONObject): Task {
+            val run = data.optJSONObject("run")
+            val pending = data.optJSONObject("pending")
+            return if (run != null) Task(
+                run.string("id"), run.string("state"), run.string("request_id"), run.string("prompt"),
+                run.string("error")
+            ) else Task(
+                state = data.string("state"), request = pending?.string("id").orEmpty(),
+                prompt = pending?.string("prompt").orEmpty(), detail = data.string("detail"),
+                readOnly = data.optBoolean("read_only")
+            )
+        }
+    }
+}
+
+internal data class Directory(val items: List<Item> = emptyList(), val cursor: Any? = null)
+internal data class Feed(
+    val messages: List<Message> = emptyList(), val earlier: Any? = null, val task: Task = Task(),
+    val live: String = "", val sequence: Long = -1, val attempt: String = ""
+) {
+    fun update(result: JSONObject, older: Boolean, advanced: Boolean): Feed {
+        val batch = result.rows(::Message)
+        if (older) return copy(messages = (batch + messages).distinctBy { it.id }, earlier = result.cursor())
+        val start = batch.firstOrNull()?.let { first -> messages.indexOfFirst { it.id == first.id } } ?: -1
+        // Only keep a continuous prefix. A long disconnection may have skipped a whole page.
+        val rows = if (start > 0) messages.take(start) + batch else batch
+        val cursor = if (start > 0) earlier else result.cursor()
+        val next = Task.read(result)
+        val seq = result.optLong("sequence", -1)
+        val attemptId = result.string("attempt_id")
+        // A new attempt can emit its first fragment while a snapshot of its predecessor is in flight.
+        if (advanced && (next.id != task.id || attempt != attemptId || sequence > seq)) {
+            return copy(messages = rows, earlier = cursor)
+        }
+        return Feed(rows, cursor, next, result.string("live"), seq, attemptId)
+    }
+}
+
+internal data class Draft(
+    val text: String = "", val mentions: List<Item> = emptyList(), val notifyOnly: Boolean = false,
+    val reply: Message? = null
+)
+
+internal sealed interface Panel {
+    data object NewSession : Panel
+    data object NewAgent : Panel
+    data object Members : Panel
+    data class Settings(val agent: Item) : Panel
+}
+
+internal data class Screen(
+    val phase: Phase = Phase.Restoring, val host: String = "", val address: String = "",
+    val route: Route = Route(), val recent: List<Route> = emptyList(),
+    val directory: Directory = Directory(), val providerInfo: Item? = null,
+    val panel: Panel? = null, val choices: Directory = Directory(),
+    val feed: Feed = Feed(), val loaded: Boolean = false, val loading: Boolean = false,
+    val picking: Boolean = false, val error: String? = null, val notice: String? = null
+) {
+    val online get() = phase == Phase.Online
+}

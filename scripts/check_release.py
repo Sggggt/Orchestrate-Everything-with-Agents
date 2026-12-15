@@ -21,7 +21,7 @@ GENERATED = {
     ".ipynb_checkpoints", ".nyc_output", "coverage", "htmlcov", ".cache",
     "test-results", "playwright-report", "blob-report", ".idea", ".vscode",
     "output", "tmp", "temp", "reports", "screenshots", "recordings", "captures",
-    ".agents", ".codex", ".claude", ".cursor",
+    ".agents", ".codex", ".claude", ".cursor", ".gradle", ".kotlin",
 }
 PRIVATE_ROOTS = {
     "data", "state", "workspace", "artifacts", "staging", "backups", "logs",
@@ -37,11 +37,13 @@ ARTIFACT_PATTERNS = (
     "*.tar", "*.tar.gz", "*.tgz", "*.7z", "*.rar", "*.pyc", "*.pyo",
     "*.bak", "*.orig", "*.rej", "*.local.md", "*.swp", "*.swo", "*~",
     "*.exe", "*.dll", "*.so", "*.rlib", "*.rmeta", "*.o", "*.obj", "*.a", "*.pdb", "*.whl",
+    "*.apk", "*.aab", "*.idsig", "*.jks", "*.keystore", "local.properties",
 )
 TEST_DATA_SUFFIXES = {".csv", ".tsv", ".json", ".jsonl", ".ndjson", ".xml", ".yaml", ".yml",
                       ".parquet", ".arrow", ".feather", ".pkl", ".pickle", ".npy", ".npz", ".xls", ".xlsx"}
 TEXT_SUFFIXES = {".py", ".js", ".mjs", ".cjs", ".css", ".svg", ".html", ".md", ".toml", ".yaml", ".yml", ".txt", ".ps1", ".cmd", ".sql",
-                 ".json", ".jsonl", ".ndjson", ".csv", ".tsv", ".xml", ".ini", ".cfg", ".env", ".ipynb", ".rs", ".lock"}
+                 ".json", ".jsonl", ".ndjson", ".csv", ".tsv", ".xml", ".ini", ".cfg", ".env", ".ipynb", ".rs", ".lock",
+                 ".gradle", ".kt", ".kts", ".properties"}
 PRIVATE = {
     "personal Windows path": re.compile(r"[A-Za-z]:[\\/]+Users[\\/]+(?!Public\b|<)[^\\/\s\"']+", re.I),
     "personal Unix path": re.compile(r"/(?:home|Users)/[a-zA-Z0-9_.-]+/"),
@@ -178,7 +180,10 @@ def archive_issues(path):
             contents = {"/".join(member.name.split("/")[1:]): archive.extractfile(member).read()
                         for member in archive.getmembers() if member.isfile()}
         allowed = set()
-        for required in ("native/sandbox/Cargo.toml", "native/sandbox/Cargo.lock", "scripts/build_native.py", "scripts/hatch_native.py"):
+        for required in ("native/sandbox/Cargo.toml", "native/sandbox/Cargo.lock", "scripts/build_native.py", "scripts/hatch_native.py",
+                         "mobile/settings.gradle", "mobile/app/build.gradle", "mobile/app/src/main/AndroidManifest.xml",
+                         "mobile/app/src/main/assets/LICENSE.txt", "mobile/app/src/main/assets/ZXing-LICENSE.txt",
+                         "mobile/app/src/main/assets/ZXing-NOTICE.txt"):
             if required not in contents:
                 errors.append(f"{path.name}: missing source build input: {required}")
     skill_roots = {str(Path(name).parent).replace("\\", "/") for name in contents if Path(name).name == "SKILL.md"}
@@ -192,6 +197,37 @@ def archive_issues(path):
         if relative.suffix.lower() in TEXT_SUFFIXES:
             for issue in content_issues(data.decode("utf-8-sig"), skill=any(name.startswith(directory + "/") for directory in skill_roots)):
                 errors.append(f"{path.name}: {name}: {issue} (value withheld)")
+    return errors
+
+
+def product_issues(version):
+    """Verify package declarations without importing the runtime or invoking Gradle."""
+    import json
+    import tomllib
+
+    errors = []
+    for path, pattern in (
+        ("src/oea/__init__.py", r'^__version__ = "([^"]+)"'),
+        ("src/oea/workspace/native.py", r'^VERSION = "([^"]+)"'),
+        ("mobile/app/build.gradle", r"""^\s*versionName ['"]([^'"]+)['"]"""),
+    ):
+        match = re.search(pattern, (ROOT / path).read_text(encoding="utf-8"), re.M)
+        if not match or match.group(1) != version:
+            errors.append(f"{path}: product version differs from pyproject.toml")
+    native = ROOT / "native/sandbox"
+    crate = tomllib.loads((native / "Cargo.toml").read_text(encoding="utf-8"))["package"]
+    locked = tomllib.loads((native / "Cargo.lock").read_text(encoding="utf-8"))["package"]
+    if crate["version"] != version or [p["version"] for p in locked if p["name"] == crate["name"]] != [version]:
+        errors.append("Native crate or lock file does not match the product version")
+    for client in ("codex", "antigravity"):
+        manifest = ROOT / "integrations" / client / "oea/plugin.json"
+        if json.loads(manifest.read_text(encoding="utf-8"))["version"] != version:
+            errors.append(f"{client}: integration does not match the product version")
+    if not (ROOT / "docs/releases" / f"{version}.md").is_file():
+        errors.append("Release notes for this version are missing")
+    assets = ROOT / "mobile/app/src/main/assets"
+    if (assets / "LICENSE.txt").read_text(encoding="utf-8") != (ROOT / "LICENSE").read_text(encoding="utf-8"):
+        errors.append("Android license must match the project license")
     return errors
 
 
@@ -236,6 +272,7 @@ def main():
                     errors.append(f"{relative}: {issue} {target}")
     import tomllib
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    errors.extend(product_issues(project["project"]["version"]))
     if project["project"].get("scripts") != {"oea": "oea.interfaces.cli:main"}:
         errors.append("Only the oea CLI entry point may be published")
     if project["tool"]["hatch"]["build"]["targets"]["wheel"]["packages"] != ["src/oea"]:

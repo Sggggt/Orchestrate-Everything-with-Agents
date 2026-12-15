@@ -2,6 +2,11 @@ name: Release packages
 
 on:
   workflow_dispatch:
+    inputs:
+      android_sha256:
+        description: SHA-256 of the separately signed Android APK to attach to the draft
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -103,6 +108,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ github.ref_name }}
           RELEASE_DIST: ${{ runner.temp }}/oea-release
+          ANDROID_SHA256: ${{ inputs.android_sha256 }}
         shell: python {0}
         run: |
           import hashlib, os, pathlib, subprocess, tomllib
@@ -114,7 +120,13 @@ jobs:
           if {path.name for path in files} != expected:
               raise SystemExit('Release files do not match the expected platform packages')
           checksums = dist / 'SHA256SUMS'
-          checksums.write_text(''.join(hashlib.sha256(path.read_bytes()).hexdigest() + '  ' + path.name + '\n' for path in files), encoding='utf-8')
+          digests = {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in files}
+          android = os.environ['ANDROID_SHA256'].strip().lower()
+          if android:
+              if len(android) != 64 or any(c not in '0123456789abcdef' for c in android):
+                  raise SystemExit('Invalid Android SHA-256')
+              digests[f'oea-mobile-{version}.apk'] = android
+          checksums.write_text(''.join(f'{digest}  {name}\n' for name, digest in sorted(digests.items())), encoding='utf-8')
           notes = pathlib.Path(f'docs/releases/{version}.md')
           notes_args = ['--notes-file', str(notes)] if notes.is_file() else ['--generate-notes']
           subprocess.run(['gh', 'release', 'create', os.environ['RELEASE_TAG'], '--verify-tag', '--draft',

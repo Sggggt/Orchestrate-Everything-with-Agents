@@ -1,0 +1,470 @@
+package org.oea.mobile
+
+import android.app.Application
+import androidx.compose.runtime.*
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.*
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.UUID
+
+private data class Request(
+    val frame: JSONObject, val route: Route, val write: Boolean, val receive: (JSONObject) -> Unit
+) {
+    val replayable get() = frame.getJSONObject("args").has("key")
+}
+
+internal class ChatModel(app: Application) : AndroidViewModel(app) {
+    var screen by mutableStateOf(Screen())
+        private set
+    private val store = PairStore(app)
+    private var savedHome: Route? = null
+    private var peer: Peer? = null
+    private var link: Connection? = null
+    private var visible = false
+    private var closing: Job? = null
+
+    private val pending = mutableStateMapOf<String, Request>()
+    private var refreshJob: Job? = null
+    private var refreshAgain = false
+    private var streamVersion = 0L
+    private val drafts = mutableStateMapOf<List<String?>, Draft>()
+
+    private val route get() = screen.route
+    private val draftKey get() = route.identity() + screen.feed.task.request
+    var draft: Draft
+        get() = drafts[draftKey] ?: Draft()
+        set(value) {
+            if (value == Draft()) drafts.remove(draftKey) else drafts[draftKey] = value
+        }
+    val busy get() = pending.values.any { it.write && it.route.identity() == route.identity() }
+
+    init {
+        viewModelScope.launch {
+            val known = try {
+                store.restore()
+            } catch (failure: Exception) {
+                ensureActive()
+                store.forget()
+                screen = Screen(phase = Phase.Idle, error = "无法读取已保存的配对，请重新连接")
+                return@launch
+            }
+            if (known == null) screen = Screen(phase = Phase.Idle) else start(known)
+        }
+    }
+
+    fun connect(ip: String, port: String, code: String, remember: Boolean) {
+        val next = try {
+            Peer(Invitation(ip.trim(), port.trim().toInt(), code.trim().lowercase()), remember)
+        } catch (_: IllegalArgumentException) {
+            screen = Screen(phase = Phase.Idle, error = "请检查 IP、端口和 56 位配对码")
+            return
+        }
+        start(next)
+    }
+
+    private fun start(next: Peer) {
+        peer = next
+        val restoring = next.secret == null
+        savedHome = if (restoring) next.home else null
+        screen = Screen(
+            phase = if (restoring) Phase.Reconnecting else Phase.Connecting,
+            host = if (restoring) "已配对的电脑" else "", address = next.display, route = next.home
+        )
+        link = Connection(viewModelScope, next, ::phase, ::ready, ::receive, ::end)
+        if (visible) link?.resume()
+    }
+
+    private fun rememberHome() {
+        val pairing = peer?.takeIf { it.remember && it.secret == null } ?: return
+        val home = Route(
+            if (route.session != null) Page.Dialogs else if (route.project != null) Page.Sessions else Page.Projects,
+            route.project, route.session
+        )
+        if (home == savedHome) return
+        savedHome = home
+        viewModelScope.launch {
+            try {
+                store.save(pairing, home)
+            } catch (failure: Exception) {
+                ensureActive()
+                if (peer === pairing) {
+                    savedHome = null
+                    errorMessage("无法保存配对，退出后可能需要重新连接")
+                }
+            }
+        }
+    }
+
+    fun resume() {
+        visible = true
+        link?.resume()
+    }
+
+    fun pause() {
+        visible = false
+        link?.pause()
+        if (peer != null) phase(Phase.Offline)
+    }
+
+    private fun phase(phase: Phase) {
+        if (screen.phase == Phase.Closing) return end("已清除本机配对，请在电脑端确认直连已关闭")
+        val unknown = pending.values.any { it.write && !it.replayable }
+        pending.entries.removeAll { !it.value.replayable }
+        stopReads()
+        screen = screen.copy(phase = phase, loading = false, picking = false)
+        if (unknown) errorMessage("连接中断，上次操作结果待核对，请检查电脑端状态")
+    }
+
+    private fun ready(host: String) {
+        screen = screen.copy(phase = Phase.Online, host = host)
+        rememberHome()
+        // Restore only requests with server-side idempotency, including the original key and arguments.
+        pending.values.toList().forEach { request ->
+            if (link?.send(request.frame) != true) errorMessage("仍有操作等待确认，请重连后检查")
+        }
+        loadPage()
+        screen.panel?.let { loadChoices() }
+    }
+
+    fun disconnect() {
+        if (!screen.online) return end(if (screen.host.isBlank()) null else "已清除本机配对，请在电脑端关闭直连")
+        stopReads()
+        screen = screen.copy(phase = Phase.Closing)
+        closing = viewModelScope.launch {
+            store.forget()
+            delay(3000)
+            end("已清除本机配对，请在电脑端确认直连已关闭")
+        }
+        request("disconnect", JSONObject()) { end(null) }
+    }
+
+    private fun end(reason: String?) {
+        val unconfirmed = pending.values.any { it.write }
+        closing?.cancel()
+        link?.pause()
+        link = null
+        peer = null
+        savedHome = null
+        stopReads()
+        pending.clear()
+        drafts.clear()
+        viewModelScope.launch { store.forget() }
+        screen = Screen(phase = Phase.Idle, error = if (unconfirmed)
+            (reason ?: "已断开") + "。有操作未收到回执，请在电脑上核对" else reason)
+    }
+
+    override fun onCleared() { link?.pause() }
+
+    private fun request(
+        op: String, args: JSONObject, write: Boolean = false, keyed: Boolean = false,
+        receive: (JSONObject) -> Unit
+    ) {
+        val id = UUID.randomUUID().toString().replace("-", "")
+        if (keyed) args.put("key", id)
+        val frame = JSONObject().put("id", id).put("op", op).put("args", args)
+        if (write && frame.toString().toByteArray().size >= 512 * 1024) {
+            errorMessage("内容太长，请分开发送")
+            return
+        }
+        if (link?.send(frame) == true) pending[id] = Request(frame, route, write, receive)
+        else {
+            screen = screen.copy(loading = false, picking = false)
+            errorMessage("暂时无法发送，请检查连接后重试")
+        }
+    }
+
+    private fun receive(frame: JSONObject) {
+        if (frame.getString("type") == "event") return event(frame)
+        val call = pending.remove(frame.getString("id")) ?: return
+        if (frame.getString("type") == "error") {
+            val op = call.frame.getString("op")
+            val message = when (frame.string("code")) {
+                "INTERNAL_ERROR" -> "电脑端无法完成操作，请检查服务状态"
+                else -> frame.string("message").ifBlank { "操作失败，请刷新后重试" }
+            }
+            if (op == "disconnect") return end(message)
+            if (op == route.source || op == "provider.list") {
+                screen = screen.copy(loading = false)
+                refreshAgain = false
+            }
+            if (op == choicesSource()) screen = screen.copy(picking = false)
+            errorMessage(if (route == call.route) message else "「${call.route.title}」$message")
+        } else call.receive(frame.getJSONObject("result"))
+    }
+
+    fun errorMessage(text: String?) { screen = screen.copy(error = text?.let { titleForUi(it, "操作未完成") }) }
+    fun notice(text: String?) { screen = screen.copy(notice = text) }
+
+    private fun stopReads() {
+        refreshJob?.cancel()
+        refreshJob = null
+        refreshAgain = false
+        pending.entries.removeAll { !it.value.write }
+    }
+
+    fun open(next: Route) {
+        if (screen.phase == Phase.Closing || next == route) return
+        val unwatch = route.session != null && next.session == null
+        stopReads()
+        val recent = if (next.isChat)
+            (listOf(next) + screen.recent.filter { it.identity() != next.identity() }).take(20) else screen.recent
+        screen = Screen(phase = screen.phase, host = screen.host, address = screen.address, route = next, recent = recent)
+        rememberHome()
+        if (screen.online) {
+            if (unwatch) request("watch", JSONObject()) {}
+            loadPage()
+        }
+    }
+
+    private fun loadPage() {
+        if (route.session != null) watch()
+        refresh()
+    }
+
+    private fun watch() {
+        request("watch", route.args()) { result ->
+            val session = result.optJSONObject("session")?.let(::Entry)
+            if (session != null && session != route.session) {
+                screen = screen.copy(route = route.copy(session = session), recent = screen.recent.map {
+                    if (it.session?.id == session.id && it.project == route.project) it.copy(session = session) else it
+                })
+                if (session.archived) panel(null)
+                rememberHome()
+            }
+        }
+    }
+
+    fun refresh(more: Boolean = false) {
+        if (!screen.online) return
+        if (screen.loading) {
+            if (!more) refreshAgain = true
+            return
+        }
+        val cursor = if (!more) null else (if (route.isChat) screen.feed.earlier else screen.directory.cursor) ?: return
+        screen = screen.copy(loading = true)
+        if (route.page == Page.Providers && !more) {
+            request("provider.list", JSONObject().put("project_id", route.project!!.id)) { result ->
+                val info = result.rows(::Item).find { it.id == route.provider }
+                screen = screen.copy(providerInfo = info)
+                if (info?.available == true) readPage(null)
+                else screen = screen.copy(loading = false, loaded = true, directory = Directory())
+            }
+        } else readPage(cursor)
+    }
+
+    private fun readPage(cursor: Any?) {
+        val version = streamVersion
+        request(route.source, route.args().put("cursor", cursor)) { result ->
+            screen = if (route.isChat) {
+                val next = screen.feed.update(result, cursor != null, version != streamVersion)
+                val title = result.string("title")
+                val current = if (route.page == Page.Thread && title.isNotBlank() && title != route.title)
+                    route.copy(target = route.target!!.copy(name = title)) else route
+                val history = if (current == route) screen.recent else screen.recent.map { if (it == route) current else it }
+                screen.copy(route = current, recent = history, feed = next, loading = false, loaded = true)
+            } else {
+                val initial = if (cursor == null) emptyList() else screen.directory.items
+                val directory = Directory((initial + result.rows(::Item)).distinctBy { it.id }, result.cursor())
+                screen.copy(directory = directory, loading = false, loaded = true)
+            }
+            if (refreshAgain) {
+                refreshAgain = false
+                invalidate()
+            }
+        }
+    }
+
+    // Collapse bursts of change notifications. A stream of events cannot starve the foreground refresh.
+    private fun invalidate() {
+        if (refreshJob?.isActive == true) return
+        refreshJob = viewModelScope.launch {
+            delay(120)
+            refresh()
+        }
+    }
+
+    private fun event(frame: JSONObject) {
+        when (frame.string("kind")) {
+            "changed" -> if (route.matches(frame)) {
+                val area = frame.string("area")
+                if (area == route.source) invalidate()
+                if (area == "sessions" && route.session != null) watch()
+            }
+            "provider" -> if (route.provider != null && route.matches(frame)) invalidate()
+            "provider.delta" -> if (route.page == Page.Thread && route.matches(frame)) append(frame)
+            "delta" -> if (route.page == Page.Agent && frame.string("instance_id") == route.target?.id) append(frame)
+        }
+    }
+
+    private fun append(frame: JSONObject) {
+        val feed = screen.feed
+        val attempt = frame.string("attempt_id")
+        val run = frame.string("run_id")
+        val seq = frame.optLong("sequence", feed.sequence + 1)
+        val same = attempt == feed.attempt && run == feed.task.id
+        if (same && seq <= feed.sequence) return
+        val expected = if (same && feed.sequence >= 0) feed.sequence + 1 else 1
+        if (seq > expected) {
+            invalidate()
+            return
+        }
+        streamVersion++
+        val task = if (same && feed.task.running) feed.task else Task(id = run, state = "running")
+        screen = screen.copy(feed = feed.copy(live = (if (same) feed.live else "") + frame.string("text"),
+            task = task, sequence = seq, attempt = attempt))
+    }
+
+    fun panel(next: Panel?) {
+        val source = choicesSource()
+        pending.entries.removeAll { it.value.frame.string("op") == source }
+        screen = screen.copy(panel = next, choices = Directory(), picking = false, error = null)
+        if (next != null) loadChoices()
+    }
+
+    private fun choicesSource() = when (screen.panel) {
+        Panel.Members -> "members"
+        Panel.NewAgent -> "agents"
+        is Panel.Settings -> "models"
+        else -> null
+    }
+
+    fun loadChoices(more: Boolean = false) {
+        val op = choicesSource() ?: return
+        if (!screen.online || screen.picking) return
+        val args = when (op) {
+            "members" -> route.args()
+            "agents" -> JSONObject().put("project_id", route.project!!.id)
+            else -> JSONObject()
+        }
+        if (more) args.put("cursor", screen.choices.cursor ?: return)
+        screen = screen.copy(picking = true)
+        request(op, args) { result ->
+            val items = if (more) screen.choices.items else emptyList()
+            val directory = Directory((items + result.rows(::Item)).distinctBy { it.kind to it.id }, result.cursor())
+            screen = screen.copy(choices = directory, picking = false)
+        }
+    }
+
+    private fun write(
+        op: String, args: JSONObject, keyed: Boolean = true,
+        complete: (JSONObject, Boolean) -> Unit
+    ) {
+        if (busy || !screen.online || route.archived || screen.feed.task.readOnly) return
+        val origin = route
+        errorMessage(null)
+        request(op, args, write = true, keyed = keyed) { result ->
+            val same = route.identity() == origin.identity()
+            complete(result, same)
+            if (!same && (route == origin.back() || route.page == Page.Projects)) invalidate()
+        }
+    }
+
+    fun create(name: String = "", agent: Item? = null, firstMessage: String = "") {
+        val op = when (route.page) {
+            Page.Sessions -> "session.create"
+            Page.Dialogs -> "instance.create"
+            Page.Providers -> "provider.new"
+            else -> return
+        }
+        val args = route.args().put("agent_id", agent?.id).put("name", name.trim().ifBlank { null })
+        val origin = route
+        write(op, args) { result, same ->
+            val next = origin.open(Entry(result))
+            if (same) {
+                open(next)
+                if (firstMessage.isNotBlank()) {
+                    draft = Draft(text = firstMessage)
+                    send()
+                }
+            } else {
+                if (firstMessage.isNotBlank()) drafts[next.identity() + ""] = Draft(text = firstMessage)
+                notice(if (firstMessage.isNotBlank()) "已创建「${next.title}」，首条消息保留在草稿中" else "已创建「${next.title}」")
+            }
+        }
+    }
+
+    fun save(agent: Item, name: String, description: String, enabled: Boolean, model: String) {
+        val args = route.args().put("agent_id", agent.id).put("revision", agent.revision)
+        if (name.trim() != agent.name) args.put("name", name.trim())
+        if (description != agent.detail) args.put("description", description)
+        if (enabled != agent.available) args.put("enabled", enabled)
+        if (model != agent.modelRef) args.put("model_ref", model.ifBlank { JSONObject.NULL })
+        write("agent.update", args, keyed = false) { result, same ->
+            val updated = Item(result)
+            if (same) {
+                val items = screen.directory.items.map { if (it.id == agent.id) updated else it }
+                screen = screen.copy(directory = screen.directory.copy(items = items))
+                panel(null)
+            }
+            notice("已保存「${titleForUi(updated.name)}」")
+        }
+    }
+
+    fun send() {
+        val current = draft
+        if (current.text.isBlank()) return
+        if (current.text.codePointCount(0, current.text.length) > 65536) {
+            return errorMessage("单条消息最多 65,536 个字符，请分开发送")
+        }
+        val key = draftKey
+        val task = screen.feed.task
+        val args = route.args().put("text", current.text)
+        val op = when (route.page) {
+            Page.Group -> {
+                current.mentions.groupBy { it.kind }.forEach { (kind, members) ->
+                    val field = when (kind) {
+                        "manager" -> "agent_mentions"
+                        "external" -> "external_mentions"
+                        else -> "mentions"
+                    }
+                    args.put(field, JSONArray(members.map { it.id }))
+                }
+                if (current.mentions.isNotEmpty() && current.notifyOnly) args.put("notify_only", true)
+                current.reply?.let { args.put("reply_to", it.id) }
+                "chat.send"
+            }
+            Page.Thread -> "provider.send"
+            Page.Agent -> if (task.request.isEmpty()) "run.send" else {
+                args.put("run_id", task.id).put("request_id", task.request)
+                "input.reply"
+            }
+            else -> return
+        }
+        write(op, args) { result, same ->
+            if (drafts[key] == current) drafts.remove(key)
+            val issues = result.optJSONArray("issues")
+            if (issues != null && issues.length() > 0) {
+                errorMessage("留言已保存，" + (0 until issues.length()).joinToString("、") { issues.getString(it) })
+            } else if (op == "chat.send" && current.mentions.isNotEmpty()) {
+                notice("已送达 ${result.optInt("delivered")} 位成员")
+            } else if (op == "run.send" && task.running && result.string("state") == "accepted") {
+                notice("已加入队列")
+            }
+            if (same) refresh()
+        }
+    }
+
+    fun stop() {
+        val args = route.args()
+        val op = if (route.page == Page.Thread) "provider.stop" else {
+            args.put("run_id", screen.feed.task.id)
+            "run.cancel"
+        }
+        write(op, args, keyed = false) { _, same -> if (same) refresh() }
+    }
+
+    fun approve(requestId: String, allow: Boolean) {
+        if (requestId != screen.feed.task.request) return
+        val args = route.args().put("request_id", requestId).put("allow", allow)
+        write("provider.approve", args, keyed = false) { _, same ->
+            if (same) {
+                if (screen.feed.task.request == requestId) {
+                    screen = screen.copy(feed = screen.feed.copy(task = screen.feed.task.copy(request = "", prompt = "")))
+                }
+                refresh()
+            }
+        }
+    }
+}

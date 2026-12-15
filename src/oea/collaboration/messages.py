@@ -282,6 +282,15 @@ class Messages:
         self.host.assert_open()
         return await self._accept(MessageSpec.model_validate(spec))
 
+    async def send_public(self, spec: MessageSpec, check_scope):
+        """Accept a paired user's broadcast with a transactional scope check."""
+        self.host.assert_open()
+        token = operation_context.set({"operation": "messages.send", "user_initiated": True})
+        try:
+            return await self._accept(spec, check_scope=check_scope)
+        finally:
+            operation_context.reset(token)
+
     async def send_from(self, run_id, spec, *, action_id=None):
         require(run_id in self.host.active, "STALE_RUN", "Sender no longer owns execution")
         spec = MessageSpec.model_validate(spec)
@@ -293,8 +302,10 @@ class Messages:
                 unavailable.append(reference)
         return await self._accept(spec, source_run_id=run_id, action_id=action_id, unavailable_refs=unavailable)
 
-    async def _accept(self, spec, *, source_run_id=None, action_id=None, unavailable_refs=()):
+    async def _accept(self, spec, *, source_run_id=None, action_id=None, unavailable_refs=(), check_scope=None):
         def accept(db):
+            if check_scope:
+                check_scope(db)
             row, reused = self._send(db, spec, source_run_id=source_run_id, unavailable_refs=unavailable_refs)
             receipt = self.receipt(db, row) | {"reused": reused}
             if action_id:

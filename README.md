@@ -16,6 +16,14 @@
 
 Start from a single conversation, scale out to parallel independent instances when separate contexts earn their keep, open the visual canvases to program how an Agent thinks or how a repeatable pipeline runs, and invite external AI clients like **Codex** and **Antigravity** into the same persistent group chat as peers.
 
+### New in 4.7.0 · Android workbench (experimental)
+
+Follow a task away from your desk. Pair an Android 10+ phone once to switch between **all ordinary projects and sessions** on that computer. Mention teammates in group chat, watch Agent replies stream in, answer questions, request a stop or change an Agent’s default model.
+
+**[Download the Android APK](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.7.0/oea-mobile-4.7.0.apk)** · [Windows x64](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.7.0/orchestrate_everything_with_agents-4.7.0-py3-none-win_amd64.whl) · [Linux x64](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.7.0/orchestrate_everything_with_agents-4.7.0-py3-none-linux_x86_64.whl) · [SHA256SUMS](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.7.0/SHA256SUMS) · [Pairing guide](mobile/README.md)
+
+The **Codex** and **Antigravity** tabs use the official CLIs signed in on the computer. Start or continue available conversations in the project’s bound folder and respond to supported approval requests. Independent desktop windows stay under their original client’s control. Antigravity lists CLI sessions only.
+
 <p align="center">
   <img src="docs/assets/workbench-overview-en.png" alt="OEA Session Overview — managing specialized research Agents, tasks, and verified artifacts" width="100%">
 </p>
@@ -74,20 +82,20 @@ When an exploratory process proves worth repeating—like extracting experimenta
 
 ---
 
-## Four Entry Points, One Shared Kernel
+## Five ways to use OEA
 
-Every interface in OEA talks to the exact same local Host, authorization rules, schemas, and LangGraph runtime—pick the surface that fits the moment.
+Start one OEA Host on your computer. Connect a browser, phone, external Agent client, Python program or local application as needed.
 
 ### 1. Browser Workbench (Local Command Center)
 
 Requires **Python 3.12+** on **Windows x64** or **Linux x64**. Prebuilt platform wheels bundle the compiled native sandbox component (no Rust toolchain needed; Windows wheels require the [Microsoft Visual C++ v14 x64 Redistributable](docs/getting-started.md#windows-runtime)).
 
-Download the matching wheel for the latest published release (**[v4.6.3](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v4.6.3)**), install, and launch:
+Download your platform wheel and `SHA256SUMS` from [v4.7.0](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v4.7.0) and check the file digest. [Release notes](docs/releases/4.7.0.md) · [Installation and upgrades](docs/getting-started.md)
 
-The [4.6.3 release](docs/releases/4.6.3.md) adds session and Agent archives, permanent workspace deletion and theme-aware scrollbars.
+Run these commands from your download directory. On Linux, substitute `linux_x86_64` for `win_amd64` in the filename.
 
 ```sh
-python -m pip install "./orchestrate_everything_with_agents-4.6.3-py3-none-win_amd64.whl[web,mcp,workbench]"
+python -m pip install "./orchestrate_everything_with_agents-4.7.0-py3-none-win_amd64.whl[web,mcp,workbench]"
 oea serve --allow-commands
 ```
 
@@ -97,9 +105,13 @@ In a second terminal, open an authenticated browser session (default origin `htt
 oea open
 ```
 
-> **Upgrade:** OEA **4.6.3** uses control protocol **8.0** and state schema **16**. Stop an existing Host before updating. Older state schemas require the explicit [offline upgrade](docs/migration/README.md#environment-permissions-in-460); schema-16 state needs no conversion. Legacy directory and environment grants, accepted Runs, budgets and original receipts are retained; old configurations do not automatically gain host access. Platform wheels include the matching native component.
+> **Upgrading from 4.6.3?** Stop the Host, update the platform wheel and refresh installed client plugins. OEA 4.7.0 keeps control protocol **8.0**, OAP **1.0** and state schema **16**. Existing schema 16 data needs no conversion. Earlier state requires an [offline upgrade](docs/migration/README.md#environment-permissions-in-460).
 
-### 2. External AI Clients (Codex & Antigravity Integration)
+### 2. Android workbench (experimental)
+
+Choose **Connect phone → Start link** on the computer. Scan the code in the app, check the address and tap **加密连接**. The phone needs a network route to the selected IP and port. One device pairs at a time over TLS 1.3 using direct-link protocol 2. Application conversations and private workflow runs remain isolated. Select **Stop link and revoke pairing** on the computer to end access. [Install and pair](mobile/README.md) · [Supported provider conversations](mobile/README.md#provider-setup)
+
+### 3. External AI clients (Codex and Antigravity plugins)
 
 Let **Codex** or **Antigravity** configure Agents, orchestrate workflows, inspect receipts, and join OEA group chats through OEA's compact two-tool control MCP (`platform_guide` + `platform_call`) and bundled Skill—either with one click from **Plugins → MCP → Install client plugin** in the browser, or from the CLI:
 
@@ -108,9 +120,9 @@ oea install-integration --client codex
 oea install-integration --client antigravity
 ```
 
-Reload your client after installing. Full setup and external chat collaboration details live in **[MCP and Client Skills](docs/mcp.md)**.
+Reload the client. MCP exposes operations for discovery and execution. The bundled Skill guides the Agent through workflows, receipt checks and group chat. Android pairing works without installing these plugins. See [MCP and client Skills](docs/mcp.md).
 
-### 3. Python SDK (Embed Agents & Workflows in Code)
+### 4. Python SDK (Embed Agents & Workflows in Code)
 
 Use OEA directly from Python—either spinning up an isolated standalone `Agent` or driving your running local Host with `PlatformClient`, `WorkflowBuilder`, and `ArchitectureClient`:
 
@@ -143,7 +155,7 @@ async def run_pipeline(data_dir, project_id):
 
 Explore runnable scripts in [`examples/`](examples/workflow.py) and the full guide in **[Python SDK](docs/sdk.md)**.
 
-### 4. Local Applications via OAP 1.0 (`ApplicationClient`)
+### 5. Local Applications via OAP 1.0 (`ApplicationClient`)
 
 Building your own local app or specialized UI that needs Agent execution under the hood? Register an application identity in **Applications**, grant selected Agents with intersected directory/tool/cost boundaries, and call them over **OAP 1.0** (`/api/oap/v1`) via `ApplicationClient`. Application conversations, files, and sandboxes stay strictly isolated from your personal workbench. See **[Applications and OAP](docs/applications/README.md)**.
 
