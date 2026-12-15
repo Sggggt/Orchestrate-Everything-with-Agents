@@ -19,7 +19,6 @@ jobs:
           gradle-version: '8.14.3'
       - name: Check the experimental Android client
         run: |
-          sdkmanager 'platforms;android-36' 'build-tools;35.0.0'
           gradle -p mobile --no-daemon --max-workers=3 :app:assembleRelease :app:lintRelease
           test -s mobile/app/build/outputs/apk/release/app-release-unsigned.apk
 
