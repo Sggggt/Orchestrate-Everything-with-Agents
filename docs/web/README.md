@@ -17,9 +17,11 @@ Cross-module calls use explicit Python objects and injected services. The shared
 
 ## Management interface adapters
 
-The toolbar’s **Connect phone** dialog starts and inspects an [experimental Android connection](../../mobile/README.md) through authenticated local `POST` and `GET` requests to `/api/ui/mobile`. The browser follows status at `/api/ui/mobile/{id}/events` and revokes the pairing with `DELETE /api/ui/mobile/{id}`. Closing the dialog leaves the listener active.
+The toolbar’s **Connect phone** dialog starts and inspects an [experimental Android connection](../../mobile/README.md) through authenticated local `POST` and `GET` requests to `/api/ui/mobile`. The browser follows status at `/api/ui/mobile/{id}/events` and revokes the pairing with `DELETE /api/ui/mobile/{id}`. Closing the dialog leaves the link active.
 
-[Direct-link protocol 2](../mobile.md) uses a separate TLS 1.3 listener on one selected address and port. The Host maps specific mobile operations onto shared services. The phone has access to all ordinary workbench projects and sessions. It cannot forward arbitrary RPC calls or choose a working directory. Control HTTP, Host credentials and OAP remain local.
+The dialog defaults to **Internet**. A `POST` with `{"mode":"rtc"}` starts public signaling and displays a six-digit code after the Host subscribes. For **IP address**, send `mode` set to `lan` with `ip` and `port`. **Local Android Emulator** uses `lan` on IPv4 loopback. The status stream reports `pairing`, `signaling`, `online`, `offline` or `closed`.
+
+[Direct-link protocol 3](../mobile.md) carries workbench traffic over a direct WebRTC data channel or a separate IP socket with TLS 1.3. The Host maps specific mobile operations onto shared services. The phone has access to all ordinary workbench projects and sessions. It cannot forward arbitrary RPC calls or choose a working directory. Control HTTP, Host credentials and OAP remain local.
 
 Plugin, MCP, Skill, application and API Box setup provide guided import/connection previews. Plugin ZIP upload and connection export use browser system pickers, with standard upload/download when File System Access API is unavailable. Persistent source/program references use the Host's native picker for actual paths. Windows dialogs belong to the browser window without a Python GUI. Remote/headless environments can explicitly enter Host paths.
 

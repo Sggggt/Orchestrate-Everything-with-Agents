@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "orchestrate-everything-with-agents"
-version = "4.7.0"
+version = "4.7.1"
 description = "A lightweight personal Agent platform and collaboration infrastructure for third-party Agent products"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -24,7 +24,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-web = ["fastapi>=0.115,<1", "uvicorn>=0.30,<1", "qrcode>=8.2,<9"]
+web = ["fastapi>=0.115,<1", "uvicorn>=0.30,<1", "qrcode>=8.2,<9", "srptools>=2.0,<3", "aiortc>=1.17,<2", "paho-mqtt>=2.1,<3"]
 mcp = ["mcp>=1.30,<2"]
 workbench = ["Pillow>=10,<13"]
 
@@ -45,4 +45,4 @@ path = "scripts/hatch_native.py"
 exclude = ["/skills", "/mcp", "/PROJECT_SPEC.md", "/AGENTS.md"]
 include = ["src/oea/", "native/sandbox/", "docs/", "examples/", "tests/", "integrations/", "scripts/", ".github/", "README.md", "README.zh-CN.md", "CONTRIBUTING.md", "SECURITY.md", "LICENSE", "pyproject.toml", "constraints.txt", "Install-OEA.ps1", "Install-OEA.cmd", "Start-Workspace.ps1", "Start-Workspace.cmd", ".gitignore", ".gitattributes",
   "mobile/README.md", "mobile/*.gradle", "mobile/gradle.properties", "mobile/app/build.gradle", "mobile/app/src/**/*.kt", "mobile/app/src/**/*.xml",
-  "mobile/app/src/main/assets/LICENSE.txt", "mobile/app/src/main/assets/ZXing-LICENSE.txt", "mobile/app/src/main/assets/ZXing-NOTICE.txt"]
+  "mobile/app/proguard-rules.pro", "mobile/app/src/main/assets/*.txt"]

@@ -642,6 +642,8 @@ details.register-directory>summary::before,details.entry-menu>summary::before { 
 .mobile-mode{display:flex;gap:8px;flex-wrap:wrap}
 .mobile-mode [aria-pressed=true]{background:var(--accent-soft);border-color:var(--accent);color:var(--accent-dark)}
 .mobile-pair .mobile-mode{justify-content:center}
+.mobile-address[hidden]{display:none}
+.mobile-pin{justify-self:center;font-size:34px;line-height:1.15;font-variant-numeric:tabular-nums;letter-spacing:.2em;user-select:all}
 .mobile-link .mobile-address label,.mobile-link button,.mobile-link [role=status]{font-size:15px}
 .mobile-link [role=status]{text-align:center}
 @media(max-width:920px){.top-actions .mobile-entry span{display:none}.top-actions .mobile-entry{padding:0 7px}}

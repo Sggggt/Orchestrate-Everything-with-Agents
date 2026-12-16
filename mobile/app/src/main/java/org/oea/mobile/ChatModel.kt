@@ -47,18 +47,21 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
             } catch (failure: Exception) {
                 ensureActive()
                 store.forget()
-                screen = Screen(phase = Phase.Idle, error = "无法读取已保存的配对，请重新连接")
+                val message = if (failure is PairingRejected) "配对方式已更新，请使用电脑上的六位配对码重新连接"
+                    else "无法读取已保存的配对，请重新连接"
+                screen = Screen(phase = Phase.Idle, error = message)
                 return@launch
             }
             if (known == null) screen = Screen(phase = Phase.Idle) else start(known)
         }
     }
 
-    fun connect(ip: String, port: String, code: String, remember: Boolean) {
+    fun connect(code: String, remember: Boolean, ip: String? = null, port: String = "") {
         val next = try {
-            Peer(Invitation(ip.trim(), port.trim().toInt(), code.trim().lowercase()), remember)
+            val lan = ip?.let { LanAddress(it.trim(), port.trim().toInt()) }
+            Peer(Invitation(code, lan), remember)
         } catch (_: IllegalArgumentException) {
-            screen = Screen(phase = Phase.Idle, error = "请检查 IP、端口和 56 位配对码")
+            screen = Screen(phase = Phase.Idle, error = if (ip == null) "请输入六位数字配对码" else "请检查 IP、端口和六位配对码")
             return
         }
         start(next)
@@ -66,18 +69,18 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
 
     private fun start(next: Peer) {
         peer = next
-        val restoring = next.secret == null
+        val restoring = next.code == null
         savedHome = if (restoring) next.home else null
         screen = Screen(
             phase = if (restoring) Phase.Reconnecting else Phase.Connecting,
             host = if (restoring) "已配对的电脑" else "", address = next.display, route = next.home
         )
-        link = Connection(viewModelScope, next, ::phase, ::ready, ::receive, ::end)
+        link = Connection(viewModelScope, next, ::phase, ::ready, ::receive, ::end, ::errorMessage)
         if (visible) link?.resume()
     }
 
     private fun rememberHome() {
-        val pairing = peer?.takeIf { it.remember && it.secret == null } ?: return
+        val pairing = peer?.takeIf { it.remember && it.code == null } ?: return
         val home = Route(
             if (route.session != null) Page.Dialogs else if (route.project != null) Page.Sessions else Page.Projects,
             route.project, route.session
@@ -104,6 +107,7 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
 
     fun pause() {
         visible = false
+        if (peer != null && screen.host.isEmpty()) return end(null)
         link?.pause()
         if (peer != null) phase(Phase.Offline)
     }

@@ -20,7 +20,7 @@ async def status(data_dir):
 
 The local HTTP gateway serves `/api/protocol`, `/api/rpc`, authenticated events and source-owned artifact downloads. Protocol version is `8.0`; an RPC request includes `protocol_version`, `operation`, `params`, and `request_id`. The response carries a result or structured error. Programmatic clients use the data directory's private token. `POST /api/browser-login` requires management authentication and issues a single-use 60-second ticket. `POST /api/browser-login/redeem` exchanges that ticket for a local HttpOnly cookie. `PlatformClient.browser_url()` and `oea open` handle this flow without putting the control credential in a URL. The public homepage supplies no credential or cookie. Only loopback and same-origin requests are accepted.
 
-The experimental [Android workbench](../mobile/README.md) uses a separate [direct-link protocol 2](mobile.md) over TLS 1.3. The [browser management routes](web/README.md#management-interface-adapters) handle pairing and revocation on loopback. The Android listener accepts only its explicit operations and never exposes `/api/rpc` or OAP.
+The experimental [Android workbench](../mobile/README.md) uses [direct-link protocol 3](mobile.md) with a peer-to-peer WebRTC data channel or a dedicated TLS 1.3 socket for IP mode. The [browser management routes](web/README.md#management-interface-adapters) handle pairing and revocation on loopback. The mobile link accepts only its explicit operations and never exposes `/api/rpc` or OAP.
 
 ```sh
 oea --version

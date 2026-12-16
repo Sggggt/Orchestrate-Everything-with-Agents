@@ -181,7 +181,10 @@ def archive_issues(path):
                         for member in archive.getmembers() if member.isfile()}
         allowed = set()
         for required in ("native/sandbox/Cargo.toml", "native/sandbox/Cargo.lock", "scripts/build_native.py", "scripts/hatch_native.py",
-                         "mobile/settings.gradle", "mobile/app/build.gradle", "mobile/app/src/main/AndroidManifest.xml",
+                         "mobile/settings.gradle", "mobile/app/build.gradle", "mobile/app/proguard-rules.pro",
+                         "mobile/app/src/main/AndroidManifest.xml", "mobile/app/src/main/assets/BouncyCastle-LICENSE.txt",
+                         "mobile/app/src/main/assets/Paho-LICENSE.txt", "mobile/app/src/main/assets/Paho-NOTICE.txt",
+                         "mobile/app/src/main/assets/WebRTC-LICENSE.txt", "mobile/app/src/main/assets/WebRTC-PATENTS.txt",
                          "mobile/app/src/main/assets/LICENSE.txt", "mobile/app/src/main/assets/ZXing-LICENSE.txt",
                          "mobile/app/src/main/assets/ZXing-NOTICE.txt"):
             if required not in contents:
@@ -214,6 +217,12 @@ def product_issues(version):
         match = re.search(pattern, (ROOT / path).read_text(encoding="utf-8"), re.M)
         if not match or match.group(1) != version:
             errors.append(f"{path}: product version differs from pyproject.toml")
+    host = (ROOT / "src/oea/web/mobile.py").read_text(encoding="utf-8")
+    android = (ROOT / "mobile/app/src/main/java/org/oea/mobile/Protocol.kt").read_text(encoding="utf-8")
+    protocol = re.search(r"^PROTOCOL = (\d+)$", host, re.M)
+    client_version = re.search(r"^internal const val LINK_VERSION = (\d+)$", android, re.M)
+    if not protocol or not client_version or protocol[1] != client_version[1]:
+        errors.append("Host and Android direct-link protocol versions must match")
     native = ROOT / "native/sandbox"
     crate = tomllib.loads((native / "Cargo.toml").read_text(encoding="utf-8"))["package"]
     locked = tomllib.loads((native / "Cargo.lock").read_text(encoding="utf-8"))["package"]

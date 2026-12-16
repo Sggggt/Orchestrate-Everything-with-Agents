@@ -1,4 +1,4 @@
-# OEA for Android 4.7.0 (experimental)
+# OEA for Android 4.7.1 (experimental)
 
 Start Agent work on the computer, follow the response from your phone and answer a question without reopening the desktop workbench. The native app uses Chinese controls. [中文使用指南](../docs/user-guide.zh-CN.md#android-手机直连)
 
@@ -6,18 +6,29 @@ Start Agent work on the computer, follow the response from your phone and answer
 
 ## Install
 
-1. On your computer, [install OEA 4.7.0](../docs/getting-started.md#quick-install) with the `web` extra. Use the [Windows x64 wheel](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.7.0/orchestrate_everything_with_agents-4.7.0-py3-none-win_amd64.whl) or [Linux x64 wheel](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.7.0/orchestrate_everything_with_agents-4.7.0-py3-none-linux_x86_64.whl). Start the Host with `oea serve` and open the workbench with `oea open` in another terminal.
-2. Download the signed [oea-mobile-4.7.0.apk](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.7.0/oea-mobile-4.7.0.apk) for Android 10 or later. Check the downloaded files against [SHA256SUMS](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.7.0/SHA256SUMS). Open the APK on the phone and follow Android’s installation prompts.
-3. For an update, use the matching Host and APK from the [same release](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v4.7.0). Android checks the app’s signing identity and update code. Restarting the Host requires a new pairing.
+Use **4.7.1 on both devices**. Download the [Windows x64 wheel](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.7.1/orchestrate_everything_with_agents-4.7.1-py3-none-win_amd64.whl) or [Linux x64 wheel](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.7.1/orchestrate_everything_with_agents-4.7.1-py3-none-linux_x86_64.whl) and the [signed universal APK](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.7.1/oea-mobile-4.7.1.apk). Verify both downloads against [SHA256SUMS](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.7.1/SHA256SUMS).
+
+[Install the Host](../docs/getting-started.md#quick-install) with the `web` extra and install `oea-mobile-4.7.1.apk` on Android 10 or later. Start the Host with `oea serve` and open the workbench with `oea open` in another terminal.
+
+When upgrading from 4.7.0, update both devices and pair again. Android checks the app’s signing identity and version code. Earlier invitations and saved credentials cannot authorize a 4.7.1 link.
 
 ## Connect
 
-1. Select **Connect phone** on the workbench toolbar. For a physical phone, choose **Network IP** and enter a reachable computer IPv4 or IPv6 address and a free TCP port. Keep the computer awake. OEA uses direct TLS 1.3 without a relay, automatic port forwarding or firewall changes.
-2. For the standard Android Emulator on the same computer, choose **Local Android Emulator**. OEA binds to IPv4 loopback. The QR code and copied details use the [emulator's host alias](https://developer.android.com/studio/run/emulator-networking).
-3. Select **Start link**. In the app, tap **扫描配对码** to scan the QR code or **粘贴连接信息** to paste the full invitation from **Copy connection**. For manual entry use the address, port and **Copy code** value. Check the address, then tap **加密连接**. Keep the invitation private. It expires after five minutes or one successful use.
-4. End access with **Stop link and revoke pairing** on the computer or **断开连接** on the connected phone. Closing the browser dialog leaves access active. Clearing a pairing offline removes only the phone’s copy, so stop the link on the computer as well.
+1. On the computer, select **Connect phone → Internet → Start link**. Keep the computer awake.
+2. On the phone, enter the six digits shown on the computer, including any leading zeros. You can also tap **扫码配对** to scan or **粘贴配对码** to paste. Tap **加密连接**. Keep the code private. Each invitation lasts five minutes, allows up to five verification attempts and expires on successful pairing.
+3. To end access, choose **Stop link and revoke pairing** on the computer or **断开连接** on the connected phone. Closing the browser dialog leaves access active. If you clear a pairing offline, stop the link on the computer as well.
 
-**记住此电脑** (Remember this computer) is on by default. After successful pairing, Android Keystore protects the phone credential, certificate pin, endpoint and recent project/session selection in the app’s no-backup directory. The phone keeps drafts and transcripts in memory. The Host holds pairing authorization in memory and retains work history under its usual policies. Management credentials remain on the computer.
+Internet mode uses `broker.emqx.io:8883` over TLS for discovery, authentication and encrypted connection details. STUN (`stun:stun.miwifi.com:3478`) helps find a direct network path. Workbench messages travel between the devices over WebRTC. OEA uses no TURN relay and makes no automatic firewall or router changes.
+
+### Connect by IP
+
+For a reachable IPv4 or IPv6 address, select **IP address** on the computer, choose a free TCP port and select **Start link**. On the phone, tap **使用 IP 地址**, enter the address, port and six digits, then tap **加密连接**. Scanning the QR code or pasting **Copy connection** fills in all three fields. This mode uses TLS 1.3 and skips public signaling and STUN.
+
+For the standard Android Emulator on the same computer, choose **Local Android Emulator**. OEA binds to IPv4 loopback and supplies the [emulator’s host alias](https://developer.android.com/studio/run/emulator-networking) in the QR code and copied invitation.
+
+### Remember this computer
+
+**记住此电脑** is on by default. After successful pairing, Android Keystore protects the device credential, connection mode, any manual endpoint and recent project/session selection in the app’s no-backup directory. The phone keeps drafts and transcripts in memory. The Host holds pairing authorization in memory and retains work history under its usual policies. Management credentials remain on the computer.
 
 ## Work from a phone
 
@@ -37,14 +48,16 @@ These tabs use native CLI processes on the computer. The provider controls its o
 
 ### Reconnect and troubleshoot
 
-- If the phone cannot reach the computer, check the selected IP and port, routing and firewall policy. A physical phone needs a reachable address. The computer’s loopback address is for local clients.
-- If the code expires or certificate verification fails, compare the address and obtain a fresh invitation on the computer. A pairing cannot be resumed across Host restarts.
+- For Internet mode, check that both devices can reach the signaling service. Some networks block direct UDP connections. Try another network or use **IP address** if the computer is reachable. Stop the current link before changing modes.
+- For IP mode, check the selected IP and port, routing and firewall policy. The computer’s loopback address is for local clients.
+- During Internet pairing the phone checks up to five responding computers per round. Simultaneous first pairings can use up attempts on other computers. If a valid code fails, start a fresh link or use IP mode.
+- If the code expires or the attempt limit is reached, start a fresh link on the computer. A pairing cannot be resumed across Host restarts.
 - When the app returns to the foreground it reconnects and reloads the current view. The running app can retry unconfirmed keyed writes using their original keys. Check history before manually resending after losing the app process or an uncertain outcome.
 - If a provider is unavailable, check the project’s bound folder, CLI installation, account sign-in and version on the computer. An installed CLI alone does not establish an authenticated session.
 
 ## Build
 
-The Android package is `org.oea.mobile` with `versionName` 4.7.0 and `versionCode` 40801. Use JDK 21, Gradle 8.14.3 and Android SDK Platform 36. Set `ANDROID_HOME` and run from this directory. For an out-of-tree build, copy the source files to an empty external build directory first and set `GRADLE_USER_HOME` outside the checkout.
+The Android package is `org.oea.mobile` with `versionName` 4.7.1 and `versionCode` 40802. Use JDK 21, Gradle 8.14.3 and Android SDK Platform 36. Set `ANDROID_HOME` and run from this directory. For an out-of-tree build, copy the source files to an empty external build directory first and set `GRADLE_USER_HOME` outside the checkout.
 
 ```sh
 gradle :app:assembleDebug
@@ -53,8 +66,8 @@ gradle :app:assembleRelease
 
 A local release build produces an unsigned APK. Sign it with [apksigner](https://developer.android.com/tools/apksigner) using your own key stored outside the checkout. Verify the signature before installing. Use the same signing identity for updates to your build.
 
-The app uses Kotlin, Jetpack Compose Material 3, CameraX and [ZXing Core](https://github.com/zxing/zxing/tree/zxing-3.5.3/core). The distributed APK includes the OEA MIT license and third-party notices. Camera frames are decoded on the device.
+The app uses Kotlin, Jetpack Compose Material 3, CameraX and [ZXing Core](https://github.com/zxing/zxing/tree/zxing-3.5.3/core). [Eclipse Paho](../docs/releases/4.7.1.md#android-third-party-notice) handles MQTT signaling, Bouncy Castle supplies SRP primitives and WebRTC carries the peer connection. The distributed APK includes the OEA MIT license and third-party notices. Camera frames are decoded on the device.
 
-## Direct link v2
+## Direct link v3
 
-The experimental [direct-link protocol 2](../docs/mobile.md) runs independently of control protocol 8.0, OAP 1.0 and state schema 16. The Host verifies project ownership and permissions. The phone can neither set arbitrary working directories nor forward control RPC calls.
+The experimental [direct-link protocol 3](../docs/mobile.md) runs independently of control protocol 8.0, OAP 1.0 and state schema 16. The Host verifies project ownership and permissions. The phone can neither set arbitrary working directories nor forward control RPC calls.

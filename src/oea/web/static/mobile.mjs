@@ -14,7 +14,8 @@ export function mobileDialog() {
     return result;
   }
   function failure(error){
-    const detail=error.message==="BIND_FAILED"?uiText("无法监听该地址，请检查本机 IP 或更换端口。","Cannot listen on this address. Check the local IP or change the port."):
+    const detail=error.message==="SIGNAL_UNAVAILABLE"?uiText("公网信令服务不可用，请重试或选择 IP 直连。","Signaling unavailable. Try again or connect by IP."):
+      error.message==="BIND_FAILED"?uiText("无法监听该地址，请检查本机 IP 或更换端口。","Cannot listen on this address. Check the local IP or change the port."):
       error.message==="INVALID_IP"?uiText("请填写本机可达的 IPv4 或 IPv6 地址。","Enter a reachable IPv4 or IPv6 address on this computer."):
       uiText("连接状态已变化或请求失败，请刷新后再试。","Connection changed or request failed. Refresh and try again.");
     const hint=element(`<div role="alert">${detail} <button class="btn" type="button">${uiText("刷新","Refresh")}</button></div>`);
@@ -26,43 +27,54 @@ export function mobileDialog() {
     box.innerHTML=`<form>
       <div class="mobile-scope">${icon("phone")}<strong>${uiText("授权手机访问全部项目与会话","Allow access to all projects and sessions")}</strong></div>
       <div class="mobile-mode">
-        <button class="btn" type="button" aria-pressed="true" data-lan>${uiText("局域网或可达 IP","Network IP")}</button>
+        <button class="btn" type="button" aria-pressed="true" data-rtc>${uiText("公网直连","Internet")}</button>
+        <button class="btn" type="button" aria-pressed="false" data-lan>${uiText("IP 直连","IP address")}</button>
         <button class="btn" type="button" aria-pressed="false" data-emulator>${uiText("本机 Android 模拟器","Local Android Emulator")}</button>
       </div>
       <div class="mobile-address"><label>${uiText("本机 IP 地址","Computer IP")}<input name="ip" required list="mobile-ips" autocomplete="off" maxlength="45" value="${escape(addresses[0]||"")}"></label>
       <datalist id="mobile-ips">${addresses.map(ip=>`<option value="${escape(ip)}"></option>`).join("")}</datalist>
       <label>${uiText("端口","Port")}<input type="number" name="port" required min="1" max="65535" value="8892"></label></div>
       <button class="btn primary" type="submit">${uiText("开启直连","Start link")}</button></form>`;
-    const ip=$("input[name=ip]",box),lan=$("[data-lan]",box),emu=$("[data-emulator]",box);
-    let last=ip.value;
-    function mode(local){
-      if(!ip.readOnly)last=ip.value;
-      ip.value=local?"127.0.0.1":last;
-      ip.readOnly=local;
-      lan.setAttribute("aria-pressed",String(!local));
-      emu.setAttribute("aria-pressed",String(local));
+    const form=$("form",box), ip=form.elements.ip, port=form.elements.port;
+    const modes=["rtc","lan","emulator"];
+    const controls=modes.map(name=>$("[data-"+name+"]",box));
+    let selected="rtc",last=ip.value;
+    function choose(mode){
+      if(selected==="lan")last=ip.value;
+      selected=mode;
+      ip.value=mode==="emulator"?"127.0.0.1":last;
+      ip.readOnly=mode==="emulator";
+      ip.disabled=port.disabled=$(".mobile-address",box).hidden=mode==="rtc";
+      controls.forEach((btn,i)=>btn.setAttribute("aria-pressed",String(modes[i]===mode)));
     }
-    lan.onclick=()=>mode(false);
-    emu.onclick=()=>mode(true);
-    mode(false);
-    $("form",box).onsubmit=async e=>{
+    controls.forEach((btn,i)=>btn.onclick=()=>choose(modes[i]));
+    choose("rtc");
+    form.onsubmit=async e=>{
       e.preventDefault();
-      const form=e.currentTarget,button=$("button[type=submit]",form);
+      const button=$("button[type=submit]",form),settings=selected==="rtc"?{mode:"rtc"}:{mode:"lan",ip:ip.value.trim(),port:Number(port.value)};
       button.disabled=true;
-      try{const info=await request("POST",{ip:form.elements.ip.value.trim(),port:Number(form.elements.port.value)});if(!closed)show(info);}
-      catch(error){failure(error);button.disabled=false;}
+      controls.forEach(btn=>btn.disabled=true);
+      button.innerHTML=uiText("正在连接…","Connecting…");
+      try{const info=await request("POST",settings);if(!closed)show(info);}
+      catch(error){
+        failure(error);
+        controls.forEach(btn=>btn.disabled=false);
+        button.innerHTML=uiText("开启直连","Start link");
+        button.disabled=false;
+      }
     };
   }
   function show(info){
-    const address=(info.address.includes(":")?"["+info.address+"]":info.address)+":"+info.port;
-    box.innerHTML=`<div class="mobile-scope">${icon("shield")}<strong>${escape(address)}</strong></div>
+    const rtc=info.mode==="rtc";
+    const address=rtc?"":(info.address.includes(":")?"["+info.address+"]":info.address)+":"+info.port;
+    box.innerHTML=`<div class="mobile-scope">${icon("shield")}<strong>${rtc?uiText("公网直连","Internet"):escape(address)}</strong></div>
       <div role="status"></div><div class="mobile-pair"></div>
       <button class="btn" data-stop>${uiText("关闭直连并撤销配对","Stop link and revoke pairing")}</button>`;
     const pair=$(".mobile-pair",box);
     if(info.code){
-      pair.innerHTML=`<canvas></canvas><div class="mobile-mode">
-        <button class="btn" data-copy>${uiText("复制连接信息","Copy connection")}</button>
-        <button class="btn" data-code>${uiText("复制配对码","Copy code")}</button></div>`;
+      pair.innerHTML=`<strong class="mobile-pin">${escape(info.code)}</strong><canvas></canvas><div class="mobile-mode">
+        <button class="btn" data-code>${uiText("复制配对码","Copy code")}</button>
+        ${rtc?"":`<button class="btn" data-copy>${uiText("复制连接信息","Copy connection")}</button>`}</div>`;
       const copy=async value=>{
         try {
           await navigator.clipboard.writeText(value);
@@ -71,7 +83,7 @@ export function mobileDialog() {
           notify(message("复制失败，请扫码连接。","Could not copy. Scan the QR code instead."),true);
         }
       };
-      $("[data-copy]",pair).onclick=()=>copy(`OEA${info.version}|${info.address}|${info.port}|${info.code}`);
+      if(!rtc)$("[data-copy]",pair).onclick=()=>copy(`OEA${info.version}|lan|${info.address}|${info.port}|${info.code}`);
       $("[data-code]",pair).onclick=()=>copy(info.code);
       const canvas=$("canvas",pair),ctx=canvas.getContext("2d");
       canvas.width=canvas.height=info.matrix.length*6;
@@ -80,10 +92,10 @@ export function mobileDialog() {
     }
     const status=$('[role="status"]',box);
     const update=state=>{
-      if(state!=="pairing")pair.replaceChildren();
-      status.innerHTML=state==="online"?uiText("手机已连接","Phone connected"):
+      if(state!=="pairing"&&state!=="signaling")pair.replaceChildren();
+      status.innerHTML=state==="signaling"?uiText("正在恢复公网连接…","Restoring signaling…"):state==="online"?uiText("手机已连接","Phone connected"):
         state==="offline"?uiText("等待手机重连","Waiting for reconnection"):
-        uiText("扫码连接","Scan to connect");
+        uiText("输入配对码或扫码","Enter code or scan");
     };
     update(info.online?"online":info.paired?"offline":"pairing");
     events=new EventSource("/api/ui/mobile/"+info.id+"/events");

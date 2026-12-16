@@ -4,7 +4,9 @@ import asyncio
 import hashlib
 import hmac
 import ipaddress
+import json
 import logging
+import re
 import secrets
 import socket
 import ssl
@@ -19,22 +21,26 @@ from pydantic import Field
 from oea.contracts.configuration import Configuration
 from oea.contracts.errors import RuntimeFault, require
 from oea.security.files import atomic_write
+from oea.web.mobile_auth import ServerAuth
 from oea.storage.persistence import encode
 
 
-PROTOCOL = 2
+PROTOCOL = 3
+PAIR_ATTEMPTS = 5
+PAIR_SECONDS = 300
 LOGGER = logging.getLogger(__name__)
 
 
 class Listen(Configuration):
-    ip: str = Field(max_length=45)
-    port: int = Field(strict=True, ge=1, le=65535)
+    mode: Literal["rtc", "lan"] = "lan"
+    ip: str | None = Field(default=None, max_length=45)
+    port: int | None = Field(default=None, strict=True, ge=1, le=65535)
 
 
 class Hello(Configuration):
-    version: Literal[2]
-    pair: str | None = Field(None, pattern="^[0-9a-f]{24}$")
-    token: str = Field(pattern="^[0-9a-f]{64}$")
+    type: Literal["hello"]
+    version: Literal[3]
+    rid: str = Field(pattern="^[0-9a-f]{32}$")
 
 
 class Request(Configuration):
@@ -56,8 +62,7 @@ def endpoint(ip):
     return "10.0.2.2" if str(ip) == "127.0.0.1" else str(ip)
 
 
-def identity(root, ip, port):
-    import qrcode
+def identity(root, ip):
     from cryptography import x509
     from cryptography.hazmat.primitives import hashes, serialization
     from cryptography.hazmat.primitives.asymmetric import ec
@@ -77,12 +82,14 @@ def identity(root, ip, port):
         atomic_write(pem, cert.public_bytes(serialization.Encoding.PEM) + key.private_bytes(
             serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
         ctx.load_cert_chain(pem)
-    # 128-bit certificate pin checked before the phone sends the 96-bit one-time secret.
-    code = cert.fingerprint(hashes.SHA256())[:16].hex() + secrets.token_hex(12)
+    return ctx, cert.fingerprint(hashes.SHA256())[:16].hex()
+
+
+def qr_matrix(invitation):
+    import qrcode
     qr = qrcode.QRCode(border=4)
-    qr.add_data(f"OEA{PROTOCOL}|{endpoint(ip)}|{port}|{code}")
-    matrix = ["".join("1" if cell else "0" for cell in row) for row in qr.get_matrix()]
-    return ctx, code, matrix
+    qr.add_data(invitation)
+    return ["".join("1" if cell else "0" for cell in row) for row in qr.get_matrix()]
 
 
 def write(writer, frame):
@@ -97,7 +104,10 @@ class Link:
         self.id = secrets.token_hex(12)
         self.name = socket.gethostname() or "OEA"
         self.token = self.code = self.active = self.server = None
-        self.providers = None
+        self.providers = self.rendezvous = None
+        self.ip = None
+        self.attempts = 0
+        self.expiry = self.timeout = None
         self.workers = {}
         self.changed = asyncio.Event()
         self.closing = None
@@ -107,28 +117,90 @@ class Link:
         self.changed = asyncio.Event()
 
     async def start(self):
-        try:
-            ip = ipaddress.ip_address(self.spec.ip)
-        except ValueError:
-            raise RuntimeFault("INVALID_IP", "Enter a local IP address") from None
-        require(not (ip.is_unspecified or ip.is_multicast or ip.is_link_local or "%" in str(ip)
-                     or getattr(ip, "ipv4_mapped", None)),
-                "INVALID_IP", "Select one reachable network interface")
-        ctx, self.code, self.matrix = await asyncio.to_thread(identity, self.host.root, ip, self.spec.port)
-        self.ip = str(ip)
-        try:
-            self.server = await asyncio.start_server(self.connected, self.ip, self.spec.port, ssl=ctx,
-                limit=512 * 1024, ssl_handshake_timeout=8, ssl_shutdown_timeout=2)
-        except OSError:
-            raise RuntimeFault("BIND_FAILED", "Address or port unavailable on this computer") from None
-        self.timeout = asyncio.get_running_loop().call_later(300, self.revoke)
+        self.code = f"{secrets.randbelow(1_000_000):06d}"
+        if self.spec.mode == "rtc":
+            from oea.web.mobile_signal import Rendezvous
+            require(self.spec.ip is None and self.spec.port is None, "INVALID_REQUEST", "Public mode needs no address")
+            self.server = self.rendezvous = Rendezvous(self)
+            invitation = f"OEA{PROTOCOL}|rtc|{self.code}"
+            try:
+                await self.server.start()
+            except BaseException:
+                self.server.close()
+                await self.server.wait_closed()
+                self.server = None
+                raise
+        else:
+            require(self.spec.ip and self.spec.port, "INVALID_IP", "Enter an IP address and port")
+            try:
+                ip = ipaddress.ip_address(self.spec.ip)
+            except ValueError:
+                raise RuntimeFault("INVALID_IP", "Enter a local IP address") from None
+            require(not (ip.is_unspecified or ip.is_multicast or ip.is_link_local or "%" in str(ip)
+                         or getattr(ip, "ipv4_mapped", None)),
+                    "INVALID_IP", "Select one reachable network interface")
+            self.ip = str(ip)
+            self.tls, self.pin = await asyncio.to_thread(identity, self.host.root, ip)
+            invitation = f"OEA{PROTOCOL}|lan|{endpoint(ip)}|{self.spec.port}|{self.code}"
+            try:
+                self.server = await asyncio.start_server(self.connected, self.ip, self.spec.port, limit=512 * 1024)
+            except OSError:
+                raise RuntimeFault("BIND_FAILED", "Address or port unavailable on this computer") from None
+        self.matrix = qr_matrix(invitation)
+        loop = asyncio.get_running_loop()
+        self.expiry = loop.time() + PAIR_SECONDS
+        self.timeout = loop.call_at(self.expiry, self.revoke)
 
     def status(self):
-        result = {"id": self.id, "host": self.name, "version": PROTOCOL, "ip": self.ip, "address": endpoint(self.ip), "port": self.spec.port,
+        result = {"id": self.id, "host": self.name, "mode": self.spec.mode, "version": PROTOCOL,
                   "paired": self.token is not None, "online": self.active is not None}
+        if self.ip:
+            result.update(ip=self.ip, address=endpoint(self.ip), port=self.spec.port)
         if self.code:
             result.update(code=self.code, matrix=self.matrix)
         return result
+
+    def authorized_phase(self, pairing):
+        return self.server is not None and (self.token is None) == pairing and (
+            not pairing or self.expiry is not None and asyncio.get_running_loop().time() < self.expiry)
+
+    async def challenge(self, rid, sid):
+        if not self.authorized_phase(self.token is None):
+            raise ValueError("Inactive pairing")
+        return await asyncio.to_thread(ServerAuth, self.code, self.token, rid, sid, self.spec.mode)
+
+    async def prove(self, auth, proof, pairing):
+        if not self.authorized_phase(pairing):
+            raise ValueError("Inactive pairing")
+        if pairing:
+            if self.attempts >= PAIR_ATTEMPTS:
+                raise ValueError("Pairing attempts exhausted")
+            self.attempts += 1
+        try:
+            response = await asyncio.to_thread(auth.accept, proof)
+        except ValueError:
+            if pairing and self.attempts >= PAIR_ATTEMPTS and self.token is None:
+                self.revoke()
+            raise
+        if not self.authorized_phase(pairing):
+            raise ValueError("Expired authorization")
+        return response
+
+    async def _lan_auth(self, reader, writer, pairing):
+        hello = Hello.model_validate_json(await reader.readline())
+        rid, sid = hello.rid, secrets.token_hex(16)
+        auth = await self.challenge(rid, sid)
+        write(writer, {"type": "challenge", "rid": rid, "sid": sid, "challenge": auth.challenge()})
+        await writer.drain()
+        frame = json.loads(await reader.readline())
+        if (not isinstance(frame, dict) or frame.get("type") != "proof"
+                or frame.get("sid") != sid or frame.get("rid") != rid):
+            raise ValueError("Unexpected proof")
+        response = await self.prove(auth, frame.get("proof"), pairing)
+        write(writer, {"type": "verified", "rid": rid, "sid": sid,
+                       "response": response, "box": auth.seal("pin", self.pin)})
+        await writer.start_tls(self.tls, ssl_handshake_timeout=8)
+        return auth
 
     def revoke(self):
         if self.server is None:
@@ -147,6 +219,8 @@ class Link:
     async def _finish(self):
         # Revoke the CLI connections while outstanding RPCs are still waiting for replies.
         closing = list(self.workers)
+        if self.rendezvous:
+            closing.append(self.rendezvous.wait_closed())
         if self.providers:
             closing.append(self.providers.close())
         if closing:
@@ -229,29 +303,37 @@ class Link:
                 await asyncio.gather(*pending, return_exceptions=True)
             await workspace.close()
 
-    async def connected(self, reader, writer):
+    async def connected(self, reader, writer, *, rtc_pairing=None):
         task = asyncio.current_task()
         self.workers[task] = writer
         try:
-            hello = Hello.model_validate_json(await asyncio.wait_for(reader.readline(), timeout=10))
-            if self.server is None:
-                return
-            digest = hashlib.sha256(hello.token.encode()).digest()
-            if self.code and hello.pair and hmac.compare_digest(self.code[32:], hello.pair):
-                self.token, self.code, self.matrix = digest, None, None
-                self.timeout.cancel()
-            elif hello.pair or not self.token or not hmac.compare_digest(self.token, digest):
-                write(writer, {"type": "denied"})
-                await writer.drain()
-                return
+            pairing = self.token is None if rtc_pairing is None else rtc_pairing
+            async with asyncio.timeout(20):
+                auth = await self._lan_auth(reader, writer, pairing) if rtc_pairing is None else None
+                frame = json.loads(await reader.readline())
+                if not isinstance(frame, dict) or frame.get("version") != PROTOCOL:
+                    raise ValueError("Expected device authentication")
+                token = auth.open("device", frame.get("box")) if auth else frame.get("token")
+                if not isinstance(token, str) or not re.fullmatch("[0-9a-f]{64}", token):
+                    raise ValueError("Invalid device credential")
+                if not self.authorized_phase(pairing):
+                    raise ValueError("Link no longer authorized")
+                digest = hashlib.sha256(token.encode()).digest()
+                if pairing:
+                    self.token, self.code, self.matrix = digest, None, None
+                    self.timeout.cancel()
+                    if self.rendezvous:
+                        self.rendezvous.paired(digest)
+                elif not hmac.compare_digest(self.token, digest):
+                    raise ValueError("Invalid device")
             if self.active:
                 self.active.close()
             self.active = writer
             self.notify()
             await self.serve(reader, writer)
-        except ValueError:
+        except (ValueError, RecursionError):
             if not writer.is_closing():
-                write(writer, {"type": "error", "code": "INVALID_REQUEST"})
+                write(writer, {"type": "denied"})
         except (OSError, asyncio.TimeoutError):
             pass
         finally:

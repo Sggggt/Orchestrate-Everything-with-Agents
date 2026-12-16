@@ -13,8 +13,8 @@ android {
         applicationId 'org.oea.mobile'
         minSdk 29
         targetSdk 36
-        versionCode 40801
-        versionName '4.7.0'
+        versionCode 40802
+        versionName '4.7.1'
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
@@ -25,7 +25,7 @@ android {
         release {
             minifyEnabled true
             shrinkResources true
-            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt")
+            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
         }
     }
 }
@@ -46,4 +46,7 @@ dependencies {
     implementation 'androidx.camera:camera-lifecycle:1.5.2'
     implementation 'androidx.camera:camera-view:1.5.2'
     implementation 'com.google.zxing:core:3.5.3'
+    implementation 'io.github.webrtc-sdk:android:150.7871.10'
+    implementation 'org.eclipse.paho:org.eclipse.paho.client.mqttv3:1.2.5'
+    implementation 'org.bouncycastle:bcprov-jdk18on:1.87'
 }

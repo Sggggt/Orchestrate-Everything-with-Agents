@@ -14,12 +14,13 @@ private class Revoked : IOException()
 internal class Connection(
     private val scope: CoroutineScope, private val peer: Peer,
     private val phase: (Phase) -> Unit, private val ready: (String) -> Unit,
-    private val receive: (JSONObject) -> Unit, private val fail: (String) -> Unit
+    private val receive: (JSONObject) -> Unit, private val fail: (String) -> Unit,
+    private val offline: (String) -> Unit
 ) {
     private var job: Job? = null
     private var transport: Transport? = null
     private var outgoing: Channel<JSONObject>? = null
-    private var confirmed = peer.secret == null
+    private var confirmed = peer.code == null
 
     fun send(frame: JSONObject) = outgoing?.trySend(frame)?.isSuccess == true
 
@@ -29,20 +30,27 @@ internal class Connection(
             var failures = 0
             while (isActive) {
                 phase(if (confirmed) Phase.Reconnecting else Phase.Connecting)
+                ensureActive()
+                val wire = peer.lan?.let(::LanTransport) ?: RtcTransport()
+                transport = wire
                 try {
-                    val wire = Transport(peer.pin)
-                    transport = wire
                     val hello = withContext(Dispatchers.IO) { wire.connect(peer) }
-                    if (hello.optString("type") != "ready" || hello.optInt("version") != 2) {
+                    if (hello.optString("type") != "ready" || hello.optInt("version") != LINK_VERSION) {
                         fail("配对已失效，请在电脑端重新开启直连并检查两端版本")
                         return@launch
                     }
+                    peer.code = null
                     confirmed = true
                     failures = 0
                     exchange(wire, hello.getString("host"))
                 } catch (_: Revoked) {
                     ensureActive()
                     fail("电脑已关闭直连。重新开启后可使用新码配对")
+                    return@launch
+                } catch (_: PairingRejected) {
+                    ensureActive()
+                    fail(if (peer.code == null) "配对已失效，请使用电脑端的新码重新连接"
+                        else "配对码错误或已过期，请检查电脑端配对码")
                     return@launch
                 } catch (_: SSLHandshakeException) {
                     ensureActive()
@@ -52,18 +60,23 @@ internal class Connection(
                     ensureActive()
                     fail("收到不兼容的消息，请检查两端版本")
                     return@launch
-                } catch (_: IOException) {
+                } catch (error: IOException) {
                     ensureActive()
-                    if (!confirmed && (peer.secret != null || failures >= 1)) {
-                        fail("无法连接电脑，请检查 IP、端口和网络")
+                    val reason = (error as? LinkFailure)?.reason ?: if (peer.lan == null)
+                        "公网直连中断，请检查两端网络及电脑端直连状态" else "无法连接电脑，请检查 IP、端口和网络"
+                    val initialTimeout = error is LinkFailure && error.beforeHelloTimeout
+                    if (!confirmed && (failures >= 1 || (!wire.tokenSubmitted && !initialTimeout))) {
+                        fail(reason)
                         return@launch
                     }
-                    if (++failures > 5) {
+                    if (wire.tokenSubmitted) peer.code = null
+                    if (++failures > (if (peer.lan == null) 1 else 5)) {
                         phase(Phase.Offline)
+                        offline(reason)
                         return@launch
                     }
                 } finally {
-                    if (isActive) release()
+                    if (transport === wire) release()
                 }
                 phase(if (confirmed) Phase.Reconnecting else Phase.Connecting)
                 delay(500L shl (failures - 1))

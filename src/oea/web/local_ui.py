@@ -120,6 +120,8 @@ def router():
             while link and link.id == identity and link.server:
                 changed = link.changed
                 state = "online" if link.active else "offline" if link.token else "pairing"
+                if not link.active and link.rendezvous and not link.rendezvous.ready.is_set():
+                    state = "signaling"
                 yield f"data: {state}\n\n"
                 await changed.wait()
             yield "data: closed\n\n"

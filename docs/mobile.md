@@ -1,18 +1,40 @@
-# Android direct-link protocol 2 (experimental)
+# Android direct-link protocol 3 (experimental)
 
 [Install and pair](../mobile/README.md) · [中文指南](user-guide.zh-CN.md#android-手机直连) · [Web management routes](web/README.md#management-interface-adapters)
 
-OEA 4.7.0 pairs one Android client with a running Host. The phone can work across all ordinary projects and sessions, including eligible global Agent settings. Archived sessions are read-only. Application data and private workflow execution remain outside this scope. The separate control protocol 8.0, OAP 1.0 and state schema 16 are unchanged.
+OEA 4.7.1 pairs one Android client with a running Host. Both ends must use protocol 3. Pair again after upgrading from 4.7.0. The phone can work across all ordinary projects and sessions, including eligible global Agent settings. Archived sessions are read-only. Application data and private workflow execution remain outside this scope. The separate control protocol 8.0, OAP 1.0 and state schema 16 are unchanged.
 
 ## Pairing and transport
 
-The authenticated browser starts a temporary TLS 1.3 listener on one selected IP and port. The invitation is `OEA2|IP|port|code`. The 56 hexadecimal characters encode the first 16 bytes of the certificate’s SHA-256 digest followed by a random 12-byte secret. The phone verifies the certificate pin and validity during TLS negotiation. A v1 invitation cannot authorize access.
+The authenticated browser starts a link in Internet mode (`rtc`) or IP mode (`lan`). The Host generates a six-digit code. Preserve leading zeros. The QR payload is `OEA3|rtc|code` or `OEA3|lan|IP|port|code`. Each invitation is valid for five minutes and permits at most five initial proof attempts. Binding a phone consumes the invitation.
 
-Each frame is one UTF-8 JSON object followed by a newline. Keep client frames below 512 KiB. Text submissions accept up to 65,536 characters. The phone generates a random 32-byte device token. Both the token and secret use lowercase hexadecimal.
+### Authentication
 
-1. On the first connection send `version` equal to 2, `token` and the one-time secret in `pair`. An unused invitation expires after five minutes.
-2. Expect `type: ready` with `version` and `host`, or `type: denied`. A successful connection consumes the invitation. To reconnect, send the same version and token without `pair`. The Host keeps only the token digest in memory and replaces the previous connection.
-3. While idle, send `{"ping":1}` to receive `{"type":"pong"}`. A transport disconnect leaves the pairing in place. The phone can revoke it with `disconnect` and empty arguments. The computer can revoke it independently. A `revoked` frame or Host shutdown ends authorization.
+Each connection starts with `hello` carrying `version` 3 and a fresh phone request ID `rid`. The Host returns `challenge` with a fresh `sid`. Both IDs are 16 random bytes in lowercase hex. The phone sends `proof` and verifies the Host’s `verified` response. These messages bind both IDs and the selected mode.
+
+- First pairing uses SRP-6a with the RFC 5054 3072-bit group and SHA-256. The phone and Host exchange proofs without sending the six-digit code or its digest. The phone generates a separate 32-byte device token encoded as 64 lowercase hex characters.
+- On reconnect both sides use HMAC-SHA256 challenge responses keyed by the SHA-256 digest of the token’s ASCII text. The Host keeps this digest in memory for the lifetime of the link.
+- [Authentication code](../src/oea/web/mobile_auth.py) defines the handshake fields, transcript and key derivation. Each direction has a separate AES-256-GCM key. A `box` authenticates a single message using its purpose label.
+
+### Internet mode
+
+Both devices use MQTT 3.1.1 over TLS at `broker.emqx.io:8883`. Messages use QoS 0, no retention and the topic prefix `oea/link/v3/`. The phone subscribes to `p/<rid>` before sending `hello` to `discover`. On reconnect it uses `r/<route>` with a keyed address derived from the device credential. Each responding Host listens on `h/<sid>`. The phone verifies up to five distinct challenges independently and uses the first authenticated Host.
+
+Discovery is shared across all unpaired Hosts. A phone checks at most five responding Hosts per round. Proofs from other phones also count toward a Host’s five attempts, so simultaneous first pairings can exhaust an invitation or leave a Host outside the first five responses. Start a fresh link and retry, or use IP mode. Paired devices bypass shared discovery.
+
+After mutual authentication, `offer` and `answer` carry encrypted SDP in `box` with the corresponding purpose label. Both sides use ICE with `stun:stun.miwifi.com:3478` to find a direct UDP path. The [WebRTC transport](../src/oea/web/mobile_rtc.py) accepts one ordered, reliable data channel over SCTP and DTLS. There is no TURN fallback. If the network prevents a direct connection, setup fails.
+
+The phone closes its [signaling](../src/oea/web/mobile_signal.py) connection once the channel opens. The Host listens for reconnections while the link remains enabled. The first data channel frame contains `version` 3 and `token`. Neither the device token nor workbench messages pass through the broker.
+
+### IP mode
+
+The Host listens on one selected IP and TCP port. `hello`, `challenge`, `proof` and `verified` are newline-delimited JSON on that socket. The Host includes a `box` labeled `pin` in `verified` with the first 16 bytes of the temporary certificate’s SHA-256 digest in lowercase hex. Both sides then upgrade the socket to TLS 1.3. The phone checks certificate validity and the authenticated fingerprint before sending `version` 3 and a `box` labeled `device` containing the token. This mode uses no public signaling or STUN.
+
+### Workbench frames
+
+Both transports use one UTF-8 JSON object per line. Keep client frames below 512 KiB. Text submissions accept up to 65,536 characters. A successful device check replaces any previous connection and returns `type: ready` with `version` and `host`. A rejected connection may return `type: denied` or close.
+
+While idle, send `{"ping":1}` to receive `{"type":"pong"}`. A transport disconnect leaves the pairing in place. The phone can revoke it with `disconnect` and empty arguments. The computer can revoke it independently. A `revoked` frame or Host shutdown ends authorization.
 
 ## Calls and replies
 
@@ -63,4 +85,4 @@ A `changed` event identifies the affected area and scope. Refresh the matching f
 
 After reconnecting, restore `watch` for the selected OEA view and read its latest page. For a provider thread, reload `provider.history`. On a sequence gap refresh the snapshot and reconcile later fragments. Ignore replies for abandoned views. Use persisted history and actual terminal state to confirm completion or cancellation. Reading history never requires repeating the original run.
 
-The [listener](../src/oea/web/mobile.py), [workbench adapter](../src/oea/web/mobile_workspace.py) and [provider adapter](../src/oea/web/mobile_providers.py) define the accepted requests. This listener has no general RPC forwarding or control MCP endpoint.
+The [link handler](../src/oea/web/mobile.py), [workbench adapter](../src/oea/web/mobile_workspace.py) and [provider adapter](../src/oea/web/mobile_providers.py) define the accepted requests. The mobile link has no general RPC forwarding or control MCP endpoint.

@@ -9,28 +9,26 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
 import java.security.KeyStore
-import java.security.SecureRandom
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 internal class Peer(
-    val ip: String, val port: Int, val pin: String, val token: String, val remember: Boolean,
-    @Volatile var secret: String? = null, val home: Route = Route()
+    val lan: LanAddress?, val token: String, val remember: Boolean,
+    var code: String? = null, val home: Route = Route()
 ) {
     constructor(invite: Invitation, remember: Boolean) : this(
-        invite.ip, invite.port, invite.code.take(32),
-        ByteArray(32).also { SecureRandom().nextBytes(it) }.hex(), remember, invite.code.drop(32)
+        invite.lan, randomHex(32), remember, invite.code
     )
-    val address = endpoint(ip, port)
-    val display get() = if (':' in ip) "[$ip]:$port" else "$ip:$port"
+    val display get() = lan?.display ?: "公网直连"
 }
 
 /** One validated pairing. The invitation secret, drafts and transcripts never enter storage. */
 internal class PairStore(context: Context) {
-    private val file = AtomicFile(File(context.noBackupFilesDir, "paired-host-v2"))
-    private val alias = "org.oea.mobile.host.v2"
+    private val file = AtomicFile(File(context.noBackupFilesDir, "paired-host-v3"))
+    private val legacy = AtomicFile(File(context.noBackupFilesDir, "paired-host-v2"))
+    private val alias = "org.oea.mobile.host.v3"
     private val io = Dispatchers.IO.limitedParallelism(1)
 
     private fun key(): SecretKey {
@@ -44,7 +42,10 @@ internal class PairStore(context: Context) {
     }
 
     suspend fun restore(): Peer? = withContext(io) {
-        if (!file.baseFile.exists()) return@withContext null
+        if (!file.baseFile.exists()) {
+            if (legacy.baseFile.exists()) throw PairingRejected()
+            return@withContext null
+        }
         val bytes = file.readFully()
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes, 0, 12))
@@ -52,12 +53,19 @@ internal class PairStore(context: Context) {
         val project = json.optJSONObject("project")?.let(::Entry)
         val session = json.optJSONObject("session")?.let(::Entry)
         val page = if (session != null) Page.Dialogs else if (project != null) Page.Sessions else Page.Projects
-        Peer(json.getString("ip"), json.getInt("port"), json.getString("pin"), json.getString("token"),
-            true, home = Route(page, project, session))
+        val lan = when (json.getString("mode")) {
+            "lan" -> LanAddress(json.getString("ip"), json.getInt("port"))
+            "rtc" -> null
+            else -> throw PairingRejected()
+        }
+        val token = json.getString("token")
+        require(token.matches(Regex("[0-9a-f]{64}")))
+        Peer(lan, token, true, home = Route(page, project, session))
     }
 
     suspend fun save(peer: Peer, home: Route) = withContext(io) {
-        val json = JSONObject().put("ip", peer.ip).put("port", peer.port).put("pin", peer.pin)
+        val json = JSONObject().put("mode", if (peer.lan == null) "rtc" else "lan")
+            .put("ip", peer.lan?.ip).put("port", peer.lan?.port)
             .put("token", peer.token).put("project", home.project?.json()).put("session", home.session?.json())
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key())
@@ -72,5 +80,8 @@ internal class PairStore(context: Context) {
         }
     }
 
-    suspend fun forget() = withContext(io) { file.delete() }
+    suspend fun forget() = withContext(io) {
+        file.delete()
+        legacy.delete()
+    }
 }

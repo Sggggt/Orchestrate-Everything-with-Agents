@@ -4,7 +4,7 @@ English · [简体中文](user-guide.zh-CN.md) · [Documentation](README.md)
 
 Use the [experimental Android workbench](#android) to follow tasks from your phone.
 
-This guide describes OEA 4.7.0 for local conversations, tools, collaboration and workflows. Control protocol is 8.0, OAP is 1.0 and state schema is revision 16. Browser labels appear alongside English descriptions. Use the matching source or installed-package version when following the SDK and MCP examples.
+This guide describes OEA 4.7.1 for local conversations, tools, collaboration and workflows. Control protocol is 8.0, OAP is 1.0 and state schema is revision 16. Browser labels appear alongside English descriptions. Use the matching source or installed-package version when following the SDK and MCP examples.
 
 
 The overview instance picker and instance management show only instances from the selected session, including when loading more entries. Workflow instances belong to their engine-owned sessions and remain available in the workflow interface.
@@ -12,17 +12,21 @@ The overview instance picker and instance management show only instances from th
 <a id="android"></a>
 ## Android workbench (experimental)
 
-[Install OEA 4.7.0](getting-started.md#quick-install) with the `web` extra on the computer. Download the matching [Android APK](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.7.0/oea-mobile-4.7.0.apk) for Android 10+ and verify it against [SHA256SUMS](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.7.0/SHA256SUMS). The phone controls are in Chinese.
+[Install OEA 4.7.1](getting-started.md#quick-install) with the `web` extra on the computer. On Android 10 or later, install the matching [signed APK](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.7.1/oea-mobile-4.7.1.apk) after checking it against [SHA256SUMS](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.7.1/SHA256SUMS). Pair again after upgrading from 4.7.0. The phone controls are in Chinese.
 
-1. On the computer, choose **Connect phone** in the workbench toolbar. Select a reachable computer IP and an available port, then **Start link**. Use **Local Android Emulator** only for the standard emulator on this computer.
-2. On the phone, tap **扫描配对码** to scan or **粘贴连接信息** to paste the full invitation. Alternatively enter the IP, port and one-time code. Check the endpoint and tap **加密连接**. One phone can pair within five minutes. Keep the invitation private.
+1. On the computer, choose **Connect phone → Internet → Start link** in the workbench toolbar.
+2. On the phone, enter the six digits shown on the computer or tap **扫码配对** to scan. Tap **加密连接**. The code is private, works once and expires after five minutes. The Host accepts up to five verification attempts.
 3. Pairing covers **all ordinary workbench projects and sessions on the Host**. Tap the project name to switch projects. Open a session and choose **协作群聊** for group chat. Select recipients with **@**. Choose **仅通知** to notify without asking an idle Agent to start work. A reply links messages. Explicit recipients determine delivery.
 4. Open an instance or tap **新建对话** and choose an Agent. Follow live output, answer an input request or request a stop. Switch between recent conversations without cancelling other tasks. Archived sessions are read-only. Application conversations and private workflow executions stay isolated.
 5. Use **Agent 设置** to change the name, description, availability or default model. Changes apply to subsequent work. If someone edited the same Agent, refresh before saving again.
 
+Internet mode uses public signaling and STUN to establish a direct WebRTC connection. Workbench messages travel between the two devices. There is no TURN relay. If the network blocks direct connections, try another network or stop the link and choose **IP address**. In IP mode, use a reachable computer IP and free port. Tap **使用 IP 地址** on the phone to enter the address, port and six digits, or scan the QR code. For the standard emulator on the same computer, choose **Local Android Emulator**.
+
+During first pairing over the Internet, the phone checks up to five responding computers. Other phones pairing at the same time can use up your computer’s attempts. If a valid code fails, start a fresh link and try again or use IP mode. Reconnecting a paired phone skips this discovery step.
+
 For **Codex** and **Antigravity**, bind a folder to the project and sign in to the corresponding official CLI on the computer. The tabs support available history, new turns, follow-ups, approvals and interruption according to CLI capabilities. Independent desktop windows remain under their original client’s control. Antigravity ACP excludes App and IDE histories. A group mention sends a message to an external member without starting a provider turn. See [provider setup](../mobile/README.md#provider-setup) and [MCP and Skill plugins](mcp.md).
 
-**记住此电脑** is enabled by default. Android Keystore protects pairing details and your recent project and session. Drafts and transcripts stay in phone memory. The phone reconnects on return to the foreground. Choose **Stop link and revoke pairing** on the computer or **断开连接** on the connected phone. Offline removal requires stopping the link on the computer. Ending the link closes its provider processes. Accepted OEA runs retain their own lifecycle. Restarting the Host requires a new pairing. [Connection guide](../mobile/README.md) · [Direct-link protocol 2](mobile.md)
+**记住此电脑** is enabled by default. Android Keystore protects pairing details and your recent project and session. Drafts and transcripts stay in phone memory. The phone reconnects on return to the foreground. Choose **Stop link and revoke pairing** on the computer or **断开连接** on the connected phone. Offline removal requires stopping the link on the computer. Ending the link closes its provider processes. Accepted OEA runs retain their own lifecycle. Restarting the Host requires a new pairing. [Connection guide](../mobile/README.md) · [Direct-link protocol 3](mobile.md)
 
 ## Contents
 
@@ -483,7 +487,7 @@ With the host stopped, activate its Python environment and install the new match
 
 ### State upgrades and migration
 
-OEA 4.7.0 uses schema revision 16 and control protocol 8.0. The chain retains schema-14 per-reader notification state, materializes legacy environment permissions through schema 15, then adds managed-file evidence in schema 16. Older state requires an offline upgrade. Stop the Host, inspect oea upgrade-state --data-dir STATE_DIRECTORY --in-place, then supply a new --backup-dir and --apply. Original identities, configuration archives, receipts, artifacts, credentials, budgets and checkpoints are retained. Retired manager business checkpoints remain held for review rather than running as the new management graph. See [offline migration](migration/README.md#environment-permissions-in-460).
+OEA 4.7.1 uses schema revision 16 and control protocol 8.0. The chain retains schema-14 per-reader notification state, materializes legacy environment permissions through schema 15, then adds managed-file evidence in schema 16. Older state requires an offline upgrade. Stop the Host, inspect oea upgrade-state --data-dir STATE_DIRECTORY --in-place, then supply a new --backup-dir and --apply. Original identities, configuration archives, receipts, artifacts, credentials, budgets and checkpoints are retained. Retired manager business checkpoints remain held for review rather than running as the new management graph. See [offline migration](migration/README.md#environment-permissions-in-460).
 
 Inspect protocol-2 state with `oea upgrade-state --data-dir SOURCE`, then convert with `--target NEW_TARGET --apply`. Old graphs and unknown effects remain for review and are not replayed. Other supported legacy formats use `oea migrate`, also into a separate new target.
 

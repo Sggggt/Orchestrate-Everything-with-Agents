@@ -13,6 +13,7 @@ from pathlib import Path
 import httpx
 
 from oea.web.app import create_app
+from test_mobile_auth import ClientAuth
 
 
 class MobileTest(unittest.IsolatedAsyncioTestCase):
@@ -38,16 +39,37 @@ class MobileTest(unittest.IsolatedAsyncioTestCase):
         self.link = result.json()["result"]
         self.token = secrets.token_hex(32)
 
-    async def connect(self, **kwargs):
+    async def connect(self, *, pair=None, token=None, version=3, substitute=False):
+        r, w = await asyncio.open_connection("127.0.0.1", self.port)
+        self.addCleanup(w.close)
+        rid, token = secrets.token_hex(16), token or self.token
+
+        def send(data):
+            w.write(json.dumps(data).encode() + b"\n")
+        send({"type": "hello", "rid": rid, "version": version})
+        if version != 3:
+            return r, w
+        hello = await self.read(r)
+        sid = hello["sid"]
+        auth = ClientAuth(pair, token, rid, sid, "lan")
+        if (pair is None) != ("B" not in hello["challenge"]):
+            proof = {}
+        else:
+            proof = auth.prove(hello["challenge"])
+        send({"type": "proof", "rid": rid, "sid": sid, "proof": proof})
+        proof = await self.read(r)
+        if proof["type"] == "denied":
+            return None, w
+        auth.verify(proof["response"])
+        pin = auth.open("pin", proof["box"])
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
         ctx.check_hostname = False
         ctx.verify_mode = ssl.CERT_NONE
-        r, w = await asyncio.open_connection("127.0.0.1", self.port, ssl=ctx)
-        self.addCleanup(w.close)
+        await w.start_tls(ctx, server_hostname="127.0.0.1")
         tls = w.get_extra_info("ssl_object")
         self.assertEqual(tls.version(), "TLSv1.3")
-        self.assertEqual(hashlib.sha256(tls.getpeercert(True)).hexdigest()[:32], self.link["code"][:32])
-        w.write(json.dumps({"version": 2, "token": self.token, **kwargs}).encode() + b"\n")
+        self.assertEqual(hashlib.sha256(tls.getpeercert(True)).hexdigest()[:32], pin)
+        send({"version": 3, "box": token if substitute else auth.seal("device", token)})
         return r, w
 
     async def read(self, reader):
@@ -69,16 +91,19 @@ class MobileTest(unittest.IsolatedAsyncioTestCase):
     async def test_pair_host_and_switch_projects_without_repairing(self):
         await self.start()
         self.assertEqual(self.link["address"], "10.0.2.2")
-        self.assertEqual(self.link["version"], 2)
-        code = self.link["code"][32:]
+        self.assertEqual(self.link["version"], 3)
+        code = self.link["code"]
         r, _ = await self.connect(pair=code, version=1)
-        self.assertEqual((await self.read(r))["type"], "error")
-        bad, _ = await self.connect(pair="0"*24)
-        self.assertEqual((await self.read(bad))["type"], "denied")
+        self.assertEqual((await self.read(r))["type"], "denied")
+        self.assertRegex(code, r"^[0-9]{6}$")
+        bad, _ = await self.connect(pair=f"{(int(code)+1)%1000000:06}")
+        self.assertIsNone(bad)
+        rogue, _ = await self.connect(pair=code, substitute=True)
+        self.assertEqual((await self.read(rogue))["type"], "denied")
         r, w = await self.connect(pair=code)
         self.assertEqual((await self.read(r))["type"], "ready")
         rejected, _ = await self.connect(pair=code)
-        self.assertEqual((await self.read(rejected))["type"], "denied")
+        self.assertIsNone(rejected)
         status = (await self.http.get("/api/ui/mobile")).json()["result"]
         self.assertTrue(status["online"])
         self.assertNotIn("code", status)
@@ -96,7 +121,7 @@ class MobileTest(unittest.IsolatedAsyncioTestCase):
         w.close()
         await w.wait_closed()
         rogue, _ = await self.connect(token=secrets.token_hex(32))
-        self.assertEqual((await self.read(rogue))["type"], "denied")
+        self.assertIsNone(rogue)
         r, w = await self.connect()
         self.assertEqual((await self.read(r))["type"], "ready")
         self.assertEqual((await self.rpc(r, w, "chat.send", **send))["result"]["id"], first["id"])
@@ -121,7 +146,7 @@ class MobileTest(unittest.IsolatedAsyncioTestCase):
             response = await self.http.post("/api/ui/mobile", json=self.params | override)
             self.assertGreaterEqual(response.status_code, 400)
         await self.start()
-        r, w = await self.connect(pair=self.link["code"][32:])
+        r, w = await self.connect(pair=self.link["code"])
         self.assertEqual((await self.read(r))["type"], "ready")
         await self.host.sessions.set_archived(self.session, "p", True)
         self.assertEqual((await self.rpc(r, w, "chat.send", **self.scope,

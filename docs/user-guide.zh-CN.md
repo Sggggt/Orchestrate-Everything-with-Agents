@@ -2,24 +2,28 @@
 
 [English](user-guide.md) · 简体中文 · [文档目录](README.md)
 
-本指南介绍 OEA 4.7.0 的本机对话、工具、协作和工作流。设置 Agent 和查看任务进度可参阅浏览器操作章节，接入外部客户端可参阅 SDK 和 MCP 章节。本版使用控制协议 8.0、OAP 1.0 和状态 Schema 16。
+本指南介绍 OEA 4.7.1 的本机对话、工具、协作和工作流。设置 Agent 和查看任务进度可参阅浏览器操作章节，接入外部客户端可参阅 SDK 和 MCP 章节。本版使用控制协议 8.0、OAP 1.0 和状态 Schema 16。
 
 
 总览页的实例选择与实例管理仅显示当前会话的实例，加载更多时保持相同范围。工作流实例归属引擎独立会话，继续从工作流页面查看。
 
 ## Android 手机直连
 
-**实验性功能。** 在电脑上[安装 OEA 4.7.0](getting-started.md#quick-install) 并启用 `web` 扩展。Android 10 及以上手机下载同版 [APK](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.7.0/oea-mobile-4.7.0.apk)，对照 [SHA256SUMS](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.7.0/SHA256SUMS) 核对摘要后安装。手机使用独立的直连协议 2，通过 TLS 1.3 连接电脑。
+**实验性功能。电脑和手机均需使用 4.7.1。** 在电脑上[安装 OEA 4.7.1](getting-started.md#quick-install) 并启用 `web` 扩展。Android 10 及以上手机下载[同版签名 APK](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.7.1/oea-mobile-4.7.1.apk)，对照 [SHA256SUMS](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.7.1/SHA256SUMS) 核对摘要后安装。从 4.7.0 升级后请重新配对。
 
-1. 在 4.7.0 电脑工作台顶栏打开「手机直连」。真机选择可访问的电脑 IP 和空闲端口。标准 Android 模拟器选择「本机 Android 模拟器」，电脑只监听 `127.0.0.1`，连接信息会使用模拟器的主机地址 `10.0.2.2`。
-2. 点击「开启直连」。手机扫码，或将电脑端「复制连接信息」得到的整串内容粘贴到手机。也可以手动填写 IP、端口和配对码。核对地址后点「加密连接」。配对码五分钟内有效，仅供一台手机使用一次，请妥善保管。
+1. 在电脑工作台顶栏选择「手机直连 → 公网直连 → 开启直连」。
+2. 在手机上输入电脑显示的六位配对码，保留开头的零，或点「扫码配对」。点「加密连接」即可。配对码五分钟内有效，最多验证五次，成功后立即失效。请妥善保管配对码。
 3. 配对授权覆盖这台电脑的**全部普通工作台项目和会话**。点击顶部项目名切换项目。选中会话后进入「协作群聊」，点 `@` 选择收件人。「仅通知」不会启动空闲 Agent。回复会关联原消息，需要定向送达时仍须选择收件人。打开已有对话，或点「新建对话」选择 Agent，即可查看流式回复、请求停止或答复提问。切换对话不会取消其他任务，归档会话只读。
 4. 「Agent 设置」可以改名称、职责描述、启用状态与默认模型。保存时检查修订版本，后续任务使用新设置。在途任务保持原配置。应用私有会话和工作流私有执行不进入普通会话目录。
 5. 「Codex」和「Antigravity」使用电脑上已登录的官方 CLI 和当前项目绑定的原件目录。按 CLI 能力提供历史、新建、继续、追加指令、单次权限确认和请求停止。独立桌面窗口仍由原客户端控制。其他窗口正在使用的 Codex 对话可能只读。Antigravity ACP 排除 App 和 IDE 会话。点击「桌面已有对话」查看相应官方入口。
 
+公网模式使用公共信令和 STUN 协助建立 WebRTC 连接。工作台消息在手机和电脑之间直接传输，无 TURN 中继。如果网络限制直连，可以换个网络，或关闭当前直连后选择「IP 直连」。在电脑端选择可访问的 IPv4 或 IPv6 地址和空闲端口。手机点「使用 IP 地址」，输入地址、端口和六位配对码，也可以扫码填入。标准 Android 模拟器选择「本机 Android 模拟器」，电脑只监听 `127.0.0.1`，手机使用模拟器的主机地址 `10.0.2.2`。
+
+首次公网配对时，手机每轮最多验证五台响应的电脑。其他手机同时配对也可能用掉这台电脑的验证次数。若配对码正确却未匹配到电脑，请重新开启直连后再试，或改用 IP 直连。配对后的重连不受这个限制。
+
 手机直连无需安装 [MCP 与 Skill 插件](mcp.md)。插件供外部 Agent 操作 OEA，MCP 提供操作查询和调用，Skill 指导工作步骤与验收。群聊中提及外部成员只投递消息，不会启动第三方对话。使用第三方对话前，请在电脑上登录对应的官方 CLI。Antigravity 可以运行 `agy` 交互登录，个人 Google 账号也可用 `agy acp --login`。[安装说明和支持范围](../mobile/README.md#provider-setup)
 
-「记住此电脑」默认开启，使用 Android Keystore 加密保存配对凭据和最近项目、会话选择。手机只在内存中保留草稿和聊天内容。返回前台时会重连并重新读取当前对话。要结束授权，请在手机联网时点「断开连接」，或在电脑端点「关闭直连并撤销配对」。离线清除手机配对后仍须在电脑端关闭直连。结束配对会关闭本次直连管理的第三方进程，已提交的 OEA 任务仍由宿主管理。宿主重启后需要重新配对。[Android 工程](../mobile/README.md) · [直连协议 2](mobile.md)
+「记住此电脑」默认开启，使用 Android Keystore 加密保存配对凭据和最近项目、会话选择。手机只在内存中保留草稿和聊天内容。返回前台时会重连并重新读取当前对话。要结束授权，请在手机联网时点「断开连接」，或在电脑端点「关闭直连并撤销配对」。离线清除手机配对后仍须在电脑端关闭直连。结束配对会关闭本次直连管理的第三方进程，已提交的 OEA 任务仍由宿主管理。宿主重启后需要重新配对。[Android 工程](../mobile/README.md) · [直连协议 3](mobile.md)
 
 ## 目录
 
@@ -475,7 +479,7 @@ oea install-integration --client antigravity
 
 ### 状态升级与迁移
 
-OEA 4.7.0 使用控制协议 8.0、Schema 16。升级链保留 Schema 14 的逐读者通知状态，通过 Schema 15 固定旧环境授权，再由 Schema 16 加入受管文件证据。旧状态需要停止宿主，先用 oea upgrade-state --data-dir STATE_DIRECTORY --in-place 检查，再指定新的 --backup-dir 和 --apply。实例身份、历史原文、旧配置归档、原回执、产物、图检查点、秘密和预算保留；旧 manager 业务回合保持待复核，不强行套用新图或重放。见[离线升级](migration/README.md#environment-permissions-in-460)。
+OEA 4.7.1 使用控制协议 8.0、Schema 16。升级链保留 Schema 14 的逐读者通知状态，通过 Schema 15 固定旧环境授权，再由 Schema 16 加入受管文件证据。旧状态需要停止宿主，先用 oea upgrade-state --data-dir STATE_DIRECTORY --in-place 检查，再指定新的 --backup-dir 和 --apply。实例身份、历史原文、旧配置归档、原回执、产物、图检查点、秘密和预算保留；旧 manager 业务回合保持待复核，不强行套用新图或重放。见[离线升级](migration/README.md#environment-permissions-in-460)。
 
 协议 2 状态先用 `oea upgrade-state --data-dir SOURCE` 离线检查，再以 `--target NEW_TARGET --apply` 转换；旧图与未知效果保留供核对，不重放。其他受支持旧格式使用 `oea migrate`，同样写入独立新目标。
 
