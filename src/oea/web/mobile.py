@@ -57,11 +57,6 @@ def local_ips():
     return []
 
 
-def endpoint(ip):
-    # Android Emulator forwards this special address to the computer's IPv4 loopback.
-    return "10.0.2.2" if str(ip) == "127.0.0.1" else str(ip)
-
-
 def identity(root, ip):
     from cryptography import x509
     from cryptography.hazmat.primitives import hashes, serialization
@@ -136,12 +131,12 @@ class Link:
                 ip = ipaddress.ip_address(self.spec.ip)
             except ValueError:
                 raise RuntimeFault("INVALID_IP", "Enter a local IP address") from None
-            require(not (ip.is_unspecified or ip.is_multicast or ip.is_link_local or "%" in str(ip)
+            require(not (ip.is_loopback or ip.is_unspecified or ip.is_multicast or ip.is_link_local or "%" in str(ip)
                          or getattr(ip, "ipv4_mapped", None)),
                     "INVALID_IP", "Select one reachable network interface")
             self.ip = str(ip)
             self.tls, self.pin = await asyncio.to_thread(identity, self.host.root, ip)
-            invitation = f"OEA{PROTOCOL}|lan|{endpoint(ip)}|{self.spec.port}|{self.code}"
+            invitation = f"OEA{PROTOCOL}|lan|{self.ip}|{self.spec.port}|{self.code}"
             try:
                 self.server = await asyncio.start_server(self.connected, self.ip, self.spec.port, limit=512 * 1024)
             except OSError:
@@ -155,7 +150,7 @@ class Link:
         result = {"id": self.id, "host": self.name, "mode": self.spec.mode, "version": PROTOCOL,
                   "paired": self.token is not None, "online": self.active is not None}
         if self.ip:
-            result.update(ip=self.ip, address=endpoint(self.ip), port=self.spec.port)
+            result.update(ip=self.ip, address=self.ip, port=self.spec.port)
         if self.code:
             result.update(code=self.code, matrix=self.matrix)
         return result

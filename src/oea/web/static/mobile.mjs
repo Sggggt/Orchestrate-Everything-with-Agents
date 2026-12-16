@@ -29,21 +29,17 @@ export function mobileDialog() {
       <div class="mobile-mode">
         <button class="btn" type="button" aria-pressed="true" data-rtc>${uiText("公网直连","Internet")}</button>
         <button class="btn" type="button" aria-pressed="false" data-lan>${uiText("IP 直连","IP address")}</button>
-        <button class="btn" type="button" aria-pressed="false" data-emulator>${uiText("本机 Android 模拟器","Local Android Emulator")}</button>
       </div>
       <div class="mobile-address"><label>${uiText("本机 IP 地址","Computer IP")}<input name="ip" required list="mobile-ips" autocomplete="off" maxlength="45" value="${escape(addresses[0]||"")}"></label>
       <datalist id="mobile-ips">${addresses.map(ip=>`<option value="${escape(ip)}"></option>`).join("")}</datalist>
       <label>${uiText("端口","Port")}<input type="number" name="port" required min="1" max="65535" value="8892"></label></div>
       <button class="btn primary" type="submit">${uiText("开启直连","Start link")}</button></form>`;
     const form=$("form",box), ip=form.elements.ip, port=form.elements.port;
-    const modes=["rtc","lan","emulator"];
+    const modes=["rtc","lan"];
     const controls=modes.map(name=>$("[data-"+name+"]",box));
-    let selected="rtc",last=ip.value;
+    let selected="rtc";
     function choose(mode){
-      if(selected==="lan")last=ip.value;
       selected=mode;
-      ip.value=mode==="emulator"?"127.0.0.1":last;
-      ip.readOnly=mode==="emulator";
       ip.disabled=port.disabled=$(".mobile-address",box).hidden=mode==="rtc";
       controls.forEach((btn,i)=>btn.setAttribute("aria-pressed",String(modes[i]===mode)));
     }

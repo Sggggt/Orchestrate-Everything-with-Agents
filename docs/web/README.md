@@ -19,7 +19,7 @@ Cross-module calls use explicit Python objects and injected services. The shared
 
 The toolbar’s **Connect phone** dialog starts and inspects an [experimental Android connection](../../mobile/README.md) through authenticated local `POST` and `GET` requests to `/api/ui/mobile`. The browser follows status at `/api/ui/mobile/{id}/events` and revokes the pairing with `DELETE /api/ui/mobile/{id}`. Closing the dialog leaves the link active.
 
-The dialog defaults to **Internet**. A `POST` with `{"mode":"rtc"}` starts public signaling and displays a six-digit code after the Host subscribes. For **IP address**, send `mode` set to `lan` with `ip` and `port`. **Local Android Emulator** uses `lan` on IPv4 loopback. The status stream reports `pairing`, `signaling`, `online`, `offline` or `closed`.
+The dialog defaults to **Internet**. A `POST` with `{"mode":"rtc"}` starts public signaling and displays a six-digit code after the Host subscribes. For **IP address**, send `mode` set to `lan` with `ip` and `port`. IP mode rejects loopback addresses. The QR code and copied invitation use the selected interface address. The status stream reports `pairing`, `signaling`, `online`, `offline` or `closed`.
 
 [Direct-link protocol 3](../mobile.md) carries workbench traffic over a direct WebRTC data channel or a separate IP socket with TLS 1.3. The Host maps specific mobile operations onto shared services. The phone has access to all ordinary workbench projects and sessions. It cannot forward arbitrary RPC calls or choose a working directory. Control HTTP, Host credentials and OAP remain local.
 

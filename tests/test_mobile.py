@@ -9,6 +9,7 @@ import ssl
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import httpx
 
@@ -31,10 +32,18 @@ class MobileTest(unittest.IsolatedAsyncioTestCase):
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             self.port = sock.getsockname()[1]
-        self.params = dict(ip="127.0.0.1", port=self.port)
+        self.params = dict(ip="192.0.2.1", port=self.port)
 
     async def start(self):
-        result = await self.http.post("/api/ui/mobile", json=self.params)
+        # Bind a real TLS socket only on the test machine while advertising a documentation address.
+        start_server = asyncio.start_server
+
+        async def bind_local(callback, host, port, **options):
+            self.assertEqual(host, self.params["ip"])
+            return await start_server(callback, "127.0.0.1", port, **options)
+
+        with patch("asyncio.start_server", bind_local):
+            result = await self.http.post("/api/ui/mobile", json=self.params)
         self.assertEqual(result.status_code, 200)
         self.link = result.json()["result"]
         self.token = secrets.token_hex(32)
@@ -90,7 +99,7 @@ class MobileTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_pair_host_and_switch_projects_without_repairing(self):
         await self.start()
-        self.assertEqual(self.link["address"], "10.0.2.2")
+        self.assertEqual(self.link["address"], self.params["ip"])
         self.assertEqual(self.link["version"], 3)
         code = self.link["code"]
         r, _ = await self.connect(pair=code, version=1)
@@ -142,6 +151,9 @@ class MobileTest(unittest.IsolatedAsyncioTestCase):
             await asyncio.open_connection("127.0.0.1", self.port)
 
     async def test_archive_does_not_revoke_host_and_phone_can_disconnect(self):
+        for ip in ("127.0.0.1", "127.0.0.2", "::1", "::ffff:127.0.0.1"):
+            response = await self.http.post("/api/ui/mobile", json=self.params | {"ip": ip})
+            self.assertEqual(response.json()["error"]["code"], "INVALID_IP")
         for override in ({"ip": "0.0.0.0"}, {"ip": "::"}, {"ip": "example.org"}, self.scope):
             response = await self.http.post("/api/ui/mobile", json=self.params | override)
             self.assertGreaterEqual(response.status_code, 400)

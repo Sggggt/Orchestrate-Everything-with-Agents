@@ -28,7 +28,7 @@ The phone closes its [signaling](../src/oea/web/mobile_signal.py) connection onc
 
 ### IP mode
 
-The Host listens on one selected IP and TCP port. `hello`, `challenge`, `proof` and `verified` are newline-delimited JSON on that socket. The Host includes a `box` labeled `pin` in `verified` with the first 16 bytes of the temporary certificate’s SHA-256 digest in lowercase hex. Both sides then upgrade the socket to TLS 1.3. The phone checks certificate validity and the authenticated fingerprint before sending `version` 3 and a `box` labeled `device` containing the token. This mode uses no public signaling or STUN.
+The Host listens on one selected non-loopback IP and TCP port. The invitation and status both carry that interface address. `hello`, `challenge`, `proof` and `verified` are newline-delimited JSON on that socket. The Host includes a `box` labeled `pin` in `verified` with the first 16 bytes of the temporary certificate’s SHA-256 digest in lowercase hex. Both sides then upgrade the socket to TLS 1.3. The phone checks certificate validity and the authenticated fingerprint before sending `version` 3 and a `box` labeled `device` containing the token. This mode uses no public signaling or STUN.
 
 ### Workbench frames
 

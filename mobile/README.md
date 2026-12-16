@@ -24,8 +24,6 @@ Internet mode uses `broker.emqx.io:8883` over TLS for discovery, authentication 
 
 For a reachable IPv4 or IPv6 address, select **IP address** on the computer, choose a free TCP port and select **Start link**. On the phone, tap **使用 IP 地址**, enter the address, port and six digits, then tap **加密连接**. Scanning the QR code or pasting **Copy connection** fills in all three fields. This mode uses TLS 1.3 and skips public signaling and STUN.
 
-For the standard Android Emulator on the same computer, choose **Local Android Emulator**. OEA binds to IPv4 loopback and supplies the [emulator’s host alias](https://developer.android.com/studio/run/emulator-networking) in the QR code and copied invitation.
-
 ### Remember this computer
 
 **记住此电脑** is on by default. After successful pairing, Android Keystore protects the device credential, connection mode, any manual endpoint and recent project/session selection in the app’s no-backup directory. The phone keeps drafts and transcripts in memory. The Host holds pairing authorization in memory and retains work history under its usual policies. Management credentials remain on the computer.
@@ -49,7 +47,7 @@ These tabs use native CLI processes on the computer. The provider controls its o
 ### Reconnect and troubleshoot
 
 - For Internet mode, check that both devices can reach the signaling service. Some networks block direct UDP connections. Try another network or use **IP address** if the computer is reachable. Stop the current link before changing modes.
-- For IP mode, check the selected IP and port, routing and firewall policy. The computer’s loopback address is for local clients.
+- For IP mode, check the selected IP and port, routing and firewall policy. Choose a network interface reachable from the phone. Loopback addresses are rejected.
 - During Internet pairing the phone checks up to five responding computers per round. Simultaneous first pairings can use up attempts on other computers. If a valid code fails, start a fresh link or use IP mode.
 - If the code expires or the attempt limit is reached, start a fresh link on the computer. A pairing cannot be resumed across Host restarts.
 - When the app returns to the foreground it reconnects and reloads the current view. The running app can retry unconfirmed keyed writes using their original keys. Check history before manually resending after losing the app process or an uncertain outcome.
