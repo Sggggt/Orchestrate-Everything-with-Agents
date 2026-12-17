@@ -2,9 +2,11 @@
 
 This is a personal, local-first platform. The default host binds to loopback. Anyone holding its client token can manage its workspace. Keep the token, local encryption key, provider credentials, MCP secrets and backups private.
 
-The experimental [Android workbench](mobile/README.md) authorizes one phone to access all ordinary projects and sessions, initiate work, change basic agent settings and control supported third-party conversations. Keep the six-digit code and QR code private. Each invitation allows up to five verification attempts, expires after five minutes and is consumed on successful pairing.
+The experimental [Android workbench](mobile/README.md) authorizes one phone to access all ordinary projects and sessions, initiate work, change basic Agent settings and control supported third-party conversations. Keep the QR code and copied invitation private. They contain the Host’s connection details and a six-digit secret. Each invitation allows up to five proof attempts, expires after five minutes and is consumed on successful pairing.
 
-[Direct-link protocol 3](docs/mobile.md) uses SRP-6a to verify the code without transmitting it. Internet mode uses a public MQTT broker over TLS for discovery, authentication proofs and encrypted WebRTC session descriptions. The broker and STUN service can observe network metadata such as source IP addresses. Workbench traffic goes directly between devices over a WebRTC data channel. IP mode skips both public services and pins the temporary TLS 1.3 certificate after mutual authentication. The Host keeps its control token local. Stop the link to revoke the phone. Previously accepted OEA tasks keep their own lifecycle.
+[Direct-link protocol 4](docs/mobile.md) uses end-to-end encrypted iroh QUIC. SRP-6a verifies the invitation secret without sending it over the link. Reconnection requires the paired phone’s endpoint key and device credential. The Host keeps its control token local. If you select **记住此电脑**, Android encrypts the pairing with an Android Keystore key.
+
+**Automatic** uses public discovery and relays. These services can observe connection metadata such as endpoint identifiers or IP addresses. A relay forwards encrypted packets and cannot read workbench messages. **Custom relay** uses the configured relays without public endpoint discovery. **Direct only** uses neither. Stop the link on the computer to revoke access, including when the phone is offline. Previously accepted OEA tasks keep their own lifecycle.
 
 Third-party processes run as the computer user with the selected project's directory and the provider's own permissions. An OEA workspace binding selects the directory and does not sandbox external CLI tools. Confirm individual operations only after reviewing the request.
 
@@ -13,3 +15,7 @@ Native commands and process Agents use the configured PSEC or Bubblewrap boundar
 For a suspected vulnerability, use the repository host's private vulnerability reporting feature when available. Otherwise contact a maintainer through an existing private channel before disclosing sensitive details. Do not attach real tokens, populated SQLite files, private documents or customer records to public issues. Include a minimal synthetic reproduction, affected version and observed impact.
 
 The project does not currently promise a fixed security support window. Fixes should preserve existing data and document any required operator action.
+
+## Android updates
+
+The app contacts GitHub Releases separately from workbench discovery, including in direct-only mode. GitHub can see network metadata. Update requests carry no OEA credentials. The app checks a newer package against the release digest and the installed app’s signing certificate before opening the Android installer. The installer requires user confirmation. The release key stays outside the repository and CI.

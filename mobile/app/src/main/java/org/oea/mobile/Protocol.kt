@@ -1,169 +1,166 @@
 package org.oea.mobile
 
 import android.net.InetAddresses
-import org.json.JSONObject
-import java.io.BufferedReader
-import java.io.BufferedWriter
+import android.util.JsonReader
+import android.util.JsonToken
+import computer.iroh.EndpointAddr
+import computer.iroh.EndpointId
+import computer.iroh.EndpointTicket
+import computer.iroh.IrohException
+import computer.iroh.RelayMode
 import java.io.IOException
-import java.net.InetSocketAddress
-import java.net.Socket
-import java.security.MessageDigest
+import java.io.StringReader
+import java.net.InetAddress
 import java.security.SecureRandom
-import java.security.cert.CertificateException
-import java.security.cert.X509Certificate
-import javax.net.ssl.SSLContext
-import javax.net.ssl.SSLSocket
-import javax.net.ssl.X509TrustManager
+import java.util.Base64
 
-internal class LanAddress(val ip: String, val port: Int) {
-    val socketAddress: InetSocketAddress
-    init {
-        require(port in 1..65535 && '%' !in ip)
-        val addr = InetAddresses.parseNumericAddress(ip)
-        require(!addr.isAnyLocalAddress && !addr.isMulticastAddress)
-        socketAddress = InetSocketAddress(addr, port)
-    }
-    val display get() = if (':' in ip) "[$ip]:$port" else "$ip:$port"
-}
-
-internal class Invitation(val code: String, val lan: LanAddress? = null) {
-    init { require(code.matches(Regex("[0-9]{6}"))) }
-
-    companion object {
-        fun parse(raw: String): Invitation? {
-            val parts = raw.trim().split('|', limit = 5)
-            if (parts.first() != "OEA3") return null
-            return try {
-                when {
-                    parts.size == 3 && parts[1] == "rtc" -> Invitation(parts[2])
-                    parts.size == 5 && parts[1] == "lan" ->
-                        Invitation(parts[4], LanAddress(parts[2], parts[3].toInt()))
-                    else -> null
-                }
-            } catch (_: IllegalArgumentException) { null }
-        }
-    }
-}
+internal const val LINK_VERSION = 4
+internal const val MAX_INVITATION = 2048
+internal const val MAX_REQUEST = 512 * 1024
+internal const val MAX_RESPONSE = 32 * 1024 * 1024
+internal class PairingRejected : IOException()
 
 internal fun ByteArray.hex() = joinToString("") { "%02x".format(it) }
 internal fun randomHex(bytes: Int) = ByteArray(bytes).also { SecureRandom().nextBytes(it) }.hex()
 
-internal const val LINK_VERSION = 3
-internal val sessionId = Regex("[0-9a-f]{32}")
-internal class PairingRejected : IOException()
-internal class LinkFailure(
-    val reason: String, cause: Throwable? = null, val beforeHelloTimeout: Boolean = false
-) : IOException(reason, cause)
-
-internal fun hello(rid: String) = JSONObject().put("type", "hello").put("rid", rid).put("version", LINK_VERSION)
-internal fun signal(type: String, rid: String, sid: String) =
-    JSONObject().put("type", type).put("rid", rid).put("sid", sid)
-
-internal abstract class Transport {
-    var tokenSubmitted = false
-        private set
-
-    fun connect(peer: Peer): JSONObject {
-        val identification = open(peer, randomHex(16))
-        // A lost ready reply may mean the host already bound the token. Never repeat the PIN.
-        tokenSubmitted = true
-        send(identification.put("version", LINK_VERSION))
-        return readReady()
-    }
-
-    protected abstract fun open(peer: Peer, rid: String): JSONObject
-    protected open fun readReady() = read()
-    abstract fun send(frame: JSONObject)
-    abstract fun read(): JSONObject
-    abstract fun close()
-}
-
-/** Only the fingerprint from the authenticated exchange is trusted for the local TLS socket. */
-private class PinTrust(pin: String) : X509TrustManager {
-    private val expected = pin.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
-    override fun getAcceptedIssuers() = emptyArray<X509Certificate>()
-    override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) {
-        throw CertificateException("Not a server")
-    }
-    override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {
-        val leaf = chain.firstOrNull() ?: throw CertificateException("Missing certificate")
-        val digest = MessageDigest.getInstance("SHA-256").digest(leaf.encoded)
-        if (!MessageDigest.isEqual(expected, digest.copyOf(16))) throw CertificateException("Pin mismatch")
-        leaf.checkValidity()
-    }
-}
-
-internal class LanTransport(private val address: LanAddress) : Transport() {
-    private val tcp = Socket()
-    @Volatile private var tls: SSLSocket? = null
-    private lateinit var input: BufferedReader
-    private lateinit var output: BufferedWriter
-
-    override fun open(peer: Peer, rid: String): JSONObject {
-        tcp.soTimeout = 10000
-        tcp.connect(address.socketAddress, 8000)
-        val (pin, auth) = try {
-            authenticate(peer, rid)
-        } catch (_: IllegalArgumentException) {
-            throw PairingRejected()
-        }
-        val context = SSLContext.getInstance("TLS")
-        context.init(null, arrayOf(PinTrust(pin)), null)
-        val socket = context.socketFactory.createSocket(tcp, address.ip, address.port, true) as SSLSocket
-        tls = socket
-        socket.soTimeout = 10000
-        socket.enabledProtocols = arrayOf("TLSv1.3")
-        socket.startHandshake()
-        input = socket.inputStream.bufferedReader(Charsets.UTF_8)
-        output = socket.outputStream.bufferedWriter(Charsets.UTF_8)
-        return JSONObject().put("box", auth.seal("device", peer.token))
-    }
-
-    private fun authenticate(peer: Peer, rid: String): Pair<String, PairAuth> {
-        val source = tcp.getInputStream().buffered()
-        val sink = tcp.getOutputStream()
-        fun exchange(request: JSONObject, type: String): JSONObject {
-            sink.write((request.toString() + "\n").toByteArray())
-            sink.flush()
-            val line = ByteArray(4096)
-            for (i in line.indices) {
-                val b = source.read()
-                if (b == -1) throw IOException("Disconnected")
-                if (b == 10) {
-                    val frame = JSONObject(String(line, 0, i, Charsets.UTF_8))
-                    require(frame.opt("type") == type && frame.opt("rid") == rid)
-                    return frame
-                }
-                line[i] = b.toByte()
+internal class Invitation(val host: HostTicket, val code: String) {
+    companion object {
+        fun parse(raw: String): Invitation? {
+            val text = raw.trim()
+            if (text.length > MAX_INVITATION) return null
+            val fields = text.split('|', limit = 4)
+            if (fields.size != 3 || fields[0] != "OEA4" || !fields[2].matches(Regex("[0-9]{6}"))) return null
+            return try {
+                Invitation(HostTicket.parse(fields[1]), fields[2])
+            } catch (_: IllegalArgumentException) {
+                null
+            } catch (_: IOException) {
+                null
+            } catch (_: IrohException) {
+                null
             }
-            throw PairingRejected()
         }
-        val challenge = exchange(hello(rid), "challenge")
-        val sid = challenge.getString("sid")
-        val fields = challenge.getJSONObject("challenge")
-        require(fields.has("B") == (peer.code != null))
-        val auth = PairAuth(peer.code, peer.token, rid, sid, "lan")
-        val proof = signal("proof", rid, sid).put("proof", auth.prove(fields))
-        val verified = exchange(proof, "verified")
-        require(verified.opt("sid") == sid)
-        auth.verify(verified.getJSONObject("response"))
-        val pin = auth.open("pin", verified.getString("box"))
-        require(pin.matches(sessionId))
-        return pin to auth
+    }
+}
+
+/** The reusable part of a pairing request contains neither the PIN nor the device key. */
+internal class HostTicket private constructor(
+    val payload: String, val mode: String, private val urls: List<String>,
+    private val id: ByteArray, private val relay: String?, private val addresses: List<String>
+) {
+    val display get() = when (mode) {
+        "disabled" -> "仅直连"
+        "custom" -> "自建中继"
+        else -> "自动选择路径"
     }
 
-    override fun send(frame: JSONObject) {
-        output.write(frame.toString())
-        output.write(10)
-        output.flush()
+    fun relayMode(): RelayMode = when (mode) {
+        "disabled" -> RelayMode.disabled()
+        "custom" -> RelayMode.customFromUrls(urls)
+        else -> RelayMode.defaultMode()
     }
 
-    override fun readReady() = read().also { tls?.soTimeout = 55000 }
+    // A multi-homed peer can advertise an unreachable interface alongside a usable one.
+    val candidates = if (mode == "disabled" && addresses.size > 1)
+        listOf(addresses) + addresses.map { listOf(it) } else listOf(addresses)
 
-    override fun read(): JSONObject {
-        val line = input.readLine() ?: throw IOException("Disconnected")
-        return JSONObject(line)
+    fun address(hints: List<String>) = EndpointId.fromBytes(id).use { EndpointAddr(it, relay, hints) }
+
+    companion object {
+        fun parse(payload: String): HostTicket {
+            require(payload.length in 1..(MAX_INVITATION - 12))
+            val bytes = Base64.getUrlDecoder().decode(payload)
+            require(Base64.getUrlEncoder().withoutPadding().encodeToString(bytes) == payload)
+            val json = bytes.decodeToString(throwOnInvalidSequence = true)
+            var ticket: String? = null
+            var mode: String? = null
+            val urls = mutableListOf<String>()
+            val fields = mutableSetOf("ticket", "relay_mode", "relay_urls")
+            JsonReader(StringReader(json)).use { reader ->
+                fun string(): String {
+                    require(reader.peek() == JsonToken.STRING)
+                    return reader.nextString()
+                }
+                require(reader.peek() == JsonToken.BEGIN_OBJECT)
+                reader.beginObject()
+                while (reader.hasNext()) {
+                    require(reader.peek() == JsonToken.NAME)
+                    val field = reader.nextName()
+                    require(fields.remove(field))
+                    when (field) {
+                        "ticket" -> ticket = string()
+                        "relay_mode" -> mode = string()
+                        "relay_urls" -> {
+                            require(reader.peek() == JsonToken.BEGIN_ARRAY)
+                            reader.beginArray()
+                            while (reader.hasNext()) {
+                                require(urls.size < 3)
+                                urls.add(string())
+                            }
+                            reader.endArray()
+                        }
+                    }
+                }
+                reader.endObject()
+                require(fields.isEmpty() && reader.peek() == JsonToken.END_DOCUMENT)
+            }
+            val policy = requireNotNull(mode)
+            require(policy in setOf("disabled", "default", "custom"))
+            require((policy == "custom") == urls.isNotEmpty())
+            require(urls.map(::relayOrigin).distinct().size == urls.size)
+            return EndpointTicket.fromString(requireNotNull(ticket)).use { native ->
+                require(native.toString() == ticket)
+                native.endpointAddr().use { addr ->
+                    val addresses = addr.directAddresses().filter(::usableAddress)
+                    val relay = addr.relayUrl()
+                    val key = addr.id().use { it.toBytes() }
+                    val host = HostTicket(payload, policy, urls, key, relay, addresses)
+                    if (policy == "disabled") {
+                        require(relay == null && addresses.isNotEmpty())
+                    } else {
+                        require(relay != null)
+                        host.relayMode().use { config ->
+                            config.relayMap().use { map -> require(map.contains(relay)) }
+                        }
+                    }
+                    host
+                }
+            }
+        }
     }
+}
 
-    override fun close() { (tls ?: tcp).close() }
+private fun usableAddress(socket: String): Boolean {
+    val ip = socket.substringBeforeLast(':').removeSurrounding("[", "]")
+    val port = socket.substringAfterLast(':').toIntOrNull() ?: return false
+    if (port !in 1..65535 || '%' in ip || !InetAddresses.isNumericAddress(ip)) return false
+    return usableIp(InetAddresses.parseNumericAddress(ip))
+}
+
+private fun usableIp(addr: InetAddress): Boolean {
+    val bytes = addr.address
+    val fake = bytes.size == 4 && bytes[0] == 198.toByte() && bytes[1].toInt() in 18..19
+    return !fake && !addr.isLoopbackAddress && !addr.isAnyLocalAddress &&
+        !addr.isLinkLocalAddress && !addr.isMulticastAddress
+}
+
+private fun relayOrigin(raw: String): Pair<String, Int> {
+    require(raw.length <= 256)
+    val origin = Regex("""(?i:https)://(\[[0-9a-fA-F:.]+]|[a-zA-Z0-9.-]+)(?::([0-9]{1,5}))?/?""")
+    val (name, port) = requireNotNull(origin.matchEntire(raw)).destructured
+    require(port.isEmpty() || port.toInt() in 1..65535)
+    val host = name.removeSurrounding("[", "]").lowercase()
+    require(!name.startsWith('[') || ':' in host)
+    val canonical = if (InetAddresses.isNumericAddress(host)) {
+        val addr = InetAddresses.parseNumericAddress(host)
+        require(usableIp(addr))
+        requireNotNull(addr.hostAddress)
+    } else {
+        val domain = host.removeSuffix(".")
+        require(domain.length in 1..253 && domain != "localhost" && !domain.endsWith(".localhost"))
+        require(domain.split('.').all { it.matches(Regex("[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")) })
+        require(!domain.substringAfterLast('.').matches(Regex("[0-9]+|0x[0-9a-f]*")))
+        domain
+    }
+    return canonical to (port.toIntOrNull() ?: 443)
 }

@@ -630,20 +630,21 @@ details.register-directory>summary::before,details.entry-menu>summary::before { 
 [data-theme="dark"] :is(.modal-backdrop,.v2-dialog-backdrop,.wf-dialog-backdrop) { background:var(--night-veil); }
 .mobile-link,.mobile-link form,.mobile-pair:not(:empty){display:grid;gap:16px}
 .mobile-link strong{overflow-wrap:anywhere}
-.mobile-pair canvas{max-width:100%;justify-self:center;border-radius:8px}
-.mobile-address{display:grid;grid-template-columns:minmax(0,1fr) 100px;gap:12px}
-.mobile-address label{display:grid;gap:6px;min-width:0}
-.mobile-address input{min-width:0;width:100%;font:inherit;padding:10px 12px;line-height:1.4;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:10px}
-.mobile-address input[readonly]{background:var(--soft);color:var(--muted)}
+.mobile-pair{justify-items:center;min-width:0}
+.mobile-pair canvas{max-width:100%;height:auto;border-radius:8px;image-rendering:pixelated}
+.mobile-link fieldset{min-width:0;margin:0;padding:0;border:0}
+.mobile-link legend{margin-bottom:10px;font-weight:600}
+.mobile-help{margin-top:10px;color:var(--muted);line-height:1.55}
+.mobile-link label:not([hidden]){display:grid;gap:6px;margin-top:14px}
+.mobile-link textarea{width:100%;min-width:0;resize:vertical;font:inherit;padding:10px 12px;line-height:1.5;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:10px}
 .v2-drawer:has(.mobile-link){width:min(540px,calc(100vw - 24px))}
 .mobile-link button{justify-self:start}
 .mobile-link .mobile-scope{display:flex;align-items:flex-start;gap:12px;padding:15px;border-radius:12px;background:var(--soft)}
 .mobile-scope>.icon{width:24px;height:24px;flex-shrink:0;color:var(--accent)}
 .mobile-mode{display:flex;gap:8px;flex-wrap:wrap}
 .mobile-mode [aria-pressed=true]{background:var(--accent-soft);border-color:var(--accent);color:var(--accent-dark)}
-.mobile-pair .mobile-mode{justify-content:center}
-.mobile-address[hidden]{display:none}
-.mobile-pin{justify-self:center;font-size:34px;line-height:1.15;font-variant-numeric:tabular-nums;letter-spacing:.2em;user-select:all}
-.mobile-link .mobile-address label,.mobile-link button,.mobile-link [role=status]{font-size:15px}
+.mobile-pair button{justify-self:center}
+.mobile-pin{font-size:24px;vertical-align:middle;font-variant-numeric:tabular-nums;letter-spacing:.16em;user-select:all}
+.mobile-link label,.mobile-link button,.mobile-link [role=status]{font-size:15px}
 .mobile-link [role=status]{text-align:center}
 @media(max-width:920px){.top-actions .mobile-entry span{display:none}.top-actions .mobile-entry{padding:0 7px}}

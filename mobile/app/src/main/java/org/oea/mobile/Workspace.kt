@@ -103,12 +103,13 @@ internal data class Route(
 
 internal data class Message(
     val id: String, val role: String, val name: String, val text: String,
-    val time: Long = 0, val replyTo: String = "", val delivered: Int = 0, val read: Int = 0
+    val time: Long = 0, val replyTo: String = "", val delivered: Int = 0, val read: Int = 0,
+    val position: Long = 0
 ) {
     constructor(row: JSONObject) : this(
         row.getString("id"), if (row.optBoolean("user")) "user" else row.string("role"),
         row.string("name"), row.string("text"), row.optLong("time"), row.string("reply_to"),
-        row.optInt("delivered"), row.optInt("read")
+        row.optInt("delivered"), row.optInt("read"), row.optLong("position")
     )
 }
 
@@ -134,9 +135,47 @@ internal data class Task(
 }
 
 internal data class Directory(val items: List<Item> = emptyList(), val cursor: Any? = null)
+internal data class WindowUsage(val used: Long?, val limit: Long?, val estimated: Boolean) {
+    constructor(data: JSONObject?) : this(
+        data?.optLong("input_tokens", -1)?.takeIf { it >= 0 },
+        data?.optLong("context_window_tokens")?.takeIf { it > 0 },
+        data?.optBoolean("estimated") == true
+    )
+}
+
+internal data class Choice(val id: String, val name: String)
+internal data class Setting(val value: String, val choices: List<Choice>) {
+    constructor(data: JSONObject) : this(data.string("value"), data.getJSONArray("choices").let { rows ->
+        List(rows.length()) { i -> rows.getJSONObject(i).let { Choice(it.getString("id"), it.getString("name")) } }
+    })
+    val label get() = choices.find { it.id == value }?.name ?: value
+}
+
+internal data class Controls(
+    val model: Setting? = null, val effort: Setting? = null, val permission: Setting? = null,
+    val window: Setting? = null, val capacity: Long? = null, val canResume: Boolean = false,
+    val revision: Long = 0, val editable: Boolean = false
+) {
+    companion object {
+        fun provider(data: JSONObject) = Controls(
+            data.optJSONObject("model")?.let(::Setting), data.optJSONObject("effort")?.let(::Setting),
+            data.optJSONObject("permission")?.let(::Setting), data.optJSONObject("window")?.let(::Setting),
+            data.optLong("context_window").takeIf { it > 0 }, data.optBoolean("can_resume"),
+            editable = data.optBoolean("editable")
+        )
+        fun agent(data: JSONObject) = Controls(
+            model = Setting(data.string("model_ref"), listOf(Choice(data.string("model_ref"),
+                data.string("model_name").ifBlank { "跟随 Agent" }))),
+            capacity = data.optLong("window").takeIf { it > 0 }, revision = data.getLong("revision"),
+            editable = data.optBoolean("editable")
+        )
+    }
+}
+
 internal data class Feed(
     val messages: List<Message> = emptyList(), val earlier: Any? = null, val task: Task = Task(),
-    val live: String = "", val sequence: Long = -1, val attempt: String = ""
+    val live: String = "", val sequence: Long = -1, val attempt: String = "",
+    val usage: WindowUsage = WindowUsage(null), val partial: Message? = null
 ) {
     fun update(result: JSONObject, older: Boolean, advanced: Boolean): Feed {
         val batch = result.rows(::Message)
@@ -145,6 +184,11 @@ internal data class Feed(
         // Only keep a continuous prefix. A long disconnection may have skipped a whole page.
         val rows = if (start > 0) messages.take(start) + batch else batch
         val cursor = if (start > 0) earlier else result.cursor()
+        if (advanced && ((messages.lastOrNull()?.position ?: 0) > 0 || partial != null)) {
+            val last = rows.lastOrNull()?.position ?: 0
+            return copy(messages = rows + messages.filter { it.position > last }, earlier = cursor,
+                partial = partial?.takeIf { it.position > last })
+        }
         val next = Task.read(result)
         val seq = result.optLong("sequence", -1)
         val attemptId = result.string("attempt_id")
@@ -152,7 +196,8 @@ internal data class Feed(
         if (advanced && (next.id != task.id || attempt != attemptId || sequence > seq)) {
             return copy(messages = rows, earlier = cursor)
         }
-        return Feed(rows, cursor, next, result.string("live"), seq, attemptId)
+        return Feed(rows, cursor, next, result.string("live"), seq, attemptId,
+            WindowUsage(result.optJSONObject("context_usage")))
     }
 }
 
@@ -165,6 +210,10 @@ internal sealed interface Panel {
     data object NewSession : Panel
     data object NewAgent : Panel
     data object Members : Panel
+    data object Model : Panel
+    data object Effort : Panel
+    data object Permission : Panel
+    data object Window : Panel
     data class Settings(val agent: Item) : Panel
 }
 
@@ -173,7 +222,7 @@ internal data class Screen(
     val route: Route = Route(), val recent: List<Route> = emptyList(),
     val directory: Directory = Directory(), val providerInfo: Item? = null,
     val panel: Panel? = null, val choices: Directory = Directory(),
-    val feed: Feed = Feed(), val loaded: Boolean = false, val loading: Boolean = false,
+    val feed: Feed = Feed(), val controls: Controls = Controls(), val loaded: Boolean = false, val loading: Boolean = false,
     val picking: Boolean = false, val error: String? = null, val notice: String? = null
 ) {
     val online get() = phase == Phase.Online

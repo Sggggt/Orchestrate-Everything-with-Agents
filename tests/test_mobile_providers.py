@@ -34,6 +34,10 @@ def peer(acp):
 
     jobs = []
     folder = os.getcwd()
+    options = [{"id": key, "type": "select", "currentValue": values[0],
+                "options": [{"name": v, "value": v} for v in values]} for key, values in
+               (("model", ["base", "advanced"]), ("thought_level", ["low", "high"]),
+                ("mode", ["default", "plan", "auto"]))]
     for line in sys.stdin.buffer:
         frame = json.loads(line)
         assert (frame.get("jsonrpc") == "2.0") == acp
@@ -44,6 +48,13 @@ def peer(acp):
                 "loadSession": True, "sessionCapabilities": {"list": {}}}} if acp else {})
         elif method == "initialized":
             continue
+        elif method == "model/list":
+            send(id=rid, result={"data": [{"model": key, "displayName": key, "isDefault": key == "base",
+                "defaultReasoningEffort": "low",
+                "supportedReasoningEfforts": [{"reasoningEffort": v} for v in levels]}
+                for key, levels in (("base", ["low"]), ("advanced", ["low", "high"]))]})
+        elif method == "thread/unsubscribe":
+            send(id=rid, result={"status": "unsubscribed"})
         elif method in ("session/list", "thread/list"):
             field = "sessionId" if acp else "id"
             batch = [{field: key, "cwd": folder} for key in ("past", "busy", "external", "moved")]
@@ -70,11 +81,20 @@ def peer(acp):
             send(id=rid, result={})
         elif method == "session/new":
             tid = secrets.token_hex(8)
-            send(id=rid, result={"sessionId": tid})
+            send(id=rid, result={"sessionId": tid, "configOptions": options})
+        elif method == "session/set_config_option":
+            slot = next(c for c in options if c["id"] == params["configId"])
+            slot["currentValue"] = params["value"]
+            if slot["id"] == "model":
+                send(method="session/update", params={"sessionId": tid, "update": {
+                    "sessionUpdate": "usage_update", "used": 0, "size": 4096}})
+            send(id=rid, result={"configOptions": options})
         elif method == "session/prompt":
             tid = params["sessionId"]
             jobs.append(rid)
             if len(jobs) == 1:
+                send(method="session/update", params={"sessionId": tid, "update": {
+                    "sessionUpdate": "usage_update", "used": 100, "size": 4096}})
                 update("agent_message_chunk", "part ")
                 send(id="approval", method="session/request_permission", params={"sessionId": tid,
                     "toolCall": {"title": "edit"}, "options": [
@@ -82,9 +102,14 @@ def peer(acp):
                         (("allow_always", "all"), ("allow_once", "yes"), ("reject_once", "no"))]})
         elif method == "turn/start":
             tid = params["threadId"]
+            if params["input"][0]["text"] == "check controls":
+                assert params["model"] == "advanced" and params["effort"] == "high"
+                assert params["sandboxPolicy"]["type"] == "workspaceWrite"
             turn = {"threadId": tid, "turnId": "turn"}
             send(id=rid, result={"turn": {"id": "turn"}})
             send(method="turn/started", params={"threadId": tid, "turn": {"id": "turn"}})
+            send(method="thread/tokenUsage/updated", params={**turn, "tokenUsage": {
+                "last": {"totalTokens": 100}, "total": {"totalTokens": 12000}, "modelContextWindow": 4096}})
             send(method="item/agentMessage/delta", params={**turn, "delta": "part "})
             send(id="approval", method="item/commandExecution/requestApproval", params={**turn, "command": "demo"})
         elif method == "turn/steer":
@@ -173,6 +198,43 @@ class MobileProvidersTest(unittest.IsolatedAsyncioTestCase):
         await self.call("threads", provider="antigravity")
         past = await self.call("history", provider="antigravity", thread_id="past")
         self.assertEqual([item["text"] for item in past["items"]], ["question", "one two"])
+
+    async def test_session_controls_and_live_context_follow_actual_provider_choices(self):
+        for provider in ("codex", "antigravity"):
+            created = await self.call("new", provider=provider)
+            scope = dict(thread_id=created["id"], provider=provider)
+            controls = await self.call("controls", **scope)
+            self.assertEqual(controls["model"]["value"], "base")
+            for option, value in [("model", "hidden"), ("permission", "dangerFullAccess"), ("effort", "unknown")]:
+                with self.assertRaises(RuntimeFault):
+                    await self.call("configure", **scope, option=option, value=value)
+            for option, value in [("model", "advanced"), ("effort", "high")]:
+                settings = await self.call("configure", **scope, option=option, value=value)
+                self.assertEqual(settings[option]["value"], value)
+            if provider == "codex":
+                with self.assertRaises(RuntimeFault):
+                    await self.call("configure", **scope, option="window", value="-1")
+                client = next(c for c in self.providers.clients.values() if c.provider == provider)
+                client.commands = True
+                permission = "workspaceWrite"
+            else:
+                page = await self.call("history", **scope)
+                self.assertEqual(page["context_usage"]["context_window_tokens"], 4096)
+                permission = "plan"
+            selected = await self.call("configure", **scope, option="permission", value=permission)
+            self.assertEqual(selected["permission"]["value"], permission)
+            await self.call("send", **scope, text="check controls")
+            page = await self.state(scope, "waiting")
+            self.assertEqual(page["context_usage"]["input_tokens"], 100)
+            self.assertEqual(page["context_usage"]["context_window_tokens"], 4096)
+            self.assertEqual(page["live"], "part ")
+            with self.assertRaises(RuntimeFault):
+                await self.call("configure", **scope, option="model", value="base")
+            await self.call("approve", **scope, request_id=page["pending"]["id"], allow=False)
+            await self.state(scope, "idle")
+            if provider == "codex":
+                configured = await self.call("configure", **scope, option="window", value="8192")
+                self.assertEqual(configured["context_window"], 8192)
 
     async def test_steer_decide_and_replay(self):
         for provider in ("codex", "antigravity"):

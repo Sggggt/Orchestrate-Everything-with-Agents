@@ -34,7 +34,7 @@ internal val titleWeight = FontWeight.SemiBold
 internal val cardShape = RoundedCornerShape(18.dp)
 
 @Composable
-internal fun Workbench(state: Screen, model: ChatModel) {
+internal fun Workbench(state: Screen, model: ChatModel, checkUpdate: () -> Unit) {
     val route = state.route
     var leave by remember { mutableStateOf(false) }
     var recent by remember { mutableStateOf(false) }
@@ -54,7 +54,7 @@ internal fun Workbench(state: Screen, model: ChatModel) {
     if (recent) Recent(state, { recent = false }) { recent = false; model.open(it) }
     state.panel?.let { Options(it, model) }
     Column(Modifier.widthIn(max = 760.dp).fillMaxSize()) {
-        Header(state, model, { recent = true }, { leave = true })
+        Header(state, model, { recent = true }, { leave = true }, checkUpdate)
         if (!state.online) {
             Row(Modifier.fillMaxWidth().background(palette.primaryContainer).padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically) {
@@ -84,7 +84,7 @@ internal fun Workbench(state: Screen, model: ChatModel) {
 }
 
 @Composable
-private fun Header(state: Screen, model: ChatModel, recent: () -> Unit, leave: () -> Unit) {
+private fun Header(state: Screen, model: ChatModel, recent: () -> Unit, leave: () -> Unit, checkUpdate: () -> Unit) {
     val route = state.route
     val projectHome = route.page in listOf(Page.Projects, Page.Sessions, Page.Providers, Page.Settings)
     var menu by remember { mutableStateOf(false) }
@@ -113,7 +113,8 @@ private fun Header(state: Screen, model: ChatModel, recent: () -> Unit, leave: (
         Box {
             IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "更多操作") }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = palette.surface) {
-                Text(if (state.online) "已连接" else "未连接", Modifier.padding(horizontal = 16.dp, vertical = 8.dp), fontWeight = titleWeight)
+                Text(if (state.online) "已连接 · ${state.address}" else "未连接",
+                    Modifier.padding(horizontal = 16.dp, vertical = 8.dp), fontWeight = titleWeight)
                 HorizontalDivider()
                 if (route.project != null) {
                     DropdownMenuItem(text = { Text("切换项目") }, onClick = { menu = false; model.open(Route()) })
@@ -122,6 +123,7 @@ private fun Header(state: Screen, model: ChatModel, recent: () -> Unit, leave: (
                         model.open(Route(Page.Settings, route.project))
                     })
                 }
+                DropdownMenuItem(text = { Text("检查更新") }, onClick = { menu = false; checkUpdate() })
                 DropdownMenuItem(text = { Text("断开连接", color = palette.error) },
                     onClick = { menu = false; leave() }, enabled = state.phase != Phase.Closing)
             }

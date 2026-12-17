@@ -1,13 +1,13 @@
 # 维护与离线升级
 
 1. 先核对当前目标、原宿主的 data_dir 与运行状态；已有宿主使用 PlatformClient，不打开第二个 Host。
-2. 分别核对 `/api/protocol`、`host.status`、CLI、安装元数据和原生组件。产品、原生组件和客户端集成版本为 4.7.1，控制协议 8.0、OAP 1.0、状态 Schema 16 保持不变。两个官方插件仍为 1.3.0。原生组件须由匹配版本的源码真实编译。
+2. 分别核对 `/api/protocol`、`host.status`、CLI、安装元数据和原生组件。产品、原生组件和客户端集成版本为 4.8.0，控制协议 8.0、OAP 1.0、状态 Schema 16 保持不变。两个官方插件仍为 1.3.0。原生组件须由匹配版本的源码真实编译。
 3. 支持的协议四及更新旧状态，包括控制协议 8.0 / Schema 13、14、15，均须离线升级到 Schema 16；先停止原宿主并核对执行与未知事实，oea upgrade-state --in-place 做只读检查，再以新的 --backup-dir --apply 离线升级；也可用独立 --target。未知或待核对记录保留，不伪造结清或阻止已授权迁移。更早格式按迁移指南转换。不得让正常启动隐式迁移或重放原任务。
 4. 保留原实例、目录、历史正文、预算、回执、检查点与原配置归档。旧 manager 或不兼容工作流保持 needs_review，不能只改版本继续。历史外部群聊来源按结构化身份归并为注册号；原成员别名、已读和投递事实保留，已退出项保留灰显。
 5. 用目标版本的 `oea install-integration --client codex` 或 `oea install-integration --client antigravity` 更新对应客户端的 MCP 和 Skill。核对本地定制后按需用 `--replace` 备份替换，重新加载客户端并核对新连接。用 `skills.get` 核对官方 Skill 的正文摘要，仅在正文变化且获准更新时按原修订执行 `skills.refresh`，保留启用状态与用户绑定。
 6. 外部账号优先沿用当前登录、再使用已有空闲号；只有无可复用号时注册。断线或退出登录不离群，members.leave 才停止新投递。核验同号跨会话、占用冲突和历史成员展示。
 
-实验性 Android 直连协议 3 要求电脑宿主和手机应用都升级到 4.7.1。由用户在电脑工作台选择公网或 IP 模式，用六位码或扫码重新配对。控制 MCP 只提供 `platform_guide` 和 `platform_call`，不提供配对或设备管理操作。手机访问 Codex 或 Antigravity 对话需要电脑上对应的 CLI、用户登录和项目目录。群聊的外部成员身份不授予这些对话的访问权。
+实验性 Android 直连协议 4 要求电脑宿主和手机应用都升级到 4.8.0。用户在电脑工作台选择「手机直连」，按需选择自动、自建中继或仅直连。手机扫码或粘贴完整配对信息，核对两端的六位数字后连接。4.7.x 先手动安装[正式版 APK](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/latest/download/oea-mobile.apk)，4.8.0 起可在手机上检查和下载更新，由 Android 确认安装。手机端模型、推理强度、权限和窗口选项按对应客户端能力提供。控制 MCP 只提供 `platform_guide` 和 `platform_call`，不提供配对或设备管理操作。手机访问 Codex 或 Antigravity 对话需要电脑上对应的 CLI、用户登录和项目目录。群聊的外部成员身份不授予这些对话的访问权。
 
 产品、控制协议、状态 Schema、OAP、手机直连协议、业务工作流格式 2、Agent 架构格式 1 和上游原生 SDK 各按自身契约管理。浏览器语言与主题偏好不改业务正文或 SDK/MCP 参数。细节按需读取公开迁移、安装与原生组件文档，不把本机路径写入公共 Skill。
 

@@ -20,10 +20,12 @@ async def stop_task(task):
 
 
 class Subscription:
-    def __init__(self, host, emit, active, request, board, run, cursor):
+    def __init__(self, host, emit, active, request, board, run, cursor, *, message_view):
         self.host, self.emit, self.active = host, emit, active
         self.project_id, self.session_id = request.project_id, request.session_id
         self.instance_id, self.board = request.instance_id, board
+        self.group = request.group and not self.instance_id
+        self.message_view = message_view
         self.cursor = cursor
         self.run_id = run["id"] if run and run["state"] in {"accepted", "running"} else None
         self.listener = asyncio.create_task(self._listen())
@@ -45,7 +47,8 @@ class Subscription:
                     if not self.active() or self.run_id != run_id:
                         return
                     if frame["kind"] == "model.delta":
-                        await self.emit({"kind": "delta", "instance_id": self.instance_id, "run_id": run_id,
+                        await self.emit({"kind": "delta", "project_id": self.project_id, "session_id": self.session_id,
+                            "instance_id": self.instance_id, "run_id": run_id,
                             "attempt_id": frame["attempt_id"], "sequence": frame["sequence"], "text": frame["text"]})
                     elif frame["kind"] == "resync":
                         await self._changed("history")
@@ -65,7 +68,8 @@ class Subscription:
         # needed for invalidation, never project business payloads onto the wire.
         end = one(db, "SELECT COALESCE(MAX(position),0) AS pos FROM events")["pos"]
         events = rows(db, """SELECT position,kind,session_id,instance_id,run_id,
-            CASE WHEN kind='message.accepted' THEN json_extract(data_json,'$.board_id') END AS board_id
+            CASE WHEN kind='message.accepted' THEN json_extract(data_json,'$.board_id') END AS board_id,
+            CASE WHEN kind='message.accepted' THEN json_extract(data_json,'$.message_id') END AS message_id
             FROM events e WHERE position>? AND position<=? AND source='platform'
             AND ((project_id=? AND (session_id=? OR kind GLOB 'session.*' OR kind GLOB 'agent.*' OR kind='project.deleted'))
                  OR (project_id IS NULL AND (kind GLOB 'agent.*' OR kind IN ('model.saved','model.removed'))))
@@ -73,7 +77,28 @@ class Subscription:
             AND (run_id IS NULL OR EXISTS(SELECT 1 FROM runs r WHERE r.id=e.run_id
                 AND r.workflow_run_id IS NULL AND r.root_workflow_run_id IS NULL))
             ORDER BY position LIMIT ?""", (self.cursor, end, self.project_id, self.session_id, EVENT_PAGE))
+        if self.group:
+            # Only committed public board messages can cross into group chat. An
+            # individual run's model stream may contain private work or tool input.
+            for event in events:
+                if event["board_id"] == self.board:
+                    row = one(db, """SELECT * FROM messages WHERE id=? AND board_id=? AND project_id=?
+                              AND session_id=? AND root_workflow_run_id IS NULL""",
+                              (event["message_id"], self.board, self.project_id, self.session_id))
+                    if row:
+                        event["message"] = self.message_view(self.host.messages.receipt(db, row))
         return events, end
+
+    async def _broadcast(self, message):
+        body = self.host.redact(message)
+        text = body.pop("text")
+        for offset in range(0, len(text), 2048):
+            if not self.active():
+                return
+            await self.emit({"kind": "chat.delta", "project_id": self.project_id,
+                             "session_id": self.session_id, "message": body,
+                             "sequence": offset // 2048 + 1, "text": text[offset:offset + 2048],
+                             "final": offset + 2048 >= len(text)})
 
     def _apply(self, event, areas):
         kind, run_id = event["kind"], event["run_id"]
@@ -81,6 +106,8 @@ class Subscription:
             areas.add("sessions")
         if kind.startswith("agent.") or kind in {"model.saved", "model.removed"}:
             areas.add("agents")
+            if self.instance_id:
+                areas.add("history")
         if event["session_id"] != self.session_id:
             return
         if event["board_id"] == self.board or kind in {"member.read", "member.left", "member.joined"}:
@@ -93,7 +120,7 @@ class Subscription:
                 areas.add("chat")
         if not self.instance_id or event["instance_id"] != self.instance_id:
             return
-        if kind.startswith(("run.", "input.")) or kind in {"model.started", "model.completed", "model.failed"}:
+        if kind.startswith(("run.", "input.")) or kind in {"model.started", "model.completed", "model.failed", "instance.model_changed"}:
             areas.add("history")
         if kind in {"run.started", "run.resume_requested"} or kind == "run.accepted" and not self.run_id:
             self.run_id = run_id
@@ -110,6 +137,8 @@ class Subscription:
                 stop = False
                 for event in events:
                     self._apply(event, areas)
+                    if event.get("message"):
+                        await self._broadcast(event["message"])
                     if event["kind"] == "project.deleted" or (
                         event["session_id"] == self.session_id and event["kind"] == "session.deleted"
                     ):

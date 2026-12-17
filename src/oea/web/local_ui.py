@@ -96,11 +96,10 @@ def router():
 
     @api.get("/mobile")
     async def mobile_status(request: Request):
-        from oea.web.mobile import local_ips
         link = request.app.state.mobile.link
         if link and link.server:
             return _envelope(link.status())
-        return _envelope({"addresses": await asyncio.to_thread(local_ips)})
+        return _envelope({})
 
     @api.post("/mobile")
     async def mobile_start(request: Request):
@@ -119,10 +118,7 @@ def router():
         async def states():
             while link and link.id == identity and link.server:
                 changed = link.changed
-                state = "online" if link.active else "offline" if link.token else "pairing"
-                if not link.active and link.rendezvous and not link.rendezvous.ready.is_set():
-                    state = "signaling"
-                yield f"data: {state}\n\n"
+                yield f"data: {link.state()}\n\n"
                 await changed.wait()
             yield "data: closed\n\n"
         return StreamingResponse(states(), media_type="text/event-stream")

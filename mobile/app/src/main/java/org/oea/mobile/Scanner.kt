@@ -27,10 +27,10 @@ internal fun Scanner(onResult: (Invitation) -> Unit, onClose: (String?) -> Unit)
     val owner = LocalLifecycleOwner.current
     val view = remember { PreviewView(context) }
     Column(Modifier.fillMaxSize().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text("扫描电脑端配对码", style = MaterialTheme.typography.titleLarge)
+        Text("扫描电脑端配对二维码", style = MaterialTheme.typography.titleLarge)
         Spacer(Modifier.height(16.dp))
         AndroidView(factory = { view }, modifier = Modifier.weight(1f).fillMaxWidth())
-        TextButton(onClick = { onClose(null) }) { Text("返回手动输入") }
+        TextButton(onClick = { onClose(null) }) { Text("返回配对页") }
     }
     DisposableEffect(owner) {
         var disposed = false
@@ -44,7 +44,11 @@ internal fun Scanner(onResult: (Invitation) -> Unit, onClose: (String?) -> Unit)
         analysis.setAnalyzer(executor) { image ->
             try {
                 val info = Invitation.parse(decode(reader, image))
-                if (info != null) context.mainExecutor.execute { if (!disposed) onResult(info) }
+                context.mainExecutor.execute {
+                    if (!disposed) {
+                        if (info != null) onResult(info) else onClose("请扫描电脑端的 v4 配对二维码")
+                    }
+                }
             } catch (_: ReaderException) {
                 // No complete QR code in this frame.
             } finally {
@@ -58,7 +62,7 @@ internal fun Scanner(onResult: (Invitation) -> Unit, onClose: (String?) -> Unit)
                     provider = camera
                     camera.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
                 } catch (_: ExecutionException) {
-                    onClose("相机不可用，请手动连接")
+                    onClose("相机不可用，请粘贴配对信息")
                 } catch (_: IllegalArgumentException) {
                     onClose("未找到可用的后置相机")
                 }

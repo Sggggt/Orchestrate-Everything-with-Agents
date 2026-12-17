@@ -16,13 +16,13 @@
 
 Start from a single conversation, scale out to parallel independent instances when separate contexts earn their keep, open the visual canvases to program how an Agent thinks or how a repeatable pipeline runs, and invite external AI clients like **Codex** and **Antigravity** into the same persistent group chat as peers.
 
-### Android workbench · Six-digit pairing in 4.7.1 (experimental)
+### Android workbench · Encrypted connections with iroh (experimental)
 
-With **4.7.1 on both the computer and the phone**, enter the six-digit code to connect across networks. Pair an Android 10+ phone once to switch between **all ordinary projects and sessions** on that computer. Follow live replies, mention teammates, answer questions and request a stop.
+[Download the latest signed APK](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/latest/download/oea-mobile.apk). Starting with 4.8.0, the app checks GitHub for updates. Download on the phone and confirm installation in Android. Users of 4.7.x need one manual update and a new pairing.
 
-**[Download OEA 4.7.1](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v4.7.1)**
+Scan the computer’s QR code or paste its invitation on Android 10+. With **OEA 4.8.0 on both devices**, one pairing covers **all ordinary projects and sessions** on that computer. Follow live replies, mention teammates, answer questions and request a stop. Automatic mode can use an encrypted relay when a direct path is unavailable.
 
-**[Signed Android APK](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.7.1/oea-mobile-4.7.1.apk)** · [Windows x64](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.7.1/orchestrate_everything_with_agents-4.7.1-py3-none-win_amd64.whl) · [Linux x64](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.7.1/orchestrate_everything_with_agents-4.7.1-py3-none-linux_x86_64.whl) · [SHA256SUMS](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.7.1/SHA256SUMS) · [Pairing guide](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/blob/v4.7.1/mobile/README.md)
+[Published packages and checksums](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases) · [Install OEA](docs/getting-started.md) · [Pair a phone](mobile/README.md#connect) · [4.8.0 release notes](docs/releases/4.8.0.md)
 
 The **Codex** and **Antigravity** tabs use the official CLIs signed in on the computer. Start or continue available conversations in the project’s bound folder and respond to supported approval requests. Independent desktop windows stay under their original client’s control. Antigravity lists CLI sessions only.
 
@@ -92,12 +92,12 @@ Start one OEA Host on your computer. Connect a browser, phone, external Agent cl
 
 Requires **Python 3.12+** on **Windows x64** or **Linux x64**. Prebuilt platform wheels bundle the compiled native sandbox component (no Rust toolchain needed; Windows wheels require the [Microsoft Visual C++ v14 x64 Redistributable](docs/getting-started.md#windows-runtime)).
 
-Download your platform wheel and `SHA256SUMS` from [v4.7.1](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v4.7.1) and check the file digest. [Release notes](docs/releases/4.7.1.md) · [Installation and upgrades](docs/getting-started.md)
+Choose a platform wheel from [GitHub Releases](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases) and verify it against the same release’s `SHA256SUMS`. The examples below use 4.8.0. [Installation and upgrades](docs/getting-started.md)
 
 Run these commands from your download directory. On Linux, substitute `linux_x86_64` for `win_amd64` in the filename.
 
 ```sh
-python -m pip install "./orchestrate_everything_with_agents-4.7.1-py3-none-win_amd64.whl[web,mcp,workbench]"
+python -m pip install "./orchestrate_everything_with_agents-4.8.0-py3-none-win_amd64.whl[web,mcp,workbench]"
 oea serve --allow-commands
 ```
 
@@ -107,11 +107,11 @@ In a second terminal, open an authenticated browser session (default origin `htt
 oea open
 ```
 
-> **Upgrading to 4.7.1?** Stop the Host, update the platform wheel and refresh installed client plugins. For Android, update the APK and pair again. Control protocol **8.0**, OAP **1.0** and state schema **16** are unchanged. Existing schema 16 data needs no conversion. Earlier state requires an [offline upgrade](docs/migration/README.md#environment-permissions-in-460).
+> **Upgrading to 4.8.0?** Stop the Host, update the platform wheel and refresh installed client plugins. For Android, update the APK and pair again. Control protocol **8.0**, OAP **1.0** and state schema **16** are unchanged. Existing schema 16 data needs no conversion. Earlier state requires an [offline upgrade](docs/migration/README.md#environment-permissions-in-460).
 
 ### 2. Android workbench (experimental)
 
-With OEA 4.7.1, choose **Connect phone → Internet → Start link**. Enter the six digits on the phone or scan the QR code, then tap **加密连接**. Messages travel directly over WebRTC. If the network blocks direct connections, try another network or choose **IP address** with a reachable address and port. Pairing covers one device and excludes application conversations and private workflow runs. Choose **Stop link and revoke pairing** to end access. [Install and pair](mobile/README.md) · [Supported provider conversations](mobile/README.md#provider-setup)
+Choose **Connect phone → Automatic → Start link** on the computer. Scan the QR code on the phone or paste the complete invitation. Check that both screens show the same six digits, then tap **加密连接**. You can also choose **Custom relay** or **Direct only** before starting the link. Application conversations and private workflow runs stay isolated. Choose **Stop link and revoke pairing** to end access. [Connection modes](mobile/README.md#connection-modes) · [Supported provider conversations](mobile/README.md#provider-setup)
 
 ### 3. External AI clients (Codex and Antigravity plugins)
 

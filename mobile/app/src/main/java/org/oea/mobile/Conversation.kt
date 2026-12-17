@@ -15,6 +15,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
@@ -45,7 +47,7 @@ internal fun Conversation(state: Screen, model: ChatModel) {
     val bottom by remember { derivedStateOf { !list.canScrollBackward } }
     val references = remember(feed.messages) { feed.messages.associateBy { it.id } }
     val latest = feed.messages.lastOrNull()?.id
-    LaunchedEffect(latest, feed.live.isEmpty()) {
+    LaunchedEffect(latest, feed.live.isEmpty(), feed.partial?.id) {
         if (list.firstVisibleItemIndex < 2 && list.firstVisibleItemScrollOffset == 0) list.scrollToItem(0)
     }
     Column(Modifier.fillMaxSize()) {
@@ -53,7 +55,7 @@ internal fun Conversation(state: Screen, model: ChatModel) {
             TaskBanner(task, enabled, model)
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            if (feed.messages.isEmpty() && feed.live.isEmpty() && state.loaded && feed.earlier == null) {
+            if (feed.messages.isEmpty() && feed.live.isEmpty() && feed.partial == null && state.loaded && feed.earlier == null) {
                 Box(Modifier.align(Alignment.Center)) {
                     EmptyView(when {
                         route.archived -> "此处暂无消息"
@@ -68,6 +70,9 @@ internal fun Conversation(state: Screen, model: ChatModel) {
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (feed.live.isNotEmpty()) item("live") {
                     Bubble(route, Message("", "assistant", "", feed.live), streaming = true)
+                }
+                feed.partial?.let { row ->
+                    item("message." + row.id) { Bubble(route, row, streaming = true) }
                 }
                 items(feed.messages.asReversed(), key = { "message." + it.id }) { msg ->
                     Bubble(route, msg, reference = references[msg.replyTo], reply = if (group && !route.archived) {
@@ -85,6 +90,7 @@ internal fun Conversation(state: Screen, model: ChatModel) {
             ) { Icon(Icons.Rounded.KeyboardArrowDown, "回到最新消息") }
         }
         if (route.archived || task.readOnly) {
+            if (!group) ComposerControls(model, false, Modifier.fillMaxWidth().padding(horizontal = 16.dp))
             Text(if (task.readOnly) "对话由其他窗口控制，仅供查看" else "此会话已归档，仅供查看",
                 Modifier.align(Alignment.CenterHorizontally).padding(16.dp),
                 color = palette.onSurfaceVariant, fontSize = 14.sp)
@@ -181,20 +187,34 @@ private fun Composer(model: ChatModel, group: Boolean, enabled: Boolean) {
                 }
             }
         }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (group) IconButton(onClick = { model.panel(Panel.Members) }, enabled = enabled) {
-                Icon(painterResource(R.drawable.at), "提及成员", Modifier.size(24.dp))
-            }
+        Column(Modifier.fillMaxWidth().background(palette.surfaceVariant.copy(alpha = 0.52f),
+            RoundedCornerShape(24.dp)).padding(horizontal = 8.dp, vertical = 4.dp)) {
             key(task.request) {
-                OutlinedTextField(value = draft.text, onValueChange = { model.draft = draft.copy(text = it) },
-                    modifier = Modifier.weight(1f), placeholder = { Text(placeholder, fontSize = 15.sp, maxLines = 1) },
-                    maxLines = 5, shape = RoundedCornerShape(22.dp), enabled = !model.busy,
-                    colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = palette.outlineVariant))
+                BasicTextField(value = draft.text, onValueChange = { model.draft = draft.copy(text = it) },
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = palette.onSurface),
+                    cursorBrush = SolidColor(palette.primary), maxLines = 5, enabled = !model.busy,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 10.dp),
+                    decorationBox = { field ->
+                        Box {
+                            if (draft.text.isEmpty()) Text(placeholder, color = palette.onSurfaceVariant, maxLines = 1)
+                            field()
+                        }
+                    })
             }
-            FilledIconButton(onClick = model::send, enabled = enabled && draft.text.isNotBlank(),
-                modifier = Modifier.size(48.dp)) {
-                if (model.busy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                else Icon(painterResource(R.drawable.up), if (question) "提交答复" else "发送")
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                if (group) {
+                    IconButton(onClick = { model.panel(Panel.Members) }, enabled = enabled) {
+                        Icon(painterResource(R.drawable.at), "提及成员", Modifier.size(24.dp))
+                    }
+                    Spacer(Modifier.weight(1f))
+                } else {
+                    ComposerControls(model, enabled, Modifier.weight(1f))
+                }
+                FilledIconButton(onClick = model::send, enabled = enabled && draft.text.isNotBlank(),
+                    modifier = Modifier.size(44.dp)) {
+                    if (model.busy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                    else Icon(painterResource(R.drawable.up), if (question) "提交答复" else "发送")
+                }
             }
         }
     }
@@ -218,7 +238,7 @@ private fun Bubble(
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(label, Modifier.weight(1f, fill = false), color = palette.onSurfaceVariant, fontWeight = titleWeight,
                 fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (streaming) Text("正在生成…", color = palette.primary, fontSize = 14.sp)
+            if (streaming) Text(if (route.page == Page.Group) "正在接收…" else "正在生成…", color = palette.primary, fontSize = 14.sp)
             else if (msg.time > 0) {
                 val time = remember(msg.time) { SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(msg.time)) }
                 Text(time, color = palette.onSurfaceVariant, fontSize = 14.sp)

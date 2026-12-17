@@ -1,19 +1,20 @@
-"""Real TLS connections on disposable state, with the workbench's local API."""
+"""Real iroh connections on disposable state, with the workbench's local API."""
 
 import asyncio
-import hashlib
+import base64
 import json
 import secrets
-import socket
-import ssl
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 import httpx
+import iroh
 
 from oea.web.app import create_app
+from oea.web.mobile import PAIR_ATTEMPTS, PAIR_SECONDS
+from oea.web.mobile_iroh import ALPN, Listen, _IrohStream
 from test_mobile_auth import ClientAuth
 
 
@@ -29,68 +30,69 @@ class MobileTest(unittest.IsolatedAsyncioTestCase):
         await self.host.projects.create("Sample", project_id="p")
         self.session = (await self.host.sessions.create("p"))["id"]
         self.scope = {"project_id": "p", "session_id": self.session}
-        with socket.socket() as sock:
-            sock.bind(("127.0.0.1", 0))
-            self.port = sock.getsockname()[1]
-        self.params = dict(ip="192.0.2.1", port=self.port)
+        self.params = {"relay_mode": "disabled"}
+        self.phone = await iroh.Endpoint.bind(Listen(**self.params).options())
+        self.addAsyncCleanup(self.phone.close)
 
     async def start(self):
-        # Bind a real TLS socket only on the test machine while advertising a documentation address.
-        start_server = asyncio.start_server
-
-        async def bind_local(callback, host, port, **options):
-            self.assertEqual(host, self.params["ip"])
-            return await start_server(callback, "127.0.0.1", port, **options)
-
-        with patch("asyncio.start_server", bind_local):
-            result = await self.http.post("/api/ui/mobile", json=self.params)
-        self.assertEqual(result.status_code, 200)
+        result = await self.http.post("/api/ui/mobile", json=self.params)
+        self.assertEqual(result.status_code, 200, result.text[:120])
         self.link = result.json()["result"]
         self.token = secrets.token_hex(32)
+        prefix, payload, code = self.link["invitation"].split("|")
+        self.assertEqual((prefix, code), ("OEA4", self.link["code"]))
+        invite = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+        self.assertEqual(invite["relay_mode"], "disabled")
+        self.assertEqual(invite["relay_urls"], [])
+        addr = iroh.EndpointTicket.from_string(invite["ticket"]).endpoint_addr()
+        self.assertIsNone(addr.relay_url())
+        self.assertTrue(addr.direct_addresses())
+        # Exercise real QUIC without depending on the route to this machine's external interfaces.
+        sockets = self.app.state.mobile.link.server.bound_sockets()
+        port = next(s.rsplit(":", 1)[1] for s in sockets if not s.startswith("["))
+        self.addr = iroh.EndpointAddr(addr.id(), None, ["127.0.0.1:" + port])
 
-    async def connect(self, *, pair=None, token=None, version=3, substitute=False):
-        r, w = await asyncio.open_connection("127.0.0.1", self.port)
+    async def connect(self, *, pair=None, token=None, version=4, substitute=False, phone=None):
+        phone = phone or self.phone
+        connection = await asyncio.wait_for(phone.connect(self.addr, ALPN), 8)
+        w = _IrohStream(connection, await connection.open_bi())
         self.addCleanup(w.close)
         rid, token = secrets.token_hex(16), token or self.token
 
-        def send(data):
+        async def send(data):
             w.write(json.dumps(data).encode() + b"\n")
-        send({"type": "hello", "rid": rid, "version": version})
-        if version != 3:
-            return r, w
-        hello = await self.read(r)
+            await w.drain()
+        await send({"type": "hello", "rid": rid, "version": version})
+        if version != 4:
+            return w, w
+        hello = await self.read(w)
+        if hello["type"] == "denied":
+            return None, w
         sid = hello["sid"]
-        auth = ClientAuth(pair, token, rid, sid, "lan")
+        auth = ClientAuth(pair, token, rid, sid, str(connection.remote_id()), str(phone.id()))
         if (pair is None) != ("B" not in hello["challenge"]):
             proof = {}
         else:
-            proof = auth.prove(hello["challenge"])
-        send({"type": "proof", "rid": rid, "sid": sid, "proof": proof})
-        proof = await self.read(r)
+            proof = await asyncio.to_thread(auth.prove, hello["challenge"])
+        await send({"type": "proof", "rid": rid, "sid": sid, "proof": proof})
+        proof = await self.read(w)
         if proof["type"] == "denied":
             return None, w
         auth.verify(proof["response"])
-        pin = auth.open("pin", proof["box"])
-        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-        ctx.check_hostname = False
-        ctx.verify_mode = ssl.CERT_NONE
-        await w.start_tls(ctx, server_hostname="127.0.0.1")
-        tls = w.get_extra_info("ssl_object")
-        self.assertEqual(tls.version(), "TLSv1.3")
-        self.assertEqual(hashlib.sha256(tls.getpeercert(True)).hexdigest()[:32], pin)
-        send({"version": 3, "box": token if substitute else auth.seal("device", token)})
-        return r, w
+        await send({"version": 4, "box": token if substitute else auth.seal("device", token)})
+        return w, w
 
     async def read(self, reader):
-        return json.loads(await asyncio.wait_for(reader.readline(), 3))
+        return json.loads(await asyncio.wait_for(reader.readline(), 5))
 
-    def send(self, w, op, **args):
+    async def send(self, w, op, **args):
         identity = secrets.token_hex(16)
         w.write(json.dumps({"id": identity, "op": op, "args": args}).encode() + b"\n")
+        await w.drain()
         return identity
 
     async def rpc(self, r, w, op, **args):
-        identity = self.send(w, op, **args)
+        identity = await self.send(w, op, **args)
         while True:
             frame = await self.read(r)
             if frame["type"] != "event":
@@ -99,10 +101,10 @@ class MobileTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_pair_host_and_switch_projects_without_repairing(self):
         await self.start()
-        self.assertEqual(self.link["address"], self.params["ip"])
-        self.assertEqual(self.link["version"], 3)
+        self.assertEqual(self.link["state"], "pairing")
+        self.assertEqual(self.link["version"], 4)
         code = self.link["code"]
-        r, _ = await self.connect(pair=code, version=1)
+        r, _ = await self.connect(pair=code, version=3)
         self.assertEqual((await self.read(r))["type"], "denied")
         self.assertRegex(code, r"^[0-9]{6}$")
         bad, _ = await self.connect(pair=f"{(int(code)+1)%1000000:06}")
@@ -115,10 +117,12 @@ class MobileTest(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(rejected)
         status = (await self.http.get("/api/ui/mobile")).json()["result"]
         self.assertTrue(status["online"])
+        self.assertEqual(status["state"], "online-direct")
+        self.assertNotIn("invitation", status)
         self.assertNotIn("code", status)
         self.assertNotIn("matrix", status)
         await self.host.projects.create("Other", project_id="other")
-        ids = {self.send(w, "projects"), self.send(w, "sessions", project_id="p")}
+        ids = {await self.send(w, "projects"), await self.send(w, "sessions", project_id="p")}
         frames = [await self.read(r), await self.read(r)]
         self.assertEqual({frame["id"] for frame in frames}, ids)
         self.assertEqual({row["id"] for frame in frames for row in frame["result"]["items"]},
@@ -128,7 +132,7 @@ class MobileTest(unittest.IsolatedAsyncioTestCase):
         send = self.scope | {"text": "Hello", "key": secrets.token_hex(16)}
         first = (await self.rpc(r, w, "chat.send", **send))["result"]
         w.close()
-        await w.wait_closed()
+        await w.connection.closed()
         rogue, _ = await self.connect(token=secrets.token_hex(32))
         self.assertIsNone(rogue)
         r, w = await self.connect()
@@ -146,15 +150,11 @@ class MobileTest(unittest.IsolatedAsyncioTestCase):
         stopped = await self.http.delete("/api/ui/mobile/" + self.link["id"])
         self.assertEqual(stopped.status_code, 200)
         self.assertEqual((await self.read(r))["type"], "revoked")
-        self.assertEqual(await asyncio.wait_for(r.read(), 3), b"")
-        with self.assertRaises(OSError):
-            await asyncio.open_connection("127.0.0.1", self.port)
+        await asyncio.wait_for(w.connection.closed(), 3)
 
     async def test_archive_does_not_revoke_host_and_phone_can_disconnect(self):
-        for ip in ("127.0.0.1", "127.0.0.2", "::1", "::ffff:127.0.0.1"):
-            response = await self.http.post("/api/ui/mobile", json=self.params | {"ip": ip})
-            self.assertEqual(response.json()["error"]["code"], "INVALID_IP")
-        for override in ({"ip": "0.0.0.0"}, {"ip": "::"}, {"ip": "example.org"}, self.scope):
+        for override in ({"mode": "direct"}, {"relay_mode": "unknown"}, {"relay_mode": "custom"},
+                         {"relay_urls": ["https://relay.example.com"]}, self.scope):
             response = await self.http.post("/api/ui/mobile", json=self.params | override)
             self.assertGreaterEqual(response.status_code, 400)
         await self.start()
@@ -165,5 +165,56 @@ class MobileTest(unittest.IsolatedAsyncioTestCase):
                          text="Blocked", key=secrets.token_hex(16)))["type"], "error")
         self.assertEqual((await self.rpc(r, w, "sessions", project_id="p"))["result"]["items"][0]["archived"], True)
         self.assertEqual((await self.rpc(r, w, "disconnect"))["result"], {"stopped": True})
-        self.assertEqual(await asyncio.wait_for(r.read(), 3), b"")
+        await asyncio.wait_for(w.connection.closed(), 3)
         self.assertNotIn("id", (await self.http.get("/api/ui/mobile")).json()["result"])
+
+    async def test_simultaneous_pairing_and_wrong_endpoint_rejected_before_stream(self):
+        await self.start()
+        other = await iroh.Endpoint.bind(Listen(**self.params).options())
+        self.addAsyncCleanup(other.close)
+
+        async def attempt(phone):
+            reader, stream = await self.connect(pair=self.link["code"], phone=phone)
+            accepted = reader and (await self.read(reader))["type"] == "ready"
+            return phone, stream, bool(accepted)
+
+        results = await asyncio.gather(attempt(self.phone), attempt(other))
+        self.assertEqual(sum(ok for _, _, ok in results), 1)
+        phone, stream, _ = next(item for item in results if item[2])
+        wrong = next(peer for peer, _, ok in results if not ok)
+        self.assertEqual(self.app.state.mobile.link.paired_endpoint_id, str(phone.id()))
+        rejected = await asyncio.wait_for(wrong.connect(self.addr, ALPN), 3)
+        await asyncio.wait_for(rejected.closed(), 3)
+        stream.write(b'{"ping":1}\n')
+        await stream.drain()
+        self.assertEqual(await self.read(stream), {"type": "pong"})
+        resumed, _ = await self.connect(phone=phone)
+        self.assertEqual((await self.read(resumed))["type"], "ready")
+        await asyncio.wait_for(stream.connection.closed(), 3)
+
+    async def test_attempt_exhaustion_expiration_and_restart(self):
+        await self.start()
+        link = self.app.state.mobile.link
+        self.assertAlmostEqual(link.expiry - asyncio.get_running_loop().time(), PAIR_SECONDS, delta=2)
+        for _ in range(PAIR_ATTEMPTS):
+            # Missing SRP evidence is a failed proof even if the client closes immediately.
+            reader, _ = await self.connect()
+            self.assertIsNone(reader)
+        if link.server:
+            await asyncio.wait_for(link.changed.wait(), 3)
+        self.assertIsNone(link.server)
+        await asyncio.wait_for(link.closing, 5)
+        self.assertFalse(link.workers)
+        previous = self.addr.id()
+        with patch("oea.web.mobile.PAIR_SECONDS", 0.1):
+            await self.start()
+        self.assertNotEqual(previous, self.addr.id())
+        link = self.app.state.mobile.link
+        if link.server:
+            await asyncio.wait_for(link.changed.wait(), 3)
+        await asyncio.wait_for(link.closing, 5)
+        self.assertIsNone(link.code)
+        self.assertIsNone(link.invitation)
+        await self.start()
+        r, _ = await self.connect(pair=self.link["code"])
+        self.assertEqual((await self.read(r))["type"], "ready")

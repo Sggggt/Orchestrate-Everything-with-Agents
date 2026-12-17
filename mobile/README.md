@@ -1,4 +1,4 @@
-# OEA for Android 4.7.1 (experimental)
+# OEA for Android 4.8.0 (experimental)
 
 Start Agent work on the computer, follow the response from your phone and answer a question without reopening the desktop workbench. The native app uses Chinese controls. [中文使用指南](../docs/user-guide.zh-CN.md#android-手机直连)
 
@@ -6,27 +6,32 @@ Start Agent work on the computer, follow the response from your phone and answer
 
 ## Install
 
-Use **4.7.1 on both devices**. Download the [Windows x64 wheel](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.7.1/orchestrate_everything_with_agents-4.7.1-py3-none-win_amd64.whl) or [Linux x64 wheel](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.7.1/orchestrate_everything_with_agents-4.7.1-py3-none-linux_x86_64.whl) and the [signed universal APK](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.7.1/oea-mobile-4.7.1.apk). Verify both downloads against [SHA256SUMS](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.7.1/SHA256SUMS).
+Use **4.8.0 on both devices**. Choose a platform wheel and the signed Android APK from the same [published release](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases). Verify both files against its `SHA256SUMS`. For a source build, use the same revision for the [Host](../docs/native/README.md#build-and-package) and the [app](#build).
 
-[Install the Host](../docs/getting-started.md#quick-install) with the `web` extra and install `oea-mobile-4.7.1.apk` on Android 10 or later. Start the Host with `oea serve` and open the workbench with `oea open` in another terminal.
+[Install the Host](../docs/getting-started.md#quick-install) with the `web` extra and install [oea-mobile.apk](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.8.0/oea-mobile.apk) on Android 10 or later. Start the Host with `oea serve` and open the workbench with `oea open` in another terminal.
 
-When upgrading from 4.7.0, update both devices and pair again. Android checks the app’s signing identity and version code. Earlier invitations and saved credentials cannot authorize a 4.7.1 link.
+After upgrading from 4.7.x, pair again. Android checks the app’s signing identity and version code. The app removes saved pairings from protocols 2 and 3 and prompts for a fresh invitation.
 
 ## Connect
 
-1. On the computer, select **Connect phone → Internet → Start link**. Keep the computer awake.
-2. On the phone, enter the six digits shown on the computer, including any leading zeros. You can also tap **扫码配对** to scan or **粘贴配对码** to paste. Tap **加密连接**. Keep the code private. Each invitation lasts five minutes, allows up to five verification attempts and expires on successful pairing.
-3. To end access, choose **Stop link and revoke pairing** on the computer or **断开连接** on the connected phone. Closing the browser dialog leaves access active. If you clear a pairing offline, stop the link on the computer as well.
+1. On the computer, choose **Connect phone → Automatic → Start link**. Keep the computer awake.
+2. On the phone, tap **扫码配对** and scan the QR code. To pair without a camera, choose **Copy invitation** on the computer, transfer the entire invitation privately and tap **粘贴配对信息** on the phone.
+3. Check that both screens show the same six digits, then tap **加密连接**. The digits alone cannot locate the computer. Keep the invitation private. It expires after five minutes or five unsuccessful proof attempts. Successful pairing consumes it.
+4. To end access, choose **Stop link and revoke pairing** on the computer or **断开连接** on the connected phone. Closing the browser dialog leaves access active. If you clear a pairing offline, stop the link on the computer as well.
 
-Internet mode uses `broker.emqx.io:8883` over TLS for discovery, authentication and encrypted connection details. STUN (`stun:stun.miwifi.com:3478`) helps find a direct network path. Workbench messages travel between the devices over WebRTC. OEA uses no TURN relay and makes no automatic firewall or router changes.
+### Connection modes
 
-### Connect by IP
+All three modes use end-to-end encrypted iroh QUIC. The computer displays **Direct** or **Relay** when it knows the selected path. That path can change during a connection.
 
-For a reachable IPv4 or IPv6 address, select **IP address** on the computer, choose a free TCP port and select **Start link**. On the phone, tap **使用 IP 地址**, enter the address, port and six digits, then tap **加密连接**. Scanning the QR code or pasting **Copy connection** fills in all three fields. This mode uses TLS 1.3 and skips public signaling and STUN.
+| Computer setting | When to use it | Network services |
+| --- | --- | --- |
+| **Automatic** | Start here for connections across networks. | Public endpoint discovery and default relays. A relay can carry encrypted traffic while the peers find a direct route. |
+| **Custom relay** | You operate an iroh relay. Enter one to three distinct HTTPS origins, one per line, such as `https://relay.example.com`. | Only the configured relays, without public endpoint discovery. Omit credentials, paths, query strings and fragments. |
+| **Direct only** | The phone can reach the computer over a local or routed network. | Uses addresses in the invitation, with no relay or public endpoint discovery. |
 
 ### Remember this computer
 
-**记住此电脑** is on by default. After successful pairing, Android Keystore protects the device credential, connection mode, any manual endpoint and recent project/session selection in the app’s no-backup directory. The phone keeps drafts and transcripts in memory. The Host holds pairing authorization in memory and retains work history under its usual policies. Management credentials remain on the computer.
+**记住此电脑** is on by default. Android encrypts the phone’s endpoint key, device token, Host ticket, relay settings and recent project and session selection with an Android Keystore key. The app’s no-backup directory holds the encrypted record. Drafts and transcripts stay in phone memory. The Host keeps pairing authorization in memory and retains work history under its usual policies. Management credentials stay on the computer.
 
 ## Work from a phone
 
@@ -40,22 +45,24 @@ For a reachable IPv4 or IPv6 address, select **IP address** on the computer, cho
 
 These tabs use native CLI processes on the computer. The provider controls its own tools, account, execution permissions and approvals. The [MCP and Skill plugins](../docs/mcp.md) let external Agents use OEA and join group chats. They are optional for Android. Installing a plugin does not sign in to the provider or transfer control of a desktop window.
 
-[Codex App Server](https://learn.chatgpt.com/docs/app-server) uses a native Codex executable on the Host’s `PATH` or a supported Windows npm installation. Sign in to Codex on the computer. OEA requests a read-only sandbox and on-request approvals. A saved thread can be visible while a separate process still owns it. Finish or release the conversation in the original client before trying to continue. For independently owned desktop work, check the devices supported by [official remote connections](https://learn.chatgpt.com/docs/remote-connections).
+[Codex App Server](https://learn.chatgpt.com/docs/app-server) uses a native Codex executable on the Host’s `PATH` or a supported Windows npm installation. Sign in to Codex on the computer. The initial sandbox is read-only with on-request approvals. With command access enabled on the Host, the phone can also select workspace write or full access. Full access permits operations outside the project folder. A saved thread can be visible while a separate process still owns it. Finish or release the conversation in the original client before trying to continue. For independently owned desktop work, check the devices supported by [official remote connections](https://learn.chatgpt.com/docs/remote-connections).
+
+The composer reads model and reasoning choices from the connected provider. Tap the model, permission label or effort level to change it between turns. The ring shows reported context usage and available window settings. See [conversation controls](../docs/mobile.md#event-recovery) for streaming and recovery.
 
 [Antigravity ACP](https://antigravity.google/docs/ide/extensions/acp/) uses the official [Antigravity CLI](https://antigravity.google/docs/install/?tab=cli). Install `agy` on the Host’s `PATH` or in `tools/antigravity/` under the OEA home. Sign in with an interactive `agy` session on the computer. Personal Google accounts can also use `agy acp --login`. ACP lists compatible CLI histories and excludes the standalone App and IDE. For supported desktop sessions, see [Antigravity Remote Control](https://antigravity.google/docs/remote-control/).
 
 ### Reconnect and troubleshoot
 
-- For Internet mode, check that both devices can reach the signaling service. Some networks block direct UDP connections. Try another network or use **IP address** if the computer is reachable. Stop the current link before changing modes.
-- For IP mode, check the selected IP and port, routing and firewall policy. Choose a network interface reachable from the phone. Loopback addresses are rejected.
-- During Internet pairing the phone checks up to five responding computers per round. Simultaneous first pairings can use up attempts on other computers. If a valid code fails, start a fresh link or use IP mode.
+- If a relay is unavailable, check that both devices can reach it. Default relays use secure WebSockets on TCP port 443. Network tunnels can affect routing. The app has no explicit HTTP proxy setting and does not use `HTTP_PROXY` or `HTTPS_PROXY` to select a relay connection.
+- In **Direct only**, check that the devices have a usable network route and that UDP is allowed. If the computer’s addresses changed, start a new link. If direct traffic is blocked, use **Automatic** or **Custom relay**.
+- Stop the current link before changing modes. For a long custom invitation, shorten the relay list or the addresses.
 - If the code expires or the attempt limit is reached, start a fresh link on the computer. A pairing cannot be resumed across Host restarts.
 - When the app returns to the foreground it reconnects and reloads the current view. The running app can retry unconfirmed keyed writes using their original keys. Check history before manually resending after losing the app process or an uncertain outcome.
 - If a provider is unavailable, check the project’s bound folder, CLI installation, account sign-in and version on the computer. An installed CLI alone does not establish an authenticated session.
 
 ## Build
 
-The Android package is `org.oea.mobile` with `versionName` 4.7.1 and `versionCode` 40802. Use JDK 21, Gradle 8.14.3 and Android SDK Platform 36. Set `ANDROID_HOME` and run from this directory. For an out-of-tree build, copy the source files to an empty external build directory first and set `GRADLE_USER_HOME` outside the checkout.
+The Android package is `org.oea.mobile` with `versionName` 4.8.0 and `versionCode` 40900. Use JDK 21, Gradle 8.14.3 and Android SDK Platform 36. Set `ANDROID_HOME`. Copy the mobile source directory to an empty external build directory and set `GRADLE_USER_HOME` outside the checkout. Run these commands in the copy.
 
 ```sh
 gradle :app:assembleDebug
@@ -64,8 +71,14 @@ gradle :app:assembleRelease
 
 A local release build produces an unsigned APK. Sign it with [apksigner](https://developer.android.com/tools/apksigner) using your own key stored outside the checkout. Verify the signature before installing. Use the same signing identity for updates to your build.
 
-The app uses Kotlin, Jetpack Compose Material 3, CameraX and [ZXing Core](https://github.com/zxing/zxing/tree/zxing-3.5.3/core). [Eclipse Paho](../docs/releases/4.7.1.md#android-third-party-notice) handles MQTT signaling, Bouncy Castle supplies SRP primitives and WebRTC carries the peer connection. The distributed APK includes the OEA MIT license and third-party notices. Camera frames are decoded on the device.
+The app uses Kotlin, Jetpack Compose Material 3, CameraX and [ZXing Core](https://github.com/zxing/zxing/tree/zxing-3.5.3/core). Camera frames are decoded on the device. Bouncy Castle supplies SRP primitives. The [iroh Android binding](https://github.com/n0-computer/iroh-ffi) provides QUIC transport. The build uses `computer.iroh:iroh-android:1.2.0` with `net.java.dev.jna:jna:5.19.1@aar` for 16 KiB page compatibility across `arm64-v8a`, `armeabi-v7a`, `x86` and `x86_64`. Desktop libraries are excluded. The APK includes the OEA MIT license and [third-party notices](../docs/releases/4.8.0.md#android-third-party-notices).
 
-## Direct link v3
+## Direct link v4
 
-The experimental [direct-link protocol 3](../docs/mobile.md) runs independently of control protocol 8.0, OAP 1.0 and state schema 16. The Host verifies project ownership and permissions. The phone can neither set arbitrary working directories nor forward control RPC calls.
+The experimental [direct-link protocol 4](../docs/mobile.md) runs independently of control protocol 8.0, OAP 1.0 and state schema 16. The Host verifies project ownership and permissions. The phone can neither set arbitrary working directories nor forward control RPC calls.
+
+## Updates
+
+The [stable download](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/latest/download/oea-mobile.apk) and [update manifest](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/latest/download/oea-android.json) follow the latest public GitHub release. The app checks at launch and on the first foreground entry of a new day. Tap **检查更新** on the pairing page or in the overflow menu to check again. A failed automatic check leaves the conversation undisturbed.
+
+Only an increasing Android version code offers an upgrade. The app derives the tagged APK path from the version, checks SHA-256, package identity, version name, version code and the installed signing certificate, then invokes the Android package installer. The user chooses to download and confirms installation on the phone. The system may request permission to install apps from this source. A test-signed installation cannot be upgraded with a differently signed APK.

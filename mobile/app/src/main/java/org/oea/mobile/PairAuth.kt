@@ -11,14 +11,15 @@ import java.math.BigInteger
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
-import javax.crypto.BadPaddingException
 import javax.crypto.Cipher
 import javax.crypto.Mac
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
-/** A single mobile v3 challenge. See mobile_auth.py for the wire encoding. */
-internal class PairAuth(private val pin: String?, token: String, rid: String, sid: String, mode: String) {
+/** A single challenge bound to both authenticated QUIC endpoint IDs. */
+internal class PairAuth(
+    private val pin: String?, token: String, rid: String, sid: String, hostId: String, phoneId: String
+) {
     private enum class State { NEW, PENDING, SPENT, VERIFIED }
     private var state = State.NEW
     private val context: ByteArray
@@ -26,16 +27,13 @@ internal class PairAuth(private val pin: String?, token: String, rid: String, si
     private lateinit var salt: ByteArray
     private lateinit var srp: SRP6Client
     private lateinit var outbound: SecretKeySpec
-    private lateinit var inbound: SecretKeySpec
-    private val sent = mutableSetOf<String>()
-    private val received = mutableSetOf<String>()
 
     init {
-        require(mode == "rtc" || mode == "lan")
+        require(hostId.matches(KEY) && phoneId.matches(KEY))
         require(rid.matches(ID) && sid.matches(ID))
         require(pin == null || pin.matches(Regex("[0-9]{6}")))
         val kind = if (pin == null) "resume" else "pair"
-        context = "OEA3/$mode/$kind/$rid/$sid".toByteArray()
+        context = "OEA4/iroh/$kind/$hostId/$phoneId/$rid/$sid".toByteArray()
         key = if (pin == null) deviceKey(token) else null
     }
 
@@ -77,39 +75,23 @@ internal class PairAuth(private val pin: String?, token: String, rid: String, si
             generateBytes(keys, 0, keys.size)
         }
         outbound = SecretKeySpec(keys, 0, 32, "AES")
-        inbound = SecretKeySpec(keys, 32, 32, "AES")
         state = State.VERIFIED
     }
 
-    fun seal(label: String, value: String): String {
-        require(state == State.VERIFIED && label.isNotEmpty() && label !in sent)
+    fun sealDevice(token: String): String {
+        require(state == State.VERIFIED)
+        state = State.SPENT
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         val nonce = ByteArray(12).also(rng::nextBytes)
         cipher.init(Cipher.ENCRYPT_MODE, outbound, GCMParameterSpec(128, nonce))
-        cipher.updateAAD(label.toByteArray())
-        val data = nonce + cipher.doFinal(value.toByteArray())
-        sent.add(label)
+        cipher.updateAAD("device".toByteArray())
+        val data = nonce + cipher.doFinal(token.toByteArray())
         return Base64.getEncoder().encodeToString(data)
-    }
-
-    fun open(label: String, sealed: String): String {
-        require(state == State.VERIFIED && label.isNotEmpty() && label !in received)
-        val data = Base64.getDecoder().decode(sealed)
-        require(data.size >= 28 && Base64.getEncoder().encodeToString(data) == sealed)
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, inbound, GCMParameterSpec(128, data, 0, 12))
-        cipher.updateAAD(label.toByteArray())
-        val value = try {
-            cipher.doFinal(data, 12, data.size - 12).decodeToString(throwOnInvalidSequence = true)
-        } catch (_: BadPaddingException) {
-            throw IllegalArgumentException("Mobile authentication failed")
-        }
-        received.add(label)
-        return value
     }
 
     companion object {
         private val ID = Regex("[0-9a-f]{32}")
+        private val KEY = Regex("[0-9a-f]{64}")
         private val rng = SecureRandom()
 
         private fun JSONObject.binary(field: String, size: Int): ByteArray {
@@ -119,7 +101,7 @@ internal class PairAuth(private val pin: String?, token: String, rid: String, si
         }
 
         private fun deviceKey(token: String): ByteArray {
-            require(token.matches(Regex("[0-9a-f]{64}")))
+            require(token.matches(KEY))
             return MessageDigest.getInstance("SHA-256").digest(token.toByteArray())
         }
 
@@ -128,7 +110,5 @@ internal class PairAuth(private val pin: String?, token: String, rid: String, si
                 init(SecretKeySpec(key, "HmacSHA256"))
                 doFinal(data)
             }
-
-        fun route(token: String): String = mac(deviceKey(token), "OEA3/route".toByteArray()).hex()
     }
 }

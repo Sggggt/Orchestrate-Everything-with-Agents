@@ -1,6 +1,7 @@
 package org.oea.mobile
 
 import android.app.Application
+import android.net.ConnectivityManager
 import androidx.compose.runtime.*
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -29,6 +30,7 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
     private var refreshJob: Job? = null
     private var refreshAgain = false
     private var streamVersion = 0L
+    private var controlsVersion = 0L
     private val drafts = mutableStateMapOf<List<String?>, Draft>()
 
     private val route get() = screen.route
@@ -47,7 +49,7 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
             } catch (failure: Exception) {
                 ensureActive()
                 store.forget()
-                val message = if (failure is PairingRejected) "配对方式已更新，请使用电脑上的六位配对码重新连接"
+                val message = if (failure is PairingRejected) "通信协议已升级至 v4，请重新扫码或粘贴电脑端的新配对信息"
                     else "无法读取已保存的配对，请重新连接"
                 screen = Screen(phase = Phase.Idle, error = message)
                 return@launch
@@ -56,15 +58,8 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun connect(code: String, remember: Boolean, ip: String? = null, port: String = "") {
-        val next = try {
-            val lan = ip?.let { LanAddress(it.trim(), port.trim().toInt()) }
-            Peer(Invitation(code, lan), remember)
-        } catch (_: IllegalArgumentException) {
-            screen = Screen(phase = Phase.Idle, error = if (ip == null) "请输入六位数字配对码" else "请检查 IP、端口和六位配对码")
-            return
-        }
-        start(next)
+    fun connect(invitation: Invitation, remember: Boolean) {
+        start(Peer(invitation, remember))
     }
 
     private fun start(next: Peer) {
@@ -73,9 +68,10 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
         savedHome = if (restoring) next.home else null
         screen = Screen(
             phase = if (restoring) Phase.Reconnecting else Phase.Connecting,
-            host = if (restoring) "已配对的电脑" else "", address = next.display, route = next.home
+            host = if (restoring) "已配对的电脑" else "", address = next.host.display, route = next.home
         )
-        link = Connection(viewModelScope, next, ::phase, ::ready, ::receive, ::end, ::errorMessage)
+        val network = getApplication<Application>().getSystemService(ConnectivityManager::class.java)
+        link = Connection(viewModelScope, next, network, ::phase, ::ready, ::receive, ::end, ::errorMessage)
         if (visible) link?.resume()
     }
 
@@ -123,6 +119,7 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
 
     private fun ready(host: String) {
         screen = screen.copy(phase = Phase.Online, host = host)
+        if (peer?.chatControls != true) notice("电脑端尚未提供对话设置，请更新到支持该功能的构建")
         rememberHome()
         // Restore only requests with server-side idempotency, including the original key and arguments.
         pending.values.toList().forEach { request ->
@@ -168,7 +165,7 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
         val id = UUID.randomUUID().toString().replace("-", "")
         if (keyed) args.put("key", id)
         val frame = JSONObject().put("id", id).put("op", op).put("args", args)
-        if (write && frame.toString().toByteArray().size >= 512 * 1024) {
+        if (write && frame.toString().toByteArray().size >= MAX_REQUEST) {
             errorMessage("内容太长，请分开发送")
             return
         }
@@ -189,6 +186,12 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
                 else -> frame.string("message").ifBlank { "操作失败，请刷新后重试" }
             }
             if (op == "disconnect") return end(message)
+            if (op == "instance.model" && route.identity() == call.route.identity() &&
+                frame.string("code") == "REVISION_CONFLICT") {
+                panel(null)
+                refresh()
+                return errorMessage("模型已在其他客户端更改，请重新选择")
+            }
             if (op == route.source || op == "provider.list") {
                 screen = screen.copy(loading = false)
                 refreshAgain = false
@@ -225,10 +228,20 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
     private fun loadPage() {
         if (route.session != null) watch()
         refresh()
+        if (route.page == Page.Thread && peer?.chatControls == true) readControls()
+    }
+
+    private fun readControls() {
+        val version = ++controlsVersion
+        request("provider.controls", route.args()) { result ->
+            if (version == controlsVersion) screen = screen.copy(controls = Controls.provider(result))
+        }
     }
 
     private fun watch() {
-        request("watch", route.args()) { result ->
+        val args = route.args()
+        if (route.page == Page.Group && peer?.chatControls == true) args.put("group", true)
+        request("watch", args) { result ->
             val session = result.optJSONObject("session")?.let(::Entry)
             if (session != null && session != route.session) {
                 screen = screen.copy(route = route.copy(session = session), recent = screen.recent.map {
@@ -260,6 +273,7 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
 
     private fun readPage(cursor: Any?) {
         val version = streamVersion
+        val settings = controlsVersion
         request(route.source, route.args().put("cursor", cursor)) { result ->
             screen = if (route.isChat) {
                 val next = screen.feed.update(result, cursor != null, version != streamVersion)
@@ -267,7 +281,11 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
                 val current = if (route.page == Page.Thread && title.isNotBlank() && title != route.title)
                     route.copy(target = route.target!!.copy(name = title)) else route
                 val history = if (current == route) screen.recent else screen.recent.map { if (it == route) current else it }
-                screen.copy(route = current, recent = history, feed = next, loading = false, loaded = true)
+                val controls = if (settings == controlsVersion && cursor == null) {
+                    result.optJSONObject("model")?.let(Controls::agent)
+                } else null
+                screen.copy(route = current, recent = history, feed = next, loading = false, loaded = true,
+                    controls = controls ?: screen.controls)
             } else {
                 val initial = if (cursor == null) emptyList() else screen.directory.items
                 val directory = Directory((initial + result.rows(::Item)).distinctBy { it.id }, result.cursor())
@@ -297,9 +315,26 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
                 if (area == "sessions" && route.session != null) watch()
             }
             "provider" -> if (route.provider != null && route.matches(frame)) invalidate()
+            "provider.controls" -> if (route.page == Page.Thread && route.matches(frame)) readControls()
             "provider.delta" -> if (route.page == Page.Thread && route.matches(frame)) append(frame)
-            "delta" -> if (route.page == Page.Agent && frame.string("instance_id") == route.target?.id) append(frame)
+            "chat.delta" -> if (route.page == Page.Group && route.matches(frame)) appendGroup(frame)
+            "delta" -> if (route.page == Page.Agent && frame.string("instance_id") == route.target?.id &&
+                (frame.isNull("project_id") || route.matches(frame))) append(frame)
         }
+    }
+
+    private fun appendGroup(frame: JSONObject) {
+        val feed = screen.feed
+        val item = Message(frame.getJSONObject("message"))
+        if (item.position <= (feed.messages.lastOrNull()?.position ?: 0)) return
+        val same = item.id == feed.partial?.id
+        val sequence = frame.getLong("sequence")
+        if (sequence != (if (same) feed.sequence + 1 else 1L)) return invalidate()
+        val message = item.copy(text = (if (same) feed.partial!!.text else "") + frame.getString("text"))
+        streamVersion++
+        screen = screen.copy(feed = if (frame.getBoolean("final")) {
+            feed.copy(messages = feed.messages + message, partial = null, sequence = -1)
+        } else feed.copy(partial = message, sequence = sequence))
     }
 
     private fun append(frame: JSONObject) {
@@ -330,6 +365,7 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
     private fun choicesSource() = when (screen.panel) {
         Panel.Members -> "members"
         Panel.NewAgent -> "agents"
+        Panel.Model -> if (route.page == Page.Agent) "models" else null
         is Panel.Settings -> "models"
         else -> null
     }
@@ -403,6 +439,44 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
                 panel(null)
             }
             notice("已保存「${titleForUi(updated.name)}」")
+        }
+    }
+
+    fun select(option: String, value: String) {
+        if (route.page == Page.Agent) {
+            val args = route.args().put("revision", screen.controls.revision)
+                .put("model_ref", if (value.isEmpty()) JSONObject.NULL else value)
+            write("instance.model", args, keyed = false) { result, same ->
+                if (same) {
+                    controlsVersion++
+                    screen = screen.copy(controls = Controls.agent(result))
+                    panel(null)
+                    refresh()
+                }
+            }
+            return
+        }
+        val args = route.args().put("option", option).put("value", value)
+        write("provider.configure", args, keyed = false) { result, same ->
+            if (same) {
+                controlsVersion++
+                screen = screen.copy(controls = Controls.provider(result))
+                panel(null)
+                refresh()
+            }
+        }
+    }
+
+    fun newWindow(tokens: Int?) {
+        val previous = draftKey
+        val args = JSONObject().put("project_id", route.project!!.id)
+            .put("provider", route.provider).put("context_window", tokens)
+        write("provider.new", args) { result, same ->
+            if (same) {
+                val saved = drafts.remove(previous)
+                open(route.copy(target = Entry(result)))
+                saved?.let { draft = it }
+            }
         }
     }
 

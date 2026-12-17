@@ -7,23 +7,22 @@ import secrets
 import unittest
 from unittest.mock import patch
 
-from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from srptools import SRPContext
 from srptools.constants import PRIME_3072, PRIME_3072_GEN
 
-from oea.web.mobile_auth import ServerAuth, route
+from oea.web.mobile_auth import ServerAuth
 
 
 class ClientAuth:
     """Emulate PairAuth on the phone, using srptools client arithmetic."""
 
-    def __init__(self, pin: str | None, token: str, rid: str, sid: str, mode: str):
+    def __init__(self, pin: str | None, token: str, rid: str, sid: str, host_id: str, phone_id: str):
         self.pin, self.token = pin, token
         kind = "pair" if pin is not None else "resume"
-        self.identity = f"OEA3/{mode}/{kind}/{rid}/{sid}"
+        self.identity = f"OEA4/iroh/{kind}/{host_id}/{phone_id}/{rid}/{sid}"
 
     def prove(self, challenge: dict) -> dict:
         salt = bytes.fromhex(challenge["salt"])
@@ -53,15 +52,11 @@ class ClientAuth:
     def verify(self, response: dict):
         if not hmac.compare_digest(self.m2.hex(), response["M2"]):
             raise ValueError("Invalid server proof")
-        self.outbound, self.inbound = AESGCM(self.keys[:32]), AESGCM(self.keys[32:])
+        self.outbound = AESGCM(self.keys[:32])
 
     def seal(self, label: str, value: str) -> str:
         iv = secrets.token_bytes(12)
         return base64.b64encode(iv + self.outbound.encrypt(iv, value.encode(), label.encode())).decode()
-
-    def open(self, label: str, sealed: str) -> str:
-        data = base64.b64decode(sealed)
-        return self.inbound.decrypt(data[:12], data[12:], label.encode()).decode()
 
 
 class MobileAuthTest(unittest.TestCase):
@@ -69,7 +64,7 @@ class MobileAuthTest(unittest.TestCase):
         self.pin = f"0{secrets.randbelow(100000):05}"
         self.token = secrets.token_hex(32)
         self.key = hashlib.sha256(self.token.encode()).digest()
-        self.ids = (secrets.token_hex(16), secrets.token_hex(16), "rtc")
+        self.ids = (secrets.token_hex(16), secrets.token_hex(16), secrets.token_hex(32), secrets.token_hex(32))
 
     def test_padded_salt_and_mutual_confirmation(self):
         salt = b"\0\0" + secrets.token_bytes(30)
@@ -83,7 +78,7 @@ class MobileAuthTest(unittest.TestCase):
         self.assertEqual(challenge["salt"], salt.hex())
         self.assertEqual(len(challenge["B"]), 768)
         with self.assertRaises(ValueError):
-            server.seal("pin", "fingerprint")
+            server.open_device("")
         proof = client.prove(challenge)
         response = server.accept(proof)
         with self.assertRaises(ValueError):
@@ -93,7 +88,7 @@ class MobileAuthTest(unittest.TestCase):
             server.accept(proof)
         with self.assertRaises(ValueError):
             server.challenge()
-        self.assertEqual(client.open("pin", server.seal("pin", "fingerprint")), "fingerprint")
+        self.assertEqual(server.open_device(client.seal("device", self.token)), self.token)
 
     def test_wrong_code_consumes_challenge(self):
         server = ServerAuth(self.pin, None, *self.ids)
@@ -104,7 +99,7 @@ class MobileAuthTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             server.accept(ClientAuth(self.pin, "", *self.ids).prove(challenge))
         with self.assertRaises(ValueError):
-            server.seal("answer", "secret")
+            server.open_device("")
 
     def test_invalid_credentials_and_oversized_or_invalid_public_values(self):
         for pin, key in [(None, None), (self.pin, self.key), ("１２３４５６", None), ("12345", None),
@@ -118,9 +113,10 @@ class MobileAuthTest(unittest.TestCase):
                 server.accept({"A": value, "M1": "00" * 32})
 
     def test_session_binding_and_proof_replay(self):
-        rid, sid, mode = self.ids
         for pin, key in [(self.pin, None), (None, self.key)]:
-            for ids in [(secrets.token_hex(16), sid, mode), (rid, secrets.token_hex(16), mode), (rid, sid, "lan")]:
+            for index, value in enumerate(self.ids):
+                ids = list(self.ids)
+                ids[index] = secrets.token_hex(len(value) // 2)
                 server = ServerAuth(pin, key, *self.ids)
                 with self.assertRaises(ValueError):
                     server.accept(ClientAuth(pin, self.token, *ids).prove(server.challenge()))
@@ -133,30 +129,29 @@ class MobileAuthTest(unittest.TestCase):
                 other.accept(proof)
 
     def test_resume_authenticates_both_directions_and_labels(self):
-        self.assertEqual(route(self.key), hmac.digest(self.key, b"OEA3/route", "sha256").hex())
         wrong = ClientAuth(None, secrets.token_hex(32), *self.ids)
         server = ServerAuth(None, self.key, *self.ids)
         with self.assertRaises(ValueError):
             server.accept(wrong.prove(server.challenge()))
-        server = ServerAuth(None, self.key, *self.ids)
-        client = ClientAuth(None, self.token, *self.ids)
-        challenge = server.challenge()
-        self.assertEqual(set(challenge), {"salt"})
-        client.verify(server.accept(client.prove(challenge)))
-        offer = client.seal("offer", "手机")
-        answer = server.seal("answer", "电脑")
-        for label, message in [("answer", offer), ("answer", answer), ("offer", "???"), ("offer", "")]:
+        def authenticated():
+            server = ServerAuth(None, self.key, *self.ids)
+            client = ClientAuth(None, self.token, *self.ids)
+            challenge = server.challenge()
+            self.assertEqual(set(challenge), {"salt"})
+            client.verify(server.accept(client.prove(challenge)))
+            return server, client
+
+        server, client = authenticated()
+        device = client.seal("device", self.token)
+        self.assertEqual(server.open_device(device), self.token)
+        with self.assertRaises(ValueError):
+            server.open_device(device)
+        server, client = authenticated()
+        with self.assertRaises(ValueError):
+            server.open_device(client.seal("other", self.token))
+        for index in (0, 12, -1):
+            server, client = authenticated()
+            data = bytearray(base64.b64decode(client.seal("device", self.token)))
+            data[index] ^= 1
             with self.assertRaises(ValueError):
-                server.open(label, message)
-        for receiver, label, value in [(server, "offer", offer), (client, "answer", answer)]:
-            for index in (0, 12, -1):
-                data = bytearray(base64.b64decode(value))
-                data[index] ^= 1
-                with self.assertRaises((ValueError, InvalidTag)):
-                    receiver.open(label, base64.b64encode(data).decode())
-        self.assertEqual(server.open("offer", offer), "手机")
-        self.assertEqual(client.open("answer", answer), "电脑")
-        with self.assertRaises(ValueError):
-            server.open("offer", offer)
-        with self.assertRaises(ValueError):
-            server.seal("answer", "again")
+                server.open_device(base64.b64encode(data).decode())

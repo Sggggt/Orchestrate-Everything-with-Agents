@@ -16,8 +16,6 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
@@ -27,21 +25,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import computer.iroh.IrohAndroid
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     private val model by viewModels<ChatModel>()
+    private val updates by viewModels<AppUpdates>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        RtcChannel.initialize(applicationContext)
+        IrohAndroid.installAndroidContext(applicationContext)
         enableEdgeToEdge()
         setContent {
             val state = model.screen
@@ -59,12 +59,13 @@ class MainActivity : ComponentActivity() {
                 outline = Color(0xFF8590A6), outlineVariant = Color(0xFFD7DEEC)
             )
             MaterialTheme(colorScheme = colors) {
+                UpdateDialog(updates)
                 Surface(color = colors.background, modifier = Modifier.fillMaxSize()) {
                     Box(Modifier.safeDrawingPadding().imePadding(), contentAlignment = Alignment.TopCenter) {
                         when {
                             state.phase == Phase.Restoring -> CircularProgressIndicator(Modifier.align(Alignment.Center))
-                            state.host.isEmpty() -> Pairing(state, model)
-                            else -> Workbench(state, model)
+                            state.host.isEmpty() -> Pairing(state, model) { updates.check() }
+                            else -> Workbench(state, model) { updates.check() }
                         }
                     }
                 }
@@ -72,7 +73,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onStart() { super.onStart(); model.resume() }
+    override fun onStart() { super.onStart(); model.resume(); updates.check(automatic = true) }
     override fun onStop() { model.pause(); super.onStop() }
 }
 
@@ -86,46 +87,23 @@ private fun Brand() {
 }
 
 @Composable
-private fun Pairing(screen: Screen, model: ChatModel) {
-    var manual by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-    var ip by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
-    var port by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("8892") }
-    var code by remember { mutableStateOf("") }
+private fun Pairing(screen: Screen, model: ChatModel, checkUpdate: () -> Unit) {
+    var invitation by remember { mutableStateOf<Invitation?>(null) }
     var save by remember { mutableStateOf(true) }
     var scanning by remember { mutableStateOf(false) }
+    var parsing by remember { mutableStateOf(false) }
     var issue by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
-    val focus = LocalFocusManager.current
-    val busy = screen.phase == Phase.Connecting
+    val scope = rememberCoroutineScope()
+    val busy = screen.phase == Phase.Connecting || screen.phase == Phase.Reconnecting
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         scanning = it
-        if (!it) issue = "未授权相机，仍可手动连接"
+        if (!it) issue = "未授权相机，仍可粘贴配对信息"
     }
-    fun fill(invite: Invitation) {
-        manual = invite.lan != null
-        invite.lan?.let {
-            ip = it.ip
-            port = it.port.toString()
-        }
-        code = invite.code
-        issue = null
+    fun fill(invite: Invitation?) {
+        invitation = invite
+        issue = if (invite == null) "请从电脑端复制完整的 v4 配对信息" else null
         model.errorMessage(null)
-    }
-    fun editCode(value: String) {
-        val digits = value.filterNot(Char::isWhitespace)
-        if (digits.length <= 6 && digits.all { it in '0'..'9' }) {
-            code = digits
-            issue = null
-            model.errorMessage(null)
-            return
-        }
-        val invite = Invitation.parse(value)
-        if (invite != null) fill(invite) else issue = "请输入六位数字配对码"
-    }
-    fun connect() {
-        focus.clearFocus()
-        issue = null
-        model.connect(code, save, if (manual) ip else null, port)
     }
     if (scanning) {
         BackHandler { scanning = false }
@@ -133,56 +111,47 @@ private fun Pairing(screen: Screen, model: ChatModel) {
         return
     }
     Column(Modifier.widthIn(max = 520.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(22.dp)) {
-        Brand()
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Brand()
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = checkUpdate) { Text("检查更新") }
+        }
         Spacer(Modifier.height(24.dp))
         Text("连接电脑", fontSize = 30.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(18.dp))
         Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface) {
             Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (manual) "IP 直连" else "公网直连", Modifier.weight(1f),
-                        fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                Text("在电脑端打开「连接手机」，开启直连后扫描二维码，或复制并粘贴完整的配对信息。",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 24.sp)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     FilledTonalButton(onClick = {
-                        focus.clearFocus()
                         if (context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
                             scanning = true
                         else permission.launch(Manifest.permission.CAMERA)
-                    }, enabled = !busy, shape = RoundedCornerShape(12.dp),
+                    }, modifier = Modifier.weight(1f), enabled = !busy && !parsing, shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.primaryContainer,
                             contentColor = MaterialTheme.colorScheme.onPrimaryContainer)) {
                         Icon(painterResource(R.drawable.scan), null, Modifier.size(19.dp))
                         Text("  扫码配对", fontWeight = FontWeight.SemiBold)
                     }
-                }
-                if (manual) {
-                    OutlinedTextField(ip, { ip = it.take(45) }, enabled = !busy, singleLine = true,
-                        label = { Text("电脑 IP 地址") }, placeholder = { Text("IPv4 或 IPv6") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next),
-                        shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(port, { port = it.filter(Char::isDigit).take(5) }, enabled = !busy, singleLine = true,
-                        label = { Text("端口") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
-                        shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth())
-                }
-                OutlinedTextField(code, ::editCode, enabled = !busy, singleLine = true,
-                    label = { Text("六位配对码") },
-                    textStyle = MaterialTheme.typography.headlineMedium.copy(
-                        letterSpacing = 7.sp, textAlign = TextAlign.Center, fontWeight = FontWeight.Medium),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { if (!busy) connect() }),
-                    shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth())
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = {
-                        manual = !manual
-                        issue = null
-                        model.errorMessage(null)
-                    }, enabled = !busy) { Text(if (manual) "切换到公网直连" else "使用 IP 地址") }
-                    Spacer(Modifier.weight(1f))
-                    TextButton(onClick = {
+                    OutlinedButton(onClick = {
                         val clipboard = context.getSystemService(ClipboardManager::class.java)
                         val text = clipboard.primaryClip?.getItemAt(0)?.text?.toString().orEmpty()
-                        if (text.isBlank()) issue = "剪贴板中没有配对码" else editCode(text)
-                    }, enabled = !busy) { Text("粘贴配对码") }
+                        scope.launch {
+                            parsing = true
+                            fill(withContext(Dispatchers.Default) { Invitation.parse(text) })
+                            parsing = false
+                        }
+                    }, modifier = Modifier.weight(1f), enabled = !busy && !parsing,
+                        shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(horizontal = 8.dp)) {
+                        Text("粘贴配对信息")
+                    }
+                }
+                invitation?.let { invite ->
+                    Text("请核对电脑端的六位数字 · ${invite.host.display}",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
+                    Text(invite.code, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
+                        style = MaterialTheme.typography.headlineMedium, letterSpacing = 7.sp, fontWeight = FontWeight.Medium)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("记住此电脑", Modifier.weight(1f), fontWeight = FontWeight.Medium)
@@ -190,8 +159,12 @@ private fun Pairing(screen: Screen, model: ChatModel) {
                 }
                 (issue ?: screen.error)?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 14.sp) }
                 Button(onClick = {
-                    if (busy) model.disconnect() else connect()
-                }, enabled = busy || code.length == 6, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp)) {
+                    if (busy) model.disconnect() else invitation?.let {
+                        model.connect(it, save)
+                        invitation = null
+                    }
+                }, enabled = busy || (!parsing && invitation != null),
+                    modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp)) {
                     if (busy) {
                         CircularProgressIndicator(Modifier.size(18.dp), color = LocalContentColor.current, strokeWidth = 2.dp)
                         Text("  正在连接 · 取消")

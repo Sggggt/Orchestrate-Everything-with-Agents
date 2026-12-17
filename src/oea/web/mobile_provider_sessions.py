@@ -9,6 +9,7 @@ from pathlib import Path
 from oea import __version__
 from oea.contracts.errors import RuntimeFault, require
 from oea.storage.persistence import encode
+from oea.web.mobile_provider_options import Controls, acp_options, codex_models
 from oea.web.mobile_provider_rpc import Connection
 
 
@@ -42,6 +43,9 @@ class Thread:
         self.in_flight = 0
         self.offset = self.sequence = 0
         self.live = []
+        self.segment = None
+        self.controls = Controls()
+        self.inspected = False
 
     def summary(self):
         return {"id": self.id, "title": (self.title or "新对话")[:120], "state": self.state}
@@ -54,11 +58,14 @@ class Thread:
         if not delta:
             await self.client.emit(event)
             return
+        if not self.live:
+            self.segment, self.sequence = identity(), 0
         for i in range(0, len(delta), 32768):
             chunk = delta[i:i + 32768]
             self.sequence += 1
             self.live.append(chunk)
-            await self.client.emit({**event, "kind": "provider.delta", "text": chunk, "sequence": self.sequence})
+            await self.client.emit({**event, "kind": "provider.delta", "text": chunk,
+                                    "attempt_id": self.segment, "sequence": self.sequence})
 
     def flush(self):
         if self.live:
@@ -93,7 +100,8 @@ class Thread:
             start -= 1
         page = {**self.summary(), "read_only": self.read_only, "sequence": self.sequence, "items": self.items[start:end],
                 "cursor": str(self.offset + start) if start or self.older else None,
-                "live": "".join(self.live)[-65536:], "detail": self.detail}
+                "live": "".join(self.live), "attempt_id": self.segment if self.live else None,
+                "context_usage": self.controls.usage, "detail": self.detail}
         if self.pending:
             token = next(iter(self.pending))
             page["pending"] = {"id": token, "prompt": self.pending[token][1]}
@@ -128,13 +136,14 @@ def permission(method, params, changes):
 
 
 class Client:
-    def __init__(self, project, provider, directory, emit):
+    def __init__(self, project, provider, directory, emit, *, commands=False):
         self.project, self.provider, self.directory, self.emit = project, provider, directory, emit
         self.acp = provider == "antigravity"
         self.threads, self.pages = {}, {}
         self.rpc = None
         self.closed = False
         self.lock = asyncio.Lock()
+        self.commands, self.catalog = commands, None
 
     async def connect(self):
         async with self.lock:
@@ -162,8 +171,9 @@ class Client:
                 raise
 
     async def disconnected(self):
+        self.catalog = None
         for thread in list(self.threads.values()):
-            thread.loaded = False
+            thread.loaded = thread.inspected = False
             if thread.running:
                 await thread.finish("failed", "电脑端连接中断，执行结果未知，请核对对话。")
 
@@ -214,9 +224,12 @@ class Client:
             self.pages[token] = result["nextCursor"]
         return {"items": list(visible.values()), "cursor": token}
 
-    def codex_options(self):
-        return {"cwd": str(self.directory), "approvalPolicy": "on-request",
-                "approvalsReviewer": "user", "sandbox": "read-only"}
+    def codex_options(self, window=None):
+        params = {"cwd": str(self.directory), "approvalPolicy": "on-request",
+                  "approvalsReviewer": "user", "sandbox": "read-only"}
+        if window:
+            params["config"] = {"model_context_window": window}
+        return params
 
     def check_codex(self, result, expected_id=None):
         data = result["thread"]
@@ -225,31 +238,77 @@ class Client:
                 "PERMISSION_DENIED", "对话与项目目录不符。")
         return data
 
-    async def new(self):
+    async def new(self, window=None):
         if self.acp:
+            require(window is None, "PROVIDER_UNSUPPORTED", "请使用客户端提供的上下文选项。")
             result = await self.rpc.request("session/new", {"cwd": str(self.directory), "mcpServers": []})
             tid = result["sessionId"]
-            await self.acp_mode(tid, result)
         else:
-            result = await self.rpc.request("thread/start", self.codex_options())
+            result = await self.rpc.request("thread/start", self.codex_options(window))
             tid = self.check_codex(result)["id"]
         thread = self.threads[tid] = Thread(self, tid)
+        if self.acp:
+            await self.acp_mode(thread, result)
+        else:
+            thread.controls.codex_defaults(result)
+            thread.controls.window = window
         thread.loaded = True
         return thread.summary()
 
-    async def acp_mode(self, tid, result):
+    async def acp_mode(self, thread, result):
+        thread.controls.options = acp_options(result, self.commands)
         mode = (result.get("modes") or {}).get("currentModeId")
         if not mode:
             mode = next((o.get("currentValue") for o in result.get("configOptions") or [] if o["id"] == "mode"), None)
         if mode in ("auto", "accept-edits"):
-            await self.rpc.request("session/set_mode", {"sessionId": tid, "modeId": "default"})
+            await self.rpc.request("session/set_mode", {"sessionId": thread.id, "modeId": "default"})
+            if "permission" in thread.controls.options:
+                thread.controls.options["permission"][1]["value"] = "default"
+
+    async def controls(self, thread):
+        if not self.acp and self.catalog is None:
+            self.catalog = await codex_models(self.rpc)
+        return thread.controls.view(self, thread)
+
+    async def configure(self, thread, option, value):
+        current = await self.controls(thread)
+        require(current["editable"] and not thread.running and not thread.stopping,
+                "PROVIDER_BUSY", "请等待回合结束，或在原窗口释放对话。")
+        control = thread.controls
+        previous_usage = control.usage
+        if option == "window" and not self.acp:
+            require(not value or (value.isascii() and value.isdigit() and 0 < int(value) < 2**31),
+                    "INVALID_REQUEST", "请输入有效的上下文窗口长度。")
+            require(thread.items, "PROVIDER_UNSUPPORTED", "空白对话请在新建时指定上下文窗口。")
+            if thread.loaded:
+                await self.rpc.request("thread/unsubscribe", {"threadId": thread.id})
+                thread.loaded = False
+            control.window = int(value) if value else None
+        else:
+            require(any(choice["id"] == value for choice in current.get(option, {}).get("choices", [])),
+                    "INVALID_REQUEST", "此选项不可用，请刷新后重新选择。")
+            if self.acp:
+                result = await self.rpc.request("session/set_config_option", {
+                    "sessionId": thread.id, "configId": control.options[option][0], "value": value})
+                control.options = acp_options(result, self.commands)
+            elif option == "model":
+                control.model = value
+                control.effort = self.catalog[value].get("defaultReasoningEffort")
+            elif option == "effort":
+                control.effort = value
+            else:
+                control.permission = value
+        # ACP can report the new capacity before acknowledging the option change.
+        if option in ("model", "window") and control.usage is previous_usage:
+            control.usage = {}
+        return await self.controls(thread)
 
     async def acp_load(self, thread):
         require(self.capabilities.get("loadSession"), "PROVIDER_UNSUPPORTED", "当前版本不支持恢复已保存的对话。")
         thread.items.clear()
         result = await self.rpc.request("session/load", {"sessionId": thread.id,
                                        "cwd": str(self.directory), "mcpServers": []})
-        await self.acp_mode(thread.id, result)
+        await self.acp_mode(thread, result)
         thread.loaded = True
 
     async def codex_page(self, thread, cursor=None):
@@ -285,7 +344,10 @@ class Client:
             return
         metadata = await self.rpc.request("thread/read", {"threadId": thread.id})
         data = self.check_codex(metadata, thread.id)
+        if not thread.controls.model:
+            thread.controls.codex_defaults(data)
         await self.codex_page(thread)
+        thread.inspected = True
         # Reading saved history never attaches a writer to another app's conversation.
         if (thread.read_only or data["status"]["type"] == "active" or thread.state == "running"
                 or data.get("canAcceptDirectInput") is False):
@@ -295,7 +357,7 @@ class Client:
             return
         thread.detail, thread.read_only = "", False
         if sending:
-            result = await self.rpc.request("thread/resume", {**self.codex_options(),
+            result = await self.rpc.request("thread/resume", {**self.codex_options(thread.controls.window),
                                             "threadId": thread.id, "excludeTurns": True})
             resumed = self.check_codex(result, thread.id)
             require(resumed["status"]["type"] != "active" and resumed.get("canAcceptDirectInput") is not False,
@@ -321,7 +383,8 @@ class Client:
                 await self.rpc.request("turn/steer", {"threadId": thread.id, "input": blocks,
                                                      "expectedTurnId": thread.turn})
             else:
-                result = await self.rpc.request("turn/start", {"threadId": thread.id, "input": blocks})
+                result = await self.rpc.request("turn/start", {"threadId": thread.id, "input": blocks,
+                                                **thread.controls.turn_options(self.commands)})
                 if thread.running:
                     thread.turn = result["turn"]["id"]
         except RuntimeFault as error:
@@ -384,6 +447,10 @@ class Client:
                                       "message": "Unsupported or inactive mobile request"}})
         elif thread and self.acp and method == "session/update":
             await self.acp_update(thread, params["update"])
+        elif thread and not self.acp and method == "thread/tokenUsage/updated":
+            usage = params["tokenUsage"]
+            thread.controls.token_usage(usage["last"]["totalTokens"], usage.get("modelContextWindow"))
+            await thread.changed()
         elif thread and not self.acp and thread.running:
             await self.codex_update(thread, method, params)
 
@@ -423,7 +490,14 @@ class Client:
 
     async def acp_update(self, thread, update):
         kind, content = update["sessionUpdate"], update.get("content") or {}
-        if kind == "session_info_update" and update.get("title"):
+        if kind == "usage_update":
+            thread.controls.token_usage(update["used"], update["size"])
+            await thread.changed()
+        elif kind == "config_option_update":
+            thread.controls.options = acp_options(update, self.commands)
+            await self.emit({"kind": "provider.controls", "project_id": self.project,
+                             "provider": self.provider, "thread_id": thread.id})
+        elif kind == "session_info_update" and update.get("title"):
             thread.title = update["title"][:120]
         elif kind in ("agent_message_chunk", "user_message_chunk") and content.get("type") == "text":
             text = content["text"]

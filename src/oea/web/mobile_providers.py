@@ -26,8 +26,12 @@ class Threads(Scope):
     cursor: str | None = None
 
 
-class New(Scope):
+class Write(Scope):
     key: str = Field(pattern="^[0-9a-f]{32}$")
+
+
+class New(Write):
+    context_window: int | None = Field(None, gt=0, le=2**31 - 1)
 
 
 class Selection(Scope):
@@ -38,8 +42,13 @@ class History(Selection):
     cursor: str | None = None
 
 
-class Send(Selection, New):
+class Send(Selection, Write):
     text: str = Field(min_length=1, max_length=65536)
+
+
+class Configure(Selection):
+    option: Literal["model", "effort", "permission", "window"]
+    value: str = Field(max_length=256)
 
 
 class Approve(Selection):
@@ -49,6 +58,7 @@ class Approve(Selection):
 
 OPERATIONS = {"provider.list": Project, "provider.threads": Threads, "provider.new": New,
               "provider.history": History, "provider.send": Send, "provider.stop": Selection,
+              "provider.controls": Selection, "provider.configure": Configure,
               "provider.approve": Approve}
 
 
@@ -101,7 +111,8 @@ class Providers:
             self.watchers[scope] = asyncio.create_task(self.watch(scope, binding["position"]))
         key = scope, spec.provider
         if key not in self.clients:
-            self.clients[key] = Client(project, spec.provider, folder, self.emit)
+            self.clients[key] = Client(project, spec.provider, folder, self.emit,
+                                       commands=self.host.tools.providers["exec_command"].commands_enabled)
         client = self.clients[key]
         if op not in ("provider.new", "provider.send"):
             return await self.perform(client, op, spec)
@@ -124,7 +135,7 @@ class Providers:
             await client.connect()
             if op == "provider.threads":
                 return await client.listing(spec.cursor)
-            return await client.new()
+            return await client.new(spec.context_window)
         thread = client.threads.get(spec.thread_id)
         require(thread, "NOT_FOUND", "请从当前项目的对话列表中选择对话。")
         async with thread.lock:
@@ -134,6 +145,12 @@ class Providers:
             if op == "provider.stop":
                 return await client.stop(thread)
             await client.connect()
+            if op in ("provider.controls", "provider.configure"):
+                if not thread.loaded and not thread.running and not thread.inspected:
+                    await client.load(thread, False)
+                if op == "provider.configure":
+                    return await client.configure(thread, spec.option, spec.value)
+                return await client.controls(thread)
             if op == "provider.history":
                 if spec.cursor is None:
                     await client.load(thread, False)

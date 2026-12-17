@@ -40,6 +40,10 @@ internal fun Options(panel: Panel, model: ChatModel) {
     val title = when (panel) {
         Panel.Members -> "@ 群聊成员"
         Panel.NewAgent -> "选择 Agent"
+        Panel.Model -> "选择模型"
+        Panel.Effort -> "推理强度"
+        Panel.Permission -> "权限"
+        Panel.Window -> "上下文窗口"
         else -> "Agent 设置"
     }
     ModalBottomSheet(onDismissRequest = ::close, containerColor = palette.surface,
@@ -50,8 +54,11 @@ internal fun Options(panel: Panel, model: ChatModel) {
                 IconButton(onClick = ::close) { Icon(Icons.Rounded.Close, "关闭") }
             }
             state.error?.let { Warning(it, model) }
-            if (panel is Panel.Settings) EditAgent(panel.agent, model, enabled)
-            else PickMembers(panel == Panel.Members, model, enabled)
+            when (panel) {
+                is Panel.Settings -> EditAgent(panel.agent, model, enabled)
+                Panel.Members, Panel.NewAgent -> PickMembers(panel == Panel.Members, model, enabled)
+                else -> ConversationOptions(panel, model, enabled)
+            }
         }
     }
 }

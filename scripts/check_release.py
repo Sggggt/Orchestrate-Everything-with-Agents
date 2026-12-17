@@ -181,10 +181,12 @@ def archive_issues(path):
                         for member in archive.getmembers() if member.isfile()}
         allowed = set()
         for required in ("native/sandbox/Cargo.toml", "native/sandbox/Cargo.lock", "scripts/build_native.py", "scripts/hatch_native.py",
+                         "scripts/android_update.py", "mobile/app/src/main/res/xml/update_files.xml",
+                         "mobile/app/src/main/java/org/oea/mobile/AppUpdates.kt",
                          "mobile/settings.gradle", "mobile/app/build.gradle", "mobile/app/proguard-rules.pro",
                          "mobile/app/src/main/AndroidManifest.xml", "mobile/app/src/main/assets/BouncyCastle-LICENSE.txt",
-                         "mobile/app/src/main/assets/Paho-LICENSE.txt", "mobile/app/src/main/assets/Paho-NOTICE.txt",
-                         "mobile/app/src/main/assets/WebRTC-LICENSE.txt", "mobile/app/src/main/assets/WebRTC-PATENTS.txt",
+                         "mobile/app/src/main/assets/Iroh-LICENSE-APACHE.txt", "mobile/app/src/main/assets/Iroh-LICENSE-MIT.txt",
+                         "mobile/app/src/main/assets/JNA-LICENSE-APACHE.txt",
                          "mobile/app/src/main/assets/LICENSE.txt", "mobile/app/src/main/assets/ZXing-LICENSE.txt",
                          "mobile/app/src/main/assets/ZXing-NOTICE.txt"):
             if required not in contents:

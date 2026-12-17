@@ -16,13 +16,13 @@
 
 你可以从一次单人对话起步，在真正需要隔离上下文时并行拉起多个独立实例，在可视化画布上白盒定制单个 Agent 的思考回路或跨步骤业务流水线，甚至邀请 **Codex**、**Antigravity** 等外部 AI 客户端以平等成员身份进入同一个持久群聊协同攻坚。
 
-### Android 移动工作台（实验性）· 4.7.1 新增六位码公网直连
+### Android 移动工作台（实验性）· iroh 加密连接
 
-**电脑和手机均使用 4.7.1** 时，在 Android 10 及以上手机输入电脑显示的六位配对码，即可尝试跨网络直连。配对一次后，手机可以切换这台电脑上的全部普通项目与会话，查看流式回复、在群聊中 `@` 成员、回答提问或请求停止。
+[下载最新正式版 APK](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/latest/download/oea-mobile.apk) · [手机更新说明](docs/user-guide.zh-CN.md#android-手机直连)
 
-**[下载 OEA 4.7.1](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v4.7.1)**
+**电脑和手机均使用 4.8.0** 时，在 Android 10 及以上手机扫码或粘贴完整配对信息，即可连接电脑。配对一次后，手机可以切换这台电脑上的**全部普通项目与会话**，查看流式回复、在群聊中 `@` 成员、回答提问或请求停止。自动模式下，网络不支持直连时可经中继转发加密数据。
 
-**[Android 签名 APK](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.7.1/oea-mobile-4.7.1.apk)** · [Windows x64](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.7.1/orchestrate_everything_with_agents-4.7.1-py3-none-win_amd64.whl) · [Linux x64](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.7.1/orchestrate_everything_with_agents-4.7.1-py3-none-linux_x86_64.whl) · [SHA256SUMS](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.7.1/SHA256SUMS) · [配对指南](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/blob/v4.7.1/docs/user-guide.zh-CN.md#android-手机直连)
+[已发布的安装包和校验文件](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases) · [安装 OEA](docs/getting-started.md) · [配对指南](docs/user-guide.zh-CN.md#android-手机直连) · [4.8.0 发行说明](docs/releases/4.8.0.md)
 
 手机上的 **Codex** 和 **Antigravity** 标签通过电脑上已登录的官方 CLI 访问绑定项目目录中的可用对话。可新建或继续对话，按提示确认操作。独立桌面窗口仍由原客户端控制，Antigravity 只显示 CLI 支持的会话。
 
@@ -92,12 +92,12 @@
 
 支持 **Windows x64** 与 **Linux x64**，需 **Python 3.12+**。官方平台安装包（Wheel）已内置预编译原生沙箱组件，普通安装无需配置 Rust 编译链（Windows 环境需先确保安装微软官方 [Visual C++ v14 x64 运行库](docs/getting-started.md#windows-runtime)）。
 
-从 [v4.7.1 发行页](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v4.7.1) 下载系统对应的 wheel 和 `SHA256SUMS`，核对文件摘要。[发行说明](docs/releases/4.7.1.md) · [安装和升级](docs/getting-started.md)
+从 [GitHub Releases](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases) 下载系统对应的 wheel 和同一版本的 `SHA256SUMS`，核对文件摘要。下文以 4.8.0 为例。[安装和升级](docs/getting-started.md)
 
 在下载目录执行以下命令。Linux 用户请将文件名末尾的 `win_amd64` 换为 `linux_x86_64`。
 
 ```sh
-python -m pip install "./orchestrate_everything_with_agents-4.7.1-py3-none-win_amd64.whl[web,mcp,workbench]"
+python -m pip install "./orchestrate_everything_with_agents-4.8.0-py3-none-win_amd64.whl[web,mcp,workbench]"
 oea serve --allow-commands
 ```
 
@@ -107,11 +107,13 @@ oea serve --allow-commands
 oea open
 ```
 
-> **升级到 4.7.1** 请先停止宿主，更新 wheel 和已安装的客户端插件。使用 Android 工作台时，请同步更新 APK 并重新配对。控制协议 **8.0**、OAP **1.0**、状态 Schema **16** 保持不变。已有 Schema 16 无需转换，更早的状态请按[离线升级](docs/migration/README.md#environment-permissions-in-460)处理。
+> **升级到 4.8.0** 请先停止宿主，更新 wheel 和已安装的客户端插件。使用 Android 工作台时，请同步更新 APK 并重新配对。控制协议 **8.0**、OAP **1.0**、状态 Schema **16** 保持不变。已有 Schema 16 无需转换，更早的状态请按[离线升级](docs/migration/README.md#environment-permissions-in-460)处理。
 
 ### 2. Android 移动工作台（实验性）
 
-在 4.7.1 电脑工作台顶栏选择 **手机直连 → 公网直连 → 开启直连**。手机输入六位配对码或扫码，点击 **加密连接**。消息经 WebRTC 在两端直接传输。网络限制直连时，可以更换网络，或改用 **IP 直连** 并填写可访问的地址和端口。每次只授权一台手机，应用私有会话与工作流内部执行保持隔离。要撤销授权，在电脑上点 **关闭直连并撤销配对**。[安装与配对](docs/user-guide.zh-CN.md#android-手机直连) · [第三方对话支持范围](mobile/README.md#provider-setup)
+从 4.8.0 起，应用启动时自动检查 GitHub 正式版。点「下载更新」，校验通过后点「安装更新」，按 Android 系统提示完成安装。配对页和「更多操作」也提供「检查更新」。使用 4.7.x 的手机需先手动安装一次正式版并重新配对。
+
+在电脑工作台顶栏选择 **手机直连 → 自动 → 开启直连**。手机扫码或粘贴完整配对信息，确认两端六位核对码一致后，点 **加密连接**。开启前也可以选择 **自建中继** 或 **仅直连**。应用私有会话和工作流内部执行保持隔离。要结束授权，在电脑端点 **关闭直连并撤销配对**。[安装与配对](docs/user-guide.zh-CN.md#android-手机直连) · [第三方对话支持范围](mobile/README.md#provider-setup)
 
 ### 3. 外部 AI 客户端（Codex 与 Antigravity 插件）
 

@@ -43,6 +43,7 @@ class SessionPage(Session, Page):
 
 class Watch(Session):
     instance_id: Identity | None = None
+    group: bool = False
 
 
 class Instance(Session):
@@ -51,6 +52,11 @@ class Instance(Session):
 
 class History(Instance, Page):
     pass
+
+
+class InstanceModel(Instance):
+    revision: int = Field(ge=0)
+    model_ref: Identity | None
 
 
 class NewSession(Configuration):
@@ -105,7 +111,7 @@ REQUESTS = {
     "session.create": NewSession, "agent.update": AgentChanges, "instances": SessionPage,
     "instance.create": NewInstance, "members": SessionPage, "chat": SessionPage,
     "chat.send": Message, "history": History, "run.send": Submit, "run.cancel": Cancel,
-    "input.reply": Reply, "watch": Watch,
+    "input.reply": Reply, "watch": Watch, "instance.model": InstanceModel,
 }
 
 
@@ -176,12 +182,14 @@ class Workspace:
 
     def _instance(self, db, request, *, write=False):
         self._session(db, request, write=write)
-        instance = one(db, """SELECT i.active_run_id FROM instances i JOIN agent_definitions a ON a.id=i.agent_id
+        instance = one(db, """SELECT i.id,i.project_id,i.session_id,i.agent_id,i.name,i.role,i.purpose,
+            i.active_run_id,i.created_at,i.model_ref,i.model_revision
+            FROM instances i JOIN agent_definitions a ON a.id=i.agent_id
             WHERE i.project_id=? AND i.session_id=? AND i.id=? AND i.removed_at IS NULL AND i.purpose='work'
             AND i.workflow_run_id IS NULL AND json_extract(a.config_json,'$.archived_enabled') IS NULL""",
             (request.project_id, request.session_id, request.instance_id))
         require(instance, "PERMISSION_DENIED", "对话不属于当前会话或已移除。")
-        return instance["active_run_id"]
+        return instance
 
     async def _platform_runs(self, identities):
         # A migrated, mixed instance may have old workflow turns. Check just
@@ -224,6 +232,12 @@ class Workspace:
             return await self._create(op, request)
         if op == "agent.update":
             return await self._update(request)
+        if op == "instance.model":
+            await self.host.store.call(lambda db: self._instance(db, request, write=True))
+            row = await self._operation("instances.set_model", project_id=request.project_id,
+                                        instance_id=request.instance_id, model_ref=request.model_ref,
+                                        expected_revision=request.revision)
+            return self._model(row)
         if op == "chat.send":
             return await self._send(request)
         if op == "run.send":
@@ -366,12 +380,12 @@ class Workspace:
         return {"id": receipt["id"], "delivered": len(receipt["deliveries"]),
                 "issues": [issue_text(issue) for issue in receipt["issues"]]}
 
-    def _current_run(self, db, request):
-        active = self._instance(db, request)
+    def _current_run(self, db, instance):
+        active = instance["active_run_id"]
         query = """SELECT id,state,error_json,wait_json,cancel_requested_at FROM runs
             WHERE instance_id=? AND workflow_run_id IS NULL AND root_workflow_run_id IS NULL"""
-        run = (one(db, query + " AND id=?", (request.instance_id, active)) if active else
-               one(db, query + " ORDER BY rowid DESC LIMIT 1", (request.instance_id,)))
+        run = (one(db, query + " AND id=?", (instance["id"], active)) if active else
+               one(db, query + " ORDER BY rowid DESC LIMIT 1", (instance["id"],)))
         if not run:
             return None
         result = fields(run, "id", "state")
@@ -386,13 +400,28 @@ class Workspace:
                 result.update(request_id=question["id"], prompt=question["prompt"])
         return result
 
+    def _model(self, instance):
+        summary = instance["model_summary"] or {}
+        window = None
+        if summary:
+            profile = self.host.model_profiles.lookup(summary["id"], available=False)
+            window = json.loads(profile["config_json"]).get("context_window_tokens")
+        return {"model_ref": instance["model_ref"], "model_name": summary.get("name"),
+                "revision": instance["model_revision"], "editable": instance["role"] == "main",
+                "window": window}
+
     async def _history(self, request):
-        run = await self.host.store.call(lambda db: self._current_run(db, request))
+        def snapshot(db):
+            instance = self._instance(db, request)
+            return instance, self._current_run(db, instance)
+        instance, run = await self.host.store.call(snapshot)
         scope = {"project_id": request.project_id, "instance_id": request.instance_id}
         page = await self._operation("instances.history", **scope, before=request.cursor or None,
                                      limit=PAGE_SIZE, message_page=True)
         visible = await self._platform_runs({row["run_id"] for row in page["items"]})
         result = {"run": run, "cursor": page["cursor"]}
+        if not request.cursor:
+            result.update(model=self._model(self.host.instances.view(instance)), context_usage=page["context_usage"])
         size = 0
         if not request.cursor and run and run["state"] == "running":
             stream = self.host.models.streams.read(run["id"], None, None, None)
@@ -448,7 +477,7 @@ class Workspace:
             if request:
                 def snapshot(db):
                     board, session = self._board(db, request)
-                    run = self._current_run(db, request) if request.instance_id else None
+                    run = self._current_run(db, self._instance(db, request)) if request.instance_id else None
                     cursor = one(db, "SELECT COALESCE(MAX(position),0) AS pos FROM events")["pos"]
                     return session_view(session), (board, run, cursor)
                 session, initial = await self.host.store.call(snapshot, transaction="read")
@@ -457,7 +486,8 @@ class Workspace:
                 self.subscription = None
             if request:
                 self._authorize()
-                self.subscription = Subscription(self.host, self.emit, self.active, request, *initial)
+                self.subscription = Subscription(self.host, self.emit, self.active, request, *initial,
+                                                 message_view=message_view)
                 return {"session": session}
         return {}
 

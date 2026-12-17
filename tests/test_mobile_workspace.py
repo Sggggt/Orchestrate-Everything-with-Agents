@@ -96,6 +96,44 @@ class WorkspaceTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(conflict.exception.code, "IDEMPOTENCY_CONFLICT")
         self.assertEqual(len((await self.call("instances", self.chat))["items"]), 2)
 
+    async def test_model_override_is_scoped_to_one_instance_and_preserves_usage(self):
+        original = (await self.call("history", self.thread))["model"]
+        self.assertEqual((original["model_ref"], original["model_name"]), (None, "Example"))
+        profile = await self.host.model_profiles.save("Second", Model(
+            base_url="https://example.invalid", model="other", context_window_tokens=131072))
+        args = dict(self.thread, revision=original["revision"], model_ref=profile["id"])
+        selected = await self.call("instance.model", args)
+        self.assertEqual((selected["model_name"], selected["window"]), ("Second", 131072))
+        with self.assertRaises(RuntimeFault) as stale:
+            await self.call("instance.model", args)
+        self.assertEqual(stale.exception.code, "REVISION_CONFLICT")
+        another = await self.host.sessions.create("p")
+        with self.assertRaises(RuntimeFault):
+            await self.call("instance.model", dict(args, session_id=another["id"], revision=selected["revision"]))
+        self.assertEqual((await self.call("agents", self.project))["items"][0]["model_ref"], self.model_ref)
+        run = await self.call("run.send", dict(self.thread, text="Hello", key=uuid4().hex))
+        await self.host.runs.result(run["id"], timeout=10)
+        page = await self.call("history", self.thread)
+        self.assertEqual(page["context_usage"]["context_window_tokens"], 131072)
+        self.assertEqual(page["context_usage"]["input_tokens"], 30)
+        default = await self.call("instance.model", dict(args, model_ref=None, revision=selected["revision"]))
+        self.assertEqual(default["model_name"], "Example")
+
+    async def test_group_stream_only_includes_public_messages_on_the_selected_board(self):
+        await self.call("watch", dict(self.chat, group=True))
+        inbox = next(board for board in (await self.host.boards.list("p", session_id=self.chat["session_id"]))["items"]
+                     if board["scope"] == "inbox")
+        await self.host.messages.send(MessageSpec(board_id=inbox["id"], content="Private",
+            notify_only=True, idempotency_key="private"))
+        text = "分片" * 2100
+        receipt = await self.call("chat.send", dict(self.chat, text=text, key=uuid4().hex))
+        parts = [await self.event(kind="chat.delta", **self.chat) for _ in range(3)]
+        self.assertEqual({p["message"]["id"] for p in parts}, {receipt["id"]})
+        self.assertEqual([p["sequence"] for p in parts], [1, 2, 3])
+        self.assertEqual([p["final"] for p in parts], [False, False, True])
+        self.assertEqual("".join(p["text"] for p in parts), text)
+        self.assertEqual([m["text"] for m in (await self.call("chat", self.chat))["items"]], [text])
+
     async def test_settings_apply_only_displayed_changes_at_original_revision(self):
         await self.call("watch", self.chat)
         item = (await self.call("agents", self.project))["items"][0]
