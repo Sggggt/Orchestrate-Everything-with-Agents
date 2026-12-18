@@ -1,0 +1,146 @@
+"""A separately installed provider reaches group chat without any Host or UI registration."""
+
+import asyncio
+import json
+import os
+from pathlib import Path
+import secrets
+import tempfile
+import unittest
+
+from oea import MessageSpec, RuntimeFault
+from oea.interfaces.mcp import conversation_id
+from oea.plugins.contracts import PLUGIN_SCHEMA
+from oea.runtime.host import Host
+
+
+ADAPTER = """
+import os
+
+from oea.plugins.providers.api import AgentProvider
+
+
+class Provider(AgentProvider):
+    def __init__(self, **kw):
+        super().__init__(**kw)
+        self.calls = {}
+
+    async def new(self, context_window=None):
+        return await self.resolve("new-thread")
+
+    async def resolve(self, thread_id):
+        return {"id": thread_id, "state": "idle"}
+
+    async def prepare(self, thread_id):
+        return await self.resolve("foreign" if thread_id == "bad" else thread_id)
+
+    async def send(self, thread_id, text):
+        self.calls.setdefault(thread_id, []).append("private " + text)
+        return {"state": "idle"}
+
+    async def wake(self, thread_id, message):
+        self.calls.setdefault(thread_id, []).append("mention " + message["content"])
+        await self.emit({"kind": "provider", "thread_id": thread_id})
+        return {"state": "idle"}
+
+    async def history(self, thread_id, cursor=None):
+        return {"id": thread_id, "state": "idle", "pid": os.getpid(),
+                "items": [{"id": str(i), "role": "assistant", "text": v}
+                          for i, v in enumerate(self.calls.get(thread_id, []))]}
+"""
+
+
+class ProviderPluginsTest(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.host = await self.enterAsyncContext(Host(root / "state"))
+        folder = root / "workspace"
+        folder.mkdir()
+        await self.host.projects.create("Example", project_id="p", folder=folder)
+        sid = (await self.host.sessions.create("p"))["id"]
+        self.group = dict(project_id="p", session_id=sid)
+        self.board = next(item["id"] for item in (await self.host.boards.list(**self.group))["items"]
+                          if item["scope"] == "session")
+        self.package = root / "plugin"
+        self.package.mkdir()
+        self.manifest = {"$schema": PLUGIN_SCHEMA, "name": "provider-sample", "version": "1.0.0",
+                         "extensions": {"org.oea": {"agent_provider": {
+                             "protocol": 1, "id": "sample", "name": "Sample CLI",
+                             "thread_metadata": [["sample", "thread"]]}}}}
+        (self.package / "provider.py").write_text(ADAPTER, encoding="utf-8")
+
+    async def install(self):
+        (self.package / "plugin.json").write_text(json.dumps(self.manifest), encoding="utf-8")
+        return await self.host.plugins.install(str(self.package), "install")
+
+    async def call(self, action, **args):
+        return await self.host.providers.call("provider." + action, {**self.group, "provider": "sample", **args})
+
+    async def join(self, tid):
+        return await self.host.registry.call("members.join", self.group, consumer_id="test-" + tid,
+            agent_name="Sample CLI", provider_thread_id=tid)
+
+    async def mention(self, member):
+        spec = MessageSpec(board_id=self.board, external_mentions=[member["id"]], content="Please check",
+                           idempotency_key=secrets.token_hex(12))
+        receipt = await self.host.messages.send_public(spec, lambda db: None)
+        await asyncio.gather(*self.host.providers.wakes)
+        return await self.host.messages.get(receipt["id"], project_id="p")
+
+    async def test_install_wake_and_revoke(self):
+        plugin = await self.install()
+        catalog = await self.host.providers.call("provider.list", {"project_id": "p"})
+        self.assertIn("sample", {item["id"] for item in catalog["items"] if item["available"]})
+        self.assertFalse(self.host.providers.clients)
+        exported = await self.host.plugins.export(plugin["id"], "portable")
+        self.assertEqual((Path(exported["path"]) / "provider.py").read_text(encoding="utf-8"), ADAPTER)
+        preview = await self.host.plugins.inspect_source(exported["path"])
+        self.assertEqual(preview["components"][0]["kind"], "agent_provider")
+        tid = conversation_id(self.host.providers.metadata(), "Sample CLI", {"sample": {"thread": "active"}})
+        member = await self.join(tid)
+        self.assertFalse((await self.mention(member))["issues"])
+        self.assertEqual([r["id"] for r in (await self.call("threads"))["items"]], ["active"])
+        history = await self.call("history", thread_id=tid)
+        self.assertNotEqual(history["pid"], os.getpid())
+        self.assertEqual(history["items"][0]["text"], "mention Please check")
+        created = await self.call("new", key=secrets.token_hex(16))
+        await self.call("send", thread_id=created["id"], key=secrets.token_hex(16), text="hello")
+        self.assertEqual((await self.call("history", thread_id=created["id"]))["items"][0]["text"], "private hello")
+        with self.assertRaisesRegex(RuntimeFault, "插件不支持"):
+            await self.call("stop", thread_id=tid)
+        disabled = await self.host.plugins.set_enabled(plugin["id"], False, plugin["revision"])
+        self.assertNotIn("sample", self.host.providers.registry)
+        self.assertFalse(self.host.providers.clients)
+        with self.assertRaises(RuntimeFault):
+            await self.call("history", thread_id=tid)
+        self.assertTrue((await self.mention(member))["deliveries"])
+        self.assertFalse(self.host.providers.clients)
+        await self.host.plugins.set_enabled(plugin["id"], True, disabled["revision"])
+        self.assertFalse((await self.call("threads"))["items"])
+        self.assertEqual((await self.join(tid))["id"], member["id"])
+
+    async def test_wrong_thread_never_receives_body_and_update_invalidates_login(self):
+        plugin = await self.install()
+        member = await self.join("bad")
+        receipt = await self.mention(member)
+        self.assertEqual(receipt["issues"][0]["reason"], "WAKE_UNCONFIRMED")
+        self.assertEqual((await self.call("history", thread_id="bad"))["items"], [])
+        self.manifest["version"] = "1.0.1"
+        (self.package / "plugin.json").write_text(json.dumps(self.manifest), encoding="utf-8")
+        updated = await self.host.plugins.update(plugin["id"], str(self.package), plugin["revision"], "change")
+        self.assertFalse((await self.call("threads"))["items"])
+        await self.host.plugins.remove(plugin["id"], updated["revision"])
+        self.assertNotIn("sample", self.host.providers.registry)
+
+    async def test_duplicate_display_name_cannot_capture_native_metadata(self):
+        self.manifest["extensions"]["org.oea"]["agent_provider"]["name"] = "CODEX"
+        with self.assertRaises(RuntimeFault) as caught:
+            await self.install()
+        self.assertEqual(caught.exception.code, "PLUGIN_CONFLICT")
+        self.assertNotIn("sample", self.host.providers.registry)
+
+    async def test_unsupported_protocol_is_rejected_at_install(self):
+        self.manifest["extensions"]["org.oea"]["agent_provider"]["protocol"] = 2
+        with self.assertRaises(RuntimeFault):
+            await self.install()
+        self.assertNotIn("sample", self.host.providers.registry)

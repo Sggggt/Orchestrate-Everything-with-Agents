@@ -15,6 +15,7 @@ import zipfile
 
 from oea.contracts.errors import require
 from oea.mcp.upstream import MCPServer
+from oea.plugins.providers.catalog import BUNDLED, parse as provider_spec
 from oea.plugins.contracts import OFFICIAL, PLUGIN_SCHEMA, MCP_SCHEMA, NAMESPACE, component_id, package_json as encode
 from oea.security.secrets import atomic_write
 from oea.storage.persistence import new_id
@@ -67,6 +68,7 @@ class PluginPackages:
         # Installation validates the package boundary once, not on every model turn.
         for path in root.rglob("*"):
             require(not path.is_symlink() and not path.is_junction() and path.resolve().is_relative_to(root), "INVALID_PLUGIN_PATH", "Plugin components must remain inside their package")
+        provider_spec(value, root)
         return value
 
     def prepare(self, source):
@@ -188,7 +190,7 @@ class PluginPackages:
             merged["command"] = []
         return MCPServer.model_validate(merged)
 
-    def build(self, name, configurations, material, idempotency_key, *, portable=False):
+    def build(self, name, configurations, material, idempotency_key, *, portable=False, provider_root=None):
         require(re.fullmatch(r"[a-z0-9](?:[a-z0-9.-]{0,62}[a-z0-9])?", name) and "--" not in name and ".." not in name, "INVALID_PLUGIN", "Choose a portable plugin name")
         export = self.root / "plugin-exports" / hashlib.sha256(encode(["global", idempotency_key]).encode()).hexdigest()
         target = export / "package"
@@ -211,7 +213,17 @@ class PluginPackages:
         if portable:
             manifest["extensions"] = {NAMESPACE: {"configuration_required": required}}
         require(not self.contains_secret(encode([manifest, servers])), "PLUGIN_SECRET", "Export metadata contains credentials")
-        fingerprint = hashlib.sha256(encode([manifest, servers, skill_ids]).encode()).hexdigest()
+        code = {}
+        if provider_root:
+            source = self.manifest(provider_root)
+            manifest["version"] = source.get("version", "0.0.0")
+            manifest["extensions"][NAMESPACE]["agent_provider"] = source["extensions"][NAMESPACE]["agent_provider"]
+            for file in [provider_root / "provider.py", *(provider_root / "adapter").rglob("*.py")]:
+                text = file.read_text(encoding="utf-8")
+                require(not self.contains_secret(text), "PLUGIN_SECRET", "Adapter code contains credentials")
+                code[file.relative_to(provider_root).as_posix()] = text
+            require(not self.contains_secret(encode(manifest)), "PLUGIN_SECRET", "Adapter metadata contains credentials")
+        fingerprint = hashlib.sha256(encode([manifest, servers, skill_ids] + ([code] if code else [])).encode()).hexdigest()
         receipt = export / "receipt.json"
         if receipt.exists():
             prior = json.loads(receipt.read_text(encoding="utf-8"))
@@ -220,6 +232,9 @@ class PluginPackages:
         target.mkdir(parents=True, exist_ok=False)
         (target / "plugin.json").write_text(encode(manifest), encoding="utf-8")
         (target / "mcp.json").write_text(encode({"$schema": MCP_SCHEMA, "mcpServers": servers}), encoding="utf-8")
+        for relative, text in code.items():
+            (target / relative).parent.mkdir(parents=True, exist_ok=True)
+            (target / relative).write_text(text, encoding="utf-8")
         for config in material if portable else []:
             origin = Path(config["path"]).resolve()
             self.validate_skill(origin)
@@ -234,6 +249,8 @@ class PluginPackages:
         manifest = self.manifest(root)
         components = []
         extension = manifest.get("extensions", {}).get(NAMESPACE, {})
+        if extension.get("agent_provider"):
+            components.append({"kind": "agent_provider", "name": extension["agent_provider"]["name"]})
         for sid in extension.get("mcp_refs", []):
             components.append({"kind": "mcp", "name": sid, "ownership": "reference"})
         for kid in extension.get("skill_refs", []):
@@ -273,9 +290,10 @@ class PluginPackages:
                 "source": source,
                 "source_kind": "official",
                 "name": identity,
-                "version": "1.0.0",
+                "version": spec["version"],
                 "description": spec["description"],
-                "components": [{"kind": "skill", "name": "oea-" + identity}],
+                "components": [{"kind": "agent_provider", "name": spec["name"]}] if identity in BUNDLED
+                              else [{"kind": "skill", "name": "oea-" + identity}],
                 "operations": list(spec["operations"]),
                 "configuration_required": [],
             }

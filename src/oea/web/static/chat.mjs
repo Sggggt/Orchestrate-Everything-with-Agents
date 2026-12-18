@@ -175,13 +175,15 @@ export async function renderChat(app,root){
     const effects=[];
     if(request)effects.push(uiText("请求 {0} 位本地成员处理，可能启动任务并消耗运行预算","Request work from {0} local members. May start runs and use their budgets.",local));
     else if(local)effects.push(uiText("仅通知 {0} 位本地成员，不启动任务","Notify {0} local members without starting work",local));
-    if(external)effects.push(uiText("仅通知 {0} 位外部成员，不启动客户端","Notify {0} external members without launching clients",external));
+    if(external)effects.push(d.notifyOnly
+      ?uiText("仅通知 {0} 位外部成员，不唤醒对话","Notify {0} external members without waking a conversation",external)
+      :uiText("请求 {0} 位外部成员处理，可唤醒已登录的插件对话","Request work from {0} external members. May wake supported signed-in conversations.",external));
     preview.hidden=effects.length===0;
     preview.innerHTML=preview.hidden?"":[scope,...effects].join(" · ");
-    $(".send-modes",composer).hidden=!local;
+    $(".send-modes",composer).hidden=!local&&!external;
     notifyOnly.setAttribute("aria-pressed",String(d.notifyOnly));
     requestWork.setAttribute("aria-pressed",String(!d.notifyOnly));
-    $("button[type=submit] span",composer).innerHTML=request?uiText("发送请求","Send request"):
+    $("button[type=submit] span",composer).innerHTML=request||external&&!d.notifyOnly?uiText("发送请求","Send request"):
       local||external?uiText("发送通知","Notify"):uiText("发送留言","Post");
   }
   function updateChips(){
@@ -247,7 +249,9 @@ function deliverySummary(message){
     if(accepted)status.push(uiText("关联任务 {0}","Linked runs {0}",accepted));
     else if(message.notify_only)status.push(uiText("仅通知","Notify only"));
   }
-  if(issues.length)status.push(`<strong>${uiText("回执问题 {0}","Receipt issues {0}",issues.length)}</strong>`);
+  const unconfirmed=issues.filter(issue=>issue.reason==="WAKE_UNCONFIRMED").length;
+  if(unconfirmed)status.push(uiText("唤醒未确认 {0}","Wake unconfirmed {0}",unconfirmed));
+  if(issues.length>unconfirmed)status.push(`<strong>${uiText("回执问题 {0}","Receipt issues {0}",issues.length-unconfirmed)}</strong>`);
   const hints=deliveries.map(item=>[item.instance_name||item.name,item.read_at?new Date(item.read_at).toLocaleString():languageLabel("未读","Unread")].join(" · "));
   return `<span title="${escape(hints.join("\n"))}">${status.join(" · ")}</span>`;
 }
@@ -290,7 +294,7 @@ function renderFeed(app,bottom=false){const feed=$("#message-feed");if(!feed||!a
       const reply=await fetch("/api/ui/mobile/clients");
       if(!reply.ok)throw Error();
       const {result}=await reply.json();
-      const clients=result.map(id=>id==="codex"?"Codex":"Antigravity");
+      const clients=result.map(name=>escape(name));
       $("[data-detected]",feed).innerHTML=clients.length
         ?uiText("检测到 {0}。请在客户端确认登录，并启用 OEA 插件。","Found {0}. Sign in and enable the OEA plugin in the client.",clients.join(" / "))
         :uiText("未找到本机客户端。可先添加一位智能体。","No local clients found. You can add an agent instead.");

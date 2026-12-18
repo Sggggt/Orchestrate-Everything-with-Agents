@@ -1,0 +1,60 @@
+# Agent Provider v1
+
+[中文开发指南与通用模板](agent-providers.zh-CN.md) · [Installable example](../../examples/provider-example-chat/)
+
+An Agent Provider connects a product’s native conversations to OEA group chat and Android. Install the package through **Plugins** on the computer or call `plugins.install` with its directory or ZIP and an idempotency key. OEA reads the manifest for discovery. The first conversation operation starts a separate Python worker for the provider and project directory. Install trusted packages only. The worker runs under the desktop user’s OS account, outside the execution Agent sandbox.
+
+The Host checks project access, group membership, the current login and plugin revision. It records the message before requesting work and rechecks the login after the plugin prepares a writer. The plugin speaks its product’s native protocol and owns its process, turns, approvals and event translation. Only the Agent decides whether to use OEA tools to reply to the group.
+
+## Package layout
+
+Ship a root `plugin.json` and `provider.py`. The plugin name is `provider-` followed by the stable product ID. Place optional Python helpers in `adapter/` and use relative imports. Portable export includes these Python files and the provider declaration.
+
+```json
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "provider-example",
+  "version": "1.0.0",
+  "description": "Example conversations",
+  "extensions": {
+    "org.oea": {
+      "agent_provider": {
+        "protocol": 1,
+        "id": "example",
+        "name": "Example",
+        "executable": "example",
+        "thread_metadata": [["threadId"], ["example", "conversationId"]],
+        "capabilities": ["controls", "stop", "approve"]
+      }
+    }
+  }
+}
+```
+
+`executable` is optional for adapters without a local CLI. Supply a binary name, without arguments or a path. OEA resolves native executables using absolute PATH entries. `home_tool` adds the product’s tools directory under the OEA user root. `windows_npm` can specify a relative npm package directory pattern for a native Windows executable. The adapter selects its own subcommands.
+
+For desktop logins the OEA control MCP client reads the advertised `thread_metadata` paths in order, using the first nonempty native ID in the client-supplied tool metadata. Paths consist of literal keys. The integration identifies itself with the provider ID or display name. Restart that MCP connection after installing or replacing a provider to refresh its catalog. Without a native ID, a delivery stays in the inbox. Never guess a conversation from a consumer name, title or recent activity.
+
+## Python interface
+
+Export a class named `Provider` derived from [AgentProvider](../../src/oea/plugins/providers/api.py). OEA passes `project`, `provider`, `directory`, `executable` and an async `emit` callback by keyword. The worker sets `self.commands` from the Host grant before each request. Respect this grant when offering modes and starting work. Keep stdout for the worker protocol. Raise `oea.RuntimeFault` with a safe message on failure.
+
+| Async method | Contract |
+| --- | --- |
+| `new(context_window=None)` | Create one native conversation in `self.directory` and return a summary with `id` and `state`. |
+| `resolve(thread_id)` | Verify this ID belongs to the exact project directory. Return its summary. A true `empty` flag allows replacement of an empty mobile thread for window selection. |
+| `prepare(thread_id)` | Acquire the exact writer without receiving the message body. The default calls `resolve`. Reject busy or inaccessible conversations unless the current turn can be steered. |
+| `send(thread_id, text)` | Submit a private turn to the prepared conversation. Return its state. |
+| `wake(thread_id, message)` | Process a directed mention. The message includes `id`, `board_id`, `project_id`, `session_id`, `content`, `reply_to`, `sender`, `recipient_registration_no` and `consumer_id`. Return the actual turn state. Never create a replacement thread or publish a private response automatically. |
+| `history(thread_id, cursor=None)` | Return `id`, `state`, `items` and optional `cursor`. Each item includes `id`, `role` and public `text`. Use a stable cursor for older items. |
+| `close()` | Close owned client processes, pending approvals and transport resources on worker shutdown. |
+
+The [Codex](../../src/oea/plugins/providers/codex/provider.py) and [Antigravity](../../src/oea/plugins/providers/antigravity/provider.py) adapters share the [CLI implementation](../../src/oea/plugins/providers/cli.py) of this interface. The [standalone plugin test](../../tests/test_provider_plugins.py) demonstrates a minimal implementation with no vendor dependencies.
+
+Declare optional capabilities only when implemented. `controls` exposes `controls(thread_id)` and `configure(thread_id, option, value)`. `context_window` adds a numeric window setting. `stop` exposes `stop(thread_id)`. `approve` exposes `approve(thread_id, request_id, allow, session, answers)`. Use the [mobile operation and event shapes](../mobile.md#provider-operations). Send a snapshot invalidation with `await self.emit({"kind": "provider", "thread_id": thread_id})`. Streaming events use `provider.delta`, `provider.activity` and `provider.controls`. OEA supplies the project, group and product identity.
+
+## Changes and recovery
+
+Enable, update or remove providers through the normal plugin operations. Disabling or replacing a provider invalidates its routes and closes its workers. Rejoin the chat to establish a fresh binding. The OEA plugin installed inside a third-party client supplies the control MCP and Skills. Installing that client integration alone does not register a new provider on the Host.
+
+A delivered group request can carry `WAKE_UNCONFIRMED` if the adapter lost its writer or the login changed. Check the original receipt and native session before issuing new work. Replaying a saved message does not repeat the provider call.

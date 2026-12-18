@@ -1,0 +1,84 @@
+"""Declarative provider discovery. Plugin code is only imported in a worker."""
+
+import json
+import os
+from pathlib import Path
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from oea.contracts.errors import RuntimeFault, require
+from oea.workspace.paths import user_home
+
+
+ROOT = Path(__file__).parent
+BUNDLED = {}
+for path in sorted(ROOT.glob("*/plugin.json")):
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    BUNDLED[manifest["name"]] = manifest
+
+
+class ProviderSpec(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+    protocol: Literal[1]
+    id: str = Field(pattern=r"^[a-z0-9][a-z0-9.-]{0,53}$")
+    name: str = Field(min_length=1, max_length=60, pattern=r"^[\w .+-]+$")
+    thread_metadata: list[list[str]] = Field(default_factory=list, max_length=8)
+    capabilities: list[Literal["stop", "approve", "controls", "context_window"]] = Field(default_factory=list)
+    executable: str | None = Field(default=None, pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_.-]*$")
+    home_tool: bool = False
+    windows_npm: str | None = Field(default=None, pattern=r"^[@a-zA-Z0-9*_/.-]+$")
+
+    def matches(self, name):
+        return name.casefold() in (self.id, self.name.casefold())
+
+
+def parse(manifest, root=None):
+    value = manifest.get("extensions", {}).get("org.oea", {}).get("agent_provider")
+    if value is None:
+        return None
+    try:
+        spec = ProviderSpec.model_validate(value)
+    except ValidationError:
+        raise RuntimeFault("INVALID_PLUGIN", "Invalid Agent Provider declaration") from None
+    require(manifest["name"] == "provider-" + spec.id and spec.name.strip() == spec.name and
+            all(1 <= len(path) <= 4 and all(0 < len(key) <= 128 for key in path)
+                for path in spec.thread_metadata), "INVALID_PLUGIN", "Invalid provider identity or metadata path")
+    if spec.windows_npm:
+        require(all(part not in ("", ".", "..") and "**" not in part for part in spec.windows_npm.split("/")),
+                "INVALID_PLUGIN_PATH", "Use a relative npm binary directory")
+    if root is not None:
+        entry = root / "provider.py"
+        require(entry.is_file() and entry.resolve() == entry, "INVALID_PLUGIN_PATH", "Missing local provider.py")
+    return spec
+
+
+def command(spec):
+    """Find a native binary without running plugin code, shell shims or project commands."""
+    if not spec.executable:
+        return ()
+    paths = [Path(p) for p in os.get_exec_path() if Path(p).is_absolute()]
+    if spec.home_tool:
+        paths.insert(0, user_home() / "tools" / spec.id)
+    binary = spec.executable + (".exe" if os.name == "nt" else "")
+    for base in paths:
+        path = base / binary
+        if path.is_file() and os.access(path, os.X_OK):
+            return (str(path),)
+    if os.name == "nt" and spec.windows_npm:
+        for base in paths:
+            if (base / (spec.executable + ".cmd")).is_file():
+                for path in (base / "node_modules").glob(spec.windows_npm + "/" + binary):
+                    if path.is_file():
+                        return (str(path),)
+    return None
+
+
+def metadata_id(spec, fields):
+    for path in spec["thread_metadata"]:
+        value = fields
+        for key in path:
+            value = value.get(key) if isinstance(value, dict) else None
+        if isinstance(value, str) and 0 < len(value) <= 256 and value.isprintable():
+            return value
+    return None

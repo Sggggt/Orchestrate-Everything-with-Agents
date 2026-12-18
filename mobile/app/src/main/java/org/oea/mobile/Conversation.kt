@@ -118,7 +118,8 @@ private fun TaskBanner(task: Task, enabled: Boolean, model: ChatModel) {
             color = if (task.state == "failed") palette.error else palette.onSurfaceVariant,
             style = MaterialTheme.typography.bodyLarge, maxLines = if (expanded) 8 else 2,
             overflow = TextOverflow.Ellipsis)
-        if (task.running && !model.screen.route.archived && !task.readOnly) {
+        if (task.running && !model.screen.route.archived && !task.readOnly &&
+            (model.screen.route.provider == null || model.screen.providerInfo?.capabilities?.contains("stop") == true)) {
             TextButton(onClick = model::stop, enabled = enabled,
                 colors = ButtonDefaults.textButtonColors(contentColor = palette.error)) {
                 Box(Modifier.size(10.dp).background(LocalContentColor.current, RoundedCornerShape(2.dp)))
@@ -210,8 +211,9 @@ private fun Composer(model: ChatModel, group: Boolean, enabled: Boolean) {
             val work = draft.mentions.size - external
             val preview = when {
                 draft.mentions.isEmpty() -> "公开留言，不启动任务"
-                draft.notifyOnly || work == 0 -> "通知 ${draft.mentions.size} 人，不启动任务"
-                else -> "请求 $work 位队友处理，可能消耗预算" + if (external > 0) " · 另通知 $external 位外部成员" else ""
+                draft.notifyOnly -> "仅通知 ${draft.mentions.size} 人，不唤醒对话"
+                work == 0 -> "请求 $external 位外部成员处理，可唤醒已登录的对话"
+                else -> "请求 $work 位队友处理，可能消耗预算" + if (external > 0) " · 请求 $external 位外部成员处理" else ""
             }
             Text(preview, Modifier.padding(horizontal = 8.dp, vertical = 4.dp), color = palette.onSurfaceVariant, fontSize = 13.sp)
         }
@@ -225,7 +227,7 @@ private fun Composer(model: ChatModel, group: Boolean, enabled: Boolean) {
                     }, label = { Text("@${titleForUi(target.name, "成员")}") },
                         trailingIcon = { Icon(Icons.Rounded.Close, "移除", Modifier.size(15.dp)) })
                 }
-                if (draft.mentions.any { it.kind != "external" }) Row(Modifier.clickable { model.draft = draft.copy(notifyOnly = !draft.notifyOnly) },
+                Row(Modifier.clickable { model.draft = draft.copy(notifyOnly = !draft.notifyOnly) },
                     verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = draft.notifyOnly, onCheckedChange = null, modifier = Modifier.padding(8.dp))
                     Text("仅通知", fontSize = 15.sp)
@@ -346,7 +348,9 @@ private fun TranscriptMessage(
             }
         }
         if (!streaming && showBody) Row(verticalAlignment = Alignment.CenterVertically) {
-            if (msg.delivered > 0) Text("送达 ${msg.delivered} · 已读 ${msg.read}", color = palette.onSurfaceVariant, fontSize = 14.sp)
+            if (msg.delivered > 0) Text("送达 ${msg.delivered} · 已读 ${msg.read}" +
+                if (msg.wakeUnconfirmed > 0) " · 唤醒未确认 ${msg.wakeUnconfirmed}" else "",
+                color = palette.onSurfaceVariant, fontSize = 14.sp)
             if (reply != null) IconButton(onClick = reply, modifier = Modifier.size(38.dp)) {
                 Icon(painterResource(R.drawable.reply), "回复", Modifier.size(17.dp), palette.onSurfaceVariant)
             }

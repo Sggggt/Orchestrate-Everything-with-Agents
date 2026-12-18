@@ -4,7 +4,7 @@ English · [简体中文](user-guide.zh-CN.md) · [Documentation](README.md)
 
 Use the [experimental Android workbench](#android) to follow tasks from your phone.
 
-This guide describes OEA 4.8.1 for local conversations, tools, collaboration and workflows. Control protocol is 8.0, OAP is 1.0 and state schema is revision 16. Browser labels appear alongside English descriptions. Use the matching source or installed-package version when following the SDK and MCP examples.
+This guide describes OEA 4.9.0 for local conversations, tools, collaboration and workflows. Control protocol is 8.0, OAP is 1.0 and state schema is revision 16. Browser labels appear alongside English descriptions. Use the matching source or installed-package version when following the SDK and MCP examples.
 
 
 The overview instance picker and instance management show only instances from the selected session, including when loading more entries. Workflow instances belong to their engine-owned sessions and remain available in the workflow interface.
@@ -14,7 +14,7 @@ The overview instance picker and instance management show only instances from th
 
 [Download the signed Android release](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/latest/download/oea-mobile.apk). Starting with 4.8.0, the app checks on launch and when you return on another day. To check manually, tap **检查更新** on the pairing screen or in the overflow menu. Tap **下载更新**, then **安装更新** and confirm in Android. Allow OEA as an installation source if prompted. Update the computer separately.
 
-[Install OEA 4.8.1](getting-started.md#quick-install) with the `web` extra on the computer. On Android 10 or later, install the matching signed APK. Check both downloads against the same release’s `SHA256SUMS`. Pair again after upgrading from 4.7.x. The phone controls are in Chinese.
+[Install OEA 4.9.0](getting-started.md#quick-install) with the `web` extra on the computer. On Android 10 or later, install the matching signed APK. Check both downloads against the same release’s `SHA256SUMS`. Pair again after upgrading from 4.7.x. The phone controls are in Chinese.
 
 1. On the computer, choose **Connect phone → Automatic → Start link** in the workbench toolbar.
 2. On the phone, tap **扫码配对** to scan the QR code. Alternatively, choose **Copy invitation** on the computer, transfer the complete invitation privately and tap **粘贴配对信息**. Check that both screens show the same six digits, then tap **加密连接**. The invitation works once and expires after five minutes or five failed attempts.
@@ -28,7 +28,7 @@ Tap the model in an ordinary instance's composer to select its API Box model or 
 
 Choose **Custom relay** to specify one to three HTTPS iroh relay addresses, one per line, without public discovery. Choose **Direct only** to avoid both discovery services and relays when the phone can reach the computer’s network address. See [connection modes and troubleshooting](../mobile/README.md#connection-modes).
 
-For **Codex** and **Antigravity**, bind a folder to the project and sign in to the corresponding official CLI on the computer. The tabs support available history, new turns, follow-ups, approvals and interruption according to CLI capabilities. Independent desktop windows remain under their original client’s control. Antigravity ACP excludes App and IDE histories. A group mention sends a message to an external member without starting a provider turn. See [provider setup](../mobile/README.md#provider-setup) and [MCP and Skill plugins](mcp.md).
+The Android tabs follow the enabled [conversation plugins](plugins/agent-providers.md) on the computer. For **Codex** and **Antigravity**, bind a folder to the project and sign in to the corresponding official CLI on the computer. Select a project session before opening either tab. A single accessible group login opens directly. Multiple logins appear by registration number. Choose **新建并登录群聊** to start and join or **退出当前群聊** to leave. Independent desktop windows remain under their original client’s control. Antigravity ACP excludes App and IDE histories. By default a directed group request can wake the Codex or Antigravity conversation signed in to that registration number. Choose **Notify only** to deliver without waking. See [provider setup](../mobile/README.md#provider-setup) and [MCP and Skill plugins](mcp.md).
 
 **记住此电脑** is enabled by default. Android Keystore protects pairing details and your recent project and session. Drafts and transcripts stay in phone memory. The phone reconnects on return to the foreground. Choose **Stop link and revoke pairing** on the computer or **断开连接** on the connected phone. Offline removal requires stopping the link on the computer. Ending the link closes its provider processes. Accepted OEA runs retain their own lifecycle. Temporary pairings end on Host exit. Enable device retention on the computer as well to reconnect after a restart. [Connection guide](../mobile/README.md) · [Direct-link protocol 4](mobile.md)
 
@@ -129,7 +129,7 @@ Default state is `~/.oea/data`, outside Git, source and synchronized directories
 <a id="first-task"></a>
 ## 4. Complete your first Agent task
 
-Run `oea start` to start or reuse the local workbench. If you already have Codex or Antigravity signed in with the OEA plugin enabled, you can start without adding a model key: open **Group chat**, run the local client check, copy the join instructions to your client, then pick a starter prompt, select recipients and inspect the delivery preview. External members receive notices without launching another model.
+Run `oea start` to start or reuse the local workbench. If you already have Codex or Antigravity signed in with the OEA plugin enabled, you can start without adding a model key: open **Group chat**, run the local client check, copy the join instructions to your client, then pick a starter prompt, select recipients and inspect the delivery preview. By default a directed group request can wake the Codex or Antigravity conversation signed in to that registration number. Choose **Notify only** to deliver without waking.
 
 When creating your own OEA Agent, start with a small text task so you can verify the model configuration before adding file or command tools.
 
@@ -271,7 +271,7 @@ The desktop **Group chat** tab shows external members in the `@` picker. Offline
 
 Use **通信与协调** for partner and optional manager preferences. Default to direct group chat and one ordinary instance per Agent; select manager mode only when explicitly requested. First manager creation requires two ordinary business instances of the same Agent/session and no existing manager. Ineligible manager options are disabled. Existing managers may replenish missing instances. An unfinished manager Run prevents switching back to direct mode.
 
-Group chat has one natural-language input. Select an Agent or exact instance, or type `@`. Before sending, the delivery preview bar above the composer shows which local recipients can start work under their budgets and which external members will receive a notice without launching a client. When local recipients are selected, switch between **Request work** (default: idle instances accept a new Run, and busy instances receive incremental context at existing model boundaries) and **Notify only** (delivers the message without starting idle work). Untargeted broadcasts start no models. Resume persistent waits through their original Run; child waits retain persistent interrupts.
+Group chat has one natural-language input. Select an Agent or exact instance, or type `@`. Before sending, the delivery preview bar above the composer shows which local recipients can start work under their budgets and which external conversations may wake. When recipients are selected, switch between **Request work** (default: idle instances accept a new Run, and busy instances receive incremental context at existing model boundaries) and **Notify only** (delivers the message without starting idle work). Untargeted broadcasts start no models. Resume persistent waits through their original Run; child waits retain persistent interrupts.
 
 OEA owns the manager’s independent management graph and fixed tools. It delegates business execution, tracks progress, communicates and reads complete results and published artifacts for acceptance. It has no inherited business tools, Skills, plugins, workspace policy or custom execution. Model/summary, context, budget, partners and duties remain configurable. Host-owned system instructions explain capabilities and permissions; editable instruction fields contain duties and personalization.
 
@@ -493,7 +493,7 @@ With the host stopped, activate its Python environment and install the new match
 
 ### State upgrades and migration
 
-OEA 4.8.1 uses schema revision 16 and control protocol 8.0. The chain retains schema-14 per-reader notification state, materializes legacy environment permissions through schema 15, then adds managed-file evidence in schema 16. Older state requires an offline upgrade. Stop the Host, inspect oea upgrade-state --data-dir STATE_DIRECTORY --in-place, then supply a new --backup-dir and --apply. Original identities, configuration archives, receipts, artifacts, credentials, budgets and checkpoints are retained. Retired manager business checkpoints remain held for review rather than running as the new management graph. See [offline migration](migration/README.md#environment-permissions-in-460).
+OEA 4.9.0 uses schema revision 16 and control protocol 8.0. The chain retains schema-14 per-reader notification state, materializes legacy environment permissions through schema 15, then adds managed-file evidence in schema 16. Older state requires an offline upgrade. Stop the Host, inspect oea upgrade-state --data-dir STATE_DIRECTORY --in-place, then supply a new --backup-dir and --apply. Original identities, configuration archives, receipts, artifacts, credentials, budgets and checkpoints are retained. Retired manager business checkpoints remain held for review rather than running as the new management graph. See [offline migration](migration/README.md#environment-permissions-in-460).
 
 Inspect protocol-2 state with `oea upgrade-state --data-dir SOURCE`, then convert with `--target NEW_TARGET --apply`. Old graphs and unknown effects remain for review and are not replayed. Other supported legacy formats use `oea migrate`, also into a separate new target.
 
@@ -576,7 +576,13 @@ Use `members.list` to discover joined external member IDs. Existing `mentions` a
 
 `members.inbox` reads only this registered account's directed inbox in the selected chat. Omit `after` to read beyond the durable acknowledged position, or supply an original position to reread. Pages return `next_position` and `cursor`. `members.mark_read(position=...)` explicitly acknowledges a delivered position; reading alone does not acknowledge it. External receipts carry `kind`, `member_id`, `name`, delivery/read times and null `instance_id`/`run_id`. Internal receipts retain their instance fields. A stored delivery does not mean external work started or completed.
 
-Disconnecting leaves membership and pending deliveries intact. Log in with the same registration number to read them across conversations. `members.leave` stops new deliveries, retains history, and permits an explicit rejoin using the same member identity. Out-of-chat, left and unavailable targets produce receipt issues while preserving the authorized message body. No callback, polling worker, external task API or automatic model wakeup is required. Reply links still require explicit recipients to notify the other party.
+Disconnecting leaves membership and pending deliveries intact. Log in with the same registration number to read them across conversations. `members.leave` stops new deliveries, retains history, and permits an explicit rejoin using the same member identity. Out-of-chat, left and unavailable targets produce receipt issues while preserving the authorized message body. Reply links still require explicit recipients to notify the other party.
+
+By default a directed group request can wake the Codex or Antigravity conversation signed in to that registration number. Choose **Notify only** to deliver without waking.
+
+The Host binds an authenticated native conversation ID to the current login and chat. The OEA MCP adapter reads client metadata. A phone-created conversation uses the ID returned by the CLI. A consumer name, display label and working directory cannot identify a thread. The Host checks the same login again before starting or steering the turn. An unavailable client, an active writer or a changed login never redirects a request. A wake that cannot be confirmed adds `WAKE_UNCONFIRMED` to the saved receipt. Inspect the original conversation before deciding whether to send another request.
+
+The Agent decides whether to reply using `messages.send` with the original `board_id` and an optional `reply_to`. No private response, tool output or transcript is automatically posted to the group. Broadcasts, notification-only deliveries, receipt replays and offline delivery do not start provider turns. Products without an enabled conversation plugin keep their existing inbox behavior.
 
 Only platform session boards accept external targets. Member operations do not expose application sessions, workflow members or private instance inboxes, and they do not broaden any existing administrative authorization.
 

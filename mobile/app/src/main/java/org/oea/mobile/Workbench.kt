@@ -1,10 +1,9 @@
 package org.oea.mobile
 
-import android.content.ActivityNotFoundException
-import android.content.Intent
-import androidx.core.net.toUri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -21,7 +20,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -86,7 +84,7 @@ internal fun Workbench(state: Screen, model: ChatModel, checkUpdate: () -> Unit)
 @Composable
 private fun Header(state: Screen, model: ChatModel, recent: () -> Unit, leave: () -> Unit, checkUpdate: () -> Unit) {
     val route = state.route
-    val projectHome = route.page in listOf(Page.Projects, Page.Sessions, Page.Providers, Page.Settings)
+    val projectHome = route.page in listOf(Page.Projects, Page.Sessions, Page.Settings)
     var menu by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().background(palette.surface).padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically) {
@@ -123,6 +121,11 @@ private fun Header(state: Screen, model: ChatModel, recent: () -> Unit, leave: (
                         model.open(Route(Page.Settings, route.project))
                     })
                 }
+                if (route.page == Page.Thread) {
+                    DropdownMenuItem(text = { Text("退出当前群聊") },
+                        enabled = state.online && !model.busy && !state.feed.task.running && !route.archived,
+                        onClick = { menu = false; model.leaveGroup() })
+                }
                 DropdownMenuItem(text = { Text("检查更新") }, onClick = { menu = false; checkUpdate() })
                 DropdownMenuItem(text = { Text("断开连接", color = palette.error) },
                     onClick = { menu = false; leave() }, enabled = state.phase != Phase.Closing)
@@ -135,19 +138,24 @@ private fun Header(state: Screen, model: ChatModel, recent: () -> Unit, leave: (
 @Composable
 private fun Tabs(route: Route, model: ChatModel) {
     HorizontalDivider()
-    Row(Modifier.fillMaxWidth().background(palette.surface).padding(horizontal = 4.dp, vertical = 6.dp)) {
+    val providers = if (route.session == null) emptyList() else model.screen.providers
+    val scrollable = providers.size > 2
+    val row = Modifier.fillMaxWidth().background(palette.surface).padding(horizontal = 4.dp, vertical = 6.dp)
+    Row(if (scrollable) row.horizontalScroll(rememberScrollState()) else row) {
         val project = route.project
         val tabs = listOf(
             Route(Page.Sessions, project) to ("会话" to R.drawable.note),
-            Route(Page.Settings, project) to ("Agent 设置" to R.drawable.agent),
-            Route(Page.Providers, project, provider = "codex") to ("Codex" to R.drawable.terminal),
-            Route(Page.Providers, project, provider = "antigravity") to ("Antigravity" to R.drawable.terminal)
-        )
+            Route(Page.Settings, project) to ("Agent 设置" to R.drawable.agent)
+        ) + providers.map {
+            Route(Page.Providers, project, route.session, provider = it.id, providerName = it.name) to
+                (it.name to R.drawable.terminal)
+        }
         for ((target, label) in tabs) {
             val selected = route.copy(archivedAgents = false) == target || route.page == Page.Dialogs && target.page == Page.Sessions
             val tint = if (selected) palette.primary else palette.onSurfaceVariant
-            Column(Modifier.weight(if (target.provider == "antigravity") 1.22f else 1f)
-                .clip(cardShape).clickable { model.open(target) }.padding(vertical = 3.dp),
+            val width = if (scrollable) Modifier.widthIn(min = 88.dp, max = 150.dp).padding(horizontal = 8.dp)
+                else Modifier.weight(if (label.first.length > 8) 1.22f else 1f)
+            Column(width.clip(cardShape).clickable { model.open(target) }.padding(vertical = 3.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(Modifier.width(54.dp).height(30.dp)
                     .background(if (selected) palette.primaryContainer else Color.Transparent, CircleShape),
@@ -202,7 +210,11 @@ private fun DirectoryPage(state: Screen, model: ChatModel) {
                     }, enabled = state.online && !model.busy, contentPadding = PaddingValues(horizontal = 14.dp)) {
                         if (model.busy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                         else Icon(Icons.Rounded.Add, null, Modifier.size(18.dp))
-                        Text(if (page == Page.Sessions) " 新建会话" else " 新建对话")
+                        Text(when (page) {
+                            Page.Sessions -> " 新建会话"
+                            Page.Providers -> " 新建并登录群聊"
+                            else -> " 新建对话"
+                        })
                     }
                 }
             }
@@ -220,7 +232,8 @@ private fun DirectoryPage(state: Screen, model: ChatModel) {
             if (state.loaded && !ready) Text(detail ?: "当前电脑尚未接入 ${route.providerName}",
                 Modifier.padding(bottom = 6.dp), color = if (ready) palette.onSurfaceVariant else palette.error,
                 style = MaterialTheme.typography.bodyLarge)
-            DesktopHelp(route, model)
+            if (ready) Text("仅显示「${titleForUi(route.session!!.name)}」中已登录的账号",
+                color = palette.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
         }
         if (page == Page.Dialogs) item {
             Shortcut(R.drawable.group, "协作群聊",
@@ -265,38 +278,10 @@ private fun DirectoryPage(state: Screen, model: ChatModel) {
                 Page.Sessions -> "暂无会话"
                 Page.Dialogs -> "暂无 Agent 对话"
                 Page.Settings -> if (route.archivedAgents) "暂无已归档的 Agent" else "当前项目还没有可配置的 Agent"
-                else -> "这个项目还没有${route.providerName} 对话"
+                else -> "当前群聊暂无可打开的 ${route.providerName} 对话"
             })
         }
     }
-}
-
-@Composable
-private fun DesktopHelp(route: Route, model: ChatModel) {
-    var show by remember { mutableStateOf(false) }
-    val context = LocalContext.current
-    val codex = route.provider == "codex"
-    TextButton(onClick = { show = true }, contentPadding = PaddingValues(horizontal = 2.dp)) {
-        Icon(Icons.Rounded.Info, null, Modifier.size(17.dp))
-        Text("桌面已有对话", fontSize = 15.sp)
-    }
-    if (show) AlertDialog(onDismissRequest = { show = false }, title = { Text("桌面已有对话") },
-        text = {
-            Text("本页显示当前项目可用的 ${route.providerName} 对话。OEA 不会接管独立运行的桌面窗口。\n\n" +
-                if (codex) "如需连接 Codex 桌面端，请在 ChatGPT 手机应用中使用 Codex 的远程连接功能。"
-                else "如需查看 Antigravity 的其他连接方式，请访问官方网站。")
-        }, dismissButton = { TextButton(onClick = { show = false }) { Text("关闭") } },
-        confirmButton = {
-            TextButton(onClick = {
-                val url = if (codex) "https://learn.chatgpt.com/docs/remote-connections" else "https://antigravity.google.com/"
-                show = false
-                try {
-                    context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
-                } catch (_: ActivityNotFoundException) {
-                    model.errorMessage("未找到能打开此链接的应用")
-                }
-            }) { Text(if (codex) "在外部打开连接说明" else "在外部打开官网") }
-        })
 }
 
 @Composable

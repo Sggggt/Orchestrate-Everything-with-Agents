@@ -21,3 +21,7 @@
 ## 持久外部账号
 
 external_agents.list/login/register/logout/disconnect 管理通信身份。优先已有空闲号，只有被占且无空闲号才注册。当前号继续用；子 Agent 不抢父号。registration_no 持久保存于.oea，登录绑定SDK/MCP连接及consumer_id，不增加权限。成员列表包含已退出历史，按账号显示产品名和注册号，不按对话拆项。
+
+## Agent Provider v1
+
+控制 MCP 的 platform_guide、platform_call 入参保持不变。连接时从 /api/protocol 的 agent_providers 读取元数据路径，由适配器从原生工具调用上下文提取会话 ID。不要用 consumer_id 或模型参数猜测、覆盖目标线程。定向请求只尝试唤醒原绑定，notify_only=true、广播、离线投递和原键重放不唤醒。WAKE_UNCONFIRMED 表示未确认唤醒，核对原消息回执和原生会话。手机端 provider.* 操作不属于控制 MCP。

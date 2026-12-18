@@ -235,11 +235,12 @@ class Link:
                     await stream.finish()
             await endpoint.close()
             await self.listener
-            closing = list(self.workers)
             if self.providers:
-                closing.append(self.providers.close())
-            await asyncio.gather(*closing)
-            self.providers = None
+                self.providers.output = None
+            await asyncio.gather(*list(self.workers))
+            if self.providers:
+                await self.providers.detach()
+                self.providers = None
         finally:
             iroh.iroh_ffi.uniffi_set_event_loop(None)
 
@@ -265,8 +266,8 @@ class Link:
                         "PERMISSION_DENIED", "项目已更换，请重新配对。")
             if request.op.startswith("provider."):
                 if self.providers is None:
-                    from oea.web.mobile_providers import Providers
-                    self.providers = Providers(self.host, self.emit)
+                    self.providers = self.host.providers
+                    self.providers.output = self.emit
                 result = self.host.redact(await self.providers.call(request.op, request.args))
             else:
                 result = await workspace.call(request.op, request.args)

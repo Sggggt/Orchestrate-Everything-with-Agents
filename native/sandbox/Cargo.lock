@@ -506,7 +506,7 @@ dependencies = [
 
 [[package]]
 name = "oea-sandbox"
-version = "4.8.1"
+version = "4.9.0"
 dependencies = [
  "libc",
  "mxc-sdk",

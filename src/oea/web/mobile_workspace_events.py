@@ -114,7 +114,8 @@ class Subscription:
             CASE WHEN kind='message.accepted' THEN json_extract(data_json,'$.message_id') END AS message_id
             FROM events e WHERE position>? AND position<=? AND source='platform'
             AND ((project_id=? AND (session_id=? OR kind GLOB 'session.*' OR kind GLOB 'agent.*' OR kind='project.deleted'))
-                 OR (project_id IS NULL AND (kind GLOB 'agent.*' OR kind IN ('model.saved','model.removed'))))
+                 OR (project_id IS NULL AND (kind GLOB 'agent.*' OR kind IN ('model.saved','model.removed')
+                OR (kind IN ('plugin.saved','plugin.removed') AND json_extract(data_json,'$.id') GLOB 'provider-*'))))
             AND (instance_id IS NULL OR EXISTS(SELECT 1 FROM instances i WHERE i.id=e.instance_id AND i.purpose='work'))
             AND (run_id IS NULL OR EXISTS(SELECT 1 FROM runs r WHERE r.id=e.run_id
                 AND r.workflow_run_id IS NULL AND r.root_workflow_run_id IS NULL))
@@ -151,13 +152,17 @@ class Subscription:
         kind, run_id = event["kind"], event["run_id"]
         if kind.startswith("session.") or kind == "project.deleted":
             areas.add("sessions")
+        if kind in {"plugin.saved", "plugin.removed"}:
+            areas.add("provider.list")
         if kind.startswith("agent.") or kind in {"model.saved", "model.removed"}:
             areas.add("agents")
             if self.instance_id:
                 areas.add("history")
         if event["session_id"] != self.session_id:
             return
-        if event["board_id"] == self.board or kind in {"member.read", "member.left", "member.joined"}:
+        if kind in {"member.left", "member.joined", "member.login_changed"}:
+            areas.add("provider.threads")
+        if event["board_id"] == self.board or kind.startswith("member.") or kind == "message.wake_unconfirmed":
             areas.add("chat")
         if kind in {"instance.created", "instance.removed", "instance.model_changed", "session.mode_changed"}:
             areas.add("instances")

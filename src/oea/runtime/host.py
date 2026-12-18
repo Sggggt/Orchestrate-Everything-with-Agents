@@ -83,6 +83,8 @@ class Host:
         self.members = Members(self)
         from oea.collaboration.external_agents import ExternalAgents
         self.external_agents = ExternalAgents(self)
+        from oea.collaboration.providers import Providers
+        self.providers = Providers(self)
         from oea.collaboration.inputs import Inputs
         self.inputs = Inputs(self)
         self.coordination, self.dependencies = Coordination(self), RunDependencies(self)
@@ -106,7 +108,7 @@ class Host:
         from oea.orchestration.graphs.manager import compile_manager_graph
         self.agent_graphs.register("manager", compile_manager_graph, version="1")
         self.access = PlatformAccess(self)
-        self.registry = OperationRegistry(authorize=self.access.guard)
+        self.registry = OperationRegistry(authorize=self.access.guard, native_caller=self.external_agents.native_caller)
         self.file_writes = FileWrites()
         self.saver_scope = self.saver = self.graph = None
         for name in ("plugin_options", "create_agent", "build_plugin"):
@@ -791,6 +793,7 @@ class Host:
         if self.closing:
             return
         self.closing = True
+        await self.providers.close()
         await self.artifacts.aclose()
         await self.dependencies.aclose()
         await self.workflows.aclose()

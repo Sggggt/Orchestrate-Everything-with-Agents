@@ -26,7 +26,7 @@ function renderComponentPreview(preview) {
   const ops = preview.operations || [];
   const rows = components.map(item => `<li>
     <strong>${escape(item.name)}</strong>
-    <small>${item.kind === "mcp" ? `${uiText("MCP 工具","MCP tools")}${item.transport ? " · " + item.transport : ""}` : uiText("技能 Skill","Skill")}</small>
+    <small>${item.kind === "mcp" ? `${uiText("MCP 工具","MCP tools")}${item.transport ? " · " + item.transport : ""}` : item.kind === "agent_provider" ? uiText("第三方对话插件","Agent provider") : uiText("技能 Skill","Skill")}</small>
   </li>`);
   for (const op of ops) {
     rows.push(`<li><strong>${escape(op)}</strong><small><oea-label data-ui-zh="平台操作" data-ui-en="Platform actions">平台操作</oea-label></small></li>`);
@@ -514,6 +514,7 @@ export async function renderPluginDetail(app, root, { buildPlugin }) {
       }
       plugin = saved;
       const name = pluginDisplayName(plugin);
+      const provider = plugin.manifest?.extensions?.["org.oea"]?.agent_provider;
       const issues = plugin.manifest?.extensions?.["org.oea"]?.issues || [];
       const mcpComponents = (plugin.components || []).map((c, idx) => ({ component: c, idx })).filter(({ component }) => component.kind === "mcp" && component.definition);
       const skillComponents = (plugin.components || []).map((c, idx) => ({ component: c, idx })).filter(({ component }) => component.kind !== "mcp");
@@ -536,6 +537,9 @@ export async function renderPluginDetail(app, root, { buildPlugin }) {
         </header>
         ${issues.length ? `<div class="boundary-note">${icon("info")}<div>${issues.map(issue => `${localizedText(issue.component || issue.field || uiMessage("插件","Plugin"))}：${localizedText(issue.reason === "CONFIGURATION_REQUIRED" ? uiMessage("请在下方填写连接信息后保存","Enter the connection details below and save") : issue.error?.safe_message || issue.error?.code || issue.reason || uiMessage("组件不可用","Component unavailable"))}`).join("；")}</div></div>` : ""}
         ${mcpComponents.length ? '<section class="plugin-settings-section"><h2><oea-label data-ui-zh="连接信息" data-ui-en="Connection details">连接信息</oea-label></h2><div data-inline-connections></div></section>' : ""}
+        ${provider ? `<section class="plugin-settings-section"><h2>${uiText("第三方对话","Agent provider")}</h2>
+          <p>${uiText("在群聊中 @ 已登录的 {0} 账号可唤醒对应会话。手机端可在当前群聊中打开或新建对话。",
+            "Mention a signed-in {0} account to wake its conversation. Open or create a conversation from the selected group on Android.",provider.name)}</p></section>` : ""}
         ${skillComponents.length ? `<section class="plugin-settings-section"><h2><oea-label data-ui-zh="包含技能" data-ui-en="Included skills">包含技能</oea-label></h2><ul class="plugin-components">${skillComponents.map(({ component, idx }) => {
           const title = component.definition?.name || component.name || component.skill_id;
           return `<li class="plugin-component">

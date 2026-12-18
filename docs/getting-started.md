@@ -5,20 +5,20 @@ OEA uses the `oea` entry point and Python 3.12+. Native local execution is avail
 <a id="quick-install"></a>
 ## Install a platform wheel
 
-Choose the wheel for your computer. For the experimental [Android workbench](../mobile/README.md#connect), use the matching signed APK on Android 10 or later. The examples below use **4.8.1** on both devices.
+Choose the wheel for your computer. For the experimental [Android workbench](../mobile/README.md#connect), use the matching signed APK on Android 10 or later. Use **4.9.0** on both devices and update the installed client integrations for [group mentions](releases/4.9.0.md).
 
 Find published files and their `SHA256SUMS` on [GitHub Releases](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases). Check the version before downloading. If you are working from source, follow the [native packaging procedure](native/README.md#build-and-package) and the [Android build instructions](../mobile/README.md#build) at the same revision.
 
-OEA 4.8.1 uses control protocol 8.0, OAP 1.0, state schema 16 and [Android direct-link protocol 4](mobile.md). For an existing installation, follow the [update instructions](#update-tool) before restarting the Host. [Release notes](releases/4.8.1.md)
+OEA 4.9.0 uses control protocol 8.0, OAP 1.0, state schema 16 and [Android direct-link protocol 4](mobile.md). For an existing installation, follow the [update instructions](#update-tool) before restarting the Host. [Release notes](releases/4.9.0.md)
 
-| System | File for 4.8.1 |
+| System | File for 4.9.0 |
 | --- | --- |
-| Windows x64 | [`orchestrate_everything_with_agents-4.8.1-py3-none-win_amd64.whl`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.8.1/orchestrate_everything_with_agents-4.8.1-py3-none-win_amd64.whl) |
-| Linux x64 | [`orchestrate_everything_with_agents-4.8.1-py3-none-linux_x86_64.whl`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.8.1/orchestrate_everything_with_agents-4.8.1-py3-none-linux_x86_64.whl) |
-| Android 10+ (experimental) | [oea-mobile.apk for 4.8.1](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.8.1/oea-mobile.apk) |
-| Android update metadata | [`oea-android.json`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.8.1/oea-android.json) |
-| Source distribution | [`orchestrate_everything_with_agents-4.8.1.tar.gz`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.8.1/orchestrate_everything_with_agents-4.8.1.tar.gz) |
-| Integrity check | [`SHA256SUMS`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.8.1/SHA256SUMS) |
+| Windows x64 | [`orchestrate_everything_with_agents-4.9.0-py3-none-win_amd64.whl`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.9.0/orchestrate_everything_with_agents-4.9.0-py3-none-win_amd64.whl) |
+| Linux x64 | [`orchestrate_everything_with_agents-4.9.0-py3-none-linux_x86_64.whl`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.9.0/orchestrate_everything_with_agents-4.9.0-py3-none-linux_x86_64.whl) |
+| Android 10+ (experimental) | [oea-mobile.apk for 4.9.0](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.9.0/oea-mobile.apk) |
+| Android update metadata | [`oea-android.json`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.9.0/oea-android.json) |
+| Source distribution | [`orchestrate_everything_with_agents-4.9.0.tar.gz`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.9.0/orchestrate_everything_with_agents-4.9.0.tar.gz) |
+| Integrity check | [`SHA256SUMS`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.9.0/SHA256SUMS) |
 
 Run the installation command from the directory containing the downloaded file. Windows uses `win_amd64`; Linux uses `linux_x86_64`. The Linux wheel is built on Ubuntu 22.04, requires a compatible C runtime, and is not a manylinux wheel. Native Linux tools also require host policy to permit unprivileged user and network namespaces.
 
@@ -27,7 +27,7 @@ Windows users should complete the [Visual C++ runtime prerequisite](#windows-run
 Before installing, compare the SHA-256 digest of each downloaded file with its entry in `SHA256SUMS`. Use `Get-FileHash -Algorithm SHA256 FILE` in PowerShell or `sha256sum FILE` on Linux. Replace `FILE` with the downloaded filename.
 
 ```sh
-python -m pip install "./orchestrate_everything_with_agents-4.8.1-py3-none-win_amd64.whl[web,mcp,workbench]"
+python -m pip install "./orchestrate_everything_with_agents-4.9.0-py3-none-win_amd64.whl[web,mcp,workbench]"
 oea --version
 oea start --allow-commands
 ```
@@ -55,7 +55,7 @@ Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\VisualStudio\14.0\VC\Run
 
 Run `oea start` to open the workbench in one step. It reuses a running Host for the same directory, or starts one in the foreground. Pass `--allow-commands` at startup to enable authorized command tools. If the default port is occupied by a different service, select an available port with `oea start --port PORT`.
 
-For a first conversation without a new model key, create a project and a session. Open group chat, check the available clients and copy the join instructions into an already signed-in Codex or Antigravity client with the [OEA plugin](mcp.md). Select a starter draft and its recipients. External members receive notices without starting another model.
+For a first conversation without a new model key, create a project and a session. Open group chat, check the available clients and copy the join instructions into an already signed-in Codex or Antigravity client with the [OEA plugin](mcp.md). Select a starter draft and its recipients. By default a directed group request can wake the Codex or Antigravity conversation signed in to that registration number. Choose **Notify only** to deliver without waking.
 
 `oea serve` starts the local Host; the initial origin is **http://127.0.0.1:8890**. Run `oea open` in another terminal to open an authenticated browser session. For a custom state directory, pass the same `--data-dir` to both commands. `oea open --print-url` prints a single-use login link when automatic browser opening is unavailable. The link expires after 60 seconds and does not contain the long-lived control credential. A plain homepage visit never grants management access. A foreground server stops with Ctrl+C; closing the browser does not stop it. Starting again for the same directory reuses the authenticated host instead of opening another host.
 
@@ -87,7 +87,7 @@ Keep the environment outside the checkout, and use its Python for SDK scripts.
 
 ```powershell
 python -m venv "$env:USERPROFILE\.venvs\oea"
-& "$env:USERPROFILE\.venvs\oea\Scripts\python.exe" -m pip install "./orchestrate_everything_with_agents-4.8.1-py3-none-win_amd64.whl[web,mcp,workbench]"
+& "$env:USERPROFILE\.venvs\oea\Scripts\python.exe" -m pip install "./orchestrate_everything_with_agents-4.9.0-py3-none-win_amd64.whl[web,mcp,workbench]"
 & "$env:USERPROFILE\.venvs\oea\Scripts\oea.exe" start --allow-commands
 ```
 
@@ -96,7 +96,7 @@ python -m venv "$env:USERPROFILE\.venvs\oea"
 
 ```bat
 python -m venv "%USERPROFILE%\.venvs\oea"
-"%USERPROFILE%\.venvs\oea\Scripts\python.exe" -m pip install "./orchestrate_everything_with_agents-4.8.1-py3-none-win_amd64.whl[web,mcp,workbench]"
+"%USERPROFILE%\.venvs\oea\Scripts\python.exe" -m pip install "./orchestrate_everything_with_agents-4.9.0-py3-none-win_amd64.whl[web,mcp,workbench]"
 "%USERPROFILE%\.venvs\oea\Scripts\oea.exe" start --allow-commands
 ```
 
@@ -105,7 +105,7 @@ python -m venv "%USERPROFILE%\.venvs\oea"
 
 ```sh
 python3 -m venv "$HOME/.venvs/oea"
-"$HOME/.venvs/oea/bin/python" -m pip install "./orchestrate_everything_with_agents-4.8.1-py3-none-linux_x86_64.whl[web,mcp,workbench]"
+"$HOME/.venvs/oea/bin/python" -m pip install "./orchestrate_everything_with_agents-4.9.0-py3-none-linux_x86_64.whl[web,mcp,workbench]"
 "$HOME/.venvs/oea/bin/oea" start --allow-commands
 ```
 
@@ -140,7 +140,7 @@ Refresh the browser after static frontend changes and restart an idle host after
 ## Windows convenience scripts
 
 ```powershell
-.\Install-OEA.ps1 -Wheel .\orchestrate_everything_with_agents-4.8.1-py3-none-win_amd64.whl
+.\Install-OEA.ps1 -Wheel .\orchestrate_everything_with_agents-4.9.0-py3-none-win_amd64.whl
 .\Start-Workspace.ps1
 ```
 
@@ -151,9 +151,9 @@ The launcher starts or reuses the host and opens the browser. New hosts enable c
 <a id="update-tool"></a>
 ## Update existing data and installations
 
-For 4.8.1, inspect older private workspace bindings with [oea migrate-workspaces](migration/README.md#private-workspaces) after any required schema upgrades and before restarting the Host.
+For 4.9.0, inspect older private workspace bindings with [oea migrate-workspaces](migration/README.md#private-workspaces) after any required schema upgrades and before restarting the Host.
 
-**Upgrading from 4.7.x or 4.8.0 to 4.8.1** keeps control protocol 8.0, OAP 1.0 and state schema 16 unchanged. Stop the Host and client MCP processes before replacing the wheel. Keep the same data directory. For Android, install the matching 4.8.1 APK and pair again. Direct-link protocol 4 requires a fresh invitation. Android removes saved pairings from protocols 2 and 3.
+**Upgrading from 4.7.x or 4.8.x to 4.9.0** keeps control protocol 8.0, OAP 1.0 and state schema 16 unchanged. Stop the Host and client MCP processes before replacing the wheel. Keep the same data directory. Install the matching 4.9.0 Android app. Existing protocol 4 pairings follow their saved retention settings. Upgrades from older protocols require a fresh invitation. Android removes saved pairings from protocols 2 and 3.
 
 1. Verify the new wheel against the release `SHA256SUMS`. In the stopped runtime, run `python -m pip install --upgrade "PLATFORM_WHEEL.whl[web,mcp,workbench]"`, substituting the actual wheel path.
 2. Before restarting, inspect the data with `oea upgrade-state --data-dir STATE_DIRECTORY --in-place`. Existing schema 16 installations need no schema conversion. Older schemas, including 14 and 15, require an [offline upgrade](migration/README.md#environment-permissions-in-460). Protocol-four and newer state supports a backed-up in-place upgrade or a separate target. Earlier formats require a separate target. If an in-place migration or [repair](migration/README.md#controller-settings) is needed, supply a new `--backup-dir` and `--apply`.

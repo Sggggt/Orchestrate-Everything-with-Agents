@@ -1,0 +1,284 @@
+"""Antigravity CLI through Agent Client Protocol."""
+
+import asyncio
+from pathlib import Path
+
+from oea import __version__
+from oea.contracts.errors import RuntimeFault, require
+from oea.plugins.providers.cli import CLIProvider, Thread, identity, messages
+from oea.plugins.providers.prompts import permission
+from oea.storage.persistence import encode
+from oea.plugins.providers.activity import acp_tool, activity, joined, plan_text
+from oea.plugins.providers.options import acp_options
+
+
+class Provider(CLIProvider):
+    action = "acp"
+    jsonrpc = True
+    chunked_messages = True
+
+    @staticmethod
+    def rpc_error(error):
+        code = error.get("code")
+        if code == -32000:
+            return RuntimeFault("PROVIDER_LOGIN", "请先在电脑上运行 agy 登录 Antigravity，然后重试。")
+        if code == -32002:
+            return RuntimeFault("NOT_FOUND", "找不到这条 Antigravity CLI 对话，请刷新列表。")
+        if code == -32601:
+            return RuntimeFault("PROVIDER_UNSUPPORTED", "当前版本不支持此操作，请更新 Antigravity CLI。")
+        return RuntimeFault("PROVIDER_ERROR", "请检查 Antigravity 登录状态和对话。")
+
+    async def initialize(self, rpc):
+        params = {"clientInfo": {"name": "oea_mobile", "version": __version__}}
+        params.update(protocolVersion=1, clientCapabilities={})
+        hello = await rpc.request("initialize", params)
+        require(hello.get("protocolVersion") == 1, "PROVIDER_UNSUPPORTED", "需要支持 ACP 1 的 Antigravity CLI。")
+        self.capabilities = hello["agentCapabilities"]
+
+    async def native_thread(self, tid):
+        """Validate an exact login before exposing a thread from a different CLI process."""
+        if tid in self.threads:
+            return self.threads[tid]
+        await self.connect()
+        require("list" in self.capabilities.get("sessionCapabilities", {}),
+                "PROVIDER_UNSUPPORTED", "当前版本无法核对 Antigravity 对话目录。")
+        params = {"cwd": str(self.directory)}
+        while True:
+            result = await self.rpc.request("session/list", params)
+            item = next((r for r in result["sessions"] if r["sessionId"] == tid), None)
+            if item:
+                break
+            cursor = result.get("nextCursor")
+            require(cursor and cursor != params.get("cursor"), "NOT_FOUND", "无法访问此 Antigravity CLI 对话。")
+            params["cursor"] = cursor
+        require(item.get("cwd") and Path(item["cwd"]) == self.directory,
+                "PERMISSION_DENIED", "对话与项目目录不符。")
+        return self.threads.setdefault(tid, Thread(self, tid))
+
+    async def create(self, window=None):
+        require(window is None, "PROVIDER_UNSUPPORTED", "请使用客户端提供的上下文选项。")
+        self.opening += 1
+        try:
+            result = await self.rpc.request("session/new", {"cwd": str(self.directory), "mcpServers": []})
+            tid = result["sessionId"]
+            commands = self.initial_commands.pop(tid, None)
+        finally:
+            self.opening -= 1
+            if not self.opening:
+                self.initial_commands.clear()
+        thread = self.threads[tid] = Thread(self, tid)
+        await self.acp_mode(thread, result)
+        if commands:
+            await self.acp_update(thread, commands)
+        thread.loaded = True
+        return thread.summary()
+
+    async def acp_mode(self, thread, result):
+        thread.controls.options = acp_options(result, self.commands)
+        thread.controls.notice = ""
+        mode = (result.get("modes") or {}).get("currentModeId")
+        if not mode:
+            mode = next((o.get("currentValue") for o in result.get("configOptions") or [] if o["id"] == "mode"), None)
+        if not self.commands and mode in ("auto", "accept-edits"):
+            await self.rpc.request("session/set_mode", {"sessionId": thread.id, "modeId": "default"})
+            if "permission" in thread.controls.options:
+                thread.controls.options["permission"][1]["value"] = "default"
+            thread.controls.notice = "电脑未授权命令执行，已将权限收窄为逐次确认。"
+
+    async def options(self, thread):
+        return thread.controls.view(self, thread)
+
+    async def select(self, thread, option, value):
+        current = await self.options(thread)
+        require(current["editable"] and not thread.running and not thread.stopping,
+                "PROVIDER_BUSY", "请等待回合结束，或在原窗口释放对话。")
+        control = thread.controls
+        previous_usage = control.usage
+        require(any(choice["id"] == value for choice in current.get(option, {}).get("choices", [])),
+                "INVALID_REQUEST", "此选项不可用，请刷新后重新选择。")
+        config, selection = control.options[option]
+        if config is None:
+            await self.rpc.request("session/set_mode", {"sessionId": thread.id, "modeId": value})
+            selection["value"] = value
+        else:
+            result = await self.rpc.request("session/set_config_option", {
+                "sessionId": thread.id, "configId": config, "value": value})
+            control.options = acp_options(result, self.commands)
+        if option == "permission":
+            control.notice = ""
+        # ACP can report the new capacity before acknowledging the option change.
+        if option in ("model", "window") and control.usage is previous_usage:
+            control.usage = {}
+        return await self.options(thread)
+
+    async def acp_load(self, thread):
+        require(self.capabilities.get("loadSession"), "PROVIDER_UNSUPPORTED", "当前版本不支持恢复已保存的对话。")
+        thread.items.clear()
+        thread.close_activities("unknown")
+        thread.controls.commands = []
+        result = await self.rpc.request("session/load", {"sessionId": thread.id,
+                                       "cwd": str(self.directory), "mcpServers": []})
+        await self.acp_mode(thread, result)
+        thread.close_activities("unknown")
+        thread.loaded = True
+
+    async def load(self, thread, sending):
+        if thread.loaded:
+            return
+        await self.acp_load(thread)
+
+    async def submit(self, thread, text):
+        require(not self.closed, "PERMISSION_DENIED", "连接已撤销。")
+        require(not thread.stopping, "PROVIDER_BUSY", "正在停止，请等待当前回合结束。")
+        blocks = [{"type": "text", "text": text}]
+        mode = thread.controls.options.get("permission")
+        if mode:
+            require(mode[1]["value"] in {v["id"] for v in mode[1]["choices"]}, "PERMISSION_DENIED",
+                    "当前权限超出电脑授权，请先选择可用模式。")
+        steering = thread.running
+        if not steering:
+            thread.running, thread.state, thread.detail = True, "running", ""
+        try:
+            thread.in_flight += 1
+            reply = await self.rpc.begin("session/prompt", {"sessionId": thread.id, "prompt": blocks})
+            thread.items.extend(messages("user", text))
+            task = asyncio.create_task(self.acp_result(thread, reply))
+            thread.prompts.add(task)
+        except RuntimeFault as error:
+            thread.in_flight -= 1
+            if not steering and thread.running and not thread.turn:
+                await thread.finish("failed", error.safe_message)
+            raise
+        if not thread.title:
+            thread.title = text[:120]
+        return {"state": thread.state}
+
+    async def interrupt(self, thread):
+        require(thread.running, "PROVIDER_INACTIVE", "没有可由手机停止的回合。")
+        if not thread.stopping:
+            thread.stopping = True
+            try:
+                await self.rpc.write({"method": "session/cancel", "params": {"sessionId": thread.id}})
+                for prompt in list(thread.pending.values()):
+                    await self.rpc.write({"id": prompt.request, "result": {"outcome": {"outcome": "cancelled"}}})
+            except RuntimeFault:
+                thread.stopping = False
+                raise
+            if thread.running:
+                thread.detail = "已请求停止，等待电脑端确认。"
+                thread.pending.clear()
+                thread.state = "running"
+        return {"state": thread.state}
+
+    async def requested(self, thread, request, method, params):
+        active = (method == "session/request_permission" and thread and thread.running and not thread.stopping)
+        if active:
+            try:
+                if not params["toolCall"].get("title"):
+                    tool = params["toolCall"]
+                    step = thread.activities.get("activity:" + tool["toolCallId"])
+                    if step and step["state"] == "running" and step["title"] != "调用工具":
+                        params = params | {"toolCall": tool | {"title": step["title"]}}
+                choice = permission(request, method, params, thread.changes, self.commands)
+            except (KeyError, TypeError, ValueError):
+                choice = None
+            if choice and len(encode(choice.view(""))) <= 65536:
+                thread.pending[identity()] = choice
+                thread.state = "waiting"
+                await thread.changed()
+                return
+            thread.detail = "手机暂不支持此确认格式，已取消该请求。请在原客户端核对。"
+            await thread.changed()
+        if method == "session/request_permission":
+            response = {"result": {"outcome": {"outcome": "cancelled"}}}
+        else:
+            response = {"error": {"code": -32601 if active else -32001,
+                                  "message": "Unsupported mobile request" if active else "Inactive request"}}
+        await self.rpc.write({"id": request, **response})
+
+    async def receive(self, packet):
+        method, params = packet["method"], packet.get("params") or {}
+        thread = self.threads.get(params.get("sessionId"))
+        if "id" in packet:
+            await self.requested(thread, packet["id"], method, params)
+        elif not thread and self.opening and method == "session/update" and (
+                params["update"]["sessionUpdate"] == "available_commands_update"):
+            # An ACP peer may send its command list in the same read as the new-session reply.
+            self.initial_commands[params["sessionId"]] = params["update"]
+        elif thread and method == "session/update":
+            await self.acp_update(thread, params["update"])
+
+    async def acp_update(self, thread, update):
+        kind, content = update["sessionUpdate"], update.get("content") or {}
+        replay = not thread.loaded and not thread.running
+        if kind == "usage_update":
+            thread.controls.token_usage(update["used"], update["size"])
+            await thread.changed()
+        elif kind == "config_option_update":
+            thread.controls.options = acp_options(update, self.commands)
+            await self.controls_changed(thread)
+        elif kind == "current_mode_update" and "permission" in thread.controls.options:
+            thread.controls.options["permission"][1]["value"] = update["currentModeId"]
+            await self.controls_changed(thread)
+        elif kind == "available_commands_update":
+            thread.controls.commands = [{"id": "/" + command["name"].lstrip("/"),
+                "name": joined(command.get("description"), (command.get("input") or {}).get("hint"))[:256]}
+                for command in update["availableCommands"]]
+            await self.controls_changed(thread)
+        elif kind == "session_info_update" and update.get("title"):
+            thread.title = update["title"][:120]
+        elif thread.running or replay:
+            if kind != "agent_thought_chunk" and thread.thought:
+                thought = thread.activities["activity:" + thread.thought]
+                await thread.progress(thought | {"state": "completed"}, replay=replay)
+                thread.thought = None
+            if kind in ("tool_call", "tool_call_update"):
+                key = update["toolCallId"]
+                step = acp_tool(key, update, thread.activities.get("activity:" + key, {}))
+                await thread.progress(step, replay=replay)
+            elif kind == "plan":
+                thread.plan = thread.plan or identity()
+                await thread.progress(activity(thread.plan, "plan", "计划", plan_text(update["entries"])), replay=replay)
+            elif kind == "agent_thought_chunk" and content.get("type") == "text" and content["text"]:
+                # ACP's user-facing text only. Ignore provider metadata, raw model and binary blocks.
+                thread.thought = thread.thought or identity()
+                await thread.progress(activity(thread.thought, "reasoning", "思考摘要"),
+                                      content["text"], replay=replay)
+            elif kind in ("agent_message_chunk", "user_message_chunk") and content.get("type") == "text":
+                text = content["text"]
+                if thread.running:
+                    if kind == "agent_message_chunk":
+                        await thread.changed(text)
+                else:
+                    role = "assistant" if kind == "agent_message_chunk" else "user"
+                    if role == "user":
+                        thread.plan = None
+                    if thread.items and thread.items[-1]["role"] == role:
+                        text = thread.items.pop()["text"] + text
+                    thread.items.extend(messages(role, text))
+
+    async def acp_result(self, thread, reply):
+        failure = None
+        try:
+            result = await reply
+        except RuntimeFault as error:
+            failure = error.safe_message
+        finally:
+            thread.prompts.discard(asyncio.current_task())
+            thread.in_flight -= 1
+        if not thread.running:
+            return
+        if thread.in_flight:
+            if failure:
+                thread.detail = failure
+                await thread.changed()
+        elif failure:
+            await thread.finish("failed", failure)
+        else:
+            reason = result["stopReason"]
+            if reason == "cancelled":
+                await thread.finish("interrupted")
+            elif reason == "end_turn":
+                await thread.finish("idle")
+            else:
+                await thread.finish("failed", "Antigravity 未能完成本次请求，请检查电脑端。")

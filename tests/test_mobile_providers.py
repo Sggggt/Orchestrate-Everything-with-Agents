@@ -117,6 +117,9 @@ def peer(acp):
         elif method == "session/prompt":
             tid = params["sessionId"]
             jobs.append(rid)
+            if params["prompt"][0]["text"].startswith("OEA group mention"):
+                complete("handled " + tid)
+                continue
             if params["prompt"][0]["text"] == "stream":
                 acp_event("available_commands_update", availableCommands=[{"name": "test", "description": "Run"}])
                 update("agent_message_chunk", "Intro")
@@ -143,6 +146,9 @@ def peer(acp):
             turn = {"threadId": tid, "turnId": "turn"}
             send(id=rid, result={"turn": {"id": "turn"}})
             send(method="turn/started", params={"threadId": tid, "turn": {"id": "turn"}})
+            if params["input"][0]["text"].startswith("OEA group mention"):
+                complete("handled " + tid)
+                continue
             if params["input"][0]["text"] == "start":
                 send(method="item/started", params={**turn, "item": {
                     "id": "unfinished", "type": "commandExecution", "command": "test"}})
@@ -234,21 +240,24 @@ if __name__ == "__main__" and sys.argv[1:2] == ["peer"]:
 
 from oea.contracts.errors import RuntimeFault
 from oea.runtime.host import Host
-from oea.web.mobile_providers import Providers
+from oea import MessageSpec
 
 
 class MobileProvidersTest(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.host = await self.enterAsyncContext(Host(root / "state"))
+        self.sessions = {}
         for name in ("a", "b"):
             (root / name).mkdir()
             await self.host.projects.create(name, project_id=name, folder=root / name)
+            self.sessions[name] = (await self.host.sessions.create(name))["id"]
         self.events = asyncio.Queue()
         self.received = []
-        self.enterContext(patch("oea.web.mobile_provider_rpc.command",
-            lambda product: (sys.executable, "-I", "-B", "-u", str(Path(__file__).resolve()), "peer", product)))
-        self.providers = Providers(self.host, self.receive)
+        self.enterContext(patch("oea.plugins.providers.catalog.command",
+            lambda product: (sys.executable, "-I", "-B", "-u", str(Path(__file__).resolve()), "peer", product.id)))
+        self.providers = self.host.providers
+        self.providers.output = self.receive
         self.addAsyncCleanup(self.providers.close)
 
     async def receive(self, event):
@@ -258,7 +267,19 @@ class MobileProvidersTest(unittest.IsolatedAsyncioTestCase):
     async def call(self, op, **args):
         if op in ("new", "send"):
             args.setdefault("key", secrets.token_hex(16))
+        args.setdefault("session_id", self.sessions.get(args.get("project_id", "a"), "unknown"))
         return await self.providers.call("provider." + op, {"project_id": "a", "provider": "codex", **args})
+
+    async def login(self, tid, provider="codex", project="a", consumer=None, connection=None):
+        return await self.host.registry.call("members.join", {"session_id": self.sessions[project], "project_id": project},
+            consumer_id=consumer or provider + tid, connection_id=connection, agent_name=provider, provider_thread_id=tid)
+
+    async def mention(self, member, key, **values):
+        board = next(b for b in (await self.host.boards.list("a", session_id=self.sessions["a"]))["items"]
+                     if b["scope"] == "session")
+        return await self.host.messages.send_public(MessageSpec(board_id=board["id"], content="Please review",
+            idempotency_key=key, external_mentions=[member, member], **values), lambda db: None)
+
 
     async def state(self, thread, expected):
         async with asyncio.timeout(5):
@@ -268,7 +289,124 @@ class MobileProvidersTest(unittest.IsolatedAsyncioTestCase):
                     return history
                 await self.events.get()
 
+    async def test_mention_uses_login_once_and_never_forwards_private_output(self):
+        group = {"project_id": "a", "session_id": self.sessions["a"]}
+        other = (await self.host.sessions.create("a"))["id"]
+        for provider in ("codex", "antigravity"):
+            first, second = [await self.call("new", provider=provider) for _ in range(2)]
+            scope = {"provider": provider, "thread_id": first["id"]}
+            rows = (await self.call("threads", provider=provider))["items"]
+            self.assertEqual([v["registration_no"] for v in rows], [first["registration_no"], second["registration_no"]])
+            self.assertEqual((await self.call("threads", provider=provider, session_id=other))["items"], [])
+            with self.assertRaises(RuntimeFault):
+                await self.call("history", **scope, session_id=other)
+            member = next(m for m in (await self.host.members.list(**group))["items"]
+                          if m["registration_no"] == first["registration_no"])
+            await self.mention(member["id"], provider + "-notify", notify_only=True)
+            self.assertFalse(self.providers.wakes)
+            # No history subscription or foreground phone is required for group wake.
+            sent = await self.mention(member["id"], provider)
+            self.assertTrue((await self.mention(member["id"], provider))["reused"])
+            self.assertIsNone(sent["deliveries"][0]["run_id"])
+            await asyncio.gather(*self.providers.wakes)
+            history = await self.state(scope, "idle")
+            replies = [r["text"] for r in history["items"] if r["role"] == "assistant"]
+            self.assertEqual(len(replies), 1)
+            self.assertIn("handled " + first["id"], replies[0])
+            self.assertEqual((await self.call("history", provider=provider, thread_id=second["id"]))["items"], [])
+            chat = await self.host.messages.list(project_id="a", board_id=sent["board_id"])
+            self.assertFalse(any("handled " in m["content"] for m in chat["items"]))
+            # The installed plugin on that native thread replies under the same account.
+            caller = dict(consumer_id="plugin", agent_name=provider, provider_thread_id=first["id"], connection_id="mcp")
+            reply = await self.host.registry.call("messages.send", {"spec": {"board_id": sent["board_id"],
+                "reply_to": sent["id"], "content": "Shared answer", "idempotency_key": provider + "-reply"}}, **caller)
+            self.assertEqual(reply["source"]["member_id"], member["id"])
+            await self.host.registry.call("members.leave", group, **caller)
+            self.assertEqual([r["id"] for r in (await self.call("threads", provider=provider))["items"]], [second["id"]])
+            for op in ("history", "controls", "send", "stop"):
+                with self.assertRaises(RuntimeFault):
+                    await self.call(op, **scope, **({"text": "late"} if op == "send" else {}))
+            replacement = await self.call("new", provider=provider)
+            self.assertEqual(replacement["registration_no"], first["registration_no"])
+            self.assertNotEqual(replacement["id"], first["id"])
+            await self.call("leave", provider=provider, thread_id=replacement["id"])
+
+    async def test_existing_desktop_login_wakes_before_phone_connects(self):
+        self.providers.output = None
+        for provider in ("codex", "antigravity"):
+            member = await self.login("past", provider, connection="desktop-" + provider)
+            original = await self.mention(member["id"], "desktop-" + provider)
+            await asyncio.gather(*self.providers.wakes)
+            self.providers.output = self.receive
+            history = await self.state({"provider": provider, "thread_id": "past"}, "idle")
+            self.assertIn("handled past", history["items"][-1]["text"])
+            # The resumed process has its own MCP connection but the same native thread.
+            sender = dict(consumer_id="resumed", connection_id="resumed", agent_name=provider,
+                          provider_thread_id="past")
+            receipt = await self.host.registry.call("messages.send", {"spec": {
+                "board_id": original["board_id"], "reply_to": original["id"], "content": "Public answer",
+                "idempotency_key": "reply-" + provider}}, **sender)
+            self.assertEqual(receipt["source"]["member_id"], member["id"])
+            await self.host.registry.call("external_agents.disconnect", **sender)
+            self.assertEqual(len((await self.call("threads", provider=provider))["items"]), 1)
+
+    async def test_relogin_while_wake_waits_never_redirects_or_replays(self):
+        for provider in ("codex", "antigravity"):
+            consumer = "sdk-" + provider
+            member = await self.login("past", provider, consumer=consumer, connection="original")
+            await self.call("threads", provider=provider)
+            client = next(c for c in self.providers.clients.values() if c.provider == provider)
+            async with client.lock("past"):
+                await self.mention(member["id"], provider + "-old")
+                await self.host.registry.call("external_agents.login", {"registration_no": member["registration_no"]},
+                    consumer_id=consumer, connection_id="replacement", agent_name=provider, provider_thread_id="review")
+            await asyncio.gather(*self.providers.wakes)
+            self.assertEqual((await client.call("resolve", "past"))["state"], "idle")
+            past = await client.call("history", "past")
+            self.assertFalse(any("handled" in r["text"] for r in past["items"]))
+            self.assertEqual([r["id"] for r in (await self.call("threads", provider=provider))["items"]], ["review"])
+            replay = await self.mention(member["id"], provider + "-old")
+            self.assertTrue(replay["reused"])
+            self.assertEqual(replay["issues"][0]["reason"], "WAKE_UNCONFIRMED")
+            self.assertEqual(replay["issues"][0]["code"], "LOGIN_CHANGED")
+            self.assertFalse(self.providers.wakes)
+            with self.assertRaises(RuntimeFault):
+                await self.call("history", provider=provider, thread_id="past")
+            await self.host.registry.call("external_agents.logout", consumer_id=consumer,
+                                          connection_id="replacement", agent_name=provider)
+            self.assertEqual((await self.call("threads", provider=provider))["items"], [])
+            offline = await self.mention(member["id"], provider + "-offline")
+            self.assertEqual(len(offline["deliveries"]), 1)
+            self.assertFalse(self.providers.wakes)
+
+    async def test_revoke_releases_mobile_login_and_preserves_independent_desktop(self):
+        desktop = await self.login("past", "antigravity")
+        await self.call("threads", provider="antigravity")
+        phone = await self.call("new")
+        await self.providers.detach()
+        self.assertFalse((await self.call("threads"))["items"])
+        with self.assertRaises(RuntimeFault):
+            await self.call("history", thread_id=phone["id"])
+        await self.mention(desktop["id"], "after-revoke")
+        await asyncio.gather(*self.providers.wakes)
+        self.providers.output = self.receive
+        page = await self.state({"provider": "antigravity", "thread_id": "past"}, "idle")
+        self.assertIn("handled past", page["items"][-1]["text"])
+
+    async def test_missing_identity_never_guesses_and_window_preserves_number(self):
+        await self.login(None, consumer="past")
+        self.assertFalse((await self.call("threads"))["items"])
+        with self.assertRaises(RuntimeFault):
+            await self.call("history", thread_id="past")
+        original = await self.call("new")
+        replacement = await self.call("new", thread_id=original["id"], context_window=4096)
+        self.assertEqual(original["registration_no"], replacement["registration_no"])
+        self.assertEqual((await self.call("threads"))["items"], [replacement])
+        with self.assertRaises(RuntimeFault):
+            await self.call("history", thread_id=original["id"])
+
     async def test_codex_activity_skill_and_elicitation(self):
+        await self.login("review")
         await self.call("threads")
         past = await self.call("history", thread_id="review")
         self.assertEqual([row["kind"] for row in past["items"]], ["reasoning", "command"])
@@ -278,9 +416,10 @@ class MobileProvidersTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(controls["commands"], [{"id": "$review", "name": "Review"}])
         with self.assertRaises(RuntimeFault):
             await self.call("configure", **scope, option="approval", value="auto_review")
-        next(iter(self.providers.clients.values())).commands = True
+        self.host.tools.providers["exec_command"].commands_enabled = True
         settings = await self.call("configure", **scope, option="approval", value="auto_review")
         self.assertEqual(settings["permission"]["value"], "readOnly")
+        await self.call("history", **scope)
         await self.call("send", **scope, text="$review change")
         snapshot = await self.state(scope, "waiting")
         self.assertEqual([item["kind"] for item in snapshot["items"]], ["reasoning", "command", "tool"])
@@ -321,9 +460,11 @@ class MobileProvidersTest(unittest.IsolatedAsyncioTestCase):
     async def test_acp_modes_activity_and_commands(self):
         for project, authorized in (("a", True), ("b", False)):
             scope = {"project_id": project, "provider": "antigravity"}
+            if project == "b":
+                await self.host.registry.call("external_agents.logout", consumer_id="a", agent_name="antigravity")
+            await self.login("review", "antigravity", project, consumer=project)
             await self.call("threads", **scope)
-            client = next(c for c in self.providers.clients.values() if c.project == project)
-            client.commands = authorized
+            self.host.tools.providers["exec_command"].commands_enabled = authorized
             scope["thread_id"] = "review"
             history = await self.call("history", **scope)
             self.assertEqual(history["items"][1]["kind"], "command")
@@ -347,7 +488,11 @@ class MobileProvidersTest(unittest.IsolatedAsyncioTestCase):
             await self.call("new", cwd=str(Path.cwd()))
         with self.assertRaises(RuntimeFault):
             await self.call("threads", provider="other")
+        self.assertEqual((await self.call("threads"))["items"], [])
+        for tid in ("past", "moved", "busy", "external"):
+            await self.login(tid)
         threads = await self.call("threads")
+        self.assertEqual({r["id"] for r in threads["items"]}, {"past", "busy", "external"})
         self.assertNotIn("foreign", {t["id"] for t in threads["items"]})
         for tid in ("foreign", "moved", "busy", "external"):
             with self.assertRaises(RuntimeFault):
@@ -359,6 +504,7 @@ class MobileProvidersTest(unittest.IsolatedAsyncioTestCase):
         older = await self.call("history", thread_id="past", cursor=page["cursor"])
         self.assertEqual(older["items"][0]["text"], "older")
         self.assertIsNone(older["cursor"])
+        await self.login("past", "antigravity")
         await self.call("threads", provider="antigravity")
         past = await self.call("history", provider="antigravity", thread_id="past")
         self.assertEqual([item["text"] for item in past["items"]], ["question", "one two"])
@@ -380,8 +526,7 @@ class MobileProvidersTest(unittest.IsolatedAsyncioTestCase):
             if provider == "codex":
                 with self.assertRaises(RuntimeFault):
                     await self.call("configure", **scope, option="window", value="-1")
-                client = next(c for c in self.providers.clients.values() if c.provider == provider)
-                client.commands = True
+                self.host.tools.providers["exec_command"].commands_enabled = True
                 permission = "workspaceWrite"
             else:
                 page = await self.call("history", **scope)

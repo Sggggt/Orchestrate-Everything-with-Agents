@@ -33,7 +33,8 @@ internal data class Entry(val id: String, val name: String, val archived: Boolea
 internal data class Item(
     val entry: Entry, val detail: String, val kind: String, val available: Boolean,
     val state: String, val agentId: String, val modelRef: String, val modelName: String, val revision: Long,
-    val globalAgent: Boolean = false, val readOnly: Boolean = false
+    val globalAgent: Boolean = false, val readOnly: Boolean = false,
+    val capabilities: Set<String> = emptySet()
 ) {
     constructor(row: JSONObject) : this(
         Entry(row), row.string("description").ifBlank { row.string("detail") },
@@ -41,7 +42,9 @@ internal data class Item(
         row.optBoolean("available", row.optBoolean("enabled", true)),
         if (row.string("active_run_id").isNotBlank()) "running" else row.string("state"),
         row.string("agent_id"), row.string("model_ref"), row.string("model_name"), row.optLong("revision"),
-        row.optBoolean("global_agent"), row.optBoolean("read_only")
+        row.optBoolean("global_agent"), row.optBoolean("read_only"),
+        row.optJSONArray("capabilities")?.let { list -> (0 until list.length()).map { list.getString(it) }.toSet() }
+            ?: emptySet()
     )
     val id get() = entry.id
     val name get() = entry.name
@@ -50,7 +53,8 @@ internal data class Item(
 
 internal data class Route(
     val page: Page = Page.Projects, val project: Entry? = null, val session: Entry? = null,
-    val provider: String? = null, val target: Entry? = null, val archivedAgents: Boolean = false
+    val provider: String? = null, val target: Entry? = null, val archivedAgents: Boolean = false,
+    val directThread: Boolean = false, val providerName: String = provider.orEmpty()
 ) {
     val isChat get() = page == Page.Group || page == Page.Agent || page == Page.Thread
     val archived get() = session?.archived == true
@@ -63,7 +67,6 @@ internal data class Route(
         Page.Settings -> "Agent 设置"
         Page.Providers -> providerName
     }
-    val providerName get() = if (provider == "codex") "Codex" else "Antigravity"
     val subtitle get() = listOfNotNull(project?.name, session?.name, provider?.let { providerName })
         .joinToString(" / ") { titleForUi(it) }
     val source get() = when (page) {
@@ -78,8 +81,10 @@ internal data class Route(
     }
     fun back() = when (page) {
         Page.Group, Page.Agent -> copy(page = Page.Dialogs, target = null)
-        Page.Thread -> copy(page = Page.Providers, target = null)
-        Page.Dialogs, Page.Settings, Page.Providers -> Route(Page.Sessions, project)
+        Page.Thread -> if (directThread) Route(Page.Dialogs, project, session)
+            else copy(page = Page.Providers, target = null)
+        Page.Providers -> Route(Page.Dialogs, project, session)
+        Page.Dialogs, Page.Settings -> Route(Page.Sessions, project)
         Page.Sessions, Page.Projects -> Route()
     }
     fun open(entry: Entry) = when (page) {
@@ -93,7 +98,7 @@ internal data class Route(
         .put("provider", provider).put(if (provider == null) "instance_id" else "thread_id", target?.id)
     fun matches(event: JSONObject): Boolean {
         if (event.string("project_id") != project?.id) return false
-        if (provider != null) return provider == event.string("provider") &&
+        if (provider != null) return session?.id == event.string("session_id") && provider == event.string("provider") &&
             (target == null || target.id == event.string("thread_id"))
         return event.string("session_id") == session?.id &&
             (target == null || event.isNull("instance_id") || target.id == event.string("instance_id"))
@@ -107,13 +112,13 @@ internal data class Message(
     val id: String, val role: String, val name: String, val text: String,
     val time: Long = 0, val replyTo: String = "", val delivered: Int = 0, val read: Int = 0,
     val position: Long = 0, val kind: String = "", val title: String = "",
-    val state: String = "", val sequence: Long = 0
+    val state: String = "", val sequence: Long = 0, val wakeUnconfirmed: Int = 0
 ) {
     constructor(row: JSONObject) : this(
         row.getString("id"), if (row.optBoolean("user")) "user" else row.string("role"),
         row.string("name"), row.string("text"), row.optLong("time"), row.string("reply_to"),
         row.optInt("delivered"), row.optInt("read"), row.optLong("position"),
-        row.string("kind"), row.string("title"), row.string("state"), row.optLong("sequence")
+        row.string("kind"), row.string("title"), row.string("state"), row.optLong("sequence"), row.optInt("wake_unconfirmed")
     )
 }
 
@@ -251,10 +256,11 @@ internal sealed interface Panel {
 internal data class Screen(
     val phase: Phase = Phase.Restoring, val host: String = "", val address: String = "",
     val route: Route = Route(), val recent: List<Route> = emptyList(),
-    val directory: Directory = Directory(), val providerInfo: Item? = null,
+    val directory: Directory = Directory(), val providers: List<Item> = emptyList(),
     val panel: Panel? = null, val choices: Directory = Directory(),
     val feed: Feed = Feed(), val controls: Controls = Controls(), val loaded: Boolean = false, val loading: Boolean = false,
     val picking: Boolean = false, val error: String? = null, val notice: String? = null
 ) {
+    val providerInfo get() = providers.find { it.id == route.provider }
     val online get() = phase == Phase.Online
 }

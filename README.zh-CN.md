@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="README.md">English</a> · 简体中文 · <a href="docs/user-guide.zh-CN.md">中文用户指南</a> · <a href="docs/getting-started.md">安装与启动</a> · <a href="https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases">版本下载 (v4.8.1)</a> · <a href="docs/README.md">文档目录</a>
+  <a href="README.md">English</a> · 简体中文 · <a href="docs/user-guide.zh-CN.md">中文用户指南</a> · <a href="docs/getting-started.md">安装与启动</a> · <a href="https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases">版本下载 (v4.9.0)</a> · <a href="docs/README.md">文档目录</a>
 </p>
 
 <p align="center">
@@ -63,7 +63,7 @@ OEA 用克制而硬核的本地工程体系逐一破局：
 
 ### 1. 跨产品协作群聊 —— 本地实例与 Codex / Antigravity 同房协同
 
-把本地精细授权的沙箱 Agent 与你日常顺手的外部 AI 客户端放进同一个持久群聊。发送前，输入框顶部的**投递预览条**会直接明示本次消息将**请求处理**（可能启动任务并消耗运行预算）还是**仅通知**（零模型调用）；`@` 选择器自动将离线外部成员置灰防误发，每条消息下方以精简单行回执呈现 `已保存 · 已送达 · 已读 · 关联任务`。
+把本地精细授权的沙箱 Agent 与你日常顺手的外部 AI 客户端放进同一个持久群聊。发送前，输入框顶部的**投递预览条**会直接明示本次消息将**请求处理**（可能启动本地任务或唤醒群聊账号当前登录的 Codex 或 Antigravity）还是**仅通知**（零模型调用）；`@` 选择器自动将离线外部成员置灰防误发，每条消息下方以精简单行回执呈现 `已保存 · 已送达 · 已读 · 关联任务`。
 
 <p align="center">
   <img src="docs/assets/group-chat-zh.png" alt="OEA 4.8.1 协作群聊——本地沙箱实例、Codex 与 Antigravity 同房交叉核验，配有发送前影响预览条与请求处理/仅通知分段切换" width="100%">
@@ -92,12 +92,12 @@ OEA 用克制而硬核的本地工程体系逐一破局：
 在电脑上启动任务后，随时在 **Android 10+** 手机上通过单一端到端加密的 **iroh QUIC** 连接保持同步——无需开放公网端口，也无需把工作区上传云端。
 
 - **下载与校验更新：** [下载最新正式版签名 APK（`oea-mobile.apk`）](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/latest/download/oea-mobile.apk) 并核对同版本 [`SHA256SUMS`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases)。从 4.8.0 起应用启动时自动检查 GitHub 正式版，在校验 SHA-256 与签名身份后交由 Android 完成安装。*（4.7.x 用户需先手动安装一次正式版并重新配对。）*
-- **按项目授权与重启免重扫（两端均使用 OEA 4.8.1）：** 配对前可限定手机仅访问全部普通项目或指定项目，并按需开启重启后记住设备。应用私有会话与工作流内部执行保持严格隔离；电脑端随时可一键撤销配对。
+- **按项目授权与重启免重扫（两端均使用 OEA 4.9.0）：** 配对前可限定手机仅访问全部普通项目或指定项目，并按需开启重启后记住设备。应用私有会话与工作流内部执行保持严格隔离；电脑端随时可一键撤销配对。
 - **实时流式活动与表格阅读：** 实时查看流式回复、可展开的命令输出与工具活动、公开思考摘要，横向滚动阅读宽 Markdown 表格，并可直接在手机归档或恢复会话与 Agent。
-- **直控本机 Codex 与 Antigravity 会话：** 在绑定项目目录中新建或继续已登录官方 CLI 的 **Codex**（支持 MCP 确认、表单提问、Skill 选择以及沙箱范围与审批方式独立切换）与 **Antigravity**（保留宿主授权内的 ACP 模式并列出可用命令）对话。*（独立桌面窗口仍由原客户端控制；Antigravity 仅显示 CLI 支持的会话。）*
+- **直控本机 Codex 与 Antigravity 会话：** 4.9.0 在选中项目会话后仅显示当前群聊已登录的对话。单个直接打开，多个按注册号列出，也可新建并登录群聊。支持已登录官方 CLI 的 **Codex**（支持 MCP 确认、表单提问、Skill 选择以及沙箱范围与审批方式独立切换）与 **Antigravity**（保留宿主授权内的 ACP 模式并列出可用命令）对话。*（独立桌面窗口仍由原客户端控制；Antigravity 仅显示 CLI 支持的会话。）*
 - **三种加密连接模式：** **自动**（优先点对点直连，不可达时自动经加密中继转发）、**自建中继**（填入最多 3 个自托管 HTTPS iroh 中继地址，跳过公共发现）或 **仅直连**（不经任何发现服务与中继）。
 
-[安装与配对指南](docs/user-guide.zh-CN.md#android-手机直连) · [连接模式说明](mobile/README.md#connection-modes) · [第三方对话支持范围](mobile/README.md#provider-setup) · [4.8.1 发行说明](docs/releases/4.8.1.md)
+[安装与配对指南](docs/user-guide.zh-CN.md#android-手机直连) · [连接模式说明](mobile/README.md#connection-modes) · [第三方对话支持范围](mobile/README.md#provider-setup) · [4.9.0 发行说明](docs/releases/4.9.0.md)
 
 ---
 
@@ -112,13 +112,13 @@ OEA 用克制而硬核的本地工程体系逐一破局：
 从 [GitHub Releases](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases) 下载系统对应的 wheel 与同版本 `SHA256SUMS`，核对摘要后执行（Linux 用户请将 `win_amd64` 替换为 `linux_x86_64`）：
 
 ```sh
-python -m pip install "./orchestrate_everything_with_agents-4.8.1-py3-none-win_amd64.whl[web,mcp,workbench]"
+python -m pip install "./orchestrate_everything_with_agents-4.9.0-py3-none-win_amd64.whl[web,mcp,workbench]"
 oea start --allow-commands
 ```
 
 `oea start` 会自动启动（或复用）本机宿主（默认 `http://127.0.0.1:8890`）并直接打开已认证的浏览器工作台。*（如需分终端运行，也可在一个终端执行 `oea serve --allow-commands`，在另一个终端执行 `oea open`；普通未认证访问不会授予管理权限。）*
 
-> **从旧版本升级到 4.8.1？** 请先停止宿主，更新平台 wheel 与已安装的客户端插件；使用 Android 工作台时同步更新 APK 并重新配对。控制协议 **8.0**、OAP **1.0** 与状态 Schema **16** 保持不变（已有 Schema 16 无需转换表结构）。如旧版本包含外置私有工作目录，请在重启前先完成[离线工作区迁移](docs/migration/README.md#private-workspaces)；更早版本请按[离线状态升级](docs/migration/README.md#environment-permissions-in-460)处理。详见[安装与升级](docs/getting-started.md)。
+> **从旧版本升级到 4.9.0？** 请先停止宿主，更新平台 wheel 与已安装的客户端插件；使用 Android 工作台时同步更新 APK。控制协议 **8.0**、OAP **1.0** 与状态 Schema **16** 保持不变（已有 Schema 16 无需转换表结构）。如旧版本包含外置私有工作目录，请在重启前先完成[离线工作区迁移](docs/migration/README.md#private-workspaces)；更早版本请按[离线状态升级](docs/migration/README.md#environment-permissions-in-460)处理。详见[安装与升级](docs/getting-started.md)。
 
 ### 2. Android 移动工作台（实验性）
 
@@ -137,6 +137,8 @@ oea install-integration --client antigravity
 ```
 
 重新加载客户端后，外部 Agent 即可按需查询并调用平台操作、核对执行回执、编排工作流，并以持久注册号加入 OEA 群聊。*（Android 直连独立配对，无需安装这些插件。）* 详见 [MCP 与客户端插件指南](docs/mcp.md)。
+
+要让新产品支持群聊 @ 唤醒和手机对话，请参阅[第三方 Agent 插件开发指南](docs/plugins/agent-providers.zh-CN.md)。[通用模板](examples/provider-example-chat/)可直接安装，无需模型密钥。
 
 ### 4. Python SDK（在代码中嵌入与编排）
 

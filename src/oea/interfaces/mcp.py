@@ -9,6 +9,17 @@ from mcp.server.fastmcp.exceptions import ToolError
 from oea.interfaces.client import PlatformClient
 from oea.contracts.errors import RuntimeFault, require
 from oea.storage.persistence import encode
+from oea.plugins.providers.catalog import metadata_id
+
+
+def conversation_id(providers, name, meta):
+    """Read only a plugin-declared thread field from the native client's tool metadata."""
+    if name and meta:
+        for spec in providers:
+            if name.casefold() in (spec["id"], spec["name"].casefold()):
+                fields = meta.model_dump(by_alias=True) if hasattr(meta, "model_dump") else meta
+                return metadata_id(spec, fields)
+    return None
 
 
 def create_server(data_dir=None, *, client_factory=None):
@@ -27,7 +38,9 @@ def create_server(data_dir=None, *, client_factory=None):
             client = context.request_context.lifespan_context["client"]
             initialized = context.session.client_params
             name = os.environ.get("OEA_CLIENT_PRODUCT") or (initialized.clientInfo.name if initialized else None)
-            return await client.call(operation, params, compact=True, consumer_id=consumer_id, agent_name=name)
+            tid = conversation_id(getattr(client, "agent_providers", ()), name, getattr(context.request_context, "meta", None))
+            return await client.call(operation, params, compact=True, consumer_id=consumer_id, agent_name=name,
+                                     **({"provider_thread_id": tid} if tid else {}))
         except RuntimeFault as error:
             raise ToolError(encode({"error": error.as_dict()})) from None
 

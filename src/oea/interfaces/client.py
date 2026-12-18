@@ -53,7 +53,9 @@ class PlatformClient:
         try:
             response = await self.client.get("/api/protocol", timeout=10)
             response.raise_for_status()
-            require(response.json().get("protocol_version") == PROTOCOL_VERSION, "PROTOCOL_MISMATCH", "This client requires an OEA protocol-8 host; migrate and connect explicitly")
+            protocol = response.json()
+            self.agent_providers = protocol.get("agent_providers", [])
+            require(protocol.get("protocol_version") == PROTOCOL_VERSION, "PROTOCOL_MISMATCH", "This client requires an OEA protocol-8 host; migrate and connect explicitly")
         except BaseException:
             await self.client.aclose()
             self.client = None
@@ -64,12 +66,14 @@ class PlatformClient:
     async def __aexit__(self, *_):
         await self.aclose()
 
-    async def call(self, operation, params=None, *, compact=False, consumer_id=None, agent_name=None):
+    async def call(self, operation, params=None, *, compact=False, consumer_id=None, agent_name=None, provider_thread_id=None):
         require(self.opened and self.loop is asyncio.get_running_loop(), "CLIENT_CLOSED", "Use this open client on its original event loop")
         params = params if params is not None else {}
         timeout = max(30, float(params.get("timeout", 0)) + 5) if isinstance(params.get("timeout", 0), (int, float)) else 30
         response = await self.client.post("/api/rpc", json={"protocol_version": PROTOCOL_VERSION, "operation": operation,
-                                                          "params": params, "request_id": new_id("request"), "compact": compact, **({"agent_name": agent_name or self.agent_name} if agent_name or self.agent_name else {})},
+                                                          "params": params, "request_id": new_id("request"), "compact": compact,
+                                                          **({"provider_thread_id": provider_thread_id} if provider_thread_id else {}),
+                                                          **({"agent_name": agent_name or self.agent_name} if agent_name or self.agent_name else {})},
             headers={"X-OEA-Consumer-ID": consumer_id} if consumer_id is not None else None, timeout=timeout)
         response.raise_for_status()
         value = response.json()

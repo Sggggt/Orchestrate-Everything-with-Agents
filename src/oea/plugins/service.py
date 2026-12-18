@@ -17,6 +17,7 @@ from oea.plugins.bindings import PluginBindings
 from oea.plugins.catalog import PluginCatalog
 from oea.plugins.contracts import MCP_SCHEMA, NAMESPACE, OFFICIAL, PLUGIN_SCHEMA, component_id
 from oea.plugins.packages import PluginPackages
+from oea.plugins.providers.catalog import BUNDLED, ROOT as BUNDLED_ROOT
 from oea.skills.service import SkillSource
 from oea.storage.persistence import encode, event, new_id, now_ms, one, rows
 
@@ -33,7 +34,7 @@ class Plugins:
         def seed(db):
             changed = []
             for identity, spec in OFFICIAL.items():
-                manifest = {"$schema": PLUGIN_SCHEMA, "name": identity, "version": spec["version"], "description": spec["description"],
+                manifest = BUNDLED.get(identity) or {"$schema": PLUGIN_SCHEMA, "name": identity, "version": spec["version"], "description": spec["description"],
                             "extensions": {NAMESPACE: {"operations": spec["operations"]}}}
                 prior = one(db, "SELECT revision,version,official FROM plugins WHERE id=?", (identity,))
                 if prior is None:
@@ -52,6 +53,8 @@ class Plugins:
 
     async def start(self):
         for identity in OFFICIAL:
+            if identity in BUNDLED:
+                continue
             skill_id = "oea-" + identity
             path = Path(__file__).with_name("builtin") / identity
             removed = await self.host.store.call(lambda db: one(db, "SELECT removed FROM skills WHERE id=?", (skill_id,)))
@@ -100,6 +103,7 @@ class Plugins:
             self.current.update({row["id"]: row for row in values})
         else:
             self.current = {row["id"]: row for row in values}
+        await self.host.providers.refresh(self.current, plugin_id)
 
     async def get(self, plugin_id: str):
         row = self.need(plugin_id, available=False)
@@ -240,6 +244,12 @@ class Plugins:
                     return json.loads(prior["result_json"])
             current = one(db, "SELECT revision FROM plugins WHERE id=?", (identity,))
             require((current["revision"] if current else 0) == revision - 1, "REVISION_CONFLICT", "Plugin changed during preparation")
+            if provider := extension.get("agent_provider"):
+                aliases = {provider["id"], provider["name"].casefold()}
+                for other in rows(db, "SELECT manifest_json FROM plugins WHERE id GLOB 'provider-*' AND id<>? AND removed=0", (identity,)):
+                    declared = json.loads(other["manifest_json"]).get("extensions", {}).get(NAMESPACE, {}).get("agent_provider")
+                    require(not declared or aliases.isdisjoint({declared["id"], declared["name"].casefold()}),
+                            "PLUGIN_CONFLICT", "Provider name or ID is already registered")
             for server in prepared_servers.values():
                 self.host.mcp._save(db, server, 0)
             for skill, body, digest in prepared_skills.values():
@@ -339,7 +349,13 @@ class Plugins:
         plugin = await self.get(plugin_id)
         servers = [item["server_id"] for item in plugin["components"] if item["kind"] == "mcp"]
         skills = [item["skill_id"] for item in plugin["components"] if item["kind"] == "skill"]
-        return await self.build(plugin_id, servers, skills, "export:" + idempotency_key, portable=True)
+        provider = plugin["manifest"].get("extensions", {}).get(NAMESPACE, {}).get("agent_provider")
+        source = None
+        if provider:
+            row = self.need(plugin_id, available=False)
+            source = (BUNDLED_ROOT / provider["id"] if row["official"] else Path(row["package_path"]))
+        return await self._build(plugin_id, servers, skills, "export:" + idempotency_key,
+                                 portable=True, provider_root=source)
 
     async def catalog(self, *, cursor: int = 0, limit: int = 25):
         return await self.catalogs.list(cursor=cursor, limit=limit)
@@ -357,9 +373,13 @@ class Plugins:
         return await self.catalogs.remove_source(source_id)
 
     async def build(self, name: str, server_ids: list[str], skill_ids: list[str], idempotency_key: str, *, portable: bool = False):
+        return await self._build(name, server_ids, skill_ids, idempotency_key, portable=portable)
+
+    async def _build(self, name, server_ids, skill_ids, idempotency_key, *, portable, provider_root=None):
         configurations = [MCPServer.model_validate((await self.host.mcp.get(identity))["definition"]) for identity in server_ids]
         material = [(await self._require_global_skill(identity))["definition"] for identity in skill_ids]
-        return await asyncio.to_thread(self.packages.build, name, configurations, material, idempotency_key, portable=portable)
+        return await asyncio.to_thread(self.packages.build, name, configurations, material, idempotency_key,
+                                       portable=portable, provider_root=provider_root)
 
     async def inspect_source(self, source: str, *, fetch: bool = False):
         return await asyncio.to_thread(self.packages.inspect_source, source.strip(), fetch=fetch)

@@ -155,12 +155,15 @@ def message_view(row):
     return fields(row, "id", "position", "reply_to") | {
         "name": name, "user": source["kind"] == "user", "text": row["content"],
         "time": row["created_at"], "delivered": len(row["deliveries"]),
+        "wake_unconfirmed": sum(issue["reason"] == "WAKE_UNCONFIRMED" for issue in row["issues"]),
         "read": sum(item["read_at"] is not None for item in row["deliveries"])}
 
 
 def issue_text(issue):
     if issue["field"] == "reply_to":
         return "引用的消息不在当前群聊中，已保留正文。"
+    if issue["reason"] == "WAKE_UNCONFIRMED":
+        return "消息已送达，未能确认对话唤醒。"
     if issue["reason"] == "WORK_NOT_ACCEPTED":
         return "通知已送达，未能启动任务。"
     target = {"mentions": "实例", "agent_mentions": "Manager", "external_mentions": "外部成员"}[issue["field"]]
@@ -394,7 +397,7 @@ class Workspace:
                                      cursor=position, limit=PAGE_SIZE)
         for row in page["items"]:
             items.append({"kind": "external", "id": row["id"], "name": f"{row['name']} #{row['registration_no']}",
-                          "available": row["can_notify"] and not session["archived"]})
+                          "available": row["can_notify"] and row["logged_in"] and not session["archived"]})
         return {"items": items, "cursor": page["cursor"] * 2 + 1 if page["cursor"] is not None else None}
 
     async def _chat(self, request):

@@ -1,4 +1,4 @@
-# OEA for Android 4.8.1 (experimental)
+# OEA for Android 4.9.0 (experimental)
 
 Start Agent work on the computer, follow the response from your phone and answer a question without reopening the desktop workbench. The native app uses Chinese controls. [中文使用指南](../docs/user-guide.zh-CN.md#android-手机直连)
 
@@ -6,9 +6,9 @@ Start Agent work on the computer, follow the response from your phone and answer
 
 ## Install
 
-Use **4.8.1 on both devices**. Choose a platform wheel and the signed Android APK from the same [published release](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases). Verify both files against its `SHA256SUMS`. For a source build, use the same revision for the [Host](../docs/native/README.md#build-and-package) and the [app](#build).
+Use **4.9.0 on both devices**. Choose a platform wheel and the signed Android APK from the same [published release](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases). Verify both files against its `SHA256SUMS`. For a source build, use the same revision for the [Host](../docs/native/README.md#build-and-package) and the [app](#build).
 
-[Install the Host](../docs/getting-started.md#quick-install) with the `web` extra and install [oea-mobile.apk](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.8.1/oea-mobile.apk) on Android 10 or later. Run `oea start` to launch (or reuse) the Host and open the workbench, or start the Host with `oea serve` and open the workbench with `oea open` in another terminal.
+[Install the Host](../docs/getting-started.md#quick-install) with the `web` extra and install [oea-mobile.apk](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/latest/download/oea-mobile.apk) on Android 10 or later. Run `oea start` to launch (or reuse) the Host and open the workbench, or start the Host with `oea serve` and open the workbench with `oea open` in another terminal.
 
 After upgrading from 4.7.x, pair again. Android checks the app’s signing identity and version code. The app removes saved pairings from protocols 2 and 3 and prompts for a fresh invitation.
 
@@ -40,18 +40,20 @@ Tap **归档** beside a session or an Agent to archive it. To restore it, choose
 OEA, Codex and Antigravity show live replies with expandable tool activity, command output and public summaries when available. Only user messages have a bubble in these conversations. Markdown supports tables, lists, quotations, code blocks, emphasis and HTTP links. Swipe sideways to read wide tables or code.
 
 - **Sessions.** Switch ordinary workbench projects at the top of the screen. Open or create sessions, browse earlier messages and jump between recent conversations. Archived sessions are read-only. Application conversations and private workflow executions remain isolated.
-- **Group chat.** Open **协作群聊** and select recipients with the **@** button. A directed message can ask an OEA instance or manager to handle work. Choose **仅通知** for a notice. Replies link to an earlier message. Use the recipient picker for delivery and check the counts. A plain broadcast starts no model. External mentions deliver messages without starting provider turns.
+- **Group chat.** Open **协作群聊** and select recipients with the **@** button. A directed message can ask an OEA instance or manager to handle work. Choose **仅通知** for a notice. Replies link to an earlier message. Use the recipient picker for delivery and check the counts. A plain broadcast starts no model. Requests can wake the exact Codex or Antigravity conversation signed in to the addressed account. The Agent can use the OEA plugin to reply. Its private output is never forwarded automatically.
 - **Agent conversations.** Create an instance with an optional first message, follow live responses, answer requests for input and request cancellation. Previously accepted OEA runs have their own lifecycle when a phone disconnects.
 - **Agent settings.** Edit the name, description, availability and default model. The Host checks the revision and preserves the rest of the definition. Changes apply to future work.
-- **Third-party conversations.** Bind the project folder on the computer and sign in to the appropriate CLI. Open **Codex** or **Antigravity**. Start a conversation, resume available history or send follow-ups in the same project folder. Support for steering, confirmations and interruption depends on the CLI. Switching views leaves other work running. Ending the pairing closes the provider processes managed for this link.
+- **Third-party conversations.** Bind the project folder on the computer and sign in to the appropriate CLI. Open a session and tap **Codex** or **Antigravity**. A single accessible login opens directly. Multiple current logins appear by registration number. **新建并登录群聊** creates a conversation and joins the group. Choose **退出当前群聊** in its menu to leave. Support for steering, confirmations and interruption depends on the CLI. Switching views leaves other work running. Ending the pairing closes the provider processes managed for this link.
 
 ### Provider setup
+
+The Host supplies the tabs and supported controls from its enabled [conversation plugins](../docs/plugins/agent-providers.md). Install an adapter in the computer workbench under **Plugins**. Disable it there to remove the tab and invalidate its group routes. After an update, reconnect the client integration and join again.
 
 These tabs use native CLI processes on the computer. The provider controls its own tools, account, execution permissions and approvals. The [MCP and Skill plugins](../docs/mcp.md) let external Agents use OEA and join group chats. They are optional for Android. Installing a plugin does not sign in to the provider or transfer control of a desktop window.
 
 [Codex App Server](https://learn.chatgpt.com/docs/app-server) uses a native Codex executable on the Host’s `PATH` or a supported Windows npm installation. Sign in to Codex on the computer. The initial sandbox is read-only with on-request approvals. With command access enabled on the Host, the phone can also select workspace write or full access. Full access permits operations outside the project folder. A saved thread can be visible while a separate process still owns it. Finish or release the conversation in the original client before trying to continue. For independently owned desktop work, check the devices supported by [official remote connections](https://learn.chatgpt.com/docs/remote-connections).
 
-Tap **/** to insert a Codex Skill or an ACP command offered by the connected client. In Codex, tap the sandbox label to change sandbox scope or **审批方式** independently. Approve once, answer a form or select a session grant when offered. Unsupported and expired requests have separate diagnostics. Antigravity retains the selected ACP mode within the Host grant. After a Host restart, reopen provider threads from the list and check any interrupted submission before sending again.
+Tap **/** to insert a Codex Skill or an ACP command offered by the connected client. In Codex, tap the sandbox label to change sandbox scope or **审批方式** independently. Approve once, answer a form or select a session grant when offered. Unsupported and expired requests have separate diagnostics. Antigravity retains the selected ACP mode within the Host grant. After a Host restart, sign in to the group again and check any interrupted submission before sending again.
 
 The composer reads model and reasoning choices from the connected provider. Tap the model, permission label or effort level to change it between turns. The ring shows reported context usage and available window settings. See [conversation controls](../docs/mobile.md#event-recovery) for streaming and recovery.
 
@@ -68,7 +70,7 @@ The composer reads model and reasoning choices from the connected provider. Tap 
 
 ## Build
 
-The Android package is `org.oea.mobile` with `versionName` 4.8.1 and `versionCode` 40901. Use JDK 21, Gradle 8.14.3 and Android SDK Platform 36. Set `ANDROID_HOME`. Copy the mobile source directory to an empty external build directory and set `GRADLE_USER_HOME` outside the checkout. Run these commands in the copy.
+The Android package is `org.oea.mobile` with `versionName` 4.9.0 and `versionCode` 41000. Use JDK 21, Gradle 8.14.3 and Android SDK Platform 36. Set `ANDROID_HOME`. Copy the mobile source directory to an empty external build directory and set `GRADLE_USER_HOME` outside the checkout. Run these commands in the copy.
 
 ```sh
 gradle :app:assembleDebug

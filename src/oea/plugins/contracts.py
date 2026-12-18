@@ -3,12 +3,17 @@
 import hashlib
 import json
 
+from oea.plugins.providers.catalog import BUNDLED
+
 PLUGIN_SCHEMA = "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json"
 MCP_SCHEMA = "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json"
 NAMESPACE = "org.oea"
 OFFICIAL = {
-    "plugin-creator": {"name": "Plugin Creator", "version": "1.3.0", "description": "Package MCP connections and Skills for reuse.", "operations": ["plugins.build"]},
-    "agent-factory": {"name": "Agent Factory", "version": "1.3.0", "description": "Create project Agents within an explicit creation grant.", "operations": ["agents.create"]},
+    **{key: {"name": manifest["extensions"][NAMESPACE]["agent_provider"]["name"],
+             "version": manifest["version"], "description": manifest["description"], "operations": []}
+       for key, manifest in BUNDLED.items()},
+    "plugin-creator": {"name": "Plugin Creator", "version": "1.3.1", "description": "Package MCP connections and Skills for reuse.", "operations": ["plugins.build"]},
+    "agent-factory": {"name": "Agent Factory", "version": "1.3.1", "description": "Create project Agents within an explicit creation grant.", "operations": ["agents.create"]},
 }
 
 

@@ -109,34 +109,39 @@ class SecretVault:
                 self.known_secrets.add(value)
 
     def redact(self, value):
-        if isinstance(value, str):
-            for secret in tuple(self.known_secrets):
-                if secret:
-                    if len(secret) >= 8:
-                        value = value.replace(secret, "[redacted]")
-                    elif value == secret:
-                        value = "[redacted]"
-            return value
-        if isinstance(value, dict):
-            return {
-                k: (
-                    "[redacted]"
-                    if k.lower()
-                    in {"api_key", "authorization", "password", "access_token"}
-                    else (
-                        v
-                        if k
-                        in {
-                            "schema_version",
-                            "protocol_version",
-                            "adapter_version",
-                            "format_version",
-                        }
-                        else self.redact(v)
-                    )
-                )
-                for k, v in value.items()
-            }
-        if isinstance(value, (list, tuple)):
-            return [self.redact(v) for v in value]
+        return redact_fields(value, self.known_secrets)
+
+
+def redact_fields(value, known_secrets=()):
+    """Filter structured data before an adapter formats it as text, without sharing the vault."""
+    if isinstance(value, str):
+        for secret in tuple(known_secrets):
+            if secret:
+                if len(secret) >= 8:
+                    value = value.replace(secret, "[redacted]")
+                elif value == secret:
+                    value = "[redacted]"
         return value
+    if isinstance(value, dict):
+        return {
+            k: (
+                "[redacted]"
+                if k.lower()
+                in {"api_key", "authorization", "password", "access_token"}
+                else (
+                    v
+                    if k
+                    in {
+                        "schema_version",
+                        "protocol_version",
+                        "adapter_version",
+                        "format_version",
+                    }
+                    else redact_fields(v, known_secrets)
+                )
+            )
+            for k, v in value.items()
+        }
+    if isinstance(value, (list, tuple)):
+        return [redact_fields(v, known_secrets) for v in value]
+    return value

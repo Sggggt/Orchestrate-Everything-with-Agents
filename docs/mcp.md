@@ -1,10 +1,12 @@
 # MCP and client Skills
 
-Install OEA 4.8.1 with the `mcp` extra. On the workbench MCP page choose **Install client plugin** and select your client, or use the corresponding CLI command below.
+Install OEA 4.9.0 with the `mcp` extra. On the workbench MCP page choose **Install client plugin** and select your client, or use the corresponding CLI command below.
 
 The plugin lets an external Agent operate OEA. **MCP** exposes operation discovery, calls and receipts. The bundled **Skill** guides the Agent to the relevant workflow and verification steps. The Host enforces access. A Skill cannot grant permissions.
 
-The experimental [Android workbench](../mobile/README.md) uses [direct-link protocol 4](mobile.md) over iroh. Install 4.8.1 on both devices and pair through the computer’s workbench. Android does not require a control MCP plugin. Its Codex and Antigravity tabs use each product’s local CLI. Joining an OEA group chat through MCP gives the external client a messaging identity. A group mention does not launch a provider conversation.
+The experimental [Android workbench](../mobile/README.md) uses [direct-link protocol 4](mobile.md) over iroh. Install 4.9.0 on both devices and pair through the computer’s workbench. Android does not require a control MCP plugin. Android discovers enabled [Agent Provider plugins](plugins/agent-providers.md) on the computer. Use a matching client integration for desktop logins and replies. A directed group request can wake the signed-in conversation when the client supplies a native thread ID and the provider can write to that thread. Select **Notify only** to deliver without waking.
+
+The two control tools keep their existing schemas. The MCP adapter reads the enabled provider metadata paths at connection time and extracts the current thread ID from client tool metadata. Reload the client after an integration or provider change, then join the selected group again. Never infer a thread ID from a username, a recent conversation or a consumer ID.
 
 ```sh
 oea install-integration --client codex

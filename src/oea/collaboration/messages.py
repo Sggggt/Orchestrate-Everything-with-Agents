@@ -6,6 +6,7 @@ from typing import Literal
 
 from oea.catalog.service import need
 from oea.catalog import reading
+from oea.collaboration import chat_threads
 from oea.collaboration.boards import Boards
 from oea.collaboration.external_agents import ExternalAgents
 from oea.contracts.configuration import AgentDefinition, RunConfiguration, manager_snapshot
@@ -310,8 +311,13 @@ class Messages:
             receipt = self.receipt(db, row) | {"reused": reused}
             if action_id:
                 receipt = self.host.tools.commit_owned(db, action_id, source_run_id, receipt)
-            return receipt
-        receipt = await self.host.store.call(accept, transaction=True)
+            wake = []
+            if spec.external_mentions and not spec.notify_only and not reused:
+                wake = chat_threads.recipients(db, row["id"])
+            return receipt, wake
+        receipt, wake = await self.host.store.call(accept, transaction=True)
+        for target in wake:
+            self.host.providers.wake(target, receipt)
         for delivery in receipt["deliveries"]:
             if delivery["run_id"]:
                 self.host.launch(delivery["run_id"])

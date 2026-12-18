@@ -33,6 +33,7 @@ class Call(Configuration):
     request_id: str
     compact: bool = False
     agent_name: str | None = Field(default=None, min_length=1, max_length=80)
+    provider_thread_id: str | None = Field(default=None, min_length=1, max_length=256)
 
 
 def create_app(state_dir=None, *, host=None, allow_commands=False, client_url=None):
@@ -155,7 +156,8 @@ def create_app(state_dir=None, *, host=None, allow_commands=False, client_url=No
 
     @app.get("/api/protocol")
     async def protocol():
-        return {"protocol_version": PROTOCOL_VERSION, "version": __version__, "engine": "langgraph"}
+        return {"protocol_version": PROTOCOL_VERSION, "version": __version__, "engine": "langgraph",
+                "agent_providers": app.state.host.providers.metadata()}
 
     @app.post("/api/rpc")
     async def rpc(request: Request):
@@ -173,7 +175,7 @@ def create_app(state_dir=None, *, host=None, allow_commands=False, client_url=No
             consumer = request.headers.get("X-OEA-Consumer-ID", "browser")
             require(0 < len(consumer) <= 128 and 0 < len(call.request_id) <= 256, "INVALID_REQUEST", "Use bounded request and consumer identities")
             value = await app.state.host.registry.call(call.operation, call.params, correlation_id=call.request_id, consumer_id=consumer,
-                agent_name=call.agent_name, user_initiated=not bool(request.headers.get("authorization")), connection_id=request.headers.get("X-OEA-Connection-ID"))
+                agent_name=call.agent_name, provider_thread_id=call.provider_thread_id, user_initiated=not bool(request.headers.get("authorization")), connection_id=request.headers.get("X-OEA-Connection-ID"))
             result = value.model_dump(mode="json") if hasattr(value, "model_dump") else value
             encoded = encode(result)
             if call.compact and call.operation != "results.read" and len(encoded.encode("utf-8")) > app.state.host.results.inline_bytes:

@@ -1,0 +1,109 @@
+"""Host-lifetime routes from an active group login to a native CLI conversation."""
+
+from oea.contracts.errors import require
+from oea.interfaces.registry import provider_thread
+from oea.storage.persistence import encode, event, new_id, one, rows
+
+
+def initialize(db):
+    # Connection-scoped identities disappear on shutdown. Keep route invalidation
+    # in the same transaction as logout, replacement, leave or project removal.
+    db.execute("""
+        CREATE TEMP TABLE chat_threads(
+            member_id TEXT PRIMARY KEY, registration_no INTEGER NOT NULL,
+            provider TEXT NOT NULL, thread_id TEXT NOT NULL, route TEXT NOT NULL UNIQUE,
+            owner TEXT, folder TEXT NOT NULL);
+        CREATE INDEX temp.chat_thread_identity ON chat_threads(provider,thread_id);
+        CREATE INDEX temp.chat_thread_account ON chat_threads(registration_no);
+        CREATE TEMP TRIGGER forget_provider AFTER UPDATE OF revision ON main.plugins
+            WHEN OLD.id GLOB 'provider-*' BEGIN
+            DELETE FROM external_account_logins WHERE registration_no IN (
+                SELECT registration_no FROM chat_threads WHERE provider=substr(OLD.id,length('provider-')+1) AND owner IS NOT NULL);
+            DELETE FROM chat_threads WHERE provider=substr(OLD.id,length('provider-')+1);
+        END;
+        CREATE TEMP TRIGGER forget_login AFTER DELETE ON main.external_account_logins BEGIN
+            DELETE FROM chat_threads WHERE registration_no=OLD.registration_no;
+        END;
+        CREATE TEMP TRIGGER forget_member AFTER UPDATE OF left_at ON main.external_members
+            WHEN NEW.left_at IS NOT NULL BEGIN
+            DELETE FROM chat_threads WHERE member_id=OLD.id;
+        END;
+        CREATE TEMP TRIGGER forget_deleted_member AFTER DELETE ON main.external_members BEGIN
+            DELETE FROM external_account_logins WHERE registration_no=OLD.registration_no
+                AND connection_id=(SELECT owner FROM chat_threads WHERE member_id=OLD.id);
+            DELETE FROM chat_threads WHERE member_id=OLD.id;
+        END;
+        CREATE TEMP TRIGGER forget_folder AFTER UPDATE OF folder ON main.projects
+            WHEN OLD.folder IS NOT NEW.folder BEGIN
+            DELETE FROM external_account_logins WHERE registration_no IN (
+                SELECT t.registration_no FROM chat_threads t JOIN external_members m ON m.id=t.member_id
+                WHERE m.project_id=OLD.id AND t.owner IS NOT NULL);
+            DELETE FROM chat_threads WHERE member_id IN (SELECT id FROM external_members WHERE project_id=OLD.id);
+        END;
+    """)
+
+
+def bind(db, account, *, member_id=None, owner=None, tid=None):
+    tid, product = tid or provider_thread.get(), account["product_key"]
+    if not tid or not one(db, "SELECT 1 FROM plugins WHERE id=? AND enabled=1 AND removed=0 "
+                          "AND json_extract(manifest_json,'$.extensions.\"org.oea\".agent_provider.id')=?",
+                          ("provider-" + product, product)):
+        return
+    number = account["registration_no"]
+    conflict = one(db, "SELECT 1 FROM chat_threads WHERE provider=? AND thread_id=? AND registration_no<>?",
+                   (product, tid, number))
+    require(not conflict, "ACCOUNT_IN_USE", "This native conversation already has a group account")
+    members = rows(db, """SELECT m.id,m.project_id,m.session_id,p.folder,t.thread_id
+        FROM external_members m JOIN projects p ON p.id=m.project_id
+        LEFT JOIN chat_threads t ON t.member_id=m.id
+        WHERE m.registration_no=? AND m.is_alias=0 AND m.left_at IS NULL
+        AND (? IS NULL OR m.id=?) AND p.folder IS NOT NULL""", (number, member_id, member_id))
+    for member in members:
+        if member["thread_id"]:
+            require(member["thread_id"] == tid, "ACCOUNT_IN_USE", "Log in explicitly to change conversations")
+            continue
+        db.execute("INSERT INTO chat_threads VALUES(?,?,?,?,?,?,?)",
+                   (member["id"], number, product, tid, new_id("route"), owner, member["folder"]))
+        changed(db, member)
+
+
+def changed(db, member):
+    event(db, "member.login_changed", project_id=member["project_id"], session_id=member["session_id"],
+          data={"member_id": member["id"]})
+
+
+def release(db, clause, params):
+    for member in rows(db, """SELECT m.id,m.project_id,m.session_id FROM external_members m
+            JOIN external_account_logins l USING(registration_no)
+            WHERE m.is_alias=0 AND m.left_at IS NULL AND """ + clause, params):
+        changed(db, member)
+    db.execute("DELETE FROM external_account_logins AS l WHERE " + clause, params)
+
+
+def routes(db, project, session, provider, thread_id=None):
+    return rows(db, """SELECT t.*,l.consumer_id FROM chat_threads t
+        JOIN external_account_logins l USING(registration_no)
+        JOIN external_members m ON m.id=t.member_id AND m.registration_no=t.registration_no
+        JOIN projects p ON p.id=m.project_id AND p.folder=t.folder
+        JOIN sessions s ON s.id=m.session_id AND s.source='platform' AND s.archived<>2
+        WHERE m.project_id=? AND m.session_id=? AND m.left_at IS NULL AND t.provider=?
+        AND (? IS NULL OR t.thread_id=?) ORDER BY t.registration_no""",
+        (project, session, provider, thread_id, thread_id))
+
+
+def recipients(db, message_id):
+    return rows(db, """SELECT t.*,m.session_id,m.project_id,l.consumer_id
+        FROM participant_deliveries d JOIN chat_threads t ON t.member_id=d.member_id
+        JOIN external_members m ON m.id=d.member_id
+        JOIN external_account_logins l ON l.registration_no=t.registration_no
+        WHERE d.message_id=?""", (message_id,))
+
+
+def unconfirmed(db, target, message_id, code):
+    """Attach a late CLI failure to its durable delivery, without exposing private output."""
+    issue = {"field": "external_mentions", "reason": "WAKE_UNCONFIRMED", "target": target["member_id"], "code": code}
+    db.execute("UPDATE messages SET issues_json=json_insert(issues_json,'$[#]',json(?)) WHERE id=?",
+               (encode(issue), message_id))
+    if db.changes():
+        event(db, "message.wake_unconfirmed", project_id=target["project_id"], session_id=target["session_id"],
+              data={"message_id": message_id, "member_id": target["member_id"], "code": code})

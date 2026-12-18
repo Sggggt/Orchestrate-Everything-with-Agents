@@ -1,0 +1,48 @@
+"""Python interface for a separately installed Agent Provider v1 process."""
+
+from abc import ABC, abstractmethod
+
+from oea.contracts.errors import RuntimeFault
+
+
+class AgentProvider(ABC):
+    """Implement the core methods and any optional operations declared in plugin.json."""
+
+    def __init__(self, *, project, provider, directory, emit, executable):
+        self.project, self.provider, self.directory = project, provider, directory
+        self.emit, self.executable, self.commands = emit, executable, False
+
+    @abstractmethod
+    async def new(self, context_window=None):
+        """Create and return a native conversation summary with id and state."""
+
+    @abstractmethod
+    async def resolve(self, thread_id):
+        """Verify the requested identity and project directory, then return its summary."""
+
+    async def prepare(self, thread_id):
+        """Acquire an exact writer if needed. The Host checks the login again afterwards."""
+        return await self.resolve(thread_id)
+
+    @abstractmethod
+    async def history(self, thread_id, cursor=None):
+        """Return the requested page of public conversation items and state."""
+
+    @abstractmethod
+    async def send(self, thread_id, text):
+        """Start or steer a private turn on the already prepared conversation."""
+
+    @abstractmethod
+    async def wake(self, thread_id, message):
+        """Process one directed group request, keeping private output private."""
+
+    async def close(self):
+        """Release provider-owned resources on EOF."""
+
+    async def handle(self, method, params):
+        if method in {"new", "resolve", "prepare", "history", "send", "wake", "controls",
+                      "configure", "approve", "stop"}:
+            operation = getattr(self, method, None)
+            if operation:
+                return await operation(**params)
+        raise RuntimeFault("PROVIDER_UNSUPPORTED", "会话插件不支持此操作。")

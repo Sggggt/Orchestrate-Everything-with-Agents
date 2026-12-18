@@ -26,6 +26,26 @@ def value(result):
 
 
 class MCPTests(unittest.IsolatedAsyncioTestCase):
+    async def test_provider_binding_uses_mcp_metadata_and_expires_on_disconnect(self):
+        from oea.collaboration.chat_threads import routes
+        folder = self.root / "project"
+        folder.mkdir()
+        await self.host.projects.create("Example", project_id="p", folder=folder)
+        session = await self.host.sessions.create("p")
+        scope = {"session_id": session["id"], "project_id": "p"}
+        for provider, field in (("codex", "threadId"), ("antigravity", "antigravity.google/conversation_id")):
+            self.parameters.env["OEA_CLIENT_PRODUCT"] = provider
+            def active(db):
+                return routes(db, "p", session["id"], provider)
+            async with self.connected():
+                result = await self.client.call_tool("platform_call", {"consumer_id": "conversation-" + provider,
+                    "operation": "members.join", "params": scope}, meta={field: "native-" + provider})
+                member = value(result)
+                self.assertNotIn("thread_id", member)
+                route, = await self.host.store.call(active)
+                self.assertEqual((route["member_id"], route["thread_id"]), (member["id"], "native-" + provider))
+            self.assertEqual(await self.host.store.call(active), [])
+
     async def test_external_chat_delivery_uses_shared_operations_and_original_consumer(self):
         await self.host.projects.create("Example", project_id="p")
         session = await self.host.sessions.create("p")

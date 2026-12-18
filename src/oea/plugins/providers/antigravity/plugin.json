@@ -1,0 +1,27 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "provider-antigravity",
+  "version": "4.9.0",
+  "description": "Group mentions and signed-in conversations through the Antigravity CLI.",
+  "extensions": {
+    "org.oea": {
+      "agent_provider": {
+        "protocol": 1,
+        "id": "antigravity",
+        "name": "Antigravity",
+        "thread_metadata": [
+          [
+            "antigravity.google/conversation_id"
+          ]
+        ],
+        "capabilities": [
+          "controls",
+          "approve",
+          "stop"
+        ],
+        "executable": "agy",
+        "home_tool": true
+      }
+    }
+  }
+}

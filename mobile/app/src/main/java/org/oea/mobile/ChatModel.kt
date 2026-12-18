@@ -32,6 +32,7 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
     private var streamVersion = 0L
     private var controlsVersion = 0L
     private var providerEpoch = ""
+    private var autoOpenProvider = true
     private val drafts = mutableStateMapOf<List<String?>, Draft>()
 
     private val route get() = screen.route
@@ -203,6 +204,22 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
                 else -> frame.string("message").ifBlank { "操作失败，请刷新后重试" }
             }
             if (op == "disconnect") return end(message)
+            if (route.provider != null && call.route.identity() == route.identity()) {
+                val code = frame.string("code")
+                if (code == "PLUGIN_DISABLED") {
+                    open(Route(Page.Dialogs, route.project, route.session))
+                    return notice(message)
+                }
+                if (code == "SESSION_DELETED") {
+                    open(Route(Page.Sessions, route.project))
+                    return notice(message)
+                }
+                if (route.page == Page.Thread && (code == "LOGIN_CHANGED" ||
+                        op == "provider.history" && code == "NOT_FOUND")) {
+                    open(route.copy(page = Page.Providers, target = null, directThread = false), autoOpen = false)
+                    return notice(message)
+                }
+            }
             if (op == "instance.model" && route.identity() == call.route.identity() &&
                 frame.string("code") == "REVISION_CONFLICT") {
                 panel(null)
@@ -228,13 +245,15 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
         pending.entries.removeAll { !it.value.write }
     }
 
-    fun open(next: Route) {
+    fun open(next: Route, autoOpen: Boolean = true) {
         if (screen.phase == Phase.Closing || next == route) return
+        autoOpenProvider = autoOpen
         val unwatch = route.session != null && next.session == null
         stopReads()
-        val recent = if (next.isChat)
+        val recent = if (next.isChat && next.page != Page.Thread)
             (listOf(next) + screen.recent.filter { it.identity() != next.identity() }).take(20) else screen.recent
-        screen = Screen(phase = screen.phase, host = screen.host, address = screen.address, route = next, recent = recent)
+        screen = Screen(phase = screen.phase, host = screen.host, address = screen.address, route = next, recent = recent,
+            providers = if (route.project == next.project) screen.providers else emptyList())
         rememberHome()
         if (screen.online) {
             if (unwatch) request("watch", JSONObject()) {}
@@ -244,8 +263,23 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
 
     private fun loadPage() {
         if (route.session != null) watch()
+        if (route.page == Page.Dialogs) readProviders()
         refresh()
         if (route.page == Page.Thread && peer?.chatControls == true) readControls()
+    }
+
+    private fun readProviders() {
+        request("provider.list", JSONObject().put("project_id", route.project!!.id)) { result ->
+            screen = screen.copy(providers = result.rows(::Item))
+            if (route.provider != null && screen.providerInfo == null) {
+                open(Route(Page.Dialogs, route.project, route.session))
+                return@request notice("会话插件已停用")
+            }
+            if (route.page == Page.Providers) {
+                if (screen.providerInfo?.available == true) readPage(null)
+                else screen = screen.copy(loading = false, loaded = true, directory = Directory())
+            }
+        }
     }
 
     private fun readControls() {
@@ -256,7 +290,8 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun watch() {
-        val args = route.args()
+        val args = if (route.provider == null) route.args()
+            else Route(Page.Dialogs, route.project, route.session).args()
         if (route.page == Page.Group && peer?.chatControls == true) args.put("group", true)
         request("watch", args) { result ->
             val session = result.optJSONObject("session")?.let(::Entry)
@@ -278,14 +313,7 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
         }
         val cursor = if (!more) null else (if (route.isChat) screen.feed.earlier else screen.directory.cursor) ?: return
         screen = screen.copy(loading = true)
-        if (route.page == Page.Providers && !more) {
-            request("provider.list", JSONObject().put("project_id", route.project!!.id)) { result ->
-                val info = result.rows(::Item).find { it.id == route.provider }
-                screen = screen.copy(providerInfo = info)
-                if (info?.available == true) readPage(null)
-                else screen = screen.copy(loading = false, loaded = true, directory = Directory())
-            }
-        } else readPage(cursor)
+        if (route.page == Page.Providers && !more) readProviders() else readPage(cursor)
     }
 
     private fun readPage(cursor: Any?) {
@@ -308,7 +336,12 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
             } else {
                 val initial = if (cursor == null) emptyList() else screen.directory.items
                 val directory = Directory((initial + result.rows(::Item)).distinctBy { it.id }, result.cursor())
-                screen.copy(directory = directory, loading = false, loaded = true)
+                if (route.page == Page.Providers && autoOpenProvider && directory.items.size == 1 && !busy) {
+                    return@request open(route.open(directory.items.single().entry).copy(directThread = true))
+                }
+                val info = if (route.page == Page.Providers && result.optInt("unavailable") > 0)
+                    "有登录会话暂时无法通过电脑端 CLI 打开，请核对原客户端和项目目录" else null
+                screen.copy(directory = directory, loading = false, loaded = true, notice = info ?: screen.notice)
             }
             if (refreshAgain) {
                 refreshAgain = false
@@ -328,9 +361,11 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
 
     private fun event(frame: JSONObject) {
         when (frame.string("kind")) {
-            "changed" -> if (route.matches(frame)) {
+            "changed" -> if (route.project?.id == frame.string("project_id") &&
+                route.session?.id == frame.string("session_id")) {
                 val area = frame.string("area")
-                if (area == route.source) invalidate()
+                if (area == "provider.list" && (route.page == Page.Dialogs || route.provider != null)) readProviders()
+                if (area == route.source || area == "provider.threads" && route.page == Page.Thread) invalidate()
                 if (area == "sessions" && route.session != null) watch()
             }
             "provider" -> if (route.provider != null && route.matches(frame)) invalidate()
@@ -428,7 +463,7 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
         op: String, args: JSONObject, keyed: Boolean = true,
         complete: (JSONObject, Boolean) -> Unit
     ) {
-        if (busy || !screen.online || route.archived || screen.feed.task.readOnly) return
+        if (busy || !screen.online || route.archived || screen.feed.task.readOnly && op != "provider.leave") return
         val origin = route
         errorMessage(null)
         request(op, args, write = true, keyed = keyed) { result ->
@@ -447,8 +482,9 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
         }
         val args = route.args().put("agent_id", agent?.id).put("name", name.trim().ifBlank { null })
         val origin = route
+        val direct = origin.page == Page.Providers && screen.directory.items.isEmpty()
         write(op, args) { result, same ->
-            val next = origin.open(Entry(result))
+            val next = origin.open(Entry(result)).copy(directThread = direct)
             if (same) {
                 open(next)
                 if (firstMessage.isNotBlank()) {
@@ -519,10 +555,16 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun leaveGroup() {
+        write("provider.leave", route.args(), keyed = false) { _, same ->
+            if (same) open(route.copy(page = Page.Providers, target = null, directThread = false))
+            notice("已退出群聊")
+        }
+    }
+
     fun newWindow(tokens: Int?) {
         val previous = draftKey
-        val args = JSONObject().put("project_id", route.project!!.id)
-            .put("provider", route.provider).put("context_window", tokens)
+        val args = route.args().put("context_window", tokens)
         write("provider.new", args) { result, same ->
             if (same) {
                 val saved = drafts.remove(previous)

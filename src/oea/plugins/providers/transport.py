@@ -2,70 +2,24 @@
 
 import asyncio
 import json
-import os
 import subprocess
 from contextlib import suppress
-from pathlib import Path
 
 from oea.contracts.errors import RuntimeFault, require
 from oea.storage.persistence import encode
-from oea.workspace.paths import user_home
-
-
-def command(provider):
-    """Resolve only native executables. Never run a shell shim or search a project's cwd."""
-    windows = os.name == "nt"
-    paths = [Path(p) for p in os.get_exec_path() if Path(p).is_absolute()]
-    if provider == "antigravity":
-        paths.insert(0, user_home() / "tools" / "antigravity")
-        name, action = "agy", "acp"
-    else:
-        name, action = "codex", "app-server"
-    binary = name + (".exe" if windows else "")
-    for base in paths:
-        path = base / binary
-        if path.is_file() and os.access(path, os.X_OK):
-            return (str(path), action)
-    if windows and name == "codex":
-        # npm installs the native executable next to its JavaScript launcher.
-        for base in paths:
-            if (base / "codex.cmd").is_file():
-                package = base / "node_modules" / "@openai" / "codex"
-                for path in package.glob("node_modules/@openai/codex-win32-*/vendor/*/codex/codex.exe"):
-                    if path.is_file():
-                        return (str(path), action)
-    return None
-
-
-def rpc_error(error, acp):
-    # The raw upstream error may include paths, environment, or authentication details.
-    code = error.get("code")
-    if code == -32000 and acp:
-        return RuntimeFault("PROVIDER_LOGIN", "请先在电脑上运行 agy 登录 Antigravity，然后重试。")
-    if code == -32002 and acp:
-        return RuntimeFault("NOT_FOUND", "找不到这条 Antigravity CLI 对话，请刷新列表。")
-    if not acp and code == -32600 and "active writer" in error.get("message", ""):
-        return RuntimeFault("PROVIDER_BUSY", "其他窗口仍在使用这条 Codex 对话，请先在原窗口关闭对话。")
-    if not acp and isinstance(error.get("data"), dict) and error["data"].get("type") == "modelProviderMismatch":
-        return RuntimeFault("PROVIDER_CHANGED", "请在电脑上切回这条对话原用的 Codex 模型供应商。")
-    if code == -32601:
-        return RuntimeFault("PROVIDER_UNSUPPORTED", "当前命令行版本不支持此操作，请在电脑上更新。")
-    name = "Antigravity" if acp else "Codex"
-    return RuntimeFault("PROVIDER_ERROR", f"{name} 未能完成操作，请检查电脑端登录状态和对话。")
 
 
 class Connection:
-    """One provider process per project, with bidirectional requests on one pipe."""
+    """Bidirectional JSON lines over private pipes, with one reader per process."""
 
-    def __init__(self, acp, receive, disconnected):
-        self.acp, self.receive, self.disconnected = acp, receive, disconnected
+    def __init__(self, receive, disconnected, error, *, jsonrpc=False):
+        self.receive, self.disconnected = receive, disconnected
+        self.error, self.jsonrpc = error, jsonrpc
         self.process = self.reader = None
         self.counter = 0
         self.pending = {}
 
-    async def open(self, directory):
-        argv = command("antigravity" if self.acp else "codex")
-        require(argv, "PROVIDER_MISSING", "电脑上没有找到对应的命令行程序。")
+    async def open(self, directory, argv):
         loop = asyncio.get_running_loop()
         try:
             # On Windows a CLI helper can inherit stdout past the server's exit.
@@ -80,7 +34,7 @@ class Connection:
         self.reader = asyncio.create_task(self.read())
 
     async def write(self, packet):
-        if self.acp:
+        if self.jsonrpc:
             packet["jsonrpc"] = "2.0"
         try:
             self.process.stdin.write((encode(packet) + "\n").encode())
@@ -119,7 +73,7 @@ class Connection:
                 reply = self.pending.get(packet.get("id"))
                 if reply and not reply.done():
                     if "error" in packet:
-                        reply.set_exception(rpc_error(packet["error"], self.acp))
+                        reply.set_exception(self.error(packet["error"]))
                     else:
                         reply.set_result(packet["result"])
                 self.pending.pop(packet.get("id"), None)
@@ -133,11 +87,11 @@ class Connection:
             self.pending.clear()
             await self.disconnected()
 
-    async def close(self):
+    async def close(self, timeout=2):
         if self.process:
             self.process.stdin.close()
             try:
-                await asyncio.wait_for(self.process.wait(), 2)
+                await asyncio.wait_for(self.process.wait(), timeout)
             except TimeoutError:
                 with suppress(ProcessLookupError):
                     self.transport.close()

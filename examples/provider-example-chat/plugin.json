@@ -1,0 +1,17 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "provider-example-chat",
+  "version": "1.0.0",
+  "description": "Local echo example for OEA group mentions and private conversations.",
+  "extensions": {
+    "org.oea": {
+      "agent_provider": {
+        "protocol": 1,
+        "id": "example-chat",
+        "name": "Example Chat",
+        "thread_metadata": [],
+        "capabilities": []
+      }
+    }
+  }
+}

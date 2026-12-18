@@ -95,10 +95,9 @@ def router():
     pick_lock = asyncio.Lock()
 
     @api.get("/mobile/clients")
-    async def local_clients():
-        from oea.web.mobile_provider_rpc import command
-        return _envelope(await asyncio.to_thread(
-            lambda: [name for name in ("codex", "antigravity") if command(name)]))
+    async def local_clients(request: Request):
+        page = await asyncio.to_thread(request.app.state.host.providers.available, True)
+        return _envelope([item["name"] for item in page["items"] if item["available"]])
 
     @api.get("/mobile")
     async def mobile_status(request: Request):

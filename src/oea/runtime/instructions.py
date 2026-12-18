@@ -10,7 +10,7 @@ CORE = (
 MESSAGE_RULES = (
     "Use send_message once for issue reports. Shared boards are visible to members. For a directed notice include recipients and notify_only=True. "
     "mentions targets instances; agent_mentions only existing collaborative managers, without fallback. "
-    "external_mentions uses IDs from list_members(kind=external). Users read chat directly. External delivery never starts Runs. "
+    "external_mentions uses IDs from list_members(kind=external). Users read chat directly. A directed request can wake signed-in conversations supported by enabled provider plugins unless notify_only=true. "
     "Text @ and reply_to alone never notify; quote with recipients and check deliveries/issues/run_id. "
     "notify_only=False starts idle internal work or updates busy context; True only notifies. "
     "Only the selected sender answers an Agent wait; human waits require client replies. "

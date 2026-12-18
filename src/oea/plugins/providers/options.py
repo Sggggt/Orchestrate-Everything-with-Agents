@@ -88,7 +88,7 @@ class Controls:
 
     def view(self, client, thread):
         editable = not thread.read_only
-        if client.acp:
+        if client.chunked_messages:
             return {"editable": editable, "commands": self.commands, "notice": self.notice,
                     **{k: v for k, (_, v) in self.options.items()}}
         models = client.catalog

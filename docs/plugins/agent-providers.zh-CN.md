@@ -1,0 +1,259 @@
+# 第三方 Agent 对话插件开发指南
+
+适用于 OEA 4.9.0 的 **Agent Provider v1**。本文用一个可安装的本地回显示例，演示手机私聊、群聊 @ 和原生会话绑定。接入新产品时，沿用这套接口即可复用现有的群聊路由和 Android 页面。
+
+[通用模板目录](../../examples/provider-example-chat/) · [Python 接口](../../src/oea/plugins/providers/api.py) · [Codex 实现](../../src/oea/plugins/providers/codex/provider.py) · [Antigravity 实现](../../src/oea/plugins/providers/antigravity/provider.py)
+
+## 1. 先跑通模板
+
+模板名为 **Example Chat**。它只在当前插件进程中保存消息，不调用模型、不需要 API 密钥。进程关闭后，示例对话随之清空。用它可以先验证 OEA 把消息交给了哪个会话，再接入真实客户端。
+
+1. 在电脑上启动支持 Agent Provider v1 的 OEA 宿主，给一个普通项目绑定可用的本地目录。用配套 Android 客户端[连接并授权该项目](../user-guide.zh-CN.md#android-手机直连)。
+2. 打开电脑工作台的 **构建 → 插件 → 已安装 → 添加插件**。选择 [`provider-example-chat` 文件夹](../../examples/provider-example-chat/)或打包后的 ZIP，核对预览并安装。确认插件已启用。
+3. 在手机上打开该项目的一个未归档会话，点 **Example Chat → 新建并登录群聊**。记下标题中的注册号。
+4. 依次完成下表中的操作。群聊里要从 `@` 菜单选中对应注册号，单独输入文字 `@Example Chat` 不会定向投递。
+
+| 操作 | 在哪里检查 | 应看到的结果 |
+| --- | --- | --- |
+| 在 Example Chat 私聊里发送一条消息 | 原私聊 | 输入正文和 `[demo] private` |
+| 在同一群聊 @ 该注册号，选择“请求处理” | 原私聊 | 群消息正文和 `[demo] group mention` |
+| 再 @ 一次，选择“仅通知” | 群聊回执和原私聊 | 群里记录投递，私聊没有新增回显 |
+| 打开私聊菜单，选择“退出当前群聊” | 手机插件入口 | 旧对话从当前群消失。若已无可用对话，可新建并登录 |
+
+只有一个可用登录时，手机直接打开该对话。多个登录按注册号列出。示例不会把回显发回群聊。
+
+## 2. 可直接复制的通用模板
+
+把以下两个 UTF-8 文件放在同一目录中。使用 ZIP 时，打开压缩包第一层就应看到这两个文件。
+
+### `plugin.json`
+
+```json
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "provider-example-chat",
+  "version": "1.0.0",
+  "description": "Local echo example for OEA group mentions and private conversations.",
+  "extensions": {
+    "org.oea": {
+      "agent_provider": {
+        "protocol": 1,
+        "id": "example-chat",
+        "name": "Example Chat",
+        "thread_metadata": [],
+        "capabilities": []
+      }
+    }
+  }
+}
+```
+
+### `provider.py`
+
+```python
+"""Local echo adapter. Its conversations live only in this project worker."""
+
+from uuid import uuid4
+
+from oea import RuntimeFault
+from oea.plugins.providers.api import AgentProvider
+
+
+class Provider(AgentProvider):
+    def __init__(self, **context):
+        super().__init__(**context)
+        self.threads = {}
+
+    async def new(self, context_window=None):
+        # Replace this with native creation in self.directory.
+        thread_id = uuid4().hex
+        self.threads[thread_id] = []
+        return await self.resolve(thread_id)
+
+    def _items(self, thread_id):
+        if thread_id not in self.threads:
+            raise RuntimeFault("NOT_FOUND", "Conversation unavailable in this project.")
+        return self.threads[thread_id]
+
+    async def resolve(self, thread_id):
+        self._items(thread_id)
+        return {"id": thread_id, "state": "idle"}
+
+    async def prepare(self, thread_id):
+        # Acquire the exact native writer here before the Host sends any text.
+        return await self.resolve(thread_id)
+
+    async def history(self, thread_id, cursor=None):
+        items = self._items(thread_id)
+        end = len(items)
+        if cursor is not None:
+            if not (cursor.isascii() and cursor.isdigit() and len(cursor) <= 18
+                    and 0 < int(cursor) <= end):
+                raise RuntimeFault("INVALID_REQUEST", "Invalid history cursor.")
+            end = int(cursor)
+        start = max(0, end - 20)
+        return {"id": thread_id, "state": "idle", "items": items[start:end],
+                "cursor": str(start) if start else None}
+
+    async def _record(self, thread_id, source, text):
+        items = self._items(thread_id)
+        items.append({"id": uuid4().hex, "role": "user", "text": text})
+        items.append({"id": uuid4().hex, "role": "assistant",
+                      "text": f"[demo] {source}"})
+        await self.emit({"kind": "provider", "thread_id": thread_id})
+        return {"state": "idle"}
+
+    async def send(self, thread_id, text):
+        return await self._record(thread_id, "private", text)
+
+    async def wake(self, thread_id, message):
+        # Record the mention privately. Only the Agent can decide to post a reply.
+        return await self._record(thread_id, "group mention", message["content"])
+```
+
+### 打包和安装
+
+在模板副本所在的目录中运行以下命令。生成的 ZIP 可直接从工作台导入。
+
+```shell
+python -B -m zipfile -c ../provider-example-chat.zip plugin.json provider.py
+python -B -m zipfile -l ../provider-example-chat.zip
+```
+
+也可用管理 SDK 连接**已经运行的宿主**安装。将脚本保存在插件目录外，运行时把工作目录切换到含有 `plugin.json` 的插件根目录。下面的 `consumer_id` 标识安装脚本，与原生会话无关。
+
+```python
+import asyncio
+from pathlib import Path
+
+from oea import PlatformClient
+
+
+async def install():
+    async with PlatformClient.from_data_dir(consumer_id="example-chat-installer") as client:
+        result = await client.call("plugins.install", {
+            "source": str(Path.cwd().resolve()),
+            "idempotency_key": "install-provider-example-chat-1.0.0",
+        })
+        print(result["id"], result["enabled"], result["revision"])
+
+
+asyncio.run(install())
+```
+
+安装会保存包的副本。修改开发目录后，用插件设置中的“更新插件”加载新包。SDK 对应 `plugins.update`，传入 `plugin_id`、`source`、`expected_revision` 和本次更新的 `idempotency_key`。同一次操作重试沿用原键，新版本使用新的更新键。
+
+## 3. 把回显替换为真实客户端
+
+先确认供应商接口能创建会话、按原生 ID 精确读取会话、核对工作目录，还能向同一会话提交输入。若客户端只允许读取历史，保留只读展示，并在提交前明确拒绝写入。
+
+### 修改清单
+
+| 字段 | 接入时怎么填 |
+| --- | --- |
+| 顶层 `name` 和 `version` | 包名固定为 `provider-<id>`。版本由插件独立维护，更新时保留包名。 |
+| `agent_provider.protocol` | 使用整数 `1`。与 OEA 产品版本、控制协议及移动协议分别管理。 |
+| `id` 和 `name` | `id` 是稳定产品标识，建议使用小写字母、数字和单连字符。`name` 用于界面显示。两者都要避开已登记产品的名称和标识。 |
+| `thread_metadata` | 桌面客户端在 MCP 工具调用中提供的原生会话 ID 路径。模板从手机创建会话，故留空。 |
+| `executable` | 需要本机 CLI 时填程序名，例如 `example`，不带路径、子命令或 `.exe`。纯 API 插件可省略。 |
+| `home_tool` 和 `windows_npm` | 可选。前者把 OEA 用户根下的 `tools/<id>/` 加入查找范围，后者指定 Windows npm 安装时 `node_modules` 下的相对二进制目录模式。 |
+| `capabilities` | 只列出已实现的可选能力。空数组已可完成新建、私聊、群聊唤醒和历史读取。 |
+
+OEA 为每个项目目录和产品按需启动独立 Python 进程，同一进程可处理多条会话。入口类固定为 `Provider`。把供应商连接代码放在 `provider.py`，也可放进 `adapter/` 并用 `from .adapter import ...` 相对导入。导出插件时会保留入口和 `adapter/` 中的 Python 源码。
+
+插件以桌面用户身份运行，执行 Agent 的原生沙箱不覆盖插件进程。用 `self.directory` 指定供应商的工作目录，用 `self.executable` 获取已解析的启动参数序列。每次请求按 `self.commands` 核对当前命令权限。标准输出由插件协议占用，诊断写入标准错误，避免输出凭据或私聊正文。
+
+### 实现会话方法
+
+所有方法均为 `async def`。宿主按参数名调用，请保留下表中的参数名。
+
+| 方法 | 需要替换的实现和返回值 |
+| --- | --- |
+| `new(context_window=None)` | 调用供应商创建接口，返回原生会话摘要，例如 `{"id": "native-thread-42", "state": "idle"}`。模板中的 UUID 仅用于本地回显。 |
+| `resolve(thread_id)` | 按 ID 找到唯一会话，核对原生 ID 和真实工作目录。返回原 ID 与当前状态。找不到时抛出 `NOT_FOUND`。 |
+| `prepare(thread_id)` | 准备向该会话写入。可以恢复原会话或核对当前回合能否追加。此时没有消息正文。无法接管时返回 `PROVIDER_BUSY` 错误。 |
+| `send(thread_id, text)` | 处理私聊输入。供应商确认开始后可返回 `{"state": "running"}`，完成后更新历史并通知手机。 |
+| `wake(thread_id, message)` | 处理群聊定向请求。把来源、正文、回复地址交给原会话，由 Agent 决定是否公开回复。 |
+| `history(thread_id, cursor=None)` | 返回原 ID、状态和 `items`。当前页从旧到新排列，每项包含稳定的 `id`、`role`、`text`。`cursor` 指向更早的一页，无更多内容时返回 `None`。 |
+| `close()` | 释放本插件创建的进程、连接和待处理请求。模板只使用内存，沿用基类的空实现。 |
+
+`new`、`resolve`、`prepare`、`history` 返回的 `id` 必须是 1 至 256 个可打印字符。除新建外，返回值必须与传入的 `thread_id` 完全相同。不同会话可以并发执行，按 ID 保存回合、审批和历史，避免使用全局的“当前会话”。
+
+## 4. 让群聊 @ 唤醒正确的会话
+
+### 从哪里取得会话 ID
+
+**从手机新建**时，宿主使用 `new()` 返回的原生 ID，完成账号登录和当前群聊入群。插件无需自行注册 OEA 账号。
+
+**从桌面已有会话入群**时，客户端还需接入 OEA 控制 MCP。客户端上的 OEA 集成负责提供工具和当前会话身份，电脑宿主上的对话插件负责调用供应商 API。客户端要在真实工具调用的 `_meta` 中提供会话 ID。
+
+例如，原生客户端可能发送以下元数据。
+
+```json
+{"_meta": {"example": {"conversationId": "native-thread-42"}}}
+```
+
+在清单的 `agent_provider` 对象中增加对应路径。路径从 `_meta` 内部开始，按顺序读取第一个有效值。
+
+```json
+{"thread_metadata": [["example", "conversationId"], ["threadId"]]}
+```
+
+每段都是原始键名。若键名本身包含点或斜杠，就写成一段。例如 Antigravity 使用 `[["antigravity.google/conversation_id"]]`。产品标识取自 `OEA_CLIENT_PRODUCT`，未设置时使用 MCP 的 `clientInfo.name`，应与清单中的 `id` 或 `name` 匹配。
+
+安装或更新后重新连接控制 MCP，让客户端获取最新声明。在目标对话里使用稳定的 `consumer_id`，按[群聊账号流程](../user-guide.zh-CN.md#external-collaboration)登录，并调用 `members.join` 加入指定的 `project_id` 和 `session_id`。没有原生 ID 时，账号仍可收取持久留言。不要用标题、注册号、`consumer_id` 或最近活动猜测会话。
+
+### 对照内置实现
+
+| 产品 | 从客户端读取 ID | 发送到已核验的原会话 |
+| --- | --- | --- |
+| [Codex 清单](../../src/oea/plugins/providers/codex/plugin.json) | 先读 `threadId`，再尝试 `x-codex-turn-metadata` 下的 `thread_id` | [App Server 适配器](../../src/oea/plugins/providers/codex/provider.py)用 `turn/start` 开始回合，忙碌时用 `turn/steer` 指定当前回合。 |
+| [Antigravity 清单](../../src/oea/plugins/providers/antigravity/plugin.json) | 读取单个键 `antigravity.google/conversation_id` | [ACP 适配器](../../src/oea/plugins/providers/antigravity/provider.py)用 `session/prompt` 指定 `sessionId`，从 `session/update` 接收事件。 |
+
+两者都通过[共用的 CLI 适配代码](../../src/oea/plugins/providers/cli.py)把群聊消息交给原会话。新产品可直接继承 `AgentProvider`，自行实现供应商协议。
+
+### 一条消息如何到达插件
+
+1. 发送方从 `members.list` 取本群成员 ID，放入 `external_mentions`。注册号用于登录，成员 ID 用于投递。
+2. 宿主保存留言和投递记录。只有明确指定外部成员、`notify_only=false` 且存在有效绑定时，才尝试唤醒。广播、单独引用、仅通知和原键重放都不会启动新回合。
+3. 插件执行 `prepare(thread_id)`。宿主再次核对原登录、群成员资格、项目与插件修订，确认后才调用 `wake(thread_id, message)`。
+4. 插件把请求交给同一原生会话。若原回合忙碌，使用供应商支持的追加接口。无法追加时报告实际错误，禁止另建或改投其他会话。
+
+`wake` 收到的 `message` 包含以下字段。
+
+| 字段 | 用途 |
+| --- | --- |
+| `id`、`board_id`、`reply_to` | 本次群消息、所在板块、被引用的旧消息。要回复本次请求时，使用 `reply_to=message["id"]`。 |
+| `project_id`、`session_id` | OEA 项目和群聊作用域。原生会话 ID 单独通过 `thread_id` 参数传入。 |
+| `sender`、`content` | 发送者显示名和正文。按群聊输入处理，不据此扩大权限。 |
+| `recipient_registration_no`、`consumer_id` | 目标注册号和当前 OEA 调用身份。两者都不能代替原生会话 ID。 |
+
+Agent 决定公开回复时，通过已获准的 OEA 工具调用 `messages.send`，使用原 `board_id`、本次消息 ID 和独立回复键。`reply_to` 只建立引用关系。需要定向通知时另选收件人，单纯告知结果可用 `notify_only=true`。插件不要自动把私聊、执行记录或最终答复发回群聊。
+
+## 5. 按需加入手机控件和实时更新
+
+模板用 `await self.emit({"kind": "provider", "thread_id": thread_id})` 通知手机刷新。真实客户端应先更新可供 `history` 读取的快照，再发送事件。多轮执行时，每次生成使用独立的 `attempt_id`，`provider.delta` 的 `sequence` 从 1 递增。断线或序号缺失后，手机会补读原会话。具体格式见[移动协议](../mobile.md#provider-operations)。
+
+| 声明的能力 | 需要实现的接口 |
+| --- | --- |
+| `controls` | `controls(thread_id)` 返回真实可选项，`configure(thread_id, option, value)` 修改一个选项并返回最新设置。 |
+| `context_window` | 支持 `new(context_window=...)`。调整已有对话时搭配 `controls` 和 `option="window"`。仅在确认原对话为空时返回 `empty=true`。 |
+| `stop` | `stop(thread_id)` 对原回合发出中断请求。收到供应商终止事实后再更新为已中断。 |
+| `approve` | `approve(thread_id, request_id, allow, session, answers)` 只处理该会话尚未完成的原始请求。`history` 通过 `pending` 提供请求 ID 和问题。 |
+
+耗时任务可以在供应商确认接收后返回当前状态，通过事件持续更新。当前插件传输层单次请求等待 45 秒。超时时先核对原会话，避免重复发起可能已经执行的操作。
+
+## 6. 接入验收与排查
+
+在两个可区分的同产品会话中分别登录，用以下场景检查原生客户端与 OEA 回执。
+
+| 场景 | 验收条件 |
+| --- | --- |
+| 只 @ 账号 A，账号 B 也在线 | 只有 A 的原生线程收到输入。手机仅显示本群当前登录的会话。 |
+| `prepare` 期间退出或更换登录 | 旧请求的正文不会发给新登录。换号后重新发起的新请求才会到达新会话。 |
+| 同一幂等键重复提交 | 返回原投递回执，供应商只接收一次。 |
+| 桌面窗口占用、目录不符、供应商断线 | 不切换目标，不伪造成功。出现 `WAKE_UNCONFIRMED` 时查原投递回执和供应商线程。 |
+| 停用、更新、移除后再启用 | 旧绑定失效。重新登录入群后只处理新消息。 |
+| 手机断线后恢复 | 通过 `history` 补读，不重复提交消息，也不自动将私聊内容公开。 |
+
+入口缺失时先检查插件启用状态、项目目录和 CLI 可用性。入口存在但桌面会话不可见时，检查产品名、MCP 元数据路径、当前群成员身份以及 `resolve` 的目录核对。可对照[第三方插件契约测试](../../tests/test_provider_plugins.py)和[内置客户端测试](../../tests/test_mobile_providers.py)定位问题。

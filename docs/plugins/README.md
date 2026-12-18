@@ -8,13 +8,19 @@ Wrapping a third-party MCP never edits its original configuration or remote serv
 
 Authenticated external Agents manage plugins through the same typed operations as the browser. The control MCP remains an external client connection exposing `platform_guide` and `platform_call`; do not register it as an upstream business MCP. Exact parameters are discoverable from the shared registry.
 
-Models, probes, plugins and created Agents use the existing Run budget and child-work inheritance. Plugins introduce no budget, quota or scheduling mechanism.
+OEA models, probes and created Agents use the existing Run budget and child-work inheritance. Native conversation turns use the external product’s own account and usage policies. A provider wake does not create an OEA Run.
 
 The workbench imports a folder, ZIP upload or pinned Git source and previews contents before installation. Catalog sources accept a selected JSON file or HTTPS address; browser export uses the system dialog. MCP onboarding imports selected registrations from an existing client or local `mcp.json`, excluding the OEA control bridge. **Install client plugin** directly installs the complete Codex or Antigravity MCP + Skill plugin through the shared installer. A differing existing integration requires confirmation before backed-up replacement. Reload the client after installation. CLI users retain `oea install-integration --client codex` and `--client antigravity`; both preserve unrelated settings.
 
+## Conversation providers
+
+[中文开发指南与通用模板](agent-providers.zh-CN.md) · [Installable example](../../examples/provider-example-chat/)
+
+[Agent Provider v1](agent-providers.md) connects group mentions and Android to native conversations. The bundled Codex and Antigravity plugins and installed third-party adapters share the plugin lifecycle. Disabling or replacing a provider closes its workers and invalidates existing routes. A client-side OEA MCP integration supplies the native identity for an external login and the tools to reply.
+
 ## Official creation guidance
 
-The bundled Agent Factory and Plugin Creator are version 1.3.0. They use the Host’s current operations and tool schemas. OEA assigns private workspaces on first use. Leave `workspace.work` out of generated declarations. Specify business directory grants separately. The Codex and Antigravity client integrations have independent installation paths and follow the product version.
+The bundled Agent Factory and Plugin Creator are version 1.3.1. They use the Host’s current operations and tool schemas. OEA assigns private workspaces on first use. Leave `workspace.work` out of generated declarations. Specify business directory grants separately. The Codex and Antigravity client integrations have independent installation paths and follow the product version.
 
 Agent Factory defaults to direct group chat and one ordinary instance per Agent, with manager=None and no manager-model question. Only an explicit user request selects manager mode. If a manager is requested, confirm its authorized model or an existing explicit choice. Its graph and management capabilities are fixed by OEA; editable instructions contain duties and personalization rather than platform capability rules.
 

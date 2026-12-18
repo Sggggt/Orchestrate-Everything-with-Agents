@@ -224,7 +224,7 @@ private fun WindowPanel(model: ChatModel, active: Boolean) {
         if (state.route.page == Page.Agent) {
             Text("上次模型请求的输入用量。新任务的容量由所选模型决定。", color = palette.onSurfaceVariant)
             settings.capacity?.let { Text("当前模型窗口   ${"%,d".format(it)} tokens") }
-        } else if (state.route.provider == "codex") {
+        } else if (state.providerInfo?.capabilities?.contains("context_window") == true) {
             var text by remember(settings.capacity) { mutableStateOf(settings.capacity?.toString().orEmpty()) }
             val value = text.toIntOrNull()
             val canResume = settings.canResume || state.feed.messages.isNotEmpty()
@@ -232,7 +232,7 @@ private fun WindowPanel(model: ChatModel, active: Boolean) {
                 label = { Text("窗口上限（tokens）") }, placeholder = { Text("模型默认") },
                 modifier = Modifier.fillMaxWidth(), singleLine = true, enabled = active,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-            Text("留空使用模型默认值。实际容量以 Codex 返回的数据为准。", color = palette.onSurfaceVariant)
+            Text("留空使用模型默认值。实际容量以客户端返回的数据为准。", color = palette.onSurfaceVariant)
             Button(onClick = {
                 if (canResume) model.select("window", text) else model.newWindow(value)
             }, enabled = active && (text.isEmpty() || (value ?: 0) > 0) && value?.toLong() != settings.capacity,

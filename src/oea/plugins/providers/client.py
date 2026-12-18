@@ -1,0 +1,102 @@
+"""Host side of the private provider protocol, independent of vendor APIs."""
+
+import asyncio
+from dataclasses import dataclass
+from pathlib import Path
+import sys
+
+from oea.contracts.errors import RuntimeFault, require
+from oea.plugins.providers import catalog
+from oea.plugins.providers.transport import Connection
+
+
+@dataclass(frozen=True)
+class Registration:
+    spec: catalog.ProviderSpec
+    root: Path
+    revision: int
+
+    def available(self, folder):
+        installed = bool(folder and (self.root / "provider.py").is_file() and catalog.command(self.spec) is not None)
+        detail = "" if installed else f"请先在电脑上安装并登录 {self.spec.name}。"
+        if not folder:
+            detail = "请先在电脑的项目设置中绑定可用的原件目录。"
+        return {"id": self.spec.id, "name": self.spec.name, "available": installed,
+                "detail": detail, "capabilities": self.spec.capabilities}
+
+
+class Client:
+    def __init__(self, registration, project, directory, emit, authority):
+        self.registration = registration
+        self.project, self.directory, self.emit = project, directory, emit
+        self.provider = registration.spec.id
+        self.authority = authority
+        self.locks = {}
+        self.opening = asyncio.Lock()
+        self.rpc = None
+        self.closed = False
+
+    def lock(self, tid):
+        return self.locks.setdefault(tid, asyncio.Lock())
+
+    async def receive(self, packet):
+        event = packet["params"]
+        if (not self.closed and packet["method"] == "event" and isinstance(event, dict)
+                and event.get("kind") in ("provider", "provider.controls", "provider.delta", "provider.activity")
+                and isinstance(event.get("thread_id"), str)):
+            await self.emit({**event, "provider": self.provider, "project_id": self.project})
+
+    async def disconnected(self):
+        # Do not infer a cancelled turn from the worker disappearing.
+        for tid in list(self.locks):
+            await self.receive({"method": "event", "params": {"kind": "provider", "thread_id": tid}})
+
+    @staticmethod
+    def error(error):
+        return RuntimeFault(error["code"], error["message"])
+
+    async def connect(self):
+        async with self.opening:
+            require(not self.closed, "PLUGIN_DISABLED", "会话插件已停用或更换。")
+            if self.rpc and not self.rpc.reader.done():
+                return
+            if self.rpc:
+                await self.rpc.close()
+            spec = self.registration.spec
+            executable = catalog.command(spec)
+            require(executable is not None, "PROVIDER_MISSING", "未找到会话插件需要的客户端。")
+            path = self.registration.root / "provider.py"
+            require(path.is_file() and path.resolve() == path, "INVALID_PLUGIN_PATH", "会话插件入口不可用。")
+            rpc = Connection(self.receive, self.disconnected, self.error)
+            await rpc.open(path.parent, [sys.executable, "-I", "-B", str(catalog.ROOT / "worker.py"), str(path)])
+            try:
+                reply = await rpc.request("initialize", {"protocol": 1, "provider": spec.id,
+                    "directory": str(self.directory), "project": self.project,
+                    "executable": executable})
+                require(reply == {"protocol": 1}, "PROVIDER_UNSUPPORTED", "会话插件协议不匹配。")
+            except (RuntimeFault, asyncio.CancelledError):
+                await rpc.close()
+                raise
+            self.rpc = rpc
+
+    async def call(self, method, tid=None, **params):
+        if method not in ("send", "wake"):
+            await self.connect()
+        require(not self.closed and self.rpc and not self.rpc.reader.done(),
+                "PROVIDER_DISCONNECTED", "插件连接已结束，请核对原对话。")
+        if tid is not None:
+            params["thread_id"] = tid
+        # The grant is set by the Host, never by the paired request.
+        result = await self.rpc.request(method, {**params, "_commands": self.authority.commands_enabled})
+        require(isinstance(result, dict), "PROVIDER_ERROR", "插件响应格式无效。")
+        if method in ("resolve", "history", "prepare", "new"):
+            identity = result.get("id")
+            require(isinstance(identity, str) and 0 < len(identity) <= 256 and identity.isprintable()
+                    and (tid is None or identity == tid), "PROVIDER_ERROR", "插件返回的会话身份不匹配。")
+        return result
+
+    async def close(self):
+        self.closed = True
+        async with self.opening:
+            if self.rpc:
+                await self.rpc.close(timeout=5)

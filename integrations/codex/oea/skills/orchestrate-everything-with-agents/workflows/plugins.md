@@ -9,4 +9,8 @@
 5. 编辑插件引用的 MCP 使用 plugins.configure_component，首次保存自动另建专用连接。独立登记通过原 mcp 操作管理。卸载保留第三方原件与历史。
 6. 外部控制 MCP 配置在外部宿主，使用已认证的共享平台操作；不得作为 OEA 内部上游自注册。OAP 应用不因此取得管理或协作权限。
 
-两个官方插件的源码 Skill 更新后，平台登记需通过 skills.refresh 采用新正文修订；更新源文件不自动替换已接受 Run 的 Skill 版本。先读取实际 Skill ID 和修订，保留启用状态、归属与现有绑定，不删除重建登记。
+Agent Factory 和 Plugin Creator 升版后，宿主启动时更新对应的官方 Skill。保留原启用状态、移除状态及绑定。用 skills.get 核对实际修订，按需用 skills.refresh 刷新已授权的源变更。已接受 Run 保留原快照。
+
+## 第三方对话插件
+
+Agent Provider v1 由插件根目录的 plugin.json 声明 extensions.org.oea.agent_provider，provider.py 实现原生会话操作。用 plugins.install 安装，plugins.set_enabled 启停，plugins.update 更新，plugins.remove 移除。plugins.build 只组合已有 MCP 和 Skill。宿主插件与外部客户端 OEA 集成分别安装。更新后重新加载控制 MCP 并在目标会话入群，核对原生会话绑定和实际唤醒结果。

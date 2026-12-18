@@ -9,11 +9,13 @@ from pydantic import ConfigDict, ValidationError, create_model
 from oea.contracts.errors import RuntimeFault, require
 from oea.contracts.schema_validation import parameter_errors
 
+provider_thread = ContextVar("oea_provider_thread", default=None)
 operation_context = ContextVar("oea_operation_context", default=None)
 
 
 class OperationRegistry:
-    def __init__(self, *, authorize=None):
+    def __init__(self, *, authorize=None, native_caller=None):
+        self.native_caller = native_caller
         self.authorize = authorize
         self.handlers = {}
         self.signatures = {}
@@ -31,7 +33,7 @@ class OperationRegistry:
                   for parameter in self.signatures[name].parameters.values()}
         self.parameters[name] = create_model(name.replace(".", "_") + "Parameters", __config__=ConfigDict(extra="forbid"), **fields)
 
-    async def call(self, name, params=None, *, correlation_id=None, causation_id=None, consumer_id=None, agent_name=None, user_initiated=False, connection_id=None):
+    async def call(self, name, params=None, *, correlation_id=None, causation_id=None, consumer_id=None, agent_name=None, user_initiated=False, connection_id=None, provider_thread_id=None):
         handler = self.handlers.get(name)
         if handler is None:
             raise RuntimeFault("METHOD_NOT_FOUND", "Operation is not available", operation=name)
@@ -50,11 +52,17 @@ class OperationRegistry:
             require(isinstance(agent_name, str) and 0 < len(agent_name.strip()) <= 80 and all(character.isprintable() for character in agent_name),
                     "INVALID_REQUEST", "Use a bounded external Agent display name")
             agent_name = agent_name.strip()
+        if self.native_caller and provider_thread_id and not user_initiated:
+            caller = await self.native_caller(name, agent_name, provider_thread_id)
+            if caller:
+                consumer_id, connection_id = caller["consumer_id"], caller["connection_id"]
+        native = provider_thread.set(provider_thread_id if not user_initiated else None)
         token = operation_context.set({"operation": name, "correlation_id": correlation_id, "causation_id": causation_id, "consumer_id": consumer_id, "agent_name": agent_name, "user_initiated": user_initiated, "connection_id": connection_id})
         try:
             return await handler(**params)
         finally:
             operation_context.reset(token)
+            provider_thread.reset(native)
 
     def describe(self, name):
         if name not in self.handlers:

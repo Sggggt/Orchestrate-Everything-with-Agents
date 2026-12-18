@@ -1,9 +1,9 @@
 """Explicit external chat membership and durable non-instance recipients."""
 
 from oea.catalog.service import need
+from oea.collaboration import chat_threads
 from oea.collaboration.external_agents import ExternalAgents
 from oea.contracts.errors import require
-from oea.interfaces.registry import operation_context
 from oea.storage.persistence import event, new_id, now_ms, one, rows
 
 
@@ -44,22 +44,28 @@ class Members:
             session = self.scope(db, session_id, project_id)
             require(not session["archived"], "SESSION_ARCHIVED", "Restore the chat before joining")
             account = self.host.external_agents.acquire(db, allow_register=True)
-            number, name = account["registration_no"], account["name"]
-            prior = one(db, "SELECT * FROM external_members WHERE session_id=? AND registration_no=? AND is_alias=0", (session_id, number))
-            if prior and prior["left_at"] is None and prior["name"] == name:
-                return self.view(prior)
-            if prior:
-                db.execute("UPDATE external_members SET name=?,left_at=NULL WHERE id=?", (name, prior["id"]))
-                identity = prior["id"]
-            else:
-                identity = new_id("member")
-                db.execute("INSERT INTO external_members(id,project_id,session_id,consumer_id,name,joined_at,registration_no) VALUES(?,?,?,?,?,?,?)",
-                           (identity, project_id, session_id, new_id("identity"), name, now_ms(), number))
-            event(db, "member.joined", project_id=project_id, session_id=session_id, data={"member_id": identity})
-            return self.view(need(db, "external_members", identity))
+            member = self.join_account(db, account, session_id, project_id)
+            if self.host.external_agents.product(ExternalAgents.actor()[2])[0] == account["product_key"]:
+                chat_threads.bind(db, account, member_id=member["id"])
+            return member
         result = await self.host.store.call(write, transaction=True)
         self.host.notify()
         return result
+
+    def join_account(self, db, account, session_id, project_id):
+        number, name = account["registration_no"], account["name"]
+        prior = one(db, "SELECT * FROM external_members WHERE session_id=? AND registration_no=? AND is_alias=0", (session_id, number))
+        if prior and prior["left_at"] is None and prior["name"] == name:
+            return self.view(prior)
+        if prior:
+            db.execute("UPDATE external_members SET name=?,left_at=NULL WHERE id=?", (name, prior["id"]))
+            identity = prior["id"]
+        else:
+            identity = new_id("member")
+            db.execute("INSERT INTO external_members(id,project_id,session_id,consumer_id,name,joined_at,registration_no) VALUES(?,?,?,?,?,?,?)",
+                       (identity, project_id, session_id, new_id("identity"), name, now_ms(), number))
+        event(db, "member.joined", project_id=project_id, session_id=session_id, data={"member_id": identity})
+        return self.view(need(db, "external_members", identity))
 
     async def leave(self, session_id: str, project_id: str):
         """Leave this chat; stop new deliveries while retaining history and unread receipts."""
@@ -68,13 +74,20 @@ class Members:
             account = ExternalAgents.logged_in(db, required=True)
             member = one(db, "SELECT * FROM external_members WHERE session_id=? AND registration_no=? AND is_alias=0", (session_id, account["registration_no"]))
             require(member is not None, "NOT_FOUND", "This conversation has not joined the chat")
-            if member["left_at"] is None:
-                db.execute("UPDATE external_members SET left_at=? WHERE id=?", (now_ms(), member["id"]))
-                event(db, "member.left", project_id=project_id, session_id=session_id, data={"member_id": member["id"]})
-            return self.view(need(db, "external_members", member["id"]))
+            return self.leave_account(db, member)
         result = await self.host.store.call(write, transaction=True)
         self.host.notify()
         return result
+
+    def leave_account(self, db, member):
+        if member["left_at"] is None:
+            managed = one(db, "SELECT owner FROM chat_threads WHERE member_id=? AND owner IS NOT NULL", (member["id"],))
+            db.execute("UPDATE external_members SET left_at=? WHERE id=?", (now_ms(), member["id"]))
+            if managed:
+                chat_threads.release(db, "l.registration_no=?", (member["registration_no"],))
+            event(db, "member.left", project_id=member["project_id"], session_id=member["session_id"],
+                  data={"member_id": member["id"]})
+        return self.view(need(db, "external_members", member["id"]))
 
     def own(self, db, session_id, project_id):
         self.scope(db, session_id, project_id)

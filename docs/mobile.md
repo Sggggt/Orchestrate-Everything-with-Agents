@@ -2,7 +2,7 @@
 
 [Install and pair](../mobile/README.md) · [中文指南](user-guide.zh-CN.md#android-手机直连) · [Web management routes](web/README.md#management-interface-adapters)
 
-OEA 4.8.1 pairs one Android client with a running Host. Both devices must use protocol 4. Pair again after upgrading from 4.7.x. A pairing covers all ordinary projects by default. A limited pairing covers selected project identities and their sessions. Global Agent settings are then read-only. Archived sessions are read-only. Application data and private workflow execution remain outside this scope. Control protocol 8.0, OAP 1.0 and state schema 16 remain unchanged.
+OEA 4.9.0 pairs one Android client with a running Host. Both devices must use protocol 4. Pair again after upgrading from 4.7.x. A pairing covers all ordinary projects by default. A limited pairing covers selected project identities and their sessions. Global Agent settings are then read-only. Archived sessions are read-only. Application data and private workflow execution remain outside this scope. Control protocol 8.0, OAP 1.0 and state schema 16 remain unchanged.
 
 ## Pairing and transport
 
@@ -84,13 +84,14 @@ Use `members` to map each available target into the correct recipient array. Ord
 
 ## Provider operations
 
-Every provider operation includes `project_id`. Except for `provider.list`, include `provider` set to `codex` or `antigravity`. The Host chooses the CLI and the project’s bound working directory. The device cannot set paths, process arguments or credentials.
+Every provider operation includes `project_id`. Except for `provider.list`, include the selected platform `session_id` and a `provider` ID from the current catalog. The Host supplies the project’s bound working directory. Each [provider plugin](plugins/agent-providers.md) owns its client calls. The device cannot set paths, process arguments or credentials.
 
 | Operation | Additional fields | Result or behavior |
 | --- | --- | --- |
-| `provider.list` | None | Installation and directory availability, plus setup details |
-| `provider.threads` | `cursor?` | Available thread IDs, titles and states |
-| `provider.new` | `key`, `context_window?` | New thread identity. A positive token limit is available for Codex. |
+| `provider.list` | None | Enabled plugin IDs, display names, directory and client availability, setup details and capabilities |
+| `provider.threads` | None | Accessible current group logins, ordered by registration number, and an unavailable count |
+| `provider.new` | `key`, `context_window?`, `thread_id?` | Create a thread and sign it in to the group. Supply the existing empty mobile Codex thread only to replace its window while retaining the account. |
+| `provider.leave` | `thread_id` | Leave the group and release a mobile-created login |
 | `provider.history` | `thread_id`, `cursor?` | Messages, status, `read_only`, available live text, `context_usage` and pending approval |
 | `provider.controls` | `thread_id` | Current model, reasoning effort, permission and supported choices for this conversation |
 | `provider.configure` | `thread_id`, `option`, `value` | Change one option on an idle, editable thread. Refresh settings after an uncertain result. |
@@ -98,7 +99,7 @@ Every provider operation includes `project_id`. Except for `provider.list`, incl
 | `provider.stop` | `thread_id` | Request interruption of a managed turn |
 | `provider.approve` | `thread_id`, `request_id`, `allow`, `session?`, `answers?` | Respond to the original prompt. Answers map question IDs to lists of strings. |
 
-Use thread IDs returned for this project and provider. Provider processes belong to the pairing and may survive a phone disconnect. Revocation closes these processes. Ordinary OEA runs keep their own lifecycle. See [provider support and desktop limits](../mobile/README.md#provider-setup).
+Use only thread IDs returned for this group and provider. The Host rechecks the login for history, controls, commands and approvals. Leaving a group or changing logins invalidates the old selection. A phone disconnect preserves the login until the pairing is revoked or the Host exits. Ordinary OEA runs keep their own lifecycle. See [provider support and desktop limits](../mobile/README.md#provider-setup).
 
 The Host advertises these controls with `chat_controls: true` on the protocol 4 ready frame. Choose `model`, `effort`, `permission` or Codex `approval` using a returned choice ID. The `commands` list supplies Codex Skills or ACP slash commands. Session grants are offered only for supported prompts. Codex reads `model/list` and applies the chosen model, effort and sandbox at the next turn. The default is read-only. Workspace write and full access require a Host started with command access. Full access permits operations outside the project folder. Antigravity uses the session's ACP select options. Only modes allowed by the Host appear.
 
@@ -112,7 +113,7 @@ A `changed` event identifies the affected area and scope. Refresh the matching f
 
 After reconnecting, restore `watch` for the selected OEA view and read its latest page. For a provider thread, reload `provider.history`. On a sequence gap refresh the snapshot and reconcile later fragments. Ignore replies for abandoned views. Use persisted history and actual terminal state to confirm completion or cancellation. Reading history never requires repeating the original run.
 
-The [link handler](../src/oea/web/mobile.py), [workbench adapter](../src/oea/web/mobile_workspace.py) and [provider adapter](../src/oea/web/mobile_providers.py) define the accepted requests. The mobile link has no general RPC forwarding or control MCP endpoint.
+The [link handler](../src/oea/web/mobile.py), [workbench adapter](../src/oea/web/mobile_workspace.py) and [provider routing service](../src/oea/collaboration/providers.py) define the accepted requests. The mobile link has no general RPC forwarding or control MCP endpoint.
 
 ## Android release discovery
 
