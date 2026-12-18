@@ -21,7 +21,7 @@ export async function renderChat(app,root){
   d.board_id=d.reply?.board_id||general?.id;
   root.className="panel-page collaboration-page";
   root.innerHTML=`<div class="v2-actions chat-controls"><label class="sr-only" for="collaboration-mode">${uiText("协作模式", "Collaboration mode")}</label><select id="collaboration-mode"><option value="direct" ${uiOption("直接管理", "Direct management")}>${languageLabel("直接管理", "Direct management")}</option><option value="collaborative" ${uiOption("manager 协作", "Manager coordination")}>${languageLabel("manager 协作", "Manager coordination")}</option></select><button class="icon-btn" id="add-instance" ${uiAttr("title", "添加实例", "Add instance")} ${uiAttr("aria-label", "添加实例", "Add instance")}>${icon("plus")}</button></div><section class="v2-chat"><div id="message-feed" class="conversation group-conversation v2-feed" role="log" ${uiAttr("aria-label", "群聊消息", "Group messages")}></div><button id="new-messages" class="v2-new-messages" hidden></button><form id="group-composer" class="composer v2-composer"><div id="reply-strip"></div>
-    <div id="send-preview" role="status"></div>
+    <div id="send-preview" role="status" hidden></div>
     <div id="recipient-chips" ${uiAttr("aria-label", "收件人", "Recipients")}></div>
     <label class="sr-only" for="message-content">${uiText("消息正文", "Message")}</label>
     <textarea id="message-content" maxlength="65536" ${uiAttr("placeholder", "写消息，输入 @ 选择收件人…", "Write a message. Type @ to select a recipient…")} required></textarea>
@@ -176,8 +176,8 @@ export async function renderChat(app,root){
     if(request)effects.push(uiText("请求 {0} 位本地成员处理，可能启动任务并消耗运行预算","Request work from {0} local members. May start runs and use their budgets.",local));
     else if(local)effects.push(uiText("仅通知 {0} 位本地成员，不启动任务","Notify {0} local members without starting work",local));
     if(external)effects.push(uiText("仅通知 {0} 位外部成员，不启动客户端","Notify {0} external members without launching clients",external));
-    if(!local&&!external)effects.push(uiText("无定向通知，正文中的 @ 不会投递","No recipients. Typed @ text does not deliver notifications."));
-    preview.innerHTML=[scope,...effects].join(" · ");
+    preview.hidden=effects.length===0;
+    preview.innerHTML=preview.hidden?"":[scope,...effects].join(" · ");
     $(".send-modes",composer).hidden=!local;
     notifyOnly.setAttribute("aria-pressed",String(d.notifyOnly));
     requestWork.setAttribute("aria-pressed",String(!d.notifyOnly));
