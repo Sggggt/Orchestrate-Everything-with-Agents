@@ -14,7 +14,7 @@ from oea.contracts.errors import RuntimeFault, require
 
 
 PROTOCOL = 1
-VERSION = "4.8.0"
+VERSION = "4.8.1"
 PACKAGE_DIRECTORY = Path(__file__).resolve().parents[1]
 
 
@@ -98,7 +98,15 @@ class NativeProcess:
             raise RuntimeFault("SANDBOX_PROTOCOL_ERROR", "Native component returned an invalid control frame") from error
         require(isinstance(event, dict) and isinstance(event.get("event"), str), "SANDBOX_PROTOCOL_ERROR", "Native control frame has no event")
         if event["event"] == "error":
-            raise RuntimeFault("SANDBOX_EXECUTION_FAILED", event["message"], details={key:event.get(key) for key in ("launch_accepted", "process_stopped", "exit_code")})
+            details = {key: event.get(key) for key in ("launch_accepted", "process_stopped", "exit_code")}
+            message = event["message"]
+            if "CreateProcessSecurityEnvironment" in message and "0x80070003" in message:
+                details["native_error"] = message
+                message = ("Windows could not resolve a sandbox policy path (0x80070003). "
+                           "Check that the configured volumes and parent directories are accessible, "
+                           "then run agents.check. Project write access is not required.")
+            raise RuntimeFault("SANDBOX_EXECUTION_FAILED", message, details=details, origin="sandbox",
+                               stage="launch" if details["launch_accepted"] is False else "execution")
         return event
 
     async def finish(self):

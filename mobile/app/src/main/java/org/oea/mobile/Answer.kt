@@ -5,73 +5,100 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.withContext
+import org.commonmark.ext.gfm.strikethrough.Strikethrough
+import org.commonmark.ext.gfm.strikethrough.StrikethroughExtension
+import org.commonmark.ext.gfm.tables.*
+import org.commonmark.node.*
+import org.commonmark.node.Text as MarkdownText
+import org.commonmark.parser.Parser
 
-private data class Part(val text: String, val language: String? = null)
+private val markdown = Parser.builder().extensions(listOf(TablesExtension.create(), StrikethroughExtension.create())).build()
+private fun Node.children() = generateSequence(firstChild) { it.next }
 
-private fun blocks(text: String): List<Part> {
-    val result = mutableListOf<Part>()
-    val block = StringBuilder()
-    var language: String? = null
-    fun finish() {
-        if (block.isNotEmpty()) result.add(Part(block.toString().trimEnd('\n'), language))
-        block.clear()
+private fun AnnotatedString.Builder.inline(node: Node, code: Color, accent: Color) {
+    fun contents() = node.children().forEach { inline(it, code, accent) }
+    when (node) {
+        is MarkdownText -> append(node.literal)
+        is HtmlInline -> append(node.literal)
+        is SoftLineBreak, is HardLineBreak -> append('\n')
+        is StrongEmphasis -> withStyle(SpanStyle(fontWeight = titleWeight)) { contents() }
+        is Emphasis -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { contents() }
+        is Strikethrough -> withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough)) { contents() }
+        is Code -> withStyle(SpanStyle(background = code, fontFamily = FontFamily.Monospace, fontSize = 14.sp)) {
+            append(node.literal)
+        }
+        is Link -> {
+            val url = node.destination
+            if (url.startsWith("https://", true) || url.startsWith("http://", true)) {
+                withLink(LinkAnnotation.Url(url, TextLinkStyles(SpanStyle(color = accent,
+                    textDecoration = TextDecoration.Underline)))) { contents() }
+            } else contents()
+        }
+        // Do not execute HTML or automatically request remote images.
+        is Image -> { append("▧ "); contents() }
+        else -> contents()
     }
-    for (line in text.lineSequence()) {
-        if (line.trimStart().startsWith("```")) {
-            finish()
-            language = if (language == null) line.trim().drop(3) else null
-        } else if (line.isNotBlank() || block.isNotEmpty() || language != null) block.appendLine(line)
-    }
-    finish()
-    return result.ifEmpty { listOf(Part(text)) }
 }
 
-private fun format(text: String, background: Color): AnnotatedString = buildAnnotatedString {
-    text.lineSequence().forEachIndexed { index, line ->
-        if (index != 0) append('\n')
-        val heading = line.takeWhile { it == '#' }.length
-        if (heading in 1..6 && line.getOrNull(heading) == ' ') {
-            withStyle(SpanStyle(fontWeight = titleWeight, fontSize = if (heading < 3) 19.sp else 17.sp)) {
-                append(line.substring(heading + 1))
+@Composable
+private fun rich(node: Node): AnnotatedString {
+    val background = palette.surfaceVariant
+    val accent = palette.primary
+    return remember(node, background, accent) { buildAnnotatedString { inline(node, background, accent) } }
+}
+
+@Composable
+private fun MarkdownTable(table: TableBlock) {
+    val rows = remember(table) {
+        table.children().flatMap { it.children() }.map { it.children().filterIsInstance<TableCell>().toList() }.toList()
+    }
+    if (rows.isEmpty()) return
+    val widths = remember(table) {
+        rows.first().indices.map { i ->
+            val chars = rows.maxOf { row ->
+                row.getOrNull(i)?.children()?.sumOf { child ->
+                    val value = (child as? MarkdownText)?.literal ?: (child as? Code)?.literal.orEmpty()
+                    value.length + value.count { it.code > 255 }
+                } ?: 0
             }
-        } else {
-            var start = 0
-            if (line.startsWith("- ") || line.startsWith("* ")) {
-                append("• ")
-                start = 2
-            }
-            while (start < line.length) {
-                val token = when {
-                    line[start] == '`' -> "`"
-                    line.startsWith("**", start) -> "**"
-                    else -> null
-                }
-                if (token == null) {
-                    append(line[start++])
-                    continue
-                }
-                val end = line.indexOf(token, start + token.length)
-                if (end < 0) {
-                    append(token)
-                    start += token.length
-                } else {
-                    val style = if (token == "**") SpanStyle(fontWeight = titleWeight)
-                        else SpanStyle(background = background, fontFamily = FontFamily.Monospace, fontSize = 14.sp)
-                    withStyle(style) { append(line.substring(start + token.length, end)) }
-                    start = end + token.length
+            (chars * 8 + 28).coerceIn(94, 248).dp
+        }
+    }
+    // One scroll container and shared column widths keep the header aligned with every row.
+    Column(Modifier.horizontalScroll(rememberScrollState()).background(palette.outlineVariant).padding(1.dp),
+        verticalArrangement = Arrangement.spacedBy(1.dp)) {
+        rows.forEachIndexed { index, cells ->
+            Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(1.dp)) {
+                cells.forEachIndexed { i, cell ->
+                    val fill = when {
+                        cell.isHeader -> palette.primaryContainer
+                        index % 2 == 0 -> palette.surfaceVariant
+                        else -> palette.surface
+                    }
+                    Text(rich(cell), Modifier.width(widths[i]).fillMaxHeight().background(fill).padding(9.dp),
+                        fontWeight = if (cell.isHeader) titleWeight else null,
+                        color = if (cell.isHeader) palette.onPrimaryContainer else palette.onSurface,
+                        fontSize = 14.sp, lineHeight = 21.sp, textAlign = when (cell.alignment) {
+                            TableCell.Alignment.RIGHT -> TextAlign.End
+                            TableCell.Alignment.CENTER -> TextAlign.Center
+                            else -> TextAlign.Start
+                        })
                 }
             }
         }
@@ -79,26 +106,57 @@ private fun format(text: String, background: Color): AnnotatedString = buildAnno
 }
 
 @Composable
-internal fun Answer(text: String) {
-    val parts = remember(text) { blocks(text) }
-    val background = palette.background
+private fun CodeBlock(text: String, language: String) {
+    Column(Modifier.fillMaxWidth().background(palette.background, cardShape).padding(horizontal = 12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(language.ifBlank { "代码" }, Modifier.weight(1f), color = palette.onSurfaceVariant,
+                fontFamily = FontFamily.Monospace, fontSize = 15.sp, maxLines = 1)
+            CopyButton(text)
+        }
+        Text(text, Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 12.dp),
+            fontFamily = FontFamily.Monospace, fontSize = 14.sp, lineHeight = 21.sp)
+    }
+}
+
+@Composable
+private fun Blocks(parent: Node) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (part in parts) {
-            if (part.language == null) {
-                val annotated = remember(part.text, background) { format(part.text, background) }
-                SelectionContainer { Text(annotated, lineHeight = 25.sp) }
-            } else {
-                Column(Modifier.fillMaxWidth().background(background, cardShape).padding(horizontal = 12.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(part.language.ifBlank { "代码" }, Modifier.weight(1f), color = palette.onSurfaceVariant,
-                            fontFamily = FontFamily.Monospace, fontSize = 15.sp, maxLines = 1)
-                        CopyButton(part.text)
-                    }
-                    SelectionContainer(Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 12.dp)) {
-                        Text(part.text, fontFamily = FontFamily.Monospace, fontSize = 14.sp, lineHeight = 21.sp)
+        for (node in parent.children()) {
+            when (node) {
+                is TableBlock -> MarkdownTable(node)
+                is Heading -> Text(rich(node), fontWeight = titleWeight, fontSize = if (node.level < 3) 20.sp else 17.sp, lineHeight = 27.sp)
+                is FencedCodeBlock -> CodeBlock(node.literal.removeSuffix("\n"), node.info.orEmpty())
+                is IndentedCodeBlock -> CodeBlock(node.literal.removeSuffix("\n"), "")
+                is HtmlBlock -> Text(node.literal)
+                is ThematicBreak -> HorizontalDivider()
+                is BlockQuote -> Row(Modifier.height(IntrinsicSize.Min)) {
+                    Spacer(Modifier.width(3.dp).fillMaxHeight().background(palette.primary))
+                    Spacer(Modifier.width(10.dp))
+                    Blocks(node)
+                }
+                is ListBlock -> {
+                    val start = (node as? OrderedList)?.markerStartNumber ?: 1
+                    node.children().forEachIndexed { i, child ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(if (node is OrderedList) "${start + i}." else "•", fontWeight = titleWeight, lineHeight = 25.sp)
+                            Blocks(child)
+                        }
                     }
                 }
+                else -> Text(rich(node), lineHeight = 25.sp)
             }
         }
     }
+}
+
+@Composable
+internal fun Answer(text: String) {
+    val latest = rememberUpdatedState(text)
+    val document by produceState<Node?>(null) {
+        // Parse off the UI thread. Superseded frames can be skipped, but each parse sees the whole message.
+        snapshotFlow { latest.value }.conflate().collect { body ->
+            value = withContext(Dispatchers.Default) { markdown.parse(body) }
+        }
+    }
+    SelectionContainer { document?.let { Blocks(it) } }
 }

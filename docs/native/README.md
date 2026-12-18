@@ -33,6 +33,10 @@ Host security policy can deny capabilities inside unprivileged namespaces even w
 
 `host.status` and `agents.check` report component/backend inspection, cached by component revision and host PATH. Inspection does not prove business correctness or replace execution testing. The SDK validates every launch, including Windows' native-only selection.
 
+Use `agents.check` to identify unavailable references, write directories and missing backend support. An empty project write list still permits the private work and output directories. Use an authorized workspace tool to open files. `read_context` accepts assigned context reference IDs only.
+
+On Windows, PSEC requires the parent of each denied path to resolve. When an intermediate directory is missing at launch, the component denies the first missing directory and its entire subtree for that process. This keeps recreated files private without creating directories or weakening a denial. If Windows still reports `0x80070003`, check the configured volumes and parent directories.
+
 ## Build and package
 
 Release wheels contain only the matching component, manifest and redistribution notices. End users need no Rust, Node or .NET runtime for this component. Linux system dependencies remain prerequisites. Local Linux wheels use the build host's C runtime and are not advertised as universal manylinux wheels.

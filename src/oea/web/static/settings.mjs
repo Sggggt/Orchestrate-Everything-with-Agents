@@ -1,7 +1,8 @@
 import { $, escape, icon, iconButton, rpc, element, modal, notify, empty } from "./ui.mjs";
 import { message as uiMessage, uiText, label as languageLabel, uiAttr } from "./preferences.mjs";
 import { pluginName } from "./library.mjs";
-import { listChoices, modelOptions } from "./api-box.mjs";
+import { configurationCheck } from "./diagnostics.mjs";
+import { listChoices, modelOptions, editModel } from "./api-box.mjs";
 import { defaults, formField, getAt, setAt, schemaAt } from "./configuration-form.mjs";
 import { renderArchitecture } from "./architecture-settings.mjs";
 import { reveal } from "./motion.mjs";
@@ -17,6 +18,8 @@ export function clearRemovedAgent(app, id) { drafts.delete(app.state.project.id 
 export async function archiveAgent(app, id, revision) {
   const result = await app.rpc("agents.set_archived", { agent_id: id, project_id: app.state.project.id, expected_revision: revision, archived: true });
   clearRemovedAgent(app, id);
+  // The archive receipt can arrive before an older list request or its SSE refresh.
+  app.state.agents = app.state.agents.filter(row=>row.definition.id!==id);
   await app.reloadAgents();
   return result;
 }
@@ -60,9 +63,20 @@ function partnerFields(owner, agents, role, changed) {
   return section;
 }
 
-export function configurationCheck(check) {
-  return `<section class="configuration-report"><dl class="v2-kv"><dt>${uiText("模型配置", "Model settings")}</dt><dd>${check.model.state === "configured" ? uiText("已配置", "Configured") : uiText("需要配置", "Setup required")}</dd><dt>${uiText("工具配置", "Tool settings")}</dt><dd>${check.tools.unavailable.length ? escape(check.tools.unavailable.join("、")) : uiText("配置可用", "Configuration ready")}</dd><dt>${uiText("目录检查", "Directory checks")}</dt><dd>${check.workspace_check.state === "resolved" ? uiText("目录已解析", "Directory resolved") : escape(check.workspace_check.issues.map(value => value.code).join("、"))}</dd><dt>${uiText("程序查找", "Executable lookup")}</dt><dd>${check.executables.length ? check.executables.map(value => `${escape(value.kind)}：${value.available ? languageLabel("已找到", "Found") : languageLabel("未找到", "Not found")}`).join("；") : uiText("未配置外部程序", "No external program configured")}</dd></dl><details><summary>${uiText("查看能力与目录", "View capabilities and directories")}</summary><pre class="v2-pre">${escape(JSON.stringify({ tools: check.tools, workspace: check.workspace_check, executables: check.executables }, null, 2))}</pre></details></section>`;
+export function confirmArchive(name, proceed) {
+  const content=element(`<div><p>${uiText("将「{0}」及其对话移至回收站，之后可以恢复。","Move {0} and its conversations to Trash? You can restore them later.",name)}</p>
+    <footer class="dialog-footer"><button class="btn" data-cancel>${uiText("取消","Cancel")}</button>
+    <button class="btn primary" data-confirm>${uiText("归档","Archive")}</button></footer></div>`);
+  const close=modal(uiMessage("归档 Agent","Archive agent"),content);
+  $("[data-cancel]",content).onclick=close;
+  $("[data-confirm]",content).onclick=()=>{close();proceed();};
 }
+
+const roleTemplates=[
+  {label:["评审官","Reviewer"],icon:"shield",instructions:["检查交付内容，指出缺陷、影响和可复现的验证方法。","Review the work and identify defects, their impact and reproducible checks."]},
+  {label:["执行者","Implementer"],icon:"terminal",instructions:["按目标实施修改，核对结果并报告尚未验证的部分。","Implement the requested changes, verify the result and report outstanding checks."]},
+  {label:["研究助手","Research assistant"],icon:"book",instructions:["整理资料和出处，区分已证实的事实和有待验证的假设。","Organize evidence and sources. Distinguish verified facts from open questions."]}
+];
 
 function draftFor(app, identity) {
   const key = app.state.project.id + ":" + identity;
@@ -77,9 +91,12 @@ function draftFor(app, identity) {
 export async function renderSettings(app, root) {
   const s = app.state;
   root.className = "settings-layout";
-  if (selected && !s.agents.some(value => value.definition.id === selected) && !drafts.has(s.project.id + ":" + selected)) selected = null;
+  if(selected&&!s.agents.some(value=>value.definition.id===selected)){
+    const current=drafts.get(s.project.id+":"+selected);
+    if(!current?.dirty)selected=null;
+  }
   selected ??= s.agents[0]?.definition.id;
-  root.innerHTML = `<aside class="settings-list"><button class="icon-btn" id="new-agent" ${uiAttr("title", "新建 Agent", "New agent")} ${uiAttr("aria-label", "新建 Agent", "New agent")}>${icon("plus")}</button><div id="agent-options">${s.agents.map(row => `<button class="settings-agent ${row.definition.id === selected ? "active" : ""}" data-agent="${escape(row.definition.id)}"><span class="v2-avatar">${escape(row.definition.name.slice(0, 1))}</span><span class="settings-agent-name" title="${escape(row.definition.id)}"><strong>${escape(row.definition.name)}</strong></span><span class="dot ${row.definition.enabled ? "online" : ""}" ${row.definition.enabled ? uiAttr("title","启用","Enabled") : uiAttr("title","停用","Disabled")} ${row.definition.enabled ? uiAttr("aria-label","启用","Enabled") : uiAttr("aria-label","停用","Disabled")}></span></button>`).join("")}</div></aside><section class="settings-form"><div class="v2-heading"><div><h1>${uiText("Agent 设置", "Agent settings")}</h1></div><div class="v2-actions"><button class="icon-btn" id="import-agent" ${uiAttr("title", "导入配置", "Import configuration")} ${uiAttr("aria-label", "导入配置", "Import configuration")}>${icon("upload")}</button><button class="icon-btn" id="export-agent" ${uiAttr("title", "导出配置", "Export configuration")} ${uiAttr("aria-label", "导出配置", "Export configuration")}>${icon("download")}</button></div></div><nav class="v2-tabs" ${uiAttr("aria-label", "配置分组", "Configuration groups")}>${groups.map(([title,english], index) => `<button data-tab="${index}" class="${index === tab ? "active" : ""}">${uiText(title,english)}</button>`).join("")}</nav><div id="config-body"></div></section>`;
+  root.innerHTML = `<aside class="settings-list"><button class="btn" id="new-agent" ${uiAttr("title", "新建 Agent", "New agent")} ${uiAttr("aria-label", "新建 Agent", "New agent")}>${icon("plus")}${uiText("新建 Agent","New agent")}</button><div id="agent-options">${s.agents.map(row => `<button class="settings-agent ${row.definition.id === selected ? "active" : ""}" data-agent="${escape(row.definition.id)}"><span class="v2-avatar">${escape(row.definition.name.slice(0, 1))}</span><span class="settings-agent-name" title="${escape(row.definition.id)}"><strong>${escape(row.definition.name)}</strong></span><span class="dot ${row.definition.enabled ? "online" : ""}" ${row.definition.enabled ? uiAttr("title","启用","Enabled") : uiAttr("title","停用","Disabled")} ${row.definition.enabled ? uiAttr("aria-label","启用","Enabled") : uiAttr("aria-label","停用","Disabled")}></span></button>`).join("")}</div></aside><section class="settings-form"><div class="v2-heading"><div><h1>${uiText("Agent 设置", "Agent settings")}</h1></div><div class="v2-actions"><button class="btn" id="import-agent" ${uiAttr("title", "导入配置", "Import configuration")} ${uiAttr("aria-label", "导入配置", "Import configuration")}>${icon("upload")}${uiText("导入","Import")}</button><button class="btn" id="export-agent" ${selected?"":"disabled"} ${uiAttr("title", "导出配置", "Export configuration")} ${uiAttr("aria-label", "导出配置", "Export configuration")}>${icon("download")}${uiText("导出","Export")}</button></div></div><nav class="v2-tabs" ${selected?"":"hidden"} ${uiAttr("aria-label", "配置分组", "Configuration groups")}>${groups.map(([title,english], index) => `<button data-tab="${index}" class="${index === tab ? "active" : ""}">${uiText(title,english)}</button>`).join("")}</nav><div id="config-body"></div></section>`;
   for (const button of root.querySelectorAll("[data-agent]")) {
     button.onclick = async () => { selected = button.dataset.agent; await renderSettings(app, root); reveal($("#config-body", root)); };
   }
@@ -120,16 +137,25 @@ export async function renderSettings(app, root) {
 
   async function renderBody() {
     const body = $("#config-body", root);
-    if (!selected) { body.innerHTML = empty(uiMessage("添加一个 Agent", "Add an agent"), ""); return; }
+    if (!selected) {
+      body.innerHTML=`<section class="role-intro"><h2>${uiText("选择队友的职责","Choose a teammate’s role")}</h2>
+        <p>${uiText("选择角色和模型，保存后即可开始对话。","Choose a role and model, then save to start a chat.")}</p>
+        <div class="role-options">${roleTemplates.map((role,index)=>`<button type="button" data-role-template="${index}">${icon(role.icon)}
+          <strong>${uiText(...role.label)}</strong><span>${uiText(...role.instructions)}</span></button>`).join("")}</div>
+        <button class="text-link" data-blank-agent>${icon("plus")}${uiText("自定义角色","Custom role")}</button></section>`;
+      for(const item of body.querySelectorAll("[data-role-template]"))item.onclick=()=>newAgent(app,root,roleTemplates[item.dataset.roleTemplate]);
+      $("[data-blank-agent]",body).onclick=()=>newAgent(app,root);
+      return;
+    }
     const draft = draftFor(app, selected), [, , paths] = groups[tab];
     const definition = draft.definition, tools = definition.tools || {}, toolCount = (tools.local?.length || 0) + (tools.functions?.length || 0);
     const form = element(`<form class="v2-config-form">
-      <header class="settings-profile"><span class="settings-profile-avatar" title="${escape(definition.id)}">${icon("agents")}</span><div><h2>${escape(definition.name || selected)}</h2></div>${iconButton("check", uiMessage("保存设置", "Save settings"), { type: "submit", className: "primary", id: "save-agent" })}</header>
+      <header class="settings-profile"><span class="settings-profile-avatar" title="${escape(definition.id)}">${icon("agents")}</span><div><h2>${escape(definition.name || selected)}</h2></div><button type="submit" class="btn primary" id="save-agent">${icon("check")}${uiText("保存设置","Save settings")}</button></header>
       <div class="settings-capabilities"><span ${uiAttr("title", "本地工具", "Local tools")} ${uiAttr("aria-label","{0} 个本地工具","{0} local tools",toolCount)}>${icon("terminal")}${toolCount}</span>${tools.mcp?.length ? `<span ${uiAttr("title", "MCP 服务", "MCP services")} ${uiAttr("aria-label","{0} 个 MCP 服务","{0} MCP services",tools.mcp.length)}>${icon("plug")}${tools.mcp.length}</span>` : ""}<span title="Skills" ${uiAttr("aria-label","{0} 个 Skill","{0} skills",definition.skills?.length || 0)}>${icon("book")}${definition.skills?.length || 0}</span><span ${definition.workspace?.inherit_project !== false ? uiAttr("title","继承项目环境","Use project environment") : uiAttr("title","独立工作环境","Separate environment")} ${definition.workspace?.inherit_project !== false ? uiAttr("aria-label","继承项目环境","Use project environment") : uiAttr("aria-label","独立工作环境","Separate environment")}>${icon("folder")}</span></div>
       <div id="architecture-settings" ${tab !== 0 ? "hidden" : ""}></div><div id="config-fields" class="settings-fields"></div>
       <footer class="settings-management" role="group" ${uiAttr("aria-label", "Agent 管理", "Agent management")}>
-        ${iconButton("shield", uiMessage("检查配置", "Check configuration"), { id: "check-agent", disabled: !draft.revision })}
-        ${iconButton("archive", uiMessage("归档 Agent", "Archive agent"), { id: "archive-agent", disabled: !draft.revision })}
+        <button class="btn" type="button" id="check-agent" ${draft.revision?"":"disabled"}>${icon("shield")}${uiText("检查配置","Check configuration")}</button>
+        <button class="btn" type="button" id="archive-agent" ${draft.revision?"":"disabled"}>${icon("archive")}${uiText("归档","Archive")}</button>
       </footer></form>`);
     body.replaceChildren(form);
     const save = $("#save-agent", form);
@@ -223,18 +249,19 @@ export async function renderSettings(app, root) {
         checkButton.disabled = false;
       }
     };
-    $("#archive-agent", form).onclick = async event => {
-      const button = event.currentTarget;
+    const archive=$("#archive-agent",form);
+    archive.onclick=()=>confirmArchive(definition.name,async()=>{
+      const button=archive;
       button.disabled = true;
       try {
         await archiveAgent(app, draft.definition.id, draft.revision);
         notify(uiMessage("Agent 已归档，可从回收站恢复。", "Agent archived. You can restore it from Trash."));
-        await renderSettings(app, root);
+        if(root.isConnected&&s.page==="agent-settings")await renderSettings(app, root);
       } catch (error) {
         button.disabled = false;
         notify(error.message, true);
       }
-    };
+    });
     form.onsubmit = async event => {
       event.preventDefault();
       const button = form.querySelector("button[type=submit]");
@@ -256,10 +283,10 @@ export async function renderSettings(app, root) {
   app.onAgentEvent = fact => {
     if (["agent.archived", "agent.removed"].includes(fact?.kind)) clearRemovedAgent(app, fact.data.agent_id);
     if (s.page !== "agent-settings" || !root.isConnected) return;
-    const current = selected && draftFor(app, selected);
+    const current = selected && drafts.get(s.project.id+":"+selected);
     if (current?.dirty) {
       if (fact?.data?.agent_id === selected) notify(uiMessage("服务端已更新，请核对当前草稿", "Server configuration changed. Review your draft."));
-    } else renderSettings(app, root);
+    } else return renderSettings(app, root);
   };
   app.onArchitectureEvent = fact => {
     if (s.page !== "agent-settings" || !root.isConnected || fact.project_id && fact.project_id !== s.project.id || tab !== 0) return;
@@ -268,23 +295,36 @@ export async function renderSettings(app, root) {
   };
 }
 
-async function newAgent(app, root) {
+async function newAgent(app, root, role=null) {
   const projectId = app.state.project.id;
   let models;
   try { models = await listChoices(app, "models.list"); } catch (error) { notify(error.message, true); return; }
   if (!root.isConnected || app.state.page !== "agent-settings" || app.state.project?.id !== projectId) return;
-  const form = element(`<form><label class="field">${uiText("Agent 名称", "Agent name")}<input name="agentName" required maxlength="80"></label><label class="field">${uiText("稳定标识", "Stable ID")}<input name="identity" required pattern="[a-z][a-z0-9_\\-]{0,63}" placeholder="reviewer"></label>
-    <label class="field">${uiText("默认模型", "Default model")}<select name="modelRef" required>${modelOptions(models, null)}</select></label>${models.length ? "" : `<div class="v2-actions"><button type="button" class="icon-btn" data-box ${uiAttr("title", "打开 API Box", "Open API Box")} ${uiAttr("aria-label", "打开 API Box", "Open API Box")}>` + icon("sliders") + "</button></div>"}
-    <footer class="dialog-footer">${iconButton("plus", uiMessage("创建配置草稿", "Create configuration draft"), { type: "submit", className: "primary", disabled: !models.length })}</footer></form>`);
-  const close = modal(uiMessage("新建 Agent", "New agent"), form);
-  if ($("[data-box]", form)) $("[data-box]", form).onclick = () => { close(); app.navigate("api-box"); };
+  const form=element(`<form class="agent-creation">
+    <label class="field">${uiText("默认模型","Default model")}<select name="modelRef" required>${modelOptions(models,null)}</select></label>
+    <button type="button" class="text-link" data-box>${icon("plus")}${uiText("新增模型连接","Add a model connection")}</button>
+    <label class="field">${uiText("Agent 名称","Agent name")}<input name="agentName" required maxlength="80" value="${role?escape(languageLabel(...role.label)):""}"></label>
+    <label class="field">${uiText("职责","Responsibilities")}<textarea name="instructions" rows="3">${role?escape(languageLabel(...role.instructions)):""}</textarea></label>
+    <details><summary>${uiText("高级设置","Advanced")}</summary><label class="field">${uiText("稳定标识","Stable ID")}
+      <input name="identity" required pattern="[a-z][a-z0-9_\\-]{0,63}" value="agent-${crypto.randomUUID().slice(0,8)}"></label></details>
+    <footer class="dialog-footer"><button type="submit" class="btn primary" ${models.length?"":"disabled"}>${uiText("创建配置草稿","Create configuration draft")}</button></footer>
+  </form>`);
+  const close=modal(uiMessage("新建 Agent","New agent"),form);
+  form.elements.identity.oninvalid=()=>{$("details",form).open=true;};
+  $("[data-box]",form).onclick=()=>editModel(app,null,async saved=>{
+    if(!form.isConnected)return;
+    models=await listChoices(app,"models.list");
+    form.elements.modelRef.innerHTML=modelOptions(models,saved.id);
+    $("button[type=submit]",form).disabled=false;
+  });
   form.onsubmit = event => {
     event.preventDefault();
     const fields = form.elements, id = fields.identity.value;
-    if (app.state.agents.some(row => row.definition.id === id)) { notify(uiMessage("此标识已存在。", "This ID already exists."), true); return; }
+    if (app.state.agents.some(row => row.definition.id === id)||drafts.has(projectId+":"+id)) { $("details",form).open=true; notify(uiMessage("此标识已存在。", "This ID already exists."), true); return; }
     const definition = defaults(app.state.schema, app.state.schema);
     definition.workspace={...(definition.workspace||{}),...newWorkspaceSettings()};
     Object.assign(definition, { id, name: fields.agentName.value, model_ref: fields.modelRef.value, project_id: projectId });
+    if(fields.instructions.value.trim())setAt(definition,["instructions","system"],fields.instructions.value.trim());
     drafts.set(projectId + ":" + id, { definition, revision: 0, dirty: true });
     selected = id; tab = 0; close(); renderSettings(app, root);
   };

@@ -88,7 +88,7 @@ class UpgradeTests(unittest.TestCase):
             self.assertNotIn('tools', config['manager'])
             self.assertEqual(config['execution']['budget']['max_total_input_tokens'],123456)
             self.assertIsNone(config['execution']['budget']['max_uncached_input_tokens'])
-            self.assertEqual(config['workspace']['work'], str(self.target / 'work'))
+            self.assertIsNone(config['workspace'].get('work'))
             self.assertEqual(db.execute("SELECT state,execution_version FROM runs").fetchone(), ('needs_review','2.0'))
             self.assertEqual(db.execute("SELECT state,name FROM actions").fetchone(), ('needs_review','run_command'))
             self.assertEqual(db.execute("SELECT state,input_tokens,output_tokens,cached_input_tokens FROM usage").fetchone(), ('needs_review',90,10,None))

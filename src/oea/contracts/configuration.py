@@ -9,6 +9,7 @@ from typing import Literal
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic.json_schema import SkipJsonSchema
 
 PROTOCOL_VERSION = "8.0"
 MANAGER_TOOL_NAMES = frozenset({
@@ -159,7 +160,8 @@ def context_safety_tokens(policy, model):
 
 class ProjectWorkspace(Configuration):
     """Execution defaults shared by a project's Agents unless overridden."""
-    work: Path | None = None
+    # Older clients send a null placeholder. Private locations are Host-owned.
+    work: SkipJsonSchema[None] = Field(default=None, exclude=True)
     references: tuple[Path, ...] = ()
     writable_directories: tuple[Path, ...] = ()
     writable_project_paths: tuple[str, ...] = ()
@@ -188,7 +190,7 @@ class Workspace(ProjectWorkspace):
     def resolved(self, defaults=None, folder=None):
         """Resolve project defaults once; the run keeps the effective snapshot."""
         defaults = defaults if self.inherit_project and defaults is not None else ProjectWorkspace()
-        inherited = ("work", "references", "writable_directories", "writable_project_paths", "shell")
+        inherited = ("references", "writable_directories", "writable_project_paths", "shell")
         return self.model_copy(update={
             "inherit_project": False,
             "project": self.project or (Path(folder) if folder else None),
@@ -349,6 +351,14 @@ def manager_snapshot(definition):
 
 class RunConfiguration(AgentDefinition):
     """Resolved, immutable-at-acceptance execution data, never an Agent declaration."""
+
+    @model_validator(mode="before")
+    @classmethod
+    def historical_workspace(cls, value):
+        # Never modify accepted snapshots or restore retired directory grants.
+        if isinstance(value, dict) and isinstance(value.get("workspace"), dict) and value["workspace"].get("work"):
+            return {**value, "workspace": {**value["workspace"], "work": None}}
+        return value
 
     model: Model = Field(default_factory=Model)
     summary_model: Model | None = None

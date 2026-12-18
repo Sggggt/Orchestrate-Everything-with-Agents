@@ -2,11 +2,11 @@
 
 [Install and pair](../mobile/README.md) · [中文指南](user-guide.zh-CN.md#android-手机直连) · [Web management routes](web/README.md#management-interface-adapters)
 
-OEA 4.8.0 pairs one Android client with a running Host. Both devices must use protocol 4. Pair again after upgrading from 4.7.x. The phone can work across all ordinary projects and sessions, including eligible global Agent settings. Archived sessions are read-only. Application data and private workflow execution remain outside this scope. Control protocol 8.0, OAP 1.0 and state schema 16 remain unchanged.
+OEA 4.8.1 pairs one Android client with a running Host. Both devices must use protocol 4. Pair again after upgrading from 4.7.x. A pairing covers all ordinary projects by default. A limited pairing covers selected project identities and their sessions. Global Agent settings are then read-only. Archived sessions are read-only. Application data and private workflow execution remain outside this scope. Control protocol 8.0, OAP 1.0 and state schema 16 remain unchanged.
 
 ## Pairing and transport
 
-The authenticated browser starts a link. The Host generates a fresh in-memory Ed25519 endpoint key for that link. Both peers use [iroh](https://github.com/n0-computer/iroh-ffi) with ALPN `oea/mobile/4`. The phone opens one reliable, ordered, bidirectional QUIC stream. All modes use end-to-end encryption, including when a relay forwards packets.
+The authenticated browser starts a link. The Host generates a fresh Ed25519 endpoint key for each new link. Both peers use [iroh](https://github.com/n0-computer/iroh-ffi) with ALPN `oea/mobile/4`. The phone opens one reliable, ordered, bidirectional QUIC stream. All modes use end-to-end encryption, including when a relay forwards packets.
 
 | `relay_mode` | `relay_urls` | Endpoint configuration |
 | --- | --- | --- |
@@ -49,7 +49,7 @@ Send one UTF-8 JSON object per line. Limit requests to 512 KiB, responses to 32 
 
 A temporary disconnect leaves the pairing active. The phone watches the default network and retries interrupted connections with increasing delays up to eight seconds. After six consecutive failures it reports offline. Moving to the background closes the endpoint. Returning to the foreground resumes the pairing and refreshes the active view.
 
-The connected phone can revoke the link with `disconnect` and empty arguments. The computer can revoke it independently. A `revoked` frame or Host shutdown ends authorization.
+The connected phone can revoke the link with `disconnect` and empty arguments. The computer can revoke it independently. A `revoked` frame ends authorization. Host exit ends temporary pairings. When the computer opts into retention, the Host stores the endpoint key and bind address, mobile endpoint ID, token digest, link ID and project scope in an encrypted local record. It reuses the original endpoint after restart without reopening initial pairing. An explicit revocation deletes the record. A restored pairing does not restore provider processes or their in-memory write receipts. The phone compares `provider_epoch` from `ready` and never repeats a pending provider submission across a process change.
 
 ## Calls and replies
 
@@ -64,7 +64,10 @@ Lists return `items` and a continuation `cursor`. Omit the cursor for the first 
 | Operation | Arguments | Result or behavior |
 | --- | --- | --- |
 | `projects`, `models` | `cursor?` | IDs and display names |
-| `sessions`, `agents` | `project_id`, `cursor?` | Session archive status or Agent settings and revision |
+| `sessions` | `project_id`, `cursor?` | Session archive status |
+| `agents` | `project_id`, `cursor?`, `archived?` | Active or archived Agent settings and revision |
+| `session.archive` | `project_id`, `session_id`, `archived` | Archive or restore a platform session |
+| `agent.archive` | `project_id`, `agent_id`, `revision`, `archived` | Archive or restore an Agent within the pairing grant |
 | `session.create` | `project_id`, `name`, `key` | New session ID and name |
 | `agent.update` | `project_id`, `agent_id`, `revision`, one or more of `name`, `description`, `enabled`, `model_ref` | Updated Agent. A null model reference clears the default. Omitted settings survive. Refresh after a revision conflict. |
 | `instances`, `members`, `chat` | `project_id`, `session_id`, `cursor?` | Instances, addressable members or public group messages |
@@ -93,15 +96,17 @@ Every provider operation includes `project_id`. Except for `provider.list`, incl
 | `provider.configure` | `thread_id`, `option`, `value` | Change one option on an idle, editable thread. Refresh settings after an uncertain result. |
 | `provider.send` | `thread_id`, `text`, `key` | Start or steer a supported turn |
 | `provider.stop` | `thread_id` | Request interruption of a managed turn |
-| `provider.approve` | `thread_id`, `request_id`, `allow` | Decide the specific pending request |
+| `provider.approve` | `thread_id`, `request_id`, `allow`, `session?`, `answers?` | Respond to the original prompt. Answers map question IDs to lists of strings. |
 
 Use thread IDs returned for this project and provider. Provider processes belong to the pairing and may survive a phone disconnect. Revocation closes these processes. Ordinary OEA runs keep their own lifecycle. See [provider support and desktop limits](../mobile/README.md#provider-setup).
 
-The Host advertises these controls with `chat_controls: true` on the protocol 4 ready frame. Choose `model`, `effort` or `permission` using a returned choice ID. Codex reads `model/list` and applies the chosen model, effort and sandbox at the next turn. The default is read-only. Workspace write and full access require a Host started with command access. Full access permits operations outside the project folder. Antigravity uses the session's ACP select options. Only modes allowed by the Host appear.
+The Host advertises these controls with `chat_controls: true` on the protocol 4 ready frame. Choose `model`, `effort`, `permission` or Codex `approval` using a returned choice ID. The `commands` list supplies Codex Skills or ACP slash commands. Session grants are offered only for supported prompts. Codex reads `model/list` and applies the chosen model, effort and sandbox at the next turn. The default is read-only. Workspace write and full access require a Host started with command access. Full access permits operations outside the project folder. Antigravity uses the session's ACP select options. Only modes allowed by the Host appear.
 
 For Codex, `window` takes a decimal token count or an empty string for the model default. The Host passes the override at thread start or resume. Changing an empty conversation's window creates a new conversation. A configured limit does not increase the provider's actual capacity. Antigravity can change the window only if ACP offers that setting. Usage comes from Codex's most recent token report or ACP usage updates. OEA reports the last request's input and indicates when the count is estimated. Missing capacity or usage remains unknown.
 
 ## Event recovery
+
+`activity` and `provider.activity` carry an `activity` item with a stable ID, kind, title, state and text. Upsert by ID. If `delta` is present, append it only after the preceding sequence for that ID. A gap needs a fresh history page. Command and tool previews are bounded. The original capture stays on the computer. A history page interleaves activity with `user` and `assistant` messages. Only public summaries are presented as reasoning. Never infer successful execution from the end of a stream.
 
 A `changed` event identifies the affected area and scope. Refresh the matching foreground view. A `delta` carries `instance_id`, `run_id`, `attempt_id`, `sequence` and `text`. Append each sequence once within its attempt. A `provider`, `provider.controls` or `provider.delta` event identifies the project, provider and thread. Each provider response segment has its own `attempt_id` and sequence. For `group: true`, `chat.delta` carries public message metadata, a sequence, text and a final flag. Group delivery begins after the message is committed. Private generation streams stay in their instance.
 

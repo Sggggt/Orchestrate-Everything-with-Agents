@@ -1,3 +1,4 @@
+@layer components {
 /* Shared integrations and Agent profile surfaces. */
 .applications-page { padding: 28px; max-width: 1400px; margin: auto; }
 .application-layout { display: grid; grid-template-columns: 240px minmax(0,1fr); gap: 24px; margin-top: 24px; }
@@ -746,4 +747,5 @@
 .mcp-history article { border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: transparent; }
 @media (max-width: 760px) {
   .integration-grid, .mcp-grid { grid-template-columns: minmax(0, 1fr); }
+}
 }

@@ -3,7 +3,7 @@ import { $, dateMarkup, escape, icon, rpc, element, modal, notify, badge } from 
 import { message as uiMessage, uiText, label as languageLabel, uiAttr } from "./preferences.mjs";
 import {humanRequests,renderInputPanel} from "./input-requests.mjs";
 import { listChoices } from "./api-box.mjs";
-import { diagnosisHTML,integrityLabel } from "./diagnostics.mjs";
+import { diagnosisHTML,integrityLabel,configurationCheck,environmentBadges } from "./diagnostics.mjs";
 import { markdown } from "./markdown.mjs";
 import { avatar } from "./workbench-shell.mjs";
 import { showRun,showAction } from "./runs.mjs";
@@ -113,7 +113,11 @@ export async function renderConversation(app,root){
   const selectable=!removed&&instance.role!=="manager"&&requiresModel();
   if(!drafts.has(instance.id))drafts.set(instance.id,{text:"",key:crypto.randomUUID()});
   const draft=drafts.get(instance.id);
-  root.innerHTML=`<div class="chat-layout"><section class="chat-panel"><header class="chat-header">${avatar(s,instance.agent_id,true)}<div class="chat-identity"><h2>${instance.draft?uiText("新对话","New conversation"):escape(conversationLabel(instance.name))}</h2></div><div class="chat-header-actions"><button class="icon-btn" id="conversation-settings" ${uiAttr("title", "配置 Agent", "Configure agent")} ${uiAttr("aria-label", "配置 Agent", "Configure agent")}>${icon("settings")}</button><span id="conversation-state"></span><button class="icon-btn" id="instance-inspector" ${uiAttr("aria-label", "切换任务记录", "Toggle task history")} aria-expanded="false">${icon("panel")}</button></div></header><div class="conversation transcript" ${uiAttr("aria-label", "对话记录", "Conversation history")}><div class="transcript-inner"><button class="btn small load-more" id="older-conversation" hidden>${uiText("加载更早的消息", "Load earlier messages")}</button><div id="conversation-entries"></div><div id="conversation-live" aria-live="off"></div><div id="conversation-notice"></div></div></div><div class="composer-area"><button class="conversation-jump" id="conversation-latest" hidden>${icon("arrow")} ${uiText("回到最新", "Jump to latest")}</button><div data-input-panel></div><form id="composer" class="composer"><textarea id="chat-input" ${uiAttr("aria-label","发送给 {0} 的消息","Message to {0}",instance.name)} ${uiAttr("placeholder", "输入消息…", "Write a message…")} rows="2">${escape(draft.text)}</textarea><div class="composer-footer"><div class="composer-tools"><button type="button" class="icon-btn" id="conversation-upload" ${uiAttr("title", "上传文件", "Upload file")} ${uiAttr("aria-label", "上传文件", "Upload file")}>${icon("plus")}</button><span id="composer-status"></span></div>${requiresModel()?'<span class="context-meter-wrap"></span>':""}${selectable?`<button type="button" class="btn composer-model" data-choose-model ${uiAttr("aria-label", "选择下次任务的模型", "Select model for the next task")}></button>`:'<span class="composer-model"></span>'}<button class="composer-send" type="submit" ${uiAttr("aria-label", "发送消息", "Send message")}>${icon("arrow")}</button><button class="composer-stop" type="button" id="conversation-stop" ${uiAttr("aria-label", "请求停止当前工作", "Stop current work")} hidden><span></span></button></div></form></div></section><aside class="inspector" ${uiAttr("aria-label", "任务记录", "Task history")}><div class="inspector-section"><h3>${uiText("任务记录", "Task history")}</h3><div id="conversation-runs"></div><button class="text-link" id="older-runs" hidden>${uiText("更多任务", "More tasks")}</button></div><details class="inspector-section"><summary>${uiText("执行上下文", "Execution context")}</summary><dl class="v2-kv"><dt>${uiText("实例", "Instance")}</dt><dd>${escape(instance.id)}</dd><dt>${uiText("最近任务的模型", "Last task model")}</dt><dd data-run-model>${uiText("暂无记录", "No records yet")}</dd></dl></details></aside></div>`;
+  if(instance.draft&&instance.note){
+    draft.text=[draft.text,instance.note].filter(Boolean).join("\n");
+    draft.key=crypto.randomUUID();delete instance.note;
+  }
+  root.innerHTML=`<div class="chat-layout"><section class="chat-panel"><header class="chat-header">${avatar(s,instance.agent_id,true)}<div class="chat-identity"><h2>${instance.draft?uiText("新对话","New conversation"):escape(conversationLabel(instance.name))}</h2></div><div class="chat-header-actions"><button type="button" class="environment-status" data-environment hidden></button><button class="icon-btn" id="conversation-settings" ${uiAttr("title", "配置 Agent", "Configure agent")} ${uiAttr("aria-label", "配置 Agent", "Configure agent")}>${icon("settings")}</button><span id="conversation-state"></span><button class="icon-btn" id="instance-inspector" ${uiAttr("aria-label", "切换任务记录", "Toggle task history")} aria-expanded="false">${icon("panel")}</button></div></header><div class="conversation transcript" ${uiAttr("aria-label", "对话记录", "Conversation history")}><div class="transcript-inner"><button class="btn small load-more" id="older-conversation" hidden>${uiText("加载更早的消息", "Load earlier messages")}</button><div id="conversation-entries"></div><div id="conversation-live" aria-live="off"></div><div id="conversation-notice"></div></div></div><div class="composer-area"><button class="conversation-jump" id="conversation-latest" hidden>${icon("arrow")} ${uiText("回到最新", "Jump to latest")}</button><div data-input-panel></div><form id="composer" class="composer"><textarea id="chat-input" ${uiAttr("aria-label","发送给 {0} 的消息","Message to {0}",instance.name)} ${uiAttr("placeholder", "输入消息…", "Write a message…")} rows="2">${escape(draft.text)}</textarea><div class="composer-footer"><div class="composer-tools"><button type="button" class="icon-btn" id="conversation-upload" ${uiAttr("title", "上传文件", "Upload file")} ${uiAttr("aria-label", "上传文件", "Upload file")}>${icon("plus")}</button><span id="composer-status"></span></div>${requiresModel()?'<span class="context-meter-wrap"></span>':""}${selectable?`<button type="button" class="btn composer-model" data-choose-model ${uiAttr("aria-label", "选择下次任务的模型", "Select model for the next task")}></button>`:'<span class="composer-model"></span>'}<button class="composer-send" type="submit" ${uiAttr("aria-label", "发送消息", "Send message")}>${icon("arrow")}</button><button class="composer-stop" type="button" id="conversation-stop" ${uiAttr("aria-label", "请求停止当前工作", "Stop current work")} hidden><span></span></button></div></form></div></section><aside class="inspector" ${uiAttr("aria-label", "任务记录", "Task history")}><div class="inspector-section"><h3>${uiText("任务记录", "Task history")}</h3><div id="conversation-runs"></div><button class="text-link" id="older-runs" hidden>${uiText("更多任务", "More tasks")}</button></div><details class="inspector-section"><summary>${uiText("执行上下文", "Execution context")}</summary><dl class="v2-kv"><dt>${uiText("实例", "Instance")}</dt><dd>${escape(instance.id)}</dd><dt>${uiText("最近任务的模型", "Last task model")}</dt><dd data-run-model>${uiText("暂无记录", "No records yet")}</dd></dl></details></aside></div>`;
   const feed=$(".transcript",root),editor=$("#chat-input",root),container=$("#conversation-entries",root),live=$("#conversation-live",root),jump=$("#conversation-latest",root);
   let pendingHuman=false,contextUsage=null,meterMarkup=null;
   app.paintConversationInput=async()=>{
@@ -128,6 +132,49 @@ export async function renderConversation(app,root){
   let entries=[],before=null,runs=[],runCursor=null,first=true,closed=false,loading=false,again=false,stream=null,streamId=null,submitting=false,refreshTimer=null,liveValue=null,readPosition=0,marking=false;
   const nodes=new Map();
   const current=()=>!closed&&s.project?.id===projectId&&s.selectedInstance?.id===instance.id&&s.page==="conversation";
+  let checking=null, warned=false;
+  const environment=$("[data-environment]",root);
+  function inspectEnvironment(){
+    if(checking)return checking;
+    environment.disabled=true;
+    environment.innerHTML=uiText("检查环境…","Checking environment…");
+    checking=rpc("agents.check",{agent_id:instance.agent_id,project_id:projectId}).then(result=>{
+      warned=false;
+      if(current()){
+        environment.innerHTML=environmentBadges(result.workspace_check);
+        if(result.tools.unavailable.length)environment.innerHTML+=`<span>${uiText("{0} 项工具不可用","{0} tools unavailable",result.tools.unavailable.length)}</span>`;
+        environment.classList.toggle("needs-attention",result.workspace_check.state!=="resolved"||!!result.tools.unavailable.length);
+      }
+      return result;
+    }).catch(error=>{
+      environment.innerHTML=uiText("重新检查环境","Recheck environment");
+      checking=null;
+      if(current())notify(error.message,true);
+    }).finally(()=>{environment.disabled=false;});
+    return checking;
+  }
+  function showCheck(result){
+    const content=element(configurationCheck(result));
+    if(result.workspace_check.state==="needs_configuration"){
+      warned=true;
+      content.append(element(`<p>${uiText("本地工具可能不可用。如任务无需这些工具，可关闭检查后再次发送。","Local tools may be unavailable. If the task can proceed without them, close this check and send again.")}</p>`));
+    }
+    const close=modal(uiMessage("已保存配置检查","Saved configuration check"),content);
+    const actions=element(`<footer class="dialog-footer">
+      <button class="btn" data-settings>${uiText("配置 Agent","Configure agent")}</button>
+      <button class="btn primary" data-recheck>${uiText("重新检查","Check again")}</button></footer>`);
+    content.append(actions);
+    $("[data-settings]",actions).onclick=()=>{close();app.openSettings(instance.agent_id);};
+    $("[data-recheck]",actions).onclick=async()=>{
+      await close();checking=null;
+      const updated=await inspectEnvironment();if(updated&&current())showCheck(updated);
+    };
+  }
+  if(!removed&&instance.role==="main"&&(definition?.tools?.local?.length||definition?.execution?.program?.length)){
+    environment.hidden=false;
+    environment.onclick=async()=>{const result=await inspectEnvironment();if(result&&current())showCheck(result);};
+    inspectEnvironment();
+  }
   await app.paintConversationInput();
   function preserveScroll(update,prepend=false,force=false){
     const follow=nearBottom(feed),anchor=[...container.children].find(node=>node.getBoundingClientRect().bottom>feed.getBoundingClientRect().top),top=anchor?.getBoundingClientRect().top,oldHeight=feed.scrollHeight;
@@ -319,6 +366,11 @@ export async function renderConversation(app,root){
     const key=draft.key,artifact_ids=[...(attachments.get(instance.id)?.keys()||[])].filter(id=>input.includes(id));submitting=true;$(".composer-send",root).disabled=true;
     try{
       if(instance.draft){
+        if(checking&&!warned){
+          const result=await checking;
+          if(!current())return;
+          if(result?.workspace_check.state==="needs_configuration"){showCheck(result);return;}
+        }
         const oldId=instance.id,created=await rpc("instances.create",{session_id:sessionId,agent_id:instance.agent_id,name:instance.creationName,...(instance.model_ref?{model_ref:instance.model_ref}:{})});
         Object.assign(instance,created,{draft:false});drafts.delete(oldId);drafts.set(instance.id,draft);
         if(attachments.has(oldId)){attachments.set(instance.id,attachments.get(oldId));attachments.delete(oldId);}

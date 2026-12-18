@@ -19,6 +19,7 @@ class ReleaseHygieneTests(unittest.TestCase):
     def test_copied_runtime_state_and_atomic_write_remnants_are_rejected(self):
         names = (
             "client-token", "client.json", "secrets.enc", "vault.key", "host.lock",
+            "mobile-pair.enc", "mobile-pair.enc." + "a" * 32 + ".new",
             "runtime-config.json", "runtime.db-wal", "runtime.db-shm",
             "runtime.sqlite-journal", "client-token." + "a" * 32 + ".new",
             "secrets.enc." + "a" * 32 + ".new", "vault.key." + "a" * 32 + ".new",

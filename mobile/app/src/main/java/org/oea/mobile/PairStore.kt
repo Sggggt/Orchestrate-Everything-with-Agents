@@ -21,6 +21,7 @@ internal class Peer(
     var code: String? = null, val home: Route = Route()
 ) {
     var chatControls = false
+    var providerEpoch = ""
 
     constructor(invite: Invitation, remember: Boolean) : this(
         invite.host, EndpointKey.generate().use { it.toBytes() }, randomHex(32), remember, invite.code

@@ -162,15 +162,16 @@ class RegistrationRemovalTests(unittest.IsolatedAsyncioTestCase):
         await self.host.sessions.set_archived(session, "p", True)
         self.assertFalse(any(path.exists() for path in workspaces))
 
-    async def test_disabled_agent_restores_disabled_and_preserves_external_binding(self):
+    async def test_disabled_agent_restores_disabled_and_preserves_extra_write_directory(self):
         from oea import Workspace
         directory = self.root / "external"
-        definition = self.definition.model_copy(update={"workspace": Workspace(work=directory)})
+        directory.mkdir()
+        definition = self.definition.model_copy(update={"workspace": Workspace(writable_directories=(directory,))})
         await self.host.agents.save(definition, expected_revision=1)
         instance = await self.host.instances.create(self.session["id"], "worker")
         run = await self.host.runs.submit(RunSpec(instance_id=instance["id"], input="Inspect", idempotency_key="external"))
         await self.host.runs.result(run.id, timeout=5)
-        note = directory / instance["id"] / "note"
+        note = directory / "note"
         note.write_text("keep")
         await self.host.agents.save(definition.model_copy(update={"enabled": False}), expected_revision=2)
         await self.host.agents.set_archived("worker", "p", 3, True)

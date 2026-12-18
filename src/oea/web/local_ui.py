@@ -94,17 +94,30 @@ def router():
     api = APIRouter(prefix="/api/ui")
     pick_lock = asyncio.Lock()
 
+    @api.get("/mobile/clients")
+    async def local_clients():
+        from oea.web.mobile_provider_rpc import command
+        return _envelope(await asyncio.to_thread(
+            lambda: [name for name in ("codex", "antigravity") if command(name)]))
+
     @api.get("/mobile")
     async def mobile_status(request: Request):
         link = request.app.state.mobile.link
         if link and link.server:
             return _envelope(link.status())
+        if request.app.state.mobile.restore_error:
+            return _envelope({"restore_error": True})
         return _envelope({})
+
+    @api.post("/mobile/restore")
+    async def mobile_restore(request: Request):
+        await request.app.state.mobile.restore()
+        return await mobile_status(request)
 
     @api.post("/mobile")
     async def mobile_start(request: Request):
-        from oea.web.mobile import Listen
-        spec = await _json_body(request, Listen, max_bytes=4096)
+        from oea.web.mobile import PairOptions
+        spec = await _json_body(request, PairOptions, max_bytes=65536)
         return _envelope(await request.app.state.mobile.start(spec))
 
     @api.delete("/mobile/{identity}")

@@ -92,8 +92,10 @@ class NativePrivateScopeTests(unittest.IsolatedAsyncioTestCase):
         self.temporary.cleanup()
 
     def peer(self, base=None):
-        settings = self.settings.model_copy(update={"work":base or self.root / "external"})
-        return self.host.protect_workspace(WorkspacePaths.for_instance(settings,"peer","run",self.host.root),"peer")
+        # Exercise the retained private boundary directly. Public workspace
+        # configuration cannot select a private location.
+        root = (base or self.root / "external") / "peer"
+        return self.host.protect_workspace(replace(self.paths, work_dir=root, output_dir=root / "outputs/run"), "peer")
 
     async def launch(self, code, *, kind="command", environment=None):
         process, _ = await (environment or ExecutionEnvironment(self.paths,self.settings)).spawn([sys.executable,"-B","-c",code],self.paths.work_dir,kind=kind)
@@ -140,7 +142,7 @@ class NativePrivateScopeTests(unittest.IsolatedAsyncioTestCase):
         await self.host.native_scopes.prepare(peer,"peer")
         self.assertTrue(program.permission_changed)
         self.assertTrue(program.terminal["process_stopped"])
-        other = self.host.protect_workspace(WorkspacePaths.for_instance(self.settings.model_copy(update={"work":self.root / "second"}),"other","run",self.host.root),"other")
+        other = self.peer(self.root / "second")
         worker = await self.launch("import time; print('file',flush=True); time.sleep(.4)",kind="file")
         await worker.stdout.readline()
         pending = asyncio.create_task(self.host.native_scopes.prepare(other,"other"))

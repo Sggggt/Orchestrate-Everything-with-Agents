@@ -1,3 +1,4 @@
+@layer components {
 .task-history-dialog{display:flex;flex-direction:column;gap:14px;max-height:74vh;min-height:280px}
 .task-history-toolbar,.task-history-actions,.task-history-footer{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .task-history-toolbar label{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:12px}
@@ -20,3 +21,4 @@
 .task-history-footer{border-top:1px solid var(--line);padding-top:8px;color:var(--muted);font-size:12px}
 .task-history-footer>div{display:flex;gap:5px}.task-history-footer [data-previous] .icon{transform:rotate(180deg)}
 .badge.handled{background:var(--night-raised, #eef3f6);color:var(--night-blue, #53687b)}
+}

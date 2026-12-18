@@ -152,6 +152,26 @@ class MobileTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.read(r))["type"], "revoked")
         await asyncio.wait_for(w.connection.closed(), 3)
 
+    async def test_scoped_pair_survives_restart_and_revocation_is_final(self):
+        await self.host.projects.create("Private", project_id="other")
+        self.params.update(remember=True, project_ids=["p"])
+        await self.start()
+        r, w = await self.connect(pair=self.link["code"])
+        self.assertEqual((await self.read(r))["type"], "ready")
+        path = self.host.root / "mobile-pair.enc"
+        self.assertNotIn(self.token.encode(), path.read_bytes())
+        await self.app.state.mobile.stop(shutdown=True)
+        await self.app.state.mobile.restore()
+        self.assertFalse(self.app.state.mobile.restore_error)
+        r, w = await self.connect()
+        self.assertEqual((await self.read(r))["type"], "ready")
+        page = (await self.rpc(r, w, "projects"))["result"]
+        self.assertEqual(page["items"], [{"id": "p", "name": "Sample"}])
+        for method in ("sessions", "provider.list"):
+            self.assertEqual((await self.rpc(r, w, method, project_id="other"))["code"], "PERMISSION_DENIED")
+        self.assertEqual((await self.rpc(r, w, "disconnect"))["result"], {"stopped": True})
+        self.assertFalse(path.exists())
+
     async def test_archive_does_not_revoke_host_and_phone_can_disconnect(self):
         for override in ({"mode": "direct"}, {"relay_mode": "unknown"}, {"relay_mode": "custom"},
                          {"relay_urls": ["https://relay.example.com"]}, self.scope):

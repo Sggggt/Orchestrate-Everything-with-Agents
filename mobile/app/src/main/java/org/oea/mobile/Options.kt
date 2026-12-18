@@ -43,6 +43,8 @@ internal fun Options(panel: Panel, model: ChatModel) {
         Panel.Model -> "选择模型"
         Panel.Effort -> "推理强度"
         Panel.Permission -> "权限"
+        Panel.Approval -> "审批方式"
+        Panel.Commands -> "原生命令与技能"
         Panel.Window -> "上下文窗口"
         else -> "Agent 设置"
     }

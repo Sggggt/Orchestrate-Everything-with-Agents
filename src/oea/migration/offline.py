@@ -248,6 +248,7 @@ class Converter:
                 self.issue("MANAGER_CONFIG_UNMAPPED", "threads", row["id"])
                 continue
             config = {**definition, "workspace": {**definition["workspace"], **workspaces.get(row["id"], {})}}
+            config["workspace"].pop("work", None)
             config["workspace"]["project"] = config["workspace"].get("project") or self.projects[session["project_id"]].get("local_folder") or None
             config = AgentDefinition.model_validate(config)
             if role == "manager":

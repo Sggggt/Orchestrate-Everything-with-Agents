@@ -20,9 +20,9 @@ Start from a single conversation, scale out to parallel independent instances wh
 
 [Download the latest signed APK](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/latest/download/oea-mobile.apk). Starting with 4.8.0, the app checks GitHub for updates. Download on the phone and confirm installation in Android. Users of 4.7.x need one manual update and a new pairing.
 
-Scan the computer’s QR code or paste its invitation on Android 10+. With **OEA 4.8.0 on both devices**, one pairing covers **all ordinary projects and sessions** on that computer. Follow live replies, mention teammates, answer questions and request a stop. Automatic mode can use an encrypted relay when a direct path is unavailable.
+Scan the computer’s QR code or paste its invitation on Android 10+. With **OEA 4.8.1 on both devices**, choose the projects a phone can access and whether to remember it across restarts. Follow streaming replies, public reasoning summaries, commands and tool activity. Read Markdown tables and archive or restore sessions and Agents. Automatic mode can use an encrypted relay when a direct path is unavailable.
 
-[Published packages and checksums](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases) · [Install OEA](docs/getting-started.md) · [Pair a phone](mobile/README.md#connect) · [4.8.0 release notes](docs/releases/4.8.0.md)
+[Published packages and checksums](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases) · [Install OEA](docs/getting-started.md) · [Pair a phone](mobile/README.md#connect) · [4.8.1 release notes](docs/releases/4.8.1.md)
 
 The **Codex** and **Antigravity** tabs use the official CLIs signed in on the computer. Start or continue available conversations in the project’s bound folder and respond to supported approval requests. Independent desktop windows stay under their original client’s control. Antigravity lists CLI sessions only.
 
@@ -92,12 +92,12 @@ Start one OEA Host on your computer. Connect a browser, phone, external Agent cl
 
 Requires **Python 3.12+** on **Windows x64** or **Linux x64**. Prebuilt platform wheels bundle the compiled native sandbox component (no Rust toolchain needed; Windows wheels require the [Microsoft Visual C++ v14 x64 Redistributable](docs/getting-started.md#windows-runtime)).
 
-Choose a platform wheel from [GitHub Releases](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases) and verify it against the same release’s `SHA256SUMS`. The examples below use 4.8.0. [Installation and upgrades](docs/getting-started.md)
+Choose a platform wheel from [GitHub Releases](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases) and verify it against the same release’s `SHA256SUMS`. The examples below use 4.8.1. Run `oea start` after installation to start the Host and open the workbench. [Installation and upgrades](docs/getting-started.md)
 
 Run these commands from your download directory. On Linux, substitute `linux_x86_64` for `win_amd64` in the filename.
 
 ```sh
-python -m pip install "./orchestrate_everything_with_agents-4.8.0-py3-none-win_amd64.whl[web,mcp,workbench]"
+python -m pip install "./orchestrate_everything_with_agents-4.8.1-py3-none-win_amd64.whl[web,mcp,workbench]"
 oea serve --allow-commands
 ```
 
@@ -107,7 +107,7 @@ In a second terminal, open an authenticated browser session (default origin `htt
 oea open
 ```
 
-> **Upgrading to 4.8.0?** Stop the Host, update the platform wheel and refresh installed client plugins. For Android, update the APK and pair again. Control protocol **8.0**, OAP **1.0** and state schema **16** are unchanged. Existing schema 16 data needs no conversion. Earlier state requires an [offline upgrade](docs/migration/README.md#environment-permissions-in-460).
+> **Upgrading to 4.8.1?** Stop the Host, update the platform wheel and refresh installed client plugins. For Android, update the APK and pair again. Control protocol **8.0**, OAP **1.0** and state schema **16** are unchanged. Schema 16 needs no schema change. [Migrate external private workspaces](docs/migration/README.md#private-workspaces) before restarting. Earlier state requires an [offline upgrade](docs/migration/README.md#environment-permissions-in-460).
 
 ### 2. Android workbench (experimental)
 

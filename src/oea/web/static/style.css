@@ -1,13 +1,19 @@
 @charset "UTF-8";
 /* Orchestrate Everything with Agents design system. Local assets only; no build step required. */
+@layer reset, tokens, base, layout, components, utilities, page;
+@layer tokens {
 :root {
   font-family: "Segoe UI Variable Text", "Inter", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
   font-size: 15px; color: var(--night-blue, #202738); background: var(--night-paper, #fff);
-  --ink: #202738; --muted: #657084; --line: #e7eaf0;
-  --accent: #6750d8; --accent-dark: #553cc2; --accent-soft: #f0edfc;
-  --green: #178263; --panel: #fff; --soft: #f6f7fa; --radius: 9px;
+  --ink:#292925; --muted:#686b65; --line:#e7e7e1; --soft:#f5f5f1;
+  --panel:#fff; --accent:#574e8b; --accent-dark:#443b75; --accent-soft:#eeecf6;
+  --green:#178263; --rail:#f4f4ef; --page-inset:clamp(20px,3.4vw,56px); --radius:14px;
+  --space-xs:4px; --space-sm:8px; --space-md:12px; --space-lg:18px;
+  --text-note:12px; --text-control:13px; --text-title:17px; --attention:#b42c46;
   --shadow: 0 8px 30px #20273808;
 }
+}
+@layer reset {
 * {
   box-sizing: border-box;
 }
@@ -58,6 +64,8 @@ a {
   background: var(--night-violet-soft, #dcd5ff);
   color: var(--night-violet, #372a77);
 }
+}
+@layer base {
 svg.icon {
   width: 19px;
   height: 19px;
@@ -99,6 +107,8 @@ svg.icon {
     * { scrollbar-width: thin; }
   }
 }
+}
+@layer utilities {
 .sr-only {
   position: absolute;
   left: 0;
@@ -125,6 +135,8 @@ svg.icon {
 .skip-link:focus {
   transform: translateY(0);
 }
+}
+@layer layout {
 .layout {
   display: grid;
   grid-template-columns: 246px minmax(0, 1fr);
@@ -648,6 +660,8 @@ kbd {
 .text-link:hover {
   color: var(--night-violet, #574092);
 }
+}
+@layer components {
 .agent-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2842,3 +2856,4 @@ body { min-width: 1100px; }
 .group-reply-preview { display: flex; justify-content: space-between; gap: 12px; align-items: center; border-left: 3px solid var(--night-violet-line, #b8a7e5); padding: 8px 12px; margin: 8px 0; background: var(--soft); color: var(--muted); font-size: 12px; }
 .group-reply-preview > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .settings-footer[hidden] { display: none; }
+}

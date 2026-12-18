@@ -22,6 +22,7 @@ class CommandSessions:
         self.live = {}
         self.by_run = {}
         self.on_settle = on_settle
+        self.output_observers = {}
 
     def has_live(self, run_id):
         return bool(self.by_run.get(run_id))
@@ -133,6 +134,9 @@ class CommandSessions:
                     count = record[label + "_bytes"]
                     output.write(chunk[:max(0, record["retention_bytes"] - count)])
                     record[label + "_bytes"] += len(chunk)
+                    # Notify only active views. Readers never block the process pipes.
+                    for observer in self.output_observers.get(record["run_id"], ()):
+                        observer(record["action_id"])
         drains = [asyncio.create_task(drain(process.stdout, "stdout")), asyncio.create_task(drain(process.stderr, "stderr"))]
         try:
             try:

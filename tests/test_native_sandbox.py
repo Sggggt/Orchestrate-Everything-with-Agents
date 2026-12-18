@@ -97,6 +97,32 @@ class NativeSandboxTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(json.loads(out), arguments)
         self.assertFalse((self.work / "forbidden").exists())
 
+    @unittest.skipUnless(os.name == "nt", "Windows PSEC path resolution")
+    async def test_missing_denied_parent_stays_private_when_directory_reappears(self):
+        private = self.root / "missing" / "private"
+        script = """import sys
+from pathlib import Path
+print('ready', flush=True)
+input()
+try:
+    Path(sys.argv[1]).read_text()
+except PermissionError:
+    print('blocked')
+"""
+        process = await spawn({"operation": "exec", "argv": [sys.executable, "-B", "-c", script, str(private / "value")],
+            "cwd": str(self.work), "readwrite": [str(self.work)],
+            "readonly": [sys.prefix, sys.base_prefix, str(self.root)],
+            "denied": [str(private), str(private / "nested")],
+            "environment": self.environment, "network": "deny", "timeout_ms": 10000}, component=self.component)
+        self.live.append(process)
+        self.assertEqual((await process.stdout.readline()).strip(), b"ready")
+        self.assertFalse(private.parent.exists())
+        private.mkdir(parents=True)
+        (private / "value").write_text("private")
+        out, err = await self.capture(process, b"check\n")
+        self.assertEqual(process.returncode, 0, err)
+        self.assertEqual(out.strip(), b"blocked")
+
     async def test_streams_input_and_nonzero_exit_are_independent(self):
         process = await self.launch("import sys; print('ready',flush=True); print(sys.stdin.readline().strip(),flush=True); print('diagnostic',file=sys.stderr); sys.exit(7)")
         self.assertEqual((await asyncio.wait_for(process.stdout.readline(), 3)).rstrip(b"\r\n"), b"ready")

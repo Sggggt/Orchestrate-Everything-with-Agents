@@ -12,7 +12,7 @@ test("unread badges are separate from Agent state and use full aggregate counts"
  assert.match(cards,/120 条未读消息/);
  assert.match(frame,/101 个实例/);
  const overviewTab=frame.match(/class="browser-tab workspace-tab [^"]*" data-page="overview"[^>]*>(.*?)<\/button>/s)[1];
- assert.match(overviewTab,/120 条未读消息/);
+ assert.doesNotMatch(overviewTab,/120 条未读消息/);
  assert.doesNotMatch(overviewTab,/3 条未读消息/);
  assert.match(frame,/3 条未读消息/);
  assert.match(unreadBadge(120),/>99\+</);

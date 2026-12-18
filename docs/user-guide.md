@@ -4,7 +4,7 @@ English · [简体中文](user-guide.zh-CN.md) · [Documentation](README.md)
 
 Use the [experimental Android workbench](#android) to follow tasks from your phone.
 
-This guide describes OEA 4.8.0 for local conversations, tools, collaboration and workflows. Control protocol is 8.0, OAP is 1.0 and state schema is revision 16. Browser labels appear alongside English descriptions. Use the matching source or installed-package version when following the SDK and MCP examples.
+This guide describes OEA 4.8.1 for local conversations, tools, collaboration and workflows. Control protocol is 8.0, OAP is 1.0 and state schema is revision 16. Browser labels appear alongside English descriptions. Use the matching source or installed-package version when following the SDK and MCP examples.
 
 
 The overview instance picker and instance management show only instances from the selected session, including when loading more entries. Workflow instances belong to their engine-owned sessions and remain available in the workflow interface.
@@ -14,15 +14,15 @@ The overview instance picker and instance management show only instances from th
 
 [Download the signed Android release](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/latest/download/oea-mobile.apk). Starting with 4.8.0, the app checks on launch and when you return on another day. To check manually, tap **检查更新** on the pairing screen or in the overflow menu. Tap **下载更新**, then **安装更新** and confirm in Android. Allow OEA as an installation source if prompted. Update the computer separately.
 
-[Install OEA 4.8.0](getting-started.md#quick-install) with the `web` extra on the computer. On Android 10 or later, install the matching signed APK. Check both downloads against the same release’s `SHA256SUMS`. Pair again after upgrading from 4.7.x. The phone controls are in Chinese.
+[Install OEA 4.8.1](getting-started.md#quick-install) with the `web` extra on the computer. On Android 10 or later, install the matching signed APK. Check both downloads against the same release’s `SHA256SUMS`. Pair again after upgrading from 4.7.x. The phone controls are in Chinese.
 
 1. On the computer, choose **Connect phone → Automatic → Start link** in the workbench toolbar.
 2. On the phone, tap **扫码配对** to scan the QR code. Alternatively, choose **Copy invitation** on the computer, transfer the complete invitation privately and tap **粘贴配对信息**. Check that both screens show the same six digits, then tap **加密连接**. The invitation works once and expires after five minutes or five failed attempts.
-3. Pairing covers **all ordinary workbench projects and sessions on the Host**. Tap the project name to switch projects. Open a session and choose **协作群聊** for group chat. Select recipients with **@**. Choose **仅通知** to notify without asking an idle Agent to start work. A reply links messages. Explicit recipients determine delivery.
+3. Select the authorized projects before pairing. Global Agent settings are read-only on restricted pairings. Tap the project name to switch projects. Open a session and choose **协作群聊** for group chat. Select recipients with **@**. Choose **仅通知** to notify without asking an idle Agent to start work. A reply links messages. Explicit recipients determine delivery.
 4. Open an instance or tap **新建对话** and choose an Agent. Follow live output, answer an input request or request a stop. Switch between recent conversations without cancelling other tasks. Archived sessions are read-only. Application conversations and private workflow executions stay isolated.
 5. Use **Agent 设置** to change the name, description, availability or default model. Changes apply to subsequent work. If someone edited the same Agent, refresh before saving again.
 
-Tap the model in an ordinary instance's composer to select its API Box model or restore the Agent default. The ring shows context usage. Codex and Antigravity conversations also offer permission choices and a discrete reasoning slider when supported. Open the ring to set a Codex window limit for a new or resumed thread. Antigravity exposes only the window options supplied by its CLI. Private replies stream during generation. Group chat receives public messages in order after publication.
+Tap the model in an ordinary instance's composer to select its API Box model or restore the Agent default. The ring shows context usage. Codex and Antigravity conversations also offer permission choices and a discrete reasoning slider when supported. Open the ring to set a Codex window limit for a new or resumed thread. Antigravity exposes only the window options supplied by its CLI. Private replies stream during generation. Only user messages have a bubble in Agent conversations. Expand an activity row for command output, tools or public reasoning summaries. Swipe across Markdown tables to read wider columns. Archive and restore sessions and Agents from their lists. Tap **/** for available Codex Skills and ACP commands. Codex sandbox scope and approval policy are independent. Antigravity keeps the selected session mode within the Host grant. Group chat receives public messages in order after publication.
 
 **Automatic** uses public discovery and can relay encrypted traffic when a direct route is unavailable. The computer shows **Direct** or **Relay** when the selected path is known. To change modes, stop the link and start a new one.
 
@@ -30,7 +30,9 @@ Choose **Custom relay** to specify one to three HTTPS iroh relay addresses, one 
 
 For **Codex** and **Antigravity**, bind a folder to the project and sign in to the corresponding official CLI on the computer. The tabs support available history, new turns, follow-ups, approvals and interruption according to CLI capabilities. Independent desktop windows remain under their original client’s control. Antigravity ACP excludes App and IDE histories. A group mention sends a message to an external member without starting a provider turn. See [provider setup](../mobile/README.md#provider-setup) and [MCP and Skill plugins](mcp.md).
 
-**记住此电脑** is enabled by default. Android Keystore protects pairing details and your recent project and session. Drafts and transcripts stay in phone memory. The phone reconnects on return to the foreground. Choose **Stop link and revoke pairing** on the computer or **断开连接** on the connected phone. Offline removal requires stopping the link on the computer. Ending the link closes its provider processes. Accepted OEA runs retain their own lifecycle. Restarting the Host requires a new pairing. [Connection guide](../mobile/README.md) · [Direct-link protocol 4](mobile.md)
+**记住此电脑** is enabled by default. Android Keystore protects pairing details and your recent project and session. Drafts and transcripts stay in phone memory. The phone reconnects on return to the foreground. Choose **Stop link and revoke pairing** on the computer or **断开连接** on the connected phone. Offline removal requires stopping the link on the computer. Ending the link closes its provider processes. Accepted OEA runs retain their own lifecycle. Temporary pairings end on Host exit. Enable device retention on the computer as well to reconnect after a restart. [Connection guide](../mobile/README.md) · [Direct-link protocol 4](mobile.md)
+
+Run `oea start` to start or reuse the local workbench. Group chat offers a client check, join instructions and five editable starter prompts. Only the selected recipients receive notifications.
 
 ## Contents
 
@@ -135,10 +137,10 @@ Start with a small text task so you can verify the model configuration before ad
 
 1. Open the project menu beside **当前项目** and choose **新建项目** (New project). Give the project a descriptive name.
 2. Use the menu beside **当前会话** to create a session with **新建会话** (New session).
-3. Open **Agent**, add an Agent, and provide a name and stable ID such as `reviewer`. Creating the draft does not save a working configuration yet.
-4. Add the endpoint, upstream model and required credential in **API Box**, then select that Box model when creating an Agent. Enter instructions in the Agent's basic information.
-5. Save the configuration with the checkmark control labelled **保存配置**. Use **检查已保存配置** to inspect missing fields, credential availability, tool bindings, program lookup and path readiness. This check does not call a model.
-6. Return to **工作台 → 总览** (Workbench → Overview), then choose **进入对话** on the Agent card. With no existing instance, OEA opens a draft conversation; the first message creates the stable instance.
+3. Add a model endpoint, model and credential under **Build → API Box** or add the model inline when creating a teammate.
+4. Open **Build → Agent settings**. Choose a role template or a blank Agent. OEA generates the identifier. Select the model and enter instructions.
+5. Save and check the configuration to inspect tool bindings, credentials, executables and paths without calling a model.
+6. Open **Room** and choose **Open conversation**. The first message creates a stable instance.
 7. Send a small goal, such as asking for a concise explanation of a familiar programming concept. State the expected language and deliverable. `Enter` sends; `Shift + Enter` inserts a newline.
 8. Open **Task details** to read the goal and result, download published files or respond to a request. To inspect a model or tool call, expand **Execution activity** in the conversation and select **View call history**.
 
@@ -153,8 +155,10 @@ Select the project and session before acting on their work. The main navigation 
 
 | Area | What you do there |
 | --- | --- |
-| **工作台** — Workbench | Open **总览**, **协作消息** and **工作产物**, plus instance conversation tabs |
-| **Agent** | Manage reusable Agent definitions and open their configuration |
+| **房间** — Room | Open the session overview, group chat and individual conversations |
+| **交付物** — Deliverables | Browse files and work products |
+| **队友** — Teammates | Manage Agent definitions and open their configuration |
+| **构建** — Build | Open Agent settings, workflows, API Box, plugins and applications |
 | **工作流** — Workflows | Create and inspect project graphs and their executions |
 | **API Box** | Manage model connections and write-only credentials |
 | **插件** — Plugins | Import and configure global plugins and MCP services; manage global or project-private Skills |
@@ -225,7 +229,7 @@ oea serve --allow-commands
 
 The Windows launcher enables commands by default; PowerShell accepts `-AllowCommands:$false` to opt out. `host.status.allow_commands` reports the current host grant. If a host is already running, reconnecting retains its original command grant; handle active work before stopping that host to change startup permissions. External programs must be installed in their selected environment and available by the configured executable path.
 
-Missing bound external private directories retain their logical exclusion. Before OEA creates or restores them, it stops affected commands and stdio programs and waits for short file workers to finish, confirming the old processes have stopped before writing private material. Unrelated instances continue running. External software restoring these managed directories outside OEA must stop the Host first; no background directory watcher provides instantaneous isolation for external restoration.
+Each ordinary instance receives its own `workspaces/<instance_id>` directory under the active data directory on its first run. Creating an Agent or an instance and checking its configuration leave the filesystem untouched. Run output stays in `outputs/<run_id>` and temporary files in `tmp`. A missing private directory can be recreated empty. Restore lost content from a backup. See [private workspace migration](migration/README.md#private-workspaces).
 
 ### Inputs and deliverables
 
@@ -491,7 +495,7 @@ With the host stopped, activate its Python environment and install the new match
 
 ### State upgrades and migration
 
-OEA 4.8.0 uses schema revision 16 and control protocol 8.0. The chain retains schema-14 per-reader notification state, materializes legacy environment permissions through schema 15, then adds managed-file evidence in schema 16. Older state requires an offline upgrade. Stop the Host, inspect oea upgrade-state --data-dir STATE_DIRECTORY --in-place, then supply a new --backup-dir and --apply. Original identities, configuration archives, receipts, artifacts, credentials, budgets and checkpoints are retained. Retired manager business checkpoints remain held for review rather than running as the new management graph. See [offline migration](migration/README.md#environment-permissions-in-460).
+OEA 4.8.1 uses schema revision 16 and control protocol 8.0. The chain retains schema-14 per-reader notification state, materializes legacy environment permissions through schema 15, then adds managed-file evidence in schema 16. Older state requires an offline upgrade. Stop the Host, inspect oea upgrade-state --data-dir STATE_DIRECTORY --in-place, then supply a new --backup-dir and --apply. Original identities, configuration archives, receipts, artifacts, credentials, budgets and checkpoints are retained. Retired manager business checkpoints remain held for review rather than running as the new management graph. See [offline migration](migration/README.md#environment-permissions-in-460).
 
 Inspect protocol-2 state with `oea upgrade-state --data-dir SOURCE`, then convert with `--target NEW_TARGET --apply`. Old graphs and unknown effects remain for review and are not replayed. Other supported legacy formats use `oea migrate`, also into a separate new target.
 
@@ -598,7 +602,7 @@ Project defaults are inherited unless the Agent overrides them; accepted Runs re
 
 Native execution continues to require MXC SDK 1.0.1 with Windows PSEC or Linux Bubblewrap. Unsupported policies fail explicitly. Linux `network="allow"` permits outbound traffic while inbound and host loopback access remain blocked by the backend. It does not provide unrestricted host networking.
 
-Linux host file reads preserve the backend's private process and device views. A newly bound external private instance directory narrows affected running commands, which stop with `permission_changed`; adding a default state-owned instance does not stop other instances.
+Linux host file reads preserve the private process and device views. Each instance uses managed storage under the Host data directory. New workspaces do not interrupt other running instances. Use [offline migration](migration/README.md#private-workspaces) for old external bindings.
 
 ## Shared file reads and conflicts
 

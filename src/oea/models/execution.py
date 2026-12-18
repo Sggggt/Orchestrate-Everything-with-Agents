@@ -42,6 +42,7 @@ class ModelExecutor:
     def __init__(self, host):
         self.host = host
         self.streams = ResponseStreams()
+        self.public_summaries = {}
 
     async def complete(self, context, key, build_input, *, purpose="model", output_tokens=None, conversation=True, recovery=None, model=None):
         reconnect = None
@@ -211,6 +212,11 @@ class ModelExecutor:
                 value = self.streams.append(stream, host.redact(frame["text"]))
                 if value:
                     await host.emit_progress(run_id, value)
+            elif frame["kind"] == "model.summary":
+                parts = self.public_summaries.setdefault(usage_id, [])
+                parts.append(host.redact(frame["text"]))
+                await host.emit_progress(run_id, {"kind": "model.summary", "text": parts[-1],
+                    "attempt_id": usage_id, "action_id": action_id, "sequence": len(parts)})
             else:
                 await host.emit_progress(run_id, {**frame, "action_id": action_id, "attempt_id": usage_id, "attempt_position": position})
         async def record_fact(stage, observed, request_measurement):
@@ -271,6 +277,7 @@ class ModelExecutor:
                     event(db, "model.failed", run_id=run_id, instance_id=context.instance["id"],
                           data={"action_id": action_id, "usage_id": usage_id, "attempt_id": usage_id, "error": host.redact(fault.as_dict()), "partial_available": bool(partial)})
             await host.store.call(fail, transaction=True)
+            self.public_summaries.pop(usage_id, None)
             self.streams.finish(stream)
             host.notify()
             if isinstance(error, asyncio.CancelledError) or error is fault:
@@ -303,6 +310,7 @@ class ModelExecutor:
                   instance_id=context.instance["id"], run_id=run_id,
                   data={"action_id": action_id, "usage_id": usage_id, "purpose": purpose, "finish_reason": completion.finish_reason, "attempt_id": usage_id, "facts": dict(facts)})
         await host.store.call(complete, transaction=True)
+        self.public_summaries.pop(usage_id, None)
         self.streams.finish(stream)
         host.notify()
         return action_id, result

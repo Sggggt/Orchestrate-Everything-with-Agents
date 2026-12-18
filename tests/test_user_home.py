@@ -111,6 +111,18 @@ class UserHomeTests(unittest.TestCase):
                 serve()
             run.assert_not_called()
 
+    def test_start_opens_a_single_use_login_on_the_matching_existing_host(self):
+        state = self.metadata()
+        with patch.object(PlatformClient, "__aenter__", new_callable=AsyncMock), \
+                patch.object(PlatformClient, "__aexit__", new_callable=AsyncMock), \
+                patch.object(PlatformClient, "call", new_callable=AsyncMock, return_value={"data_dir": str(state)}), \
+                patch.object(PlatformClient, "browser_url", new_callable=AsyncMock, return_value="test-login"), \
+                patch("webbrowser.open", return_value=True) as launch, patch("uvicorn.Server.run") as run, \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(main(["start"]), 0)
+            launch.assert_called_once_with("test-login")
+            run.assert_not_called()
+
     def test_default_client_reads_the_same_saved_endpoint_and_rejects_invalid_metadata(self):
         state = self.metadata()
         self.assertEqual(PlatformClient.from_data_dir().url, "http://127.0.0.1:8897")

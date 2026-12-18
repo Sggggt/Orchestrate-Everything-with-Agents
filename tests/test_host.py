@@ -785,7 +785,7 @@ class HostTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_instance_work_directory_survives_default_workspace_configuration_changes(self):
         model = BarrierModel()
-        await self.open(model, workspace=Workspace(sandbox="trusted", work=self.root / "first-work"))
+        await self.open(model, workspace=Workspace(sandbox="trusted"))
         handle = await self.submit()
         await asyncio.wait_for(model.ready.wait(), 10)
         first = await self.host.instances.get(handle.instance_id)
@@ -794,14 +794,14 @@ class HostTests(unittest.IsolatedAsyncioTestCase):
         model.release.set()
         await self.host.runs.result(handle.id, timeout=10)
         definition = (await self.host.agents.get("worker"))["definition"]
-        definition["workspace"]["work"] = str(self.root / "new-default-work")
+        definition["workspace"]["environment_mode"] = "isolated"
         await self.host.agents.save(definition)
         following = await self.submit(key="following")
         await self.host.runs.result(following.id, timeout=10)
         second = await self.host.instances.get(handle.instance_id)
         self.assertEqual(second["workspace"]["work_dir"], str(work))
         self.assertEqual((work / "partial.txt").read_text(), "retained work")
-        self.assertFalse((self.root / "new-default-work" / handle.instance_id).exists())
+        self.assertEqual(work, self.host.root / "workspaces" / handle.instance_id)
 
     async def test_workspace_configuration_fix_does_not_require_a_new_run_or_instance(self):
         model = FileModel()

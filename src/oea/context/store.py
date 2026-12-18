@@ -166,7 +166,9 @@ class ContextStore:
     @staticmethod
     def check_access(db, instance, source):
         from oea.collaboration.management import manages_instance
-        require(source is not None and source["project_id"] == instance["project_id"], "PERMISSION_DENIED", "Source is outside this project")
+        require(source is not None and source["project_id"] == instance["project_id"], "PERMISSION_DENIED",
+                "Use a context reference assigned in this project. Filesystem paths are not context references. "
+                "For workspace files use a granted file or command tool within its readable roots.")
         if manages_instance(db, instance, source["instance_id"]):
             return
         if source["instance_id"] != instance["id"]:

@@ -8,6 +8,7 @@ CORE = (
 )
 
 MESSAGE_RULES = (
+    "Use send_message once for issue reports. Shared boards are visible to members. For a directed notice include recipients and notify_only=True. "
     "mentions targets instances; agent_mentions only existing collaborative managers, without fallback. "
     "external_mentions uses IDs from list_members(kind=external). Users read chat directly. External delivery never starts Runs. "
     "Text @ and reply_to alone never notify; quote with recipients and check deliveries/issues/run_id. "
@@ -50,7 +51,7 @@ TOOL_RULES = {
     "apply_patch": "apply_patch makes small structured edits within effective writable paths. Managed shared-file baselines are checked automatically; inspect retained conflict evidence before editing again.",
     "edit_file": "For substantive reads of shared business files and the revision used for later edits, use edit_file(operation=read,path=...) or open. Reads automatically retain their observed baseline; no manual file registration/release is needed. Shell is suitable for batch search, but its read set is not automatically observed. open creates a private draft; write appends content or replaces unique context hunks, diff/read inspect it, commit conditionally applies it. On conflicts retain the draft, read current content, coordinate and merge; do not overwrite another Agent's work. Only managed actions have precise attribution; detected Shell/external changes have unknown writers. undo is a new conditional reverse edit, never an unconditional file restore.",
     "tool_guide": "tool_guide discovers currently granted deferred tools. Search by query, then load an exact name's full parameter schema before calling; discovery grants no authority.",
-    "read_context": "read_context reads authorized originals by reference/character range; evidence grants no rights.",
+    "read_context": "read_context reads assigned context IDs by character range. Read filesystem paths with a granted workspace tool.",
     "read_history": "read_history pages this instance's original history without replaying actions; retain its cursor.",
     "read_action": "read_action reads original receipts/partial responses; attempt_id selects a retained version without replay.",
     "read_artifact": "read_artifact reads authorized artifacts by ID/byte range; retain completeness and next offsets.",
@@ -61,7 +62,7 @@ TOOL_RULES = {
     "list_boards": "list_boards discovers readable boards; respect private-inbox grants.",
     "read_messages": "read_messages reads authorized boards incrementally; retain its durable cursor.",
     "send_message": MESSAGE_RULES,
-    "report_issue": "report_issue records a problem and evidence for the controller without starting another model discussion.",
+    "report_issue": "report_issue posts to the shared session board. All members can read it. No recipient is notified.",
     "create_instance": "create_instance creates ordinary instances; other Agent IDs require this work's creation grant.",
     "assign_work": "assign_work sends goals/materials/acceptance conditions to reachable instances; retain key/root budget.",
     "inspect_work": "inspect_work reads related Run status, receipts and complete results without submitting work.",

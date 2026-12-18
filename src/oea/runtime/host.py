@@ -72,7 +72,8 @@ class Host:
         self.contexts = ContextStore(self.store, redact=self.redact, command_facts=self.command_sessions.facts, file_facts=self.file_changes)
         self.tools = ToolGateway(self.store, authorize=self.authorize, record_usage=self.budgets.tool,
                                  record_progress=self.budgets.progress, redact=self.redact, on_settle=self.on_action_settle,
-                                 authorize_intent=self.authorize_intent, on_intent_settle=self.on_intent_settle)
+                                 authorize_intent=self.authorize_intent, on_intent_settle=self.on_intent_settle,
+                                 on_dispatch=lambda run_id: self.notify() if run_id in self.subscribers else None)
         self.projects, self.agents, self.sessions, self.instances = Projects(self), Agents(self), Sessions(self), Instances(self)
         self.runs, self.artifacts = Runs(self), Artifacts(self)
         self.applications = Applications(self)
@@ -169,6 +170,11 @@ class Host:
         self.lock.acquire()
         try:
             await self.store.open()
+            needs_migration = await self.store.call(lambda db: one(db,
+                "SELECT 1 FROM projects WHERE json_extract(workspace_json,'$.work') IS NOT NULL "
+                "UNION ALL SELECT 1 FROM agent_definitions WHERE json_extract(config_json,'$.workspace.work') IS NOT NULL LIMIT 1"))
+            require(not needs_migration, "WORKSPACE_MIGRATION_REQUIRED",
+                    "Use oea migrate-workspaces on the stopped Host to move private files into managed storage.")
             await self.workspace_lifecycle.recover()
             bindings, protected = await self.store.call(lambda db: (rows(db, "SELECT id,workspace_json,EXISTS(SELECT 1 FROM workspace_file_reads f WHERE f.instance_id=i.id AND f.active=1) AS tracked FROM instances i"),rows(db,"SELECT key,value FROM metadata WHERE key IN ('protected_storage_roots','protected_storage_exceptions')")))
             protected = {row["key"]:json.loads(row["value"]) for row in protected}
@@ -601,15 +607,9 @@ class Host:
                 allow_trusted=scope.source != "application" or self.applications.current_grant(scope).trusted_extensions)
             paths = self.protect_workspace(WorkspacePaths.for_instance(definition.workspace, instance["id"], run_id, self.root,
                 binding=json.loads(instance["workspace_json"]), scope=scope), instance["id"])
-            paths.authorize_target(paths.work_dir, write=True)
-            paths.authorize_target(paths.output_dir, write=True)
-            if paths.temp_dir is not None:
-                paths.authorize_target(paths.temp_dir, write=True)
-            await self.native_scopes.prepare(paths, instance["id"])
             paths.materialize()
             await self.store.call(lambda db: db.execute("UPDATE instances SET workspace_json=? WHERE id=?", (encode(paths.as_dict()), instance["id"])), transaction=True)
-            self.remember_workspace(instance["id"], paths.as_dict())
-            paths = self.protect_workspace(paths, instance["id"])
+            self.private_workspace_roots.pop(instance["id"], None)
             context = RunContext(self, run, instance, definition, paths, resumption=resumption, deadline=deadline, scope=scope, project=project)
             self.active[run_id] = context
             await self.mcp.bind(context)

@@ -11,6 +11,7 @@ from oea.storage.persistence import encode
 
 def workspace(value, *, inherit_network=False):
     value = dict(value or {})
+    value.pop("work", None)
     for key, default in (("read_scope", "configured"), ("environment_mode", "isolated"), ("network", "deny")):
         if value.get(key) is None and not (key == "network" and inherit_network and value.get("inherit_project", True)):
             value[key] = default

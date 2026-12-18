@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mentionTargets, externalJoinInstruction } from "../src/oea/web/static/chat-targets.mjs";
+import { mentionTargets, externalJoinInstruction, deliveryPlan } from "../src/oea/web/static/chat-targets.mjs";
 
 const definition=(id,options={})=>({definition:{id,name:id,enabled:true,manager:{},...options}});
 const instance=(id,agent_id,role="main",options={})=>({id,name:id,agent_id,role,session_id:"s",purpose:"work",...options});
@@ -49,4 +49,18 @@ test("join instructions identify only the selected chat and retain a unique conv
  assert.ok(text.includes('consumer_id'));
  assert.ok(text.includes('"project_id":"project-a","session_id":"chat-a"'));
  assert.ok(!text.includes('mention_user'));
+});
+
+test("the send preview matches work, notification, and inbox delivery scope",()=>{
+  const recipients=["a","agent:b","external:c","a"];
+  const work=deliveryPlan(recipients,false);
+  assert.equal(work.request,true);
+  assert.equal(work.local,2);
+  assert.deepEqual(work.spec,{mentions:["a"],agent_mentions:["b"],external_mentions:["c"],notify_only:false});
+  assert.equal(deliveryPlan(recipients,true).request,false);
+  assert.equal(deliveryPlan(["external:c"],false).request,false);
+  assert.equal(deliveryPlan([],false).request,false);
+  const inbox=deliveryPlan(recipients,false,"private-owner");
+  assert.equal(inbox.local,1);
+  assert.deepEqual(inbox.spec,{mentions:[],agent_mentions:[],external_mentions:[],notify_only:false});
 });

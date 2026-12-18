@@ -144,7 +144,7 @@ private fun Tabs(route: Route, model: ChatModel) {
             Route(Page.Providers, project, provider = "antigravity") to ("Antigravity" to R.drawable.terminal)
         )
         for ((target, label) in tabs) {
-            val selected = route == target || route.page == Page.Dialogs && target.page == Page.Sessions
+            val selected = route.copy(archivedAgents = false) == target || route.page == Page.Dialogs && target.page == Page.Sessions
             val tint = if (selected) palette.primary else palette.onSurfaceVariant
             Column(Modifier.weight(if (target.provider == "antigravity") 1.22f else 1f)
                 .clip(cardShape).clickable { model.open(target) }.padding(vertical = 3.dp),
@@ -166,6 +166,20 @@ private fun DirectoryPage(state: Screen, model: ChatModel) {
     val route = state.route
     val list = state.directory
     val page = route.page
+    var archive by remember(route) { mutableStateOf<Item?>(null) }
+    archive?.let { row ->
+        val action = if (row.entry.archived) "恢复" else "归档"
+        val detail = when {
+            row.globalAgent -> "这是全局 Agent，更改将影响所有使用它的项目。"
+            row.entry.archived -> "恢复后可继续使用。"
+            page == Page.Sessions -> "归档后会话只读，历史消息与文件会保留。"
+            else -> "归档后无法新建该 Agent 的对话。可从已归档列表恢复。"
+        }
+        AlertDialog(onDismissRequest = { archive = null }, title = { Text("$action「${titleForUi(row.name)}」？") },
+            text = { Text(detail) }, confirmButton = {
+                TextButton(onClick = { archive = null; model.archive(row) }, enabled = state.online && !model.busy) { Text(action) }
+            }, dismissButton = { TextButton(onClick = { archive = null }) { Text("取消") } })
+    }
     var search by remember { mutableStateOf("") }
     val rows = remember(search, list.items) {
         if (search.isBlank()) list.items else list.items.filter { it.name.contains(search, ignoreCase = true) }
@@ -193,6 +207,13 @@ private fun DirectoryPage(state: Screen, model: ChatModel) {
                 }
             }
         }
+        if (page == Page.Settings) item {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                for (archived in listOf(false, true)) FilterChip(selected = archived == route.archivedAgents,
+                    onClick = { model.open(route.copy(archivedAgents = archived)) },
+                    label = { Text(if (archived) "已归档" else "当前 Agent") })
+            }
+        }
         if (page == Page.Providers) item {
             val detail = state.providerInfo?.detail?.takeIf { it.isNotBlank() }
             val ready = state.providerInfo?.available == true
@@ -212,7 +233,9 @@ private fun DirectoryPage(state: Screen, model: ChatModel) {
         }
         items(rows, key = { it.id }) { row ->
             val stateLabel = when {
+                row.readOnly -> "全局 · 只读"
                 row.entry.archived -> "已归档"
+                row.globalAgent -> "全局"
                 page == Page.Settings && !row.available -> "已停用"
                 row.kind == "manager" -> "Manager"
                 else -> ""
@@ -223,8 +246,14 @@ private fun DirectoryPage(state: Screen, model: ChatModel) {
                 Page.Providers -> R.drawable.terminal
                 else -> R.drawable.agent
             }
-            Shortcut(icon, titleForUi(row.name), stateLabel, row.state, edit = page == Page.Settings) {
-                if (page == Page.Settings) model.panel(Panel.Settings(row)) else model.open(route.open(row.entry))
+            Shortcut(icon, titleForUi(row.name), stateLabel, row.state, edit = page == Page.Settings,
+                archive = if (page in setOf(Page.Settings, Page.Sessions) && !row.readOnly && state.online)
+                    ({ archive = row }) else null, archived = row.entry.archived, enabled = !row.readOnly) {
+                when {
+                    page != Page.Settings -> model.open(route.open(row.entry))
+                    row.entry.archived -> archive = row
+                    else -> model.panel(Panel.Settings(row))
+                }
             }
         }
         if (list.cursor != null) item {
@@ -235,7 +264,7 @@ private fun DirectoryPage(state: Screen, model: ChatModel) {
                 Page.Projects -> "暂无项目"
                 Page.Sessions -> "暂无会话"
                 Page.Dialogs -> "暂无 Agent 对话"
-                Page.Settings -> "当前项目还没有可配置的 Agent"
+                Page.Settings -> if (route.archivedAgents) "暂无已归档的 Agent" else "当前项目还没有可配置的 Agent"
                 else -> "这个项目还没有${route.providerName} 对话"
             })
         }
@@ -282,9 +311,10 @@ internal fun SearchField(text: String, change: (String) -> Unit) {
 @Composable
 internal fun Shortcut(
     icon: Int, title: String, detail: String = "", state: String = "", accent: Boolean = false,
-    edit: Boolean = false, onClick: () -> Unit
+    edit: Boolean = false, archive: (() -> Unit)? = null, archived: Boolean = false, enabled: Boolean = true,
+    onClick: () -> Unit
 ) {
-    Surface(onClick = onClick, shape = cardShape, color = if (accent) palette.primaryContainer else palette.surface) {
+    Surface(onClick = onClick, enabled = enabled, shape = cardShape, color = if (accent) palette.primaryContainer else palette.surface) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Box(Modifier.size(42.dp).background(if (accent) palette.primary else palette.background, RoundedCornerShape(13.dp)),
@@ -295,7 +325,11 @@ internal fun Shortcut(
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (detail.isNotBlank()) Text(detail, fontSize = 15.sp, color = palette.onSurfaceVariant)
             if (state.isNotBlank() && state != "idle") TaskState(state)
-            if (edit) Icon(Icons.Rounded.Settings, "设置", Modifier.size(19.dp), palette.onSurfaceVariant)
+            if (archive != null) TextButton(onClick = archive, contentPadding = PaddingValues(4.dp)) {
+                Text(if (archived) "恢复" else "归档")
+            }
+            if (!enabled || (edit && archived)) Unit
+            else if (edit) Icon(Icons.Rounded.Settings, "设置", Modifier.size(19.dp), palette.onSurfaceVariant)
             else Icon(painterResource(R.drawable.chevron), null, Modifier.size(16.dp), palette.onSurfaceVariant)
         }
     }

@@ -55,9 +55,10 @@ def create_app(state_dir=None, *, host=None, allow_commands=False, client_url=No
             if client_url:
                 atomic_write(backend.root / "client.json", encode({"url": client_url, "protocol_version": PROTOCOL_VERSION}).encode("utf-8"))
             try:
+                await app.state.mobile.restore()
                 yield
             finally:
-                await app.state.mobile.stop()
+                await app.state.mobile.stop(shutdown=True)
         finally:
             if host is None:
                 await backend.aclose()

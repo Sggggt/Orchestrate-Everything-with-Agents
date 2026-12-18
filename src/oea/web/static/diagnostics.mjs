@@ -20,9 +20,62 @@ export function cancellationHTML(run){
   if(!run.cancel_requested_at)return "";
   return `<p class="run-wait">${run.stop_confirmed?uiText("已确认执行停止", "Execution stopped"):run.in_flight?uiText("已请求取消 · 执行仍在进行，等待停止确认", "Cancellation requested · still running"):uiText("已请求取消 · 尚未确认执行停止", "Cancellation requested · stop unconfirmed")}</p>`;
 }
+function environmentIssue(issue){
+  const text=issue.safe_message||issue.diagnostic?.what||"";
+  if(/0x80070003/i.test(text))return uiText(
+    "Windows 无法找到沙箱所需路径。请检查项目目录、排除目录及其父目录所在的磁盘是否可访问。",
+    "Windows could not find a sandbox path. Check the project, excluded folders and parent volumes.");
+  switch(issue.code){
+    case "WRITE_DIRECTORY_UNAVAILABLE":return uiText("找不到写入目录。请创建目录或更新工作环境中的路径。","Create the missing write folder or update its path in workspace settings.");
+    case "SANDBOX_VERSION_MISMATCH":return uiText("沙箱组件版本与宿主不匹配。请安装同版本的平台包。","Install the platform package with a native sandbox matching the Host version.");
+    case "SANDBOX_UNAVAILABLE":
+    case "SANDBOX_EXECUTION_FAILED":return uiText("无法启动原生沙箱。请检查本机沙箱支持与已安装的组件。","The native sandbox could not start. Check local sandbox support and the installed component.");
+    case "REFERENCE_UNAVAILABLE":return uiText("找不到引用目录。请更新工作环境中的路径。","A reference folder is missing. Update its path in workspace settings.");
+    case "PERMISSION_DENIED":
+      if(/Source is outside this project|Filesystem paths are not context references/.test(text))return uiText(
+        "请使用此项目已分配的资料引用。读取磁盘路径需使用获准的本地工具。",
+        "Use a context reference assigned to this project. Read filesystem paths with an authorized local tool.");
+  }
+  return "";
+}
+
+export function environmentBadges(workspace){
+  const {native_component:native,paths}=workspace;
+  const health=workspace.state!=="resolved"?uiText("环境需检查","Check environment"):
+    native?.backend?.execution_verified?uiText("沙箱已验证","Sandbox verified"):
+    native?.backend?.supported?uiText("支持原生沙箱","Native sandbox supported"):
+    native?uiText("沙箱未验证","Sandbox unverified"):uiText("目录已解析","Directories resolved");
+  const roots=paths?new Set([paths.project_dir,...paths.reference_dirs,...paths.readable_roots,...paths.writable_project_dirs,...paths.writable_directories].filter(Boolean)):null;
+  return `<span>${health}</span>${roots?`<span>${uiText("配置目录 {0}","Configured folders {0}",roots.size)}</span>`:""}`;
+}
+
+export function configurationCheck(check) {
+  const workspace=check.workspace_check;
+  return `<section class="configuration-report">
+    <div class="environment-status">${environmentBadges(workspace)}
+      <span>${check.model.state==="configured"?uiText("模型已配置","Model configured"):uiText("模型待配置","Model setup required")}</span>
+    </div>
+    <p class="v2-muted">${uiText("检查已保存的设置，不发起模型请求或执行命令。","Checks saved settings without calling the model or running commands.")}</p>
+    ${workspace.issues.map(issue=>`<p class="v2-error">${environmentIssue(issue)||escape(issue.safe_message||issue.code)} ${escape(issue.path||"")}</p>`).join("")}
+    ${check.tools.unavailable.some(item=>item.endsWith(":host_grant"))?`<p class="v2-error">${uiText("当前宿主未授权执行命令或外部程序，请在电脑端核对启动设置。","The Host has not granted command or program execution. Check startup settings on the computer.")}</p>`:""}
+    <dl class="v2-kv">
+      <dt>${uiText("工具配置","Tool settings")}</dt>
+      <dd>${check.tools.unavailable.length?uiText("{0} 项不可用，详见下方能力列表","{0} unavailable. See the capabilities list below.",check.tools.unavailable.length):uiText("配置可用","Configuration ready")}</dd>
+      <dt>${uiText("程序查找","Executable lookup")}</dt>
+      <dd>${check.executables.length?check.executables.map(item=>`${escape(item.program||item.kind)} · ${item.available?uiText("已找到","Found"):uiText("未找到","Not found")}`).join(" / "):uiText("未配置外部程序","No external program configured")}</dd>
+    </dl>
+    <details><summary>${uiText("查看能力与目录","View capabilities and directories")}</summary>
+    <pre class="v2-pre">${escape(JSON.stringify({tools:check.tools,workspace,executables:check.executables},null,2))}</pre></details>
+  </section>`;
+}
+
 export function diagnosisHTML(error){
   if(!error)return "";
   const value=error.diagnostic;
+  const advice=environmentIssue(error);
+  if(advice)return `<div class="run-diagnostic"><p>${advice}</p><details><summary>${uiText("查看原因","Show details")}</summary>
+    <pre>${escape([error.code,error.safe_message,value?.cause].filter(Boolean).join("\n"))}</pre></details>
+    ${value?.evidence_ref?.action_id?`<button class="btn" data-evidence-action="${escape(value.evidence_ref.action_id)}" data-evidence-attempt="${escape(value.evidence_ref.attempt_id||"")}">${uiText("读取原回执","Read original receipt")}</button>`:""}</div>`;
   if(!value)return `<p class="v2-error">${escape(error.safe_message)}</p>`;
   const origin=({local:languageLabel("本地", "Local"),transport:languageLabel("链路", "Transport"),provider:languageLabel("供应商", "Provider"),unknown:languageLabel("来源未知", "Unknown source")})[value.origin]||value.origin;
   const sent=value.send_started==null?languageLabel("发送状态未知", "Dispatch status unknown"):value.send_started?languageLabel("已进入发送", "Dispatch started"):languageLabel("发送前停止", "Stopped before dispatch");

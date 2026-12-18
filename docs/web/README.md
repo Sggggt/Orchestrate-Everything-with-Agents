@@ -21,9 +21,11 @@ The toolbar’s **Connect phone** dialog starts and inspects an [experimental An
 
 The dialog defaults to **Automatic**. Send `{"relay_mode":"default","relay_urls":[]}` to use public discovery and relays, or `{"relay_mode":"disabled","relay_urls":[]}` for **Direct only**. **Custom relay** accepts one to three distinct HTTPS origins, for example `{"relay_mode":"custom","relay_urls":["https://relay.example.com"]}`. The phone receives the selected policy in the invitation.
 
+The request accepts optional `project_ids` (omit for all ordinary projects) and `remember` (default false). The workbench can retry a failed restore at `POST /api/ui/mobile/restore` or remove that saved pairing at `DELETE /api/ui/mobile/saved`. The read-only `GET /api/ui/mobile/clients` reports detected provider executables without signing in.
+
 The link returns its ID, Host name, protocol version, relay mode, state and pairing and connection flags. Only a pending pairing includes `invitation`, `matrix` and `code`. The event stream reports `pairing`, `online-direct`, `online-relay`, `online` when the selected path is unknown, `offline` or `closed`. A path change can update the state while the phone stays connected.
 
-[Direct-link protocol 4](../mobile.md) carries workbench traffic on one encrypted iroh QUIC stream. The Host maps specific mobile operations onto shared services. The phone has access to all ordinary workbench projects and sessions. It cannot forward arbitrary RPC calls or choose a working directory. Control HTTP, Host credentials and OAP remain local.
+[Direct-link protocol 4](../mobile.md) carries workbench traffic on one encrypted iroh QUIC stream. The Host maps specific mobile operations onto shared services. The phone has access to the authorized ordinary projects. It cannot forward arbitrary RPC calls or choose a working directory. Control HTTP, Host credentials and OAP remain local.
 
 Plugin, MCP, Skill, application and API Box setup provide guided import/connection previews. Plugin ZIP upload and connection export use browser system pickers, with standard upload/download when File System Access API is unavailable. Persistent source/program references use the Host's native picker for actual paths. Windows dialogs belong to the browser window without a Python GUI. Remote/headless environments can explicitly enter Host paths.
 

@@ -9,6 +9,7 @@ from model_support import register_model
 from test_manager import ModelFixture
 from oea import AgentDefinition, Instructions, Model, RunSpec, Tools, Workspace
 from oea.contracts.configuration import CapabilityUse, UsePolicy
+from oea.contracts.errors import RuntimeFault
 from oea.runtime.host import Host
 from oea.runtime.instructions import TOOL_RULES
 from oea.runtime.scopes import node_scope
@@ -67,6 +68,24 @@ class ConfiguredInstructionTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("exec_command runs commands", text)
         self.assertNotIn("Configured Skills", text)
         self.assertNotIn("tool_guide discovers", text)
+
+    async def test_reports_use_messaging_by_default(self):
+        context = await self.context()
+        self.assertIn("send_message", context.tool_names())
+        self.assertNotIn("report_issue", context.tool_names())
+
+    async def test_report_only_policy_never_grants_directed_messaging(self):
+        context = await self.context(UsePolicy(tools=CapabilityUse(allowed=("report_issue",))))
+        self.assertNotIn("send_message", context.tool_names())
+        self.assertIn("report_issue", context.tool_names())
+        run_id = context.run["id"]
+        with self.assertRaises(RuntimeFault):
+            await self.host.authorize(run_id, "send_message")
+        receipt = await self.host.tools.invoke(run_id, "report_issue",
+            {"content": "Configuration unavailable", "idempotency_key": "issue"}, "issue")
+        self.assertEqual(receipt["deliveries"], [])
+        boards = await self.host.boards.list("p", session_id=self.instance["session_id"])
+        self.assertIn(receipt["board_id"], [row["id"] for row in boards["items"] if row["scope"] == "session"])
 
     async def test_tool_free_node_keeps_general_rules_and_duties(self):
         context = await self.context()

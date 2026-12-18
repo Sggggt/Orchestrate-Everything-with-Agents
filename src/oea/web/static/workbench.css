@@ -1,3 +1,4 @@
+@layer components {
 /* OEA workbench extensions to the existing local design system. */
 /* Agent settings keep the workbench shell and expose only common controls. */
 .settings-layout .settings-list { background:var(--night-paper, #fff); }
@@ -279,3 +280,4 @@ button.v2-avatar { cursor:pointer; padding:0; }button.v2-avatar:hover { outline:
 .human-input-panel :is(h3,h4) { margin:0; font-size:13px; }
 .composer-area>[data-input-panel]:not(:empty) { flex:0 1 auto; overflow:auto; max-height:46vh; padding:0 12px; }
 @media(max-width:600px) { .human-input-panel { padding:12px; } .workflow-input-page { margin:12px auto; } }
+}

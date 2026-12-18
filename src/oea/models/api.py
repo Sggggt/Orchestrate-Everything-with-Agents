@@ -177,6 +177,11 @@ class ModelAPI:
                                 retained = []
                                 append_output(json.dumps(delta["reasoning_details"], ensure_ascii=False), retained)
                                 details.extend(delta["reasoning_details"])
+                                if emit:
+                                    for detail in delta["reasoning_details"]:
+                                        if (isinstance(detail, dict) and detail.get("type") == "reasoning.summary"
+                                                and isinstance(detail.get("summary"), str) and detail["summary"]):
+                                            await emit({"kind": "model.summary", "text": detail["summary"]})
                             if delta.get("refusal"):
                                 finish_reason = "refusal"
                                 append_output(delta["refusal"], text)

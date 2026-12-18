@@ -24,13 +24,14 @@ class PreparedTool:
 
 
 class ToolGateway:
-    def __init__(self, store, *, authorize, record_usage=None, record_progress=None, redact=lambda value: value, on_settle=None, authorize_intent=None, on_intent_settle=None):
+    def __init__(self, store, *, authorize, record_usage=None, record_progress=None, redact=lambda value: value, on_settle=None, authorize_intent=None, on_intent_settle=None, on_dispatch=None):
         self.store = store
         self.authorize = authorize
         self.record_usage = record_usage
         self.record_progress = record_progress
         self.redact = redact
         self.on_settle = on_settle
+        self.on_dispatch = on_dispatch
         self.authorize_intent, self.on_intent_settle = authorize_intent, on_intent_settle
         self.providers = {}
         self.validators = {}
@@ -242,6 +243,8 @@ class ToolGateway:
                 require(db.changes() == 1, "STALE_ACTION", "Action is no longer pending dispatch")
             await self.store.call(dispatch, transaction=True)
             self.started.add(identity)
+            if run_id and self.on_dispatch:
+                self.on_dispatch(run_id)
             invocation = asyncio.create_task(provider.invoke({"action_id": identity, "run_id": run_id, "intent_id": intent_id, "bound_arguments": bound_arguments,
                                                               "operation_key": receipt["operation_key"], "arguments": arguments}))
             try:

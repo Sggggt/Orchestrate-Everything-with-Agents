@@ -135,7 +135,7 @@ class Agents:
         self.host.plugins.validate_bindings(definition)
         workspace = definition.workspace
         absolute = lambda path: path.expanduser().resolve() if path is not None else None
-        workspace = workspace.model_copy(update={"project": absolute(workspace.project), "work": absolute(workspace.work),
+        workspace = workspace.model_copy(update={"project": absolute(workspace.project),
                                                  "references": tuple(absolute(path) for path in workspace.references),
                                                  "denied_directories": tuple(absolute(path) for path in workspace.denied_directories),
                                                  "writable_directories": tuple(absolute(path) for path in workspace.writable_directories)})
@@ -369,13 +369,25 @@ class Agents:
             from oea.workspace.environment import ExecutionEnvironment
             environment = ExecutionEnvironment(paths, workspace)
             workspace_check["environment"] = environment.describe()
-            if definition.tools.local:
-                environment.available()
-                if workspace.sandbox == "native":
-                    from oea.workspace.native import inspect_component
-                    workspace_check["native_component"] = await inspect_component()
-            workspace_check["issues"] = [{"code": "REFERENCE_UNAVAILABLE", "path": str(path)} for path in paths.reference_dirs if not path.is_dir()]
-            if workspace_check["issues"]:
+            issues = workspace_check["issues"]
+            for path in paths.reference_dirs:
+                if not path.is_dir():
+                    issues.append({"code": "REFERENCE_UNAVAILABLE", "path": str(path),
+                                   "safe_message": "Restore the reference directory or update the Agent's read settings."})
+            for path in (*paths.writable_project_dirs, *paths.writable_directories):
+                if not path.is_dir():
+                    issues.append({"code": "WRITE_DIRECTORY_UNAVAILABLE", "path": str(path),
+                                   "safe_message": "Create the configured write directory or update the Agent's write settings."})
+            if (definition.tools.local or definition.execution.program) and workspace.sandbox == "native":
+                from oea.workspace.native import inspect_component
+                native = workspace_check["native_component"] = await inspect_component()
+                backend = native.get("backend", {})
+                if native["state"] != "installed":
+                    issues.append(native["error"])
+                elif backend.get("supported", backend.get("installed")) is not True:
+                    issues.append({"code": "SANDBOX_UNAVAILABLE",
+                                   "safe_message": "Check the host's Windows PSEC support or Linux Bubblewrap installation."})
+            if issues:
                 workspace_check["state"] = "needs_configuration"
         except RuntimeFault as error:
             workspace_check.update(state="needs_configuration", issues=[error.as_dict()])

@@ -1,3 +1,4 @@
+@layer components {
 /* Workflow studio uses the workspace design tokens and local, buildless assets. */
 .page-body:has(.wf-page) { overflow:hidden; scrollbar-gutter:auto; }
 .page-body:has(.wf-page) > #page { height:100%; min-height:0; }
@@ -237,3 +238,4 @@
 .wf-history-strip { flex-wrap: wrap; }
 
 .wf-editor .badge.PENDING { color:var(--muted); background:var(--night-raised, #f0f1f5); }
+}

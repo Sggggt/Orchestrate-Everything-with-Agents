@@ -53,9 +53,12 @@ fn request(input: Request) -> Result<ContainerRequest, String> {
     };
     let mut result = ContainerRequest::new(platform::command(&input.argv));
     result.containment = platform::containment();
+    let denied_paths = input.denied;
+    #[cfg(target_os = "windows")]
+    let denied_paths = platform::psec_denials(denied_paths)?;
     result.filesystem = Some(FilesystemPolicy {
         readonly_paths: input.readonly, readwrite_paths: input.readwrite,
-        denied_paths: input.denied, clear_policy_on_exit: Some(true),
+        denied_paths, clear_policy_on_exit: Some(true),
     });
     result.network = Some(NetworkPolicy {
         egress: Some(NetworkEgressPolicy { default: Some(allow), ..Default::default() }),

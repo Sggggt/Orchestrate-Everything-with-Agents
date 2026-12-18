@@ -231,8 +231,15 @@ class MigrationTests(unittest.TestCase):
         config_json, binding_json = db.execute("SELECT config_json,workspace_json FROM instances WHERE id='t'").fetchone()
         definition = AgentDefinition.model_validate_json(config_json)
         self.assertEqual(definition.workspace.environment, {})
+        from oea.migration.workspaces import migrate_workspaces
+        self.assertEqual(json.loads(binding_json)["work_dir"], str(work))
+        db.close()
+        migrate_workspaces(self.target, apply=True, backup_dir=self.root / "before-consolidation")
+        db = sqlite3.connect(self.target / "oea.sqlite")
+        self.addCleanup(db.close)
+        binding_json = db.execute("SELECT workspace_json FROM instances WHERE id='t'").fetchone()[0]
         paths = WorkspacePaths.for_instance(definition.workspace, "t", "new-run", self.target, binding=json.loads(binding_json))
-        self.assertEqual(paths.work_dir, work)
+        self.assertEqual(paths.work_dir, self.target / "workspaces" / "t")
         self.assertEqual(report["directories"]["moved"], 0)
         self.assertEqual(report["directories"]["copied"], 0)
         self.assertTrue(any(item["path"] == str(reference) for item in report["directories"]["items"]))

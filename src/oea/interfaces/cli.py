@@ -34,6 +34,10 @@ def parser():
     migrate.add_argument("--source", type=Path, required=True)
     migrate.add_argument("--target", type=Path)
     migrate.add_argument("--apply", action="store_true", help="Write a separate new target; the default is a read-only dry run")
+    private = commands.add_parser("migrate-workspaces", help="Inspect or consolidate private directories on a stopped Host")
+    private.add_argument("--data-dir", type=Path)
+    private.add_argument("--backup-dir", type=Path, help="Choose an absent directory outside the Host state")
+    private.add_argument("--apply", action="store_true", help="Back up state, copy and verify files, and update bindings")
     upgrade = commands.add_parser("upgrade-state", help="Inspect or migrate stored state and settings while its host is stopped")
     upgrade.add_argument("--data-dir", type=Path)
     upgrade.add_argument("--target", type=Path)
@@ -53,6 +57,8 @@ def parser():
     serve.add_argument("--host", choices=("127.0.0.1", "localhost", "::1"), default="127.0.0.1")
     serve.add_argument("--port", type=int, help="Override the saved port (8890 on first launch)")
     serve.add_argument("--allow-commands", action="store_true", help="Enable explicitly bound local command tools with host user permissions")
+    commands.add_parser("start", parents=[serve], add_help=False,
+                        help="Start or reuse the local Host and open the workbench")
     return root
 
 
@@ -98,6 +104,9 @@ def main(argv=None):
             from oea.migration.upgrade import upgrade_state
             conversion = upgrade_state if (args.source / "oea.sqlite").exists() else migrate_legacy
             print(json.dumps(conversion(args.source, target=args.target, apply=args.apply), ensure_ascii=False, indent=2))
+        elif args.command == "migrate-workspaces":
+            from oea.migration.workspaces import migrate_workspaces
+            print(json.dumps(migrate_workspaces(args.data_dir, backup_dir=args.backup_dir, apply=args.apply), indent=2))
         elif args.command == "upgrade-state":
             from oea.migration.upgrade import upgrade_state
             print(json.dumps(upgrade_state(args.data_dir, target=args.target, apply=args.apply,
@@ -109,7 +118,8 @@ def main(argv=None):
             run_server(args.data_dir)
         else:
             from oea.interfaces.launch import serve
-            serve(args.data_dir, host=args.host, port=args.port, allow_commands=args.allow_commands)
+            serve(args.data_dir, host=args.host, port=args.port, allow_commands=args.allow_commands,
+                  open_browser=args.command == "start")
         return 0
     except RuntimeFault as error:
         print(json.dumps({"error": error.as_dict()}, ensure_ascii=False), file=sys.stderr)

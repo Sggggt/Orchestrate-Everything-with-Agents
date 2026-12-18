@@ -138,9 +138,10 @@ test("overview keeps task entry points without the redundant hero",()=>{
   const state={agents:[],instances:[],runs:[{id:"r",agent_id:"worker",state:"waiting",goal:"# Review",instance_name:"Worker",created_at:0}],artifacts:[],summary:{},projects:[],sessions:[],openTabs:[],page:"overview"};
   const html=overview(state);
   assert.doesNotMatch(html,/workspace-brief|next-step|查看任务/);
-  assert.match(html,/建立工作流/);
+  assert.doesNotMatch(html,/建立工作流/);
+  assert.match(html,/选择角色/);
   assert.equal((html.match(/data-run="r"/g)||[]).length,2);
-  assert.equal((html.match(/data-page="workflows"/g)||[]).length,1);
+  assert.equal((shell(state).match(/data-page="workflows"/g)||[]).length,1);
   assert.equal((shell(state).match(/data-action="search"/g)||[]).length,1);
 });
 

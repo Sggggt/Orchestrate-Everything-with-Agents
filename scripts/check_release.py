@@ -28,7 +28,7 @@ PRIVATE_ROOTS = {
     "profiles", "notes", "plans", "handoffs",
 }
 RUNTIME_FILES = {
-    "client-token", "client.json", "runtime-config.json", "secrets.enc",
+    "client-token", "client.json", "runtime-config.json", "secrets.enc", "mobile-pair.enc",
     "vault.key", "host.lock",
 }
 ARTIFACT_PATTERNS = (
@@ -187,7 +187,8 @@ def archive_issues(path):
                          "mobile/app/src/main/AndroidManifest.xml", "mobile/app/src/main/assets/BouncyCastle-LICENSE.txt",
                          "mobile/app/src/main/assets/Iroh-LICENSE-APACHE.txt", "mobile/app/src/main/assets/Iroh-LICENSE-MIT.txt",
                          "mobile/app/src/main/assets/JNA-LICENSE-APACHE.txt",
-                         "mobile/app/src/main/assets/LICENSE.txt", "mobile/app/src/main/assets/ZXing-LICENSE.txt",
+                         "mobile/app/src/main/assets/LICENSE.txt", "mobile/app/src/main/assets/CommonMark-LICENSE.txt",
+                         "mobile/app/src/main/assets/ZXing-LICENSE.txt",
                          "mobile/app/src/main/assets/ZXing-NOTICE.txt"):
             if required not in contents:
                 errors.append(f"{path.name}: missing source build input: {required}")

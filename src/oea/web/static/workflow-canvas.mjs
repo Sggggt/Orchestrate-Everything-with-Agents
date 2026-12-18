@@ -1,8 +1,9 @@
-import { label as localLabel, uiText, uiAttr, uiOption } from "./preferences.mjs";
+import { canvasTools, canvasSubtitle, minimap, navigateMap, updateNeighborhood } from "./canvas-shell.mjs";
+import { controls, label as localLabel, uiText, uiAttr, uiOption } from "./preferences.mjs";
 import { content, schemaView, schemaDefaults, valueEditor, readEditor } from "./presentation.mjs";
 import { orderedRuns, workflowInstanceTitle, definitionView, runView, pageView, nodeTypesView } from "./workflow-view.mjs";
 import { labels as fieldLabels, resolveSchema } from "./configuration-form.mjs";
-import { autoLayout, canConnect, clampZoom, clone, curve, fitViewport, portPoint } from "./workflow-graph.mjs";
+import { NODE_WIDTH, NODE_HEIGHT, autoLayout, canConnect, clampZoom, clone, curve, fitViewport, portPoint } from "./workflow-graph.mjs";
 
 export function createWorkflowUI({ openInput, state, escape: esc, icon, badge, markdown, rpc, toast, render, idempotency }) {
   const $ = (selector) => document.querySelector(selector);
@@ -12,7 +13,7 @@ export function createWorkflowUI({ openInput, state, escape: esc, icon, badge, m
   const projects = new Map();
   let ws = fresh(null), drag = null, canvasObserver = null, canvasSize = null;
   function fresh(projectId) {
-    return { projectId, items: [], cursor: null, more: false, archived: false, deletedOnly: false, loading: false, loaded: false,
+    return { projectId, neighbors:false, library:false, items: [], cursor: null, more: false, archived: false, deletedOnly: false, loading: false, loaded: false,
       draft: null, buffers: new Map(), dirty: false, selected: null, edge: null, types: [], errors: {},
       undo: [], redo: [], validation: null, linking: null, mode: "canvas", runs: [], runCursor: null, runsMore: false,
       run: null, activity: [], selectionEpoch: 0, dialog: null, runInput: '{\n  "input": ""\n}', pendingRuns: new Map(), pendingCreate: null,
@@ -132,7 +133,12 @@ export function createWorkflowUI({ openInput, state, escape: esc, icon, badge, m
     if (!state.project) return `<section class="panel-page">${empty(uiText("先选择一个项目", "Select a project"), uiText("每个工作流只属于一个项目。创建项目后，即可在画布上组织工作。", "Create a project to organize its workflows on the canvas."), "new-project", uiText("创建项目", "Create project"))}</section>`;
     if (ws.projectId !== state.project.id) return `<section class="wf-page"><p class="wf-muted">${uiText("正在加载当前项目的工作流…", "Loading project workflows…")}</p></section>`;
     if (ws.unavailable) return `<section class="panel-page">${empty(uiText("工作流引擎等待加载", "Workflow engine unavailable"), uiText("请在现有任务处理完成后重启平台服务，再重连 Codex MCP，以加载新的工作流能力。", "After active tasks finish, restart the platform and reconnect Codex MCP, to load the workflow engine."), "wf-check-engine", uiText("重新检查", "Check again"))}</section>`;
-    return `<section class="wf-page"><div class="wf-heading"><div><h1>${uiText("工作流", "Workflows")}</h1></div><div class="heading-actions"><button class="icon-btn" data-action="wf-code-graphs" ${uiAttr("title", "代码图", "Code graphs")} ${uiAttr("aria-label", "代码图", "Code graphs")}>${icon("flow")}</button><button class="icon-btn" data-action="wf-new" ${uiAttr("title", "建立工作流", "Create workflow")} ${uiAttr("aria-label", "建立工作流", "Create workflow")}>${icon("plus")}</button></div></div>
+    return `<section class="wf-page canvas-studio ${ws.draft?"wf-studio":""} ${ws.library?"library-open":""}">
+      <div class="wf-heading"><div class="canvas-heading">
+      ${ws.draft?`<button type="button" class="icon-btn" data-action="wf-back" ${uiAttr("aria-label","返回房间","Back to room")} ${uiAttr("title","返回房间","Back to room")}>${icon("arrow")}</button>
+      <button type="button" class="btn" data-action="wf-library" aria-expanded="${ws.library}">${icon("list")}${uiText("项目工作流","Project workflows")}</button>${canvasSubtitle(true)}`:
+      `<h1>${uiText("工作流","Workflows")}</h1>`}</div>
+      <div class="heading-actions">${ws.draft?controls():""}<button class="icon-btn" data-action="wf-code-graphs" ${uiAttr("title", "代码图", "Code graphs")} ${uiAttr("aria-label", "代码图", "Code graphs")}>${icon("flow")}</button><button class="icon-btn" data-action="wf-new" ${uiAttr("title", "建立工作流", "Create workflow")} ${uiAttr("aria-label", "建立工作流", "Create workflow")}>${icon("plus")}</button></div></div>
       <div class="wf-workspace"><aside class="wf-library" ${uiAttr("aria-label", "项目工作流", "Project workflows")}><header>${libraryHeader()}</header>
         <div class="wf-library-list">${ws.loading && !ws.loaded ? `<p class="wf-muted">${uiText("正在加载…", "Loading…")}</p>` : ws.items.map(libraryItem).join("") || `<div class="wf-library-empty">${uiText("暂无工作流", "No workflows")}</div>`}</div>
         ${ws.more ? `<button class="btn small" data-action="wf-more">${uiText("加载更多", "Load more")}</button>` : ""}<footer><button class="text-link" data-action="wf-import">${icon("plus")}${uiText("导入工作流", "Import workflow")}</button><input type="file" id="wf-import-file" accept="application/json,.json" hidden></footer></aside>
@@ -183,15 +189,16 @@ export function createWorkflowUI({ openInput, state, escape: esc, icon, badge, m
   function canvas() {
     const current = graph();
     if (!current) return '<div class="wf-canvas"></div>';
-    const view = current.viewport || { x: 0, y: 0, zoom: 1 };
     return `<div class="wf-canvas ${ws.linking ? "connecting" : ""}" id="wf-canvas" role="region" tabindex="0" ${uiAttr("aria-label", "工作流画布，拖动节点和端口进行编排", "Workflow canvas. Drag nodes and ports to connect them.")}><div class="wf-world" id="wf-world"><svg class="wf-edges" width="1" height="1" ${uiAttr("aria-label", "工作流连线", "Workflow edges")}><defs><marker id="wf-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z"/></marker></defs><g id="wf-edge-paths">${edges()}</g><path class="wf-connection-preview" id="wf-preview"/></svg>${current.nodes.map(nodeCard).join("")}</div>
       ${ws.linking ? `<div class="wf-connect-hint" role="status">${uiText("选择目标节点的左侧输入端口 ", "Select the target node’s left input port ")}<button class="text-link" data-action="wf-stop-link">${uiText("取消连线", "Cancel connection")}</button></div>` : ""}
-      <div class="wf-canvas-controls"><button class="icon-btn" data-action="wf-zoom-out" ${uiAttr("aria-label", "缩小", "Zoom out")}>−</button><span id="wf-zoom-label">${Math.round(view.zoom * 100)}%</span><button class="icon-btn" data-action="wf-zoom-in" ${uiAttr("aria-label", "放大", "Zoom in")}>+</button><span></span><button class="btn small" data-action="wf-fit">${uiText("适应画布", "Fit to canvas")}</button></div>${ws.mode === "history" ? `<span class="wf-canvas-caption">${uiText("运行版本 r", "Run revision r")}${ws.run?.revision||"—"}</span>` : ""}</div>`;
+      ${canvasTools(true)}
+      <button type="button" class="canvas-minimap" id="wf-minimap" ${uiAttr("aria-label","画布缩略导航","Canvas minimap")}></button>${ws.mode === "history" ? `<span class="wf-canvas-caption">${uiText("运行版本 r", "Run revision r")}${ws.run?.revision||"—"}</span>` : ""}</div>`;
   }
   function edges() {
     const current = graph();
+    const nodes = new Map(current.nodes.map(node=>[node.id,node]));
     return current.edges.map((edge) => {
-      const from = current.nodes.find((node) => node.id === edge.source), to = current.nodes.find((node) => node.id === edge.target);
+      const from = nodes.get(edge.source), to = nodes.get(edge.target);
       if (!from || !to) return "";
       const start = portPoint(from, edge.branch), end = portPoint(to, "default", true), d = curve(start, end);
       const sourceState = ws.mode === "history" ? ws.run?.nodes.find((node) => node.node_id === edge.source) : null;
@@ -245,7 +252,7 @@ export function createWorkflowUI({ openInput, state, escape: esc, icon, badge, m
       const spec=resolveSchema(raw,schema), title=({task:localLabel("请 Agent 完成什么", "What should the Agent accomplish?"),handoff:localLabel("交给下一步的内容", "Output for the next step"),item_key:localLabel("每项的唯一标识", "Unique item key"),item_label:localLabel("每项的显示名称", "Item display name"),items:localLabel("待处理的列表", "List to process"),input:localLabel("交给 Agent 的资料", "Agent input"),outcome:localLabel("何时进入下一步", "When to continue"),left:localLabel("待判断的值", "Value to evaluate"),right:localLabel("比较目标", "Comparison target"),operator:localLabel("判断方式", "Operator"),value:localLabel("生成的内容", "Generated content"),name:localLabel("函数名称", "Function name"),arguments:localLabel("函数参数", "Function arguments"),workflow_id:localLabel("要运行的工作流", "Workflow to run"),inputs:localLabel("传入的资料", "Input data"),outputs:localLabel("最终交付内容", "Final output"),prompt:localLabel("需要回复的问题", "Question to answer"),policy:localLabel("Agent 执行设置", "Agent execution settings")})[field]||fieldLabels[field]||spec.title||field;
       if(node.type==="wait"&&field==="mode")return `<label class="field">${uiText("由谁回复", "Respondent")}<select data-wf-field="mode"><option value="human" ${config.mode!=="agent"?"selected":""} ${uiOption("请求用户输入", "Request user input")}>${localLabel("请求用户输入", "Request user input")}</option><option value="agent" ${config.mode==="agent"?"selected":""} ${uiOption("等待 Agent 回复", "Wait for an Agent reply")}>${localLabel("等待 Agent 回复", "Wait for an Agent reply")}</option></select></label>`;
       if(node.type==="wait"&&field==="recipient_consumer_id")return config.mode==="agent"?`<details class="wf-advanced" open><summary>${uiText("指定回复方", "Specify respondent")}</summary>${textField(uiText("外部 Agent 会话标识", "External Agent conversation ID"),field,config[field],{hint:localLabel("由外部 Agent 启动时，默认等它回复。从此页面运行时，请填写外部 Agent 提供的会话标识。", "When started by an external Agent, the workflow waits for its reply by default. When running here, enter the conversation ID from the external Agent.")})}</details>`:"";
-      if(field==="agent_id") return `<label class="field">${uiText("执行 Agent", "Executing Agent")}<select data-wf-field="agent_id"><option value="" ${uiOption("选择当前项目的 Agent", "Select an Agent in this project")}>${localLabel("选择当前项目的 Agent", "Select an Agent in this project")}</option>${state.agents.map(agent=>`<option value="${esc(agent.id)}" ${config.agent_id===agent.id?"selected":""}>${esc(agent.name)}</option>`).join("")}</select></label>`;
+      if(field==="agent_id") return `<label class="field">${uiText("执行 Agent", "Executing Agent")}<select data-wf-field="agent_id"><option value="" ${uiOption("选择当前项目的 Agent", "Select an Agent in this project")}>${localLabel("选择当前项目的 Agent", "Select an Agent in this project")}</option>${state.agents.map(agent=>`<option value="${esc(agent.id)}" ${config.agent_id===agent.id?"selected":""}>${esc(agent.name)}</option>`).join("")}</select></label>${config.agent_id?`<button class="text-link" data-action="wf-open-agent" data-id="${esc(config.agent_id)}">${uiText("查看 Agent 架构","View agent architecture")} ${icon("arrow")}</button>`:""}`;
       if(spec.enum)return `<label class="field">${esc(title)}<select data-wf-field="${esc(field)}">${spec.enum.map(value=>`<option value="${esc(value)}" ${config[field]===value?"selected":""}>${esc(field==="operator"?operators[value]:({all_succeeded:localLabel("所有项目都成功后", "When all items succeed"),all_settled:localLabel("所有项目都结束后", "When all items finish")})[value]||value)}</option>`).join("")}</select></label>`;
       if(spec.type==="string")return textField(title,field,config[field],{textarea:["prompt","task","handoff"].includes(field)});
       if(["integer","number"].includes(spec.type))return textField(title,field,config[field],{type:"number"});
@@ -469,16 +476,17 @@ export function createWorkflowUI({ openInput, state, escape: esc, icon, badge, m
   function viewport() {
     return ws.mode === "history" && ws.run ? ws.runView || ws.run.graph.viewport : ws.draft?.graph.viewport;
   }
-  function setViewport(value, changed = true) {
+  function setViewport(value) {
     if (ws.mode === "history") ws.runView = value;
-    else if (ws.draft) { ws.draft.graph.viewport = value; if (changed) dirty(); }
+    else if (ws.draft) ws.draft.graph.viewport = value;
     const world = $("#wf-world");
+    if (world) world.classList?.toggle("compact-nodes",value.zoom<.5);
     if (world) world.style.transform = `translate(${value.x}px,${value.y}px) scale(${value.zoom})`;
     if ($("#wf-zoom-label")) $("#wf-zoom-label").textContent = Math.round(value.zoom * 100) + "%";
   }
-  function fit(changed = true) {
+  function fit() {
     const canvas = $("#wf-canvas");
-    if (canvas && graph()) setViewport(fitViewport(graph(), canvas.clientWidth, canvas.clientHeight), changed);
+    if (canvas && graph()) setViewport(fitViewport(graph(), canvas.clientWidth, canvas.clientHeight));
   }
   function zoom(factor, x = null, y = null) {
     const canvas = $("#wf-canvas"), view = viewport();
@@ -499,6 +507,9 @@ export function createWorkflowUI({ openInput, state, escape: esc, icon, badge, m
 
   async function action(name, element) {
     const id = element.dataset.id;
+    if(name==="wf-library"){ws.library=!ws.library;render();return;}
+    if(name==="wf-neighbors"){ws.neighbors=!ws.neighbors;syncNeighbors();return;}
+    if(name==="wf-open"||name==="wf-new")ws.library=false;
     if (name === "wf-check-engine") return load(state.project?.id, true);
     if (name === "wf-new") return create();
     if (name === "wf-open") {
@@ -803,12 +814,23 @@ export function createWorkflowUI({ openInput, state, escape: esc, icon, badge, m
     }
     if (element.dataset.wfField === "operator" || element.dataset.wfField === "agent_id") render();
   }
+  function syncNeighbors(){
+    const canvas=$("#wf-canvas");
+    if(canvas&&$("#wf-minimap"))ws.neighbors=updateNeighborhood(canvas,graph(),new Set(ws.selected?[ws.selected]:[]),ws.neighbors);
+  }
   function updateGeometry() {
+    const cards=new Map([...document.querySelectorAll(".wf-node")].map(item=>[item.dataset.nodeId,item]));
     for (const node of graph()?.nodes || []) {
-      const element = [...document.querySelectorAll(".wf-node")].find((item) => item.dataset.nodeId === node.id);
+      const element=cards.get(node.id);
       if (element) { element.style.left = node.position.x + "px"; element.style.top = node.position.y + "px"; }
     }
     if ($("#wf-edge-paths")) $("#wf-edge-paths").innerHTML = edges();
+    const map=$("#wf-minimap");
+    if(map){
+      map.innerHTML=minimap(graph(),NODE_WIDTH,NODE_HEIGHT);
+      map.hidden=!graph().nodes.length;
+      syncNeighbors();
+    }
   }
   function mount() {
     canvasObserver?.disconnect();
@@ -816,19 +838,21 @@ export function createWorkflowUI({ openInput, state, escape: esc, icon, badge, m
     const canvas = $("#wf-canvas");
     if (state.route !== "workflows" || !canvas) return;
     const size = { width: canvas.clientWidth, height: canvas.clientHeight };
-    if (ws.needsFit || canvasSize && (canvasSize.width !== size.width || canvasSize.height !== size.height)) { ws.needsFit = false; fit(false); }
-    else if (viewport()) setViewport(viewport(), false);
+    if (ws.needsFit || canvasSize && (canvasSize.width !== size.width || canvasSize.height !== size.height)) { ws.needsFit = false; fit(); }
+    else if (viewport()) setViewport(viewport());
     canvasSize = size;
     canvasObserver = new ResizeObserver((entries, observer) => {
       if (state.route !== "workflows" || $("#wf-canvas") !== canvas) { observer.disconnect(); return; }
       const width = canvas.clientWidth, height = canvas.clientHeight;
       if (!drag && width > 0 && height > 0 && (canvasSize.width !== width || canvasSize.height !== height)) {
         canvasSize = { width, height };
-        fit(false);
+        fit();
       }
     });
     canvasObserver.observe(canvas);
     updateGeometry();
+    const map=$("#wf-minimap");
+    if(map)map.onclick=event=>setViewport(navigateMap(event,canvas,viewport()));
     canvas.addEventListener("pointerdown", pointerDown);
     canvas.addEventListener("wheel", (event) => {
       if (!graph()) return;
@@ -850,6 +874,7 @@ export function createWorkflowUI({ openInput, state, escape: esc, icon, badge, m
       $(".wf-edit-body")?.classList.add("inspector-open");
       document.querySelectorAll(".wf-node").forEach((element) => element.classList.toggle("selected", element.dataset.nodeId === node.id));
       if ($("#wf-inspector")) $("#wf-inspector").innerHTML = inspector();
+      syncNeighbors();
       drag = { type: "node", canvas, pointer: event.pointerId, project: ws.projectId, node, x: event.clientX, y: event.clientY,
         initial: { ...node.position }, before: snapshot(), moved: false };
     } else if (!event.target.closest("button, .wf-node, .wf-edge-hit")) {
@@ -871,7 +896,7 @@ export function createWorkflowUI({ openInput, state, escape: esc, icon, badge, m
     } else if (drag.type === "pan") {
       drag.moved = true;
       setViewport({ ...view, x: Math.max(-100000, Math.min(100000, drag.initial.x + event.clientX - drag.x)),
-        y: Math.max(-100000, Math.min(100000, drag.initial.y + event.clientY - drag.y)) }, false);
+        y: Math.max(-100000, Math.min(100000, drag.initial.y + event.clientY - drag.y)) });
     } else if (ws.linking) {
       const node = graph().nodes.find((item) => item.id === ws.linking.source), box = drag.canvas.getBoundingClientRect();
       const to = { x: (event.clientX - box.left - view.x) / view.zoom, y: (event.clientY - box.top - view.y) / view.zoom };
@@ -890,7 +915,7 @@ export function createWorkflowUI({ openInput, state, escape: esc, icon, badge, m
         try { connect(ws.linking.source, target.dataset.id, ws.linking.handle); } catch (error) { toast(error.message, true); render(); }
       } else render();
     } else if (previous.moved) {
-      if (ws.mode === "canvas") dirty();
+      if (previous.type === "node" && ws.mode === "canvas") dirty();
       render();
     }
   }
@@ -918,6 +943,8 @@ export function createWorkflowUI({ openInput, state, escape: esc, icon, badge, m
     if (event.key === "Escape") { ws.linking = null; ws.selected = null; ws.edge = null; render(); return; }
     if (!editable()) return;
     let command;
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase()==="s")command="wf-save";
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase()==="y")command="wf-redo";
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") command = event.shiftKey ? "wf-redo" : "wf-undo";
     else if (["Delete", "Backspace"].includes(event.key)) command = ws.edge ? "wf-delete-edge" : "wf-delete-node";
     if (command) { event.preventDefault(); action(command, { dataset: {} }).catch((error) => toast(error.message, true)); }

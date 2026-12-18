@@ -32,14 +32,16 @@ internal data class Entry(val id: String, val name: String, val archived: Boolea
 
 internal data class Item(
     val entry: Entry, val detail: String, val kind: String, val available: Boolean,
-    val state: String, val agentId: String, val modelRef: String, val modelName: String, val revision: Long
+    val state: String, val agentId: String, val modelRef: String, val modelName: String, val revision: Long,
+    val globalAgent: Boolean = false, val readOnly: Boolean = false
 ) {
     constructor(row: JSONObject) : this(
         Entry(row), row.string("description").ifBlank { row.string("detail") },
         row.string("kind").ifBlank { row.string("role") },
         row.optBoolean("available", row.optBoolean("enabled", true)),
         if (row.string("active_run_id").isNotBlank()) "running" else row.string("state"),
-        row.string("agent_id"), row.string("model_ref"), row.string("model_name"), row.optLong("revision")
+        row.string("agent_id"), row.string("model_ref"), row.string("model_name"), row.optLong("revision"),
+        row.optBoolean("global_agent"), row.optBoolean("read_only")
     )
     val id get() = entry.id
     val name get() = entry.name
@@ -48,7 +50,7 @@ internal data class Item(
 
 internal data class Route(
     val page: Page = Page.Projects, val project: Entry? = null, val session: Entry? = null,
-    val provider: String? = null, val target: Entry? = null
+    val provider: String? = null, val target: Entry? = null, val archivedAgents: Boolean = false
 ) {
     val isChat get() = page == Page.Group || page == Page.Agent || page == Page.Thread
     val archived get() = session?.archived == true
@@ -98,24 +100,38 @@ internal data class Route(
     }
 
     // Labels and availability may change while a draft or a receipt is outstanding.
-    fun identity() = listOf(page.name, project?.id, session?.id, provider, target?.id)
+    fun identity() = listOf(page.name, project?.id, session?.id, provider, target?.id, archivedAgents.toString())
 }
 
 internal data class Message(
     val id: String, val role: String, val name: String, val text: String,
     val time: Long = 0, val replyTo: String = "", val delivered: Int = 0, val read: Int = 0,
-    val position: Long = 0
+    val position: Long = 0, val kind: String = "", val title: String = "",
+    val state: String = "", val sequence: Long = 0
 ) {
     constructor(row: JSONObject) : this(
         row.getString("id"), if (row.optBoolean("user")) "user" else row.string("role"),
         row.string("name"), row.string("text"), row.optLong("time"), row.string("reply_to"),
-        row.optInt("delivered"), row.optInt("read"), row.optLong("position")
+        row.optInt("delivered"), row.optInt("read"), row.optLong("position"),
+        row.string("kind"), row.string("title"), row.string("state"), row.optLong("sequence")
     )
+}
+
+private fun JSONObject.choices(key: String): List<Choice> {
+    val array = optJSONArray(key) ?: return emptyList()
+    return List(array.length()) { i -> array.getJSONObject(i).let { Choice(it.getString("id"), it.string("name")) } }
+}
+
+internal data class Question(val id: String, val label: String, val choices: List<Choice>,
+    val required: Boolean, val multiple: Boolean, val secret: Boolean, val other: Boolean) {
+    constructor(q: JSONObject) : this(q.getString("id"), q.string("label"), q.choices("choices"),
+        q.optBoolean("required"), q.optBoolean("multiple"), q.optBoolean("secret"), q.optBoolean("other"))
 }
 
 internal data class Task(
     val id: String = "", val state: String = "", val request: String = "", val prompt: String = "",
-    val detail: String = "", val readOnly: Boolean = false
+    val detail: String = "", val readOnly: Boolean = false, val questions: List<Question> = emptyList(),
+    val sessionApproval: Boolean = false
 ) {
     val running get() = state in setOf("accepted", "running", "waiting", "cancelling")
     companion object {
@@ -128,7 +144,10 @@ internal data class Task(
             ) else Task(
                 state = data.string("state"), request = pending?.string("id").orEmpty(),
                 prompt = pending?.string("prompt").orEmpty(), detail = data.string("detail"),
-                readOnly = data.optBoolean("read_only")
+                readOnly = data.optBoolean("read_only"), sessionApproval = pending?.optBoolean("session") == true,
+                questions = pending?.optJSONArray("questions")?.let { array ->
+                    List(array.length()) { Question(array.getJSONObject(it)) }
+                }.orEmpty()
             )
         }
     }
@@ -154,14 +173,16 @@ internal data class Setting(val value: String, val choices: List<Choice>) {
 internal data class Controls(
     val model: Setting? = null, val effort: Setting? = null, val permission: Setting? = null,
     val window: Setting? = null, val capacity: Long? = null, val canResume: Boolean = false,
-    val revision: Long = 0, val editable: Boolean = false
+    val revision: Long = 0, val editable: Boolean = false, val approval: Setting? = null,
+    val commands: List<Choice> = emptyList(), val notice: String = ""
 ) {
     companion object {
         fun provider(data: JSONObject) = Controls(
             data.optJSONObject("model")?.let(::Setting), data.optJSONObject("effort")?.let(::Setting),
             data.optJSONObject("permission")?.let(::Setting), data.optJSONObject("window")?.let(::Setting),
             data.optLong("context_window").takeIf { it > 0 }, data.optBoolean("can_resume"),
-            editable = data.optBoolean("editable")
+            editable = data.optBoolean("editable"), approval = data.optJSONObject("approval")?.let(::Setting),
+            commands = data.choices("commands"), notice = data.string("notice")
         )
         fun agent(data: JSONObject) = Controls(
             model = Setting(data.string("model_ref"), listOf(Choice(data.string("model_ref"),
@@ -182,7 +203,15 @@ internal data class Feed(
         if (older) return copy(messages = (batch + messages).distinctBy { it.id }, earlier = result.cursor())
         val start = batch.firstOrNull()?.let { first -> messages.indexOfFirst { it.id == first.id } } ?: -1
         // Only keep a continuous prefix. A long disconnection may have skipped a whole page.
-        val rows = if (start > 0) messages.take(start) + batch else batch
+        val prefix = if (start > 0) messages.take(start) else emptyList()
+        var rows = prefix + batch
+        if (advanced && messages.any { it.role == "activity" }) {
+            // Late snapshots must never roll back a newer tool fragment or remove a live call.
+            val active = messages.filter { it.role == "activity" }.associateBy { it.id }
+            val present = rows.mapTo(mutableSetOf()) { it.id }
+            rows = rows.map { row -> active[row.id]?.takeIf { it.sequence > row.sequence } ?: row } +
+                active.values.filter { it.id !in present && it.state == "running" }
+        }
         val cursor = if (start > 0) earlier else result.cursor()
         if (advanced && ((messages.lastOrNull()?.position ?: 0) > 0 || partial != null)) {
             val last = rows.lastOrNull()?.position ?: 0
@@ -213,6 +242,8 @@ internal sealed interface Panel {
     data object Model : Panel
     data object Effort : Panel
     data object Permission : Panel
+    data object Approval : Panel
+    data object Commands : Panel
     data object Window : Panel
     data class Settings(val agent: Item) : Panel
 }

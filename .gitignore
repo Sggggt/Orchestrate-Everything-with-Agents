@@ -47,6 +47,8 @@ blob-report/
 *.p8
 secrets.enc
 secrets.enc.*.new
+mobile-pair.enc
+mobile-pair.enc.*.new
 vault.key.*.new
 client-token
 client-token.*.new

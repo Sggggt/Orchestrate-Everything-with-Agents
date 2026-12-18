@@ -1,10 +1,10 @@
 # MCP and client Skills
 
-Install OEA 4.8.0 with the `mcp` extra. On the workbench MCP page choose **Install client plugin** and select your client, or use the corresponding CLI command below.
+Install OEA 4.8.1 with the `mcp` extra. On the workbench MCP page choose **Install client plugin** and select your client, or use the corresponding CLI command below.
 
 The plugin lets an external Agent operate OEA. **MCP** exposes operation discovery, calls and receipts. The bundled **Skill** guides the Agent to the relevant workflow and verification steps. The Host enforces access. A Skill cannot grant permissions.
 
-The experimental [Android workbench](../mobile/README.md) uses [direct-link protocol 4](mobile.md) over iroh. Install 4.8.0 on both devices and pair through the computer’s workbench. Android does not require a control MCP plugin. Its Codex and Antigravity tabs use each product’s local CLI. Joining an OEA group chat through MCP gives the external client a messaging identity. A group mention does not launch a provider conversation.
+The experimental [Android workbench](../mobile/README.md) uses [direct-link protocol 4](mobile.md) over iroh. Install 4.8.1 on both devices and pair through the computer’s workbench. Android does not require a control MCP plugin. Its Codex and Antigravity tabs use each product’s local CLI. Joining an OEA group chat through MCP gives the external client a messaging identity. A group mention does not launch a provider conversation.
 
 ```sh
 oea install-integration --client codex

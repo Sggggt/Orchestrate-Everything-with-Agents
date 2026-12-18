@@ -1,3 +1,4 @@
+@layer components {
 /* Shared desktop motion and lightweight controls. */
 :root { --motion-ease:cubic-bezier(.22,1,.36,1); --motion-exit:cubic-bezier(.32,0,.67,0); }
 .sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
@@ -170,4 +171,5 @@ details[open]:not(.conversation-activity,.context-menu)>summary::before { transf
   .entry-menu[open]>.entry-menu-list,.context-menu[open]>.context-menu-panel,.header-more-menu[open]>.entry-menu-list { animation:none!important; }
   .inline-status>.icon { animation:none; }
   .icon-btn,.stage-symbol,.architecture-stage,.sidebar .side-nav,.sidebar .thread-link,.v2-tabs button,.profile-tabs .profile-tab,.settings-agent,.btn,#toast { transition:none; }
+}
 }

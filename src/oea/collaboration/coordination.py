@@ -43,7 +43,7 @@ DESCRIPTIONS = {
     "read_messages": "Read original board entries incrementally using a durable instance cursor. Explicit after can reread history. Reading never starts work.",
     "send_message": "Address ordinary instances with mentions, or a manager with agent_mentions in collaborative mode. external_mentions targets joined external member IDs; users read chat directly without mentions. External deliveries never start model work. Textual @ alone sends no notification. For a directed reply combine reply_to and recipient fields. Busy internal recipients receive context; idle internal recipients start work unless notify_only=true. Check deliveries, run_id and issues.",
     "request_cancel": "Request cancellation within this root work's ownership and current partner grant; returns actual stop observations.",
-    "report_issue": "Record a problem or evidence for the controller without triggering another model discussion.",
+    "report_issue": "Post a problem on the shared session board, visible to all members. No direct notification or task is created.",
 }
 COORDINATION_TOOLS = set(SCHEMAS)
 DELEGATION_TOOLS = {"create_instance", "assign_work", "request_cancel"}
@@ -196,10 +196,11 @@ class Coordination:
             return await self.host.runs.cancel(args["run_id"])
         if name == "wait_for_runs":
             return {"wait": Wait(kind="runs", run_ids=tuple(args["run_ids"]), policy=args.get("policy", "all_settled")).model_dump(mode="json")}
-        if name == "report_issue":
-            target = await self.host.store.call(lambda db: one(db, "SELECT id FROM boards WHERE session_id=? AND scope='session' ORDER BY rowid LIMIT 1", (instance["session_id"],)))
-            args = {"board_id": target["id"], **args}
         try:
+            if name == "report_issue":
+                target = await self.host.store.call(lambda db: one(db, "SELECT id FROM boards WHERE session_id=? AND scope='session' ORDER BY rowid LIMIT 1", (instance["session_id"],)))
+                require(target, "NOT_FOUND", "No shared board is available for this session")
+                args = {"board_id": target["id"], "content": args["content"], "idempotency_key": args["idempotency_key"]}
             return await self.host.messages.send_from(run_id, MessageSpec(**args), action_id=action_id)
         except RuntimeFault as error:
             # The message and its tool result commit together. A RuntimeFault

@@ -13,6 +13,7 @@ from oea.contracts.domain import MessageSpec
 from oea.contracts.errors import RuntimeFault, require
 from oea.storage.persistence import encode, now_ms, one, rows
 from oea.web.mobile_workspace_events import Subscription
+from oea.web.mobile_activity import activities, summary
 
 
 Identity = Annotated[str, Field(min_length=1, max_length=256)]
@@ -32,9 +33,24 @@ class ProjectPage(Page):
     project_id: Identity
 
 
+class AgentPage(ProjectPage):
+    archived: bool = False
+
+
+class ArchiveAgent(Configuration):
+    project_id: Identity
+    agent_id: Identity
+    revision: int = Field(gt=0)
+    archived: bool
+
+
 class Session(Configuration):
     project_id: Identity
     session_id: Identity
+
+
+class ArchiveSession(Session):
+    archived: bool
 
 
 class SessionPage(Session, Page):
@@ -107,7 +123,8 @@ class Reply(Cancel):
 
 
 REQUESTS = {
-    "projects": Page, "models": Page, "agents": ProjectPage, "sessions": ProjectPage,
+    "projects": Page, "models": Page, "agents": AgentPage, "sessions": ProjectPage,
+    "session.archive": ArchiveSession, "agent.archive": ArchiveAgent,
     "session.create": NewSession, "agent.update": AgentChanges, "instances": SessionPage,
     "instance.create": NewInstance, "members": SessionPage, "chat": SessionPage,
     "chat.send": Message, "history": History, "run.send": Submit, "run.cancel": Cancel,
@@ -151,8 +168,9 @@ def issue_text(issue):
 
 
 class Workspace:
-    def __init__(self, host, consumer_id, emit, active):
+    def __init__(self, host, consumer_id, emit, active, *, projects=None):
         self.host, self.consumer_id = host, consumer_id
+        self.projects = projects
         self.emit, self.active = emit, active
         self.closed = False
         self.subscription = None
@@ -230,6 +248,16 @@ class Workspace:
             return await self._directory(op, request)
         if op in {"session.create", "instance.create"}:
             return await self._create(op, request)
+        if op == "session.archive":
+            return session_view(await self._operation("sessions.set_archived", **request.model_dump()))
+        if op == "agent.archive":
+            if self.projects is not None:
+                current = await self._operation("agents.get", agent_id=request.agent_id)
+                require(current["definition"]["project_id"] == request.project_id,
+                        "PERMISSION_DENIED", "限定项目的配对不能归档或恢复全局 Agent。")
+            return await self._operation("agents.set_archived", project_id=request.project_id,
+                                         agent_id=request.agent_id, expected_revision=request.revision,
+                                         archived=request.archived)
         if op == "agent.update":
             return await self._update(request)
         if op == "instance.model":
@@ -252,6 +280,15 @@ class Workspace:
 
     async def _directory(self, op, request):
         params = {"cursor": request.cursor or 0, "limit": PAGE_SIZE}
+        if op == "projects" and self.projects is not None:
+            items = await self.host.store.call(lambda db: rows(db,
+                """SELECT p.id,p.name,p.rowid AS position FROM projects p JOIN json_each(?) s
+                   ON p.id=s.key AND p.created_at=s.value WHERE p.rowid>? ORDER BY p.rowid LIMIT ?""",
+                (encode(self.projects), params["cursor"], PAGE_SIZE + 1)))
+            return {"items": [fields(row, "id", "name") for row in items[:PAGE_SIZE]],
+                    "cursor": items[PAGE_SIZE - 1]["position"] if len(items) > PAGE_SIZE else None}
+        if op == "agents":
+            params["archived"] = request.archived
         if op == "instances":
             await self.host.store.call(lambda db: self._session(db, request))
             params["session_id"] = request.session_id
@@ -264,6 +301,11 @@ class Workspace:
         for row in page["items"]:
             if op == "agents":
                 item = agent_view(row)
+                if request.archived:
+                    item["archived"] = True
+                if row["definition"]["project_id"] is None:
+                    item["global_agent"] = True
+                    item["read_only"] = self.projects is not None
             elif op == "sessions":
                 item = session_view(row)
             elif op == "instances":
@@ -318,6 +360,7 @@ class Workspace:
         require(definition["project_id"] in {None, request.project_id} and not definition["removed"],
                 "PERMISSION_DENIED", "当前项目中没有此 Agent。")
         if definition["project_id"] is None:
+            require(self.projects is None, "PERMISSION_DENIED", "限定项目的配对不能修改全局 Agent。")
             await self._operation("projects.get", project_id=request.project_id)
         require(saved["revision"] == request.revision, "REVISION_CONFLICT", "设置已改变，请刷新后再修改。")
         if changes.get("model_ref"):
@@ -429,15 +472,21 @@ class Workspace:
                 result.update(live=stream["text"], sequence=stream["sequence"], attempt_id=stream["attempt_id"])
                 size = len(stream["text"])
         items = []
+        included = set()
+        since = None
         for row in page["items"]:
             source = row["source"] or {}
-            if row["run_id"] not in visible or source.get("kind") == "architecture" or not row["characters"]:
+            if row["run_id"] not in visible or source.get("kind") == "architecture":
                 continue
-            size += row["characters"]
+            size += row["characters"] or 0
             if items and size > PAGE_CHARACTERS:
                 result["cursor"] = position
                 break
             position = row["position"]
+            since = row["created_at"]
+            included.add(row["run_id"])
+            if not row["characters"]:
+                continue
             parts, offset = [row["text"]], row["next_offset"]
             while offset is not None:
                 piece = await self._operation("instances.message", **scope, entry_id=row["id"], offset=offset)
@@ -447,7 +496,19 @@ class Workspace:
             if role == "user" and source.get("kind") != "user":
                 role, text = "system", f"{source.get('name') or '协作输入'}\n{text}"
             items.append({"id": row["id"], "role": role, "text": text, "time": row["created_at"]})
-        return result | {"items": items[::-1]}
+        items.reverse()
+        if included:
+            def read(db):
+                bound = one(db, "SELECT created_at FROM conversation WHERE position=? AND instance_id=?",
+                            (request.cursor, request.instance_id)) if request.cursor else None
+                return activities(db, self.host, included, since=since, before=bound["created_at"] if bound else None)
+            items.extend(await self.host.store.call(read))
+            items.sort(key=lambda item: item["time"])
+        if result.get("attempt_id"):
+            parts = self.host.models.public_summaries.get(stream["attempt_id"])
+            if parts:
+                items.append(summary(stream["action_id"], "".join(parts), "running", len(parts)))
+        return result | {"items": items}
 
     async def _control(self, request):
         def check(db):

@@ -3,7 +3,7 @@ import { $, escape, icon, rpc, element, modal, notify, badge, date, confirmRemov
 import { message as uiMessage, uiText, label as languageLabel, uiAttr } from "./preferences.mjs";
 import {workflowInstanceTitle} from "./workflow-view.mjs";
 import {openWorkflowInstance} from "./workflows.mjs";
-import { archiveAgent } from "./settings.mjs";
+import { archiveAgent, confirmArchive } from "./settings.mjs";
 import { renderArtifactsPage,previewArtifact,uploadArtifact } from "./artifact-directory.mjs";
 export { renderArtifactsPage };
 import { avatar,agentCards,unreadBadge } from "./workbench-shell.mjs";
@@ -16,23 +16,40 @@ import { mobileDialog } from "./mobile.mjs";
 
 export { renderConversation,disposeConversation } from "./conversation.mjs";
 export function bindWorkbench(app,root){
+  const menu=$(".build-menu",root);
+  if(menu)menu.ontoggle=()=>{app.state.buildOpen=menu.open;};
+  const quick=$("[data-draft-for]",root);
+  if(quick?.dataset.draftFor){
+    const s=app.state,id=quick.dataset.draftFor, key=s.session.id+":"+id;
+    const notes=s.quickNotes??=new Map(),input=$("input",quick);
+    input.value=notes.get(key)||"";
+    input.oninput=()=>notes.set(key,input.value);
+    quick.onsubmit=async event=>{
+      event.preventDefault();
+      if(!input.value.trim())return;
+      try{await openDraft(app,id,input.value);notes.delete(key);}
+      catch(error){notify(error.message,true);}
+    };
+  }
   const mobile=$("#mobile-link",root);
-  if(mobile)mobile.onclick=()=>mobileDialog();
+  if(mobile)mobile.onclick=()=>mobileDialog(app.state.projects,app.state.project);
   const toggleNavigation=open=>{app.state.mobileNavigationOpen=open;$(".layout")?.classList.toggle("navigation-open",open);$(".mobile-nav-toggle")?.setAttribute("aria-expanded",String(open));if(open)$(".sidebar-brand")?.focus();else $(".mobile-nav-toggle")?.focus();};
   if($(".mobile-nav-toggle",root))$(".mobile-nav-toggle",root).onclick=()=>toggleNavigation(!app.state.mobileNavigationOpen);
   if($(".nav-scrim",root))$(".nav-scrim",root).onclick=()=>toggleNavigation(false);
   for(const button of root.querySelectorAll("[data-page]"))button.onclick=()=>app.navigate(button.dataset.page);
   for(const button of root.querySelectorAll("[data-configure-agent]"))button.onclick=()=>app.openSettings(button.dataset.configureAgent);
-  for(const button of root.querySelectorAll("[data-archive-agent]"))button.onclick=async()=>{
+  for(const button of root.querySelectorAll("[data-archive-agent]"))button.onclick=()=>{
     const row=app.state.agents.find(value=>value.definition.id===button.dataset.archiveAgent);
     if(!row)return;
-    button.disabled=true;
-    try{
-      await archiveAgent(app,row.definition.id,row.revision);
-      await app.render();app.refreshFrame();
-      notify(uiMessage("Agent 已归档，可从回收站恢复。","Agent archived. You can restore it from Trash."));
-    }
-    catch(error){button.disabled=false;notify(error.message,true);}
+    confirmArchive(row.definition.name,async()=>{
+      button.disabled=true;
+      try{
+        await archiveAgent(app,row.definition.id,row.revision);
+        await app.render();app.refreshFrame();
+        notify(uiMessage("Agent 已归档，可从回收站恢复。","Agent archived. You can restore it from Trash."));
+      }
+      catch(error){button.disabled=false;notify(error.message,true);}
+    });
   };
   for(const button of root.querySelectorAll("[data-agent-chat]"))button.onclick=()=>openAgent(app,button.dataset.agentChat);
   for(const button of root.querySelectorAll("[data-add-agent-instance]"))button.onclick=()=>addInstance(app,{agentId:button.dataset.addAgentInstance,onCreated:async()=>{await app.render();app.refreshFrame();}});
@@ -109,11 +126,12 @@ export async function openAgent(app,identity,{choose=false,manage=false}={}){
     if(!manage)$("#create-independent-instance",content).onclick=()=>{close();if(current())openDraft(app,identity);};
   }catch(error){notify(error.message,true);}
 }
-export async function openDraft(app,agentId){
+export async function openDraft(app,agentId,text=""){
   const s=app.state;if(!s.session){app.createSession();return;}
   s.conversationDrafts??=[];
   let draft=s.conversationDrafts.find(value=>value.session_id===s.session.id&&value.agent_id===agentId);
   if(!draft){const key=crypto.randomUUID();draft={id:"draft:"+key,agent_id:agentId,session_id:s.session.id,project_id:s.project.id,role:"main",draft:true,name:"新对话",creationName:"对话 · "+new Date().toLocaleString("zh-CN")+" · "+key.slice(0,8)};s.conversationDrafts.push(draft);}
+  if(text)draft.note=text;
   await openInstance(app,draft.id);
 }
 export async function openInstance(app,identity,current){
@@ -227,5 +245,7 @@ async function showArchive(app){
 }
 function quickJump(app){
   const s=app.state,content=element(`<div><label class="field">${uiText("搜索或快速跳转", "Search or jump to")}<input id="quick-search" type="search" ${uiAttr("placeholder", "项目、会话、Agent 或实例名称", "Project, session, agent or instance name")}></label><div id="quick-results"></div></div>`),close=modal(uiMessage("快速跳转", "Quick navigation"),content);
-  const draw=()=>{const query=$("#quick-search",content).value.toLocaleLowerCase(),items=[...s.projects.map(value=>({...value,kind:"project",label:languageLabel("项目", "Project")})),...s.sessions.filter(value=>!value.archived).map(value=>({...value,kind:"session",label:languageLabel("会话", "Session")})),...s.agents.map(row=>({...row.definition,kind:"agent",label:"Agent"})),...s.instances.map(value=>({...value,kind:"instance",label:languageLabel("实例", "Instance")}))];$("#quick-results",content).innerHTML=items.filter(value=>`${value.name} ${value.id}`.toLocaleLowerCase().includes(query)).map(value=>`<button class="settings-agent" data-quick-kind="${value.kind}" data-quick-id="${escape(value.id)}"><span>${escape(value.name)}<small>${value.label}</small></span></button>`).join("");for(const button of content.querySelectorAll("[data-quick-kind]"))button.onclick=async()=>{close();try{const {quickKind:kind,quickId:id}=button.dataset;if(kind==="project")await app.selectProject(id);if(kind==="session")await app.selectSession(id);if(kind==="agent")await openAgent(app,id);if(kind==="instance")await openInstance(app,id);}catch(error){notify(error.message,true);}};};$("#quick-search",content).oninput=draw;draw();$("#quick-search",content).focus();
+  const draw=()=>{const query=$("#quick-search",content).value.toLocaleLowerCase(),items=[
+    ...[["overview","房间","Room"],["chat","群聊","Group chat"],["agents","队友","Teammates"],["artifacts","交付物","Deliverables"],["agent-settings","Agent 设置","Agent settings"],["workflows","工作流","Workflows"],["api-box","API Box","API Box"],["plugins","插件","Plugins"],["applications","应用接入","Applications"]].map(([id,zh,en])=>({id,name:languageLabel(zh,en),kind:"page",label:languageLabel("页面","Page")})),
+    ...s.projects.map(value=>({...value,kind:"project",label:languageLabel("项目", "Project")})),...s.sessions.filter(value=>!value.archived).map(value=>({...value,kind:"session",label:languageLabel("会话", "Session")})),...s.agents.map(row=>({...row.definition,kind:"agent",label:"Agent"})),...s.instances.map(value=>({...value,kind:"instance",label:languageLabel("实例", "Instance")}))];$("#quick-results",content).innerHTML=items.filter(value=>`${value.name} ${value.id}`.toLocaleLowerCase().includes(query)).map(value=>`<button class="settings-agent" data-quick-kind="${value.kind}" data-quick-id="${escape(value.id)}"><span>${escape(value.name)}<small>${value.label}</small></span></button>`).join("");for(const button of content.querySelectorAll("[data-quick-kind]"))button.onclick=async()=>{close();try{const {quickKind:kind,quickId:id}=button.dataset;if(kind==="page")await app.navigate(id);if(kind==="project")await app.selectProject(id);if(kind==="session")await app.selectSession(id);if(kind==="agent")await openAgent(app,id);if(kind==="instance")await openInstance(app,id);}catch(error){notify(error.message,true);}};};$("#quick-search",content).oninput=draw;draw();$("#quick-search",content).focus();
 }

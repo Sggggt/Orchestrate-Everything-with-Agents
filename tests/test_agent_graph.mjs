@@ -1,3 +1,4 @@
+import { adjacentNodes, minimap } from "../src/oea/web/static/canvas-shell.mjs";
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {ensureLayout,layoutGraph,fit,portsFor,connect,duplicate,deleteSelection,thumbnail,edgePath,edgeShape} from '../src/oea/web/static/agent-graph.mjs';
@@ -88,4 +89,14 @@ test('curved and returning edges have a smooth final approach under the arrow',(
   }
   const html=thumbnail(g,String);
   assert.equal((html.match(/class="ag-edge-arrow"/g)||[]).length,g.edges.length);
+});
+
+test("neighborhood view includes direct inputs and outputs without following cycles or exposing node content",()=>{
+  const graph={nodes:["a","b","c","d"].map((id,i)=>({id,title:"private",position:{x:i*100,y:-10}})),
+    edges:[{source:"a",target:"b"},{source:"b",target:"c"},{source:"c",target:"d"},{source:"d",target:"a"}]};
+  const selected=new Set(["b"]);
+  assert.deepEqual(adjacentNodes(graph.edges,selected),new Set(["a","b","c"]));
+  assert.deepEqual([...selected],["b"]);
+  assert.doesNotMatch(minimap(graph,100,60),/private/);
+  assert.equal(graph.nodes.length,4);
 });

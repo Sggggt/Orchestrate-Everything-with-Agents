@@ -65,6 +65,13 @@ class CandidateTests(unittest.IsolatedAsyncioTestCase):
         self.outputs = self.work / "outputs" / run.id
         return run
 
+    async def test_output_listing_cannot_recreate_a_removed_workspace(self):
+        run = await self.run_files()
+        await self.host.instances.remove(self.instance["id"], "p")
+        with self.assertRaises(RuntimeFault):
+            await self.host.artifacts.candidates(run.id, "p", source="outputs")
+        self.assertFalse(self.work.exists())
+
     async def test_explicit_publication_is_reported_separately_from_the_candidate(self):
         self.model.publish = True
         run = await self.run_files()

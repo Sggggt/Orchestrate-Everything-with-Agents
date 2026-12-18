@@ -20,9 +20,9 @@
 
 [下载最新正式版 APK](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/latest/download/oea-mobile.apk) · [手机更新说明](docs/user-guide.zh-CN.md#android-手机直连)
 
-**电脑和手机均使用 4.8.0** 时，在 Android 10 及以上手机扫码或粘贴完整配对信息，即可连接电脑。配对一次后，手机可以切换这台电脑上的**全部普通项目与会话**，查看流式回复、在群聊中 `@` 成员、回答提问或请求停止。自动模式下，网络不支持直连时可经中继转发加密数据。
+**电脑和手机均使用 4.8.1** 时，在 Android 10 及以上手机扫码或粘贴完整配对信息，即可连接电脑。电脑端可限定项目，按需记住设备。手机可查看流式回复、命令输出、工具调用和公开思考摘要，阅读 Markdown 表格，归档或恢复会话与 Agent。自动模式下，网络不支持直连时可经中继转发加密数据。
 
-[已发布的安装包和校验文件](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases) · [安装 OEA](docs/getting-started.md) · [配对指南](docs/user-guide.zh-CN.md#android-手机直连) · [4.8.0 发行说明](docs/releases/4.8.0.md)
+[已发布的安装包和校验文件](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases) · [安装 OEA](docs/getting-started.md) · [配对指南](docs/user-guide.zh-CN.md#android-手机直连) · [4.8.1 发行说明](docs/releases/4.8.1.md)
 
 手机上的 **Codex** 和 **Antigravity** 标签通过电脑上已登录的官方 CLI 访问绑定项目目录中的可用对话。可新建或继续对话，按提示确认操作。独立桌面窗口仍由原客户端控制，Antigravity 只显示 CLI 支持的会话。
 
@@ -92,12 +92,12 @@
 
 支持 **Windows x64** 与 **Linux x64**，需 **Python 3.12+**。官方平台安装包（Wheel）已内置预编译原生沙箱组件，普通安装无需配置 Rust 编译链（Windows 环境需先确保安装微软官方 [Visual C++ v14 x64 运行库](docs/getting-started.md#windows-runtime)）。
 
-从 [GitHub Releases](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases) 下载系统对应的 wheel 和同一版本的 `SHA256SUMS`，核对文件摘要。下文以 4.8.0 为例。[安装和升级](docs/getting-started.md)
+从 [GitHub Releases](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases) 下载系统对应的 wheel 和同一版本的 `SHA256SUMS`，核对文件摘要。下文以 4.8.1 为例。安装后运行 `oea start`，即可启动宿主并打开工作台。[安装和升级](docs/getting-started.md)
 
 在下载目录执行以下命令。Linux 用户请将文件名末尾的 `win_amd64` 换为 `linux_x86_64`。
 
 ```sh
-python -m pip install "./orchestrate_everything_with_agents-4.8.0-py3-none-win_amd64.whl[web,mcp,workbench]"
+python -m pip install "./orchestrate_everything_with_agents-4.8.1-py3-none-win_amd64.whl[web,mcp,workbench]"
 oea serve --allow-commands
 ```
 
@@ -107,7 +107,7 @@ oea serve --allow-commands
 oea open
 ```
 
-> **升级到 4.8.0** 请先停止宿主，更新 wheel 和已安装的客户端插件。使用 Android 工作台时，请同步更新 APK 并重新配对。控制协议 **8.0**、OAP **1.0**、状态 Schema **16** 保持不变。已有 Schema 16 无需转换，更早的状态请按[离线升级](docs/migration/README.md#environment-permissions-in-460)处理。
+> **升级到 4.8.1** 请先停止宿主，更新 wheel 和已安装的客户端插件。使用 Android 工作台时，请同步更新 APK 并重新配对。控制协议 **8.0**、OAP **1.0**、状态 Schema **16** 保持不变。已有 Schema 16 无需转换表结构。旧版本如有外置私有工作目录，请在重启前[备份并迁移](docs/migration/README.md#private-workspaces)。更早的状态请按[离线升级](docs/migration/README.md#environment-permissions-in-460)处理。
 
 ### 2. Android 移动工作台（实验性）
 

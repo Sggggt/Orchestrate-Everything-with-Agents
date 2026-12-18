@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from model_support import register_model
 
@@ -36,7 +37,7 @@ class ReadinessTests(unittest.IsolatedAsyncioTestCase):
         await self.host.agents.save(AgentDefinition(id="worker", name="Worker", project_id="p",
             model_ref=await register_model(self.host, Model(base_url="https://main.invalid/v1", model="main")),
             manager=Manager(model_ref=await register_model(self.host, Model(base_url="https://manager.invalid/v1", model="manager"))),
-            workspace=Workspace(sandbox="trusted", work=self.root / "work-not-created", shell=(sys.executable, "-B")), tools=Tools(local=("exec_command",))))
+            workspace=Workspace(sandbox="trusted", shell=(sys.executable, "-B")), tools=Tools(local=("exec_command",))))
         credential = "a synthetic readiness credential"
         definition = self.host.definitions["worker"]
         await self.host.model_profiles.set_credential(definition.model_ref, credential, 1)
@@ -56,7 +57,7 @@ class ReadinessTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse((await self.host.status())["allow_commands"])
         self.assertTrue(check["executables"][0]["available"])
         self.assertEqual(check["workspace_check"]["state"], "resolved")
-        self.assertFalse((self.root / "work-not-created").exists())
+        self.assertFalse((self.host.root / "workspaces" / "new-instance").exists())
         self.assertNotIn(credential, json.dumps(check))
         self.assertEqual(await self.host.agents.get("worker"), before)
         for table in ("instances", "runs", "actions", "usage", "budgets"):
@@ -68,6 +69,19 @@ class ReadinessTests(unittest.IsolatedAsyncioTestCase):
         check = await self.host.agents.check("observer", project_id="p")
         self.assertIn("write_stdin:host_grant", check["tools"]["unavailable"])
 
+    async def test_missing_grants_and_unsupported_backend_are_reported_before_launch(self):
+        folder = self.root / "missing"
+        await self.host.agents.save(AgentDefinition(id="worker", name="Worker", project_id="p",
+            tools=Tools(local=("view_image",)), workspace=Workspace(references=(folder / "source",),
+            writable_directories=(folder / "target",))))
+        with patch("oea.workspace.native.inspect_component",
+                   return_value={"state": "installed", "backend": {"supported": False}}):
+            check = (await self.host.agents.check("worker"))["workspace_check"]
+        self.assertEqual(check["state"], "needs_configuration")
+        self.assertEqual({issue["code"] for issue in check["issues"]},
+                         {"REFERENCE_UNAVAILABLE", "WRITE_DIRECTORY_UNAVAILABLE", "SANDBOX_UNAVAILABLE"})
+        self.assertFalse(folder.exists())
+
     async def test_check_reports_foreign_skills_disabled_mcp_missing_directories_and_programs(self):
         source = self.root / "guide"
         source.mkdir()
@@ -77,7 +91,7 @@ class ReadinessTests(unittest.IsolatedAsyncioTestCase):
         await self.host.mcp.save(MCPServer(id="global-ok", command=(sys.executable, "-B")))
         await self.host.agents.save(AgentDefinition(id="worker", name="Worker", project_id="p",
             tools=Tools(mcp=(MCPBinding(server_id="disabled"), MCPBinding(server_id="global-ok"))), skills=(SkillBinding(id="guide"),),
-            workspace=Workspace(sandbox="trusted", project=self.root / "missing-project", work=self.root / "uncreated-work"),
+            workspace=Workspace(sandbox="trusted", project=self.root / "missing-project"),
             execution=Execution(program=(str(self.root / "unavailable-program.exe"),))))
         check = await self.host.agents.check("worker", project_id="p")
         self.assertIn("skill:guide", check["tools"]["unavailable"])
@@ -85,7 +99,7 @@ class ReadinessTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("mcp:global-ok", check["tools"]["unavailable"])
         self.assertIn("program:program_unavailable", check["tools"]["unavailable"])
         self.assertEqual(check["workspace_check"]["issues"][0]["code"], "WORKSPACE_UNAVAILABLE")
-        self.assertFalse((self.root / "uncreated-work").exists())
+        self.assertFalse((self.host.root / "workspaces").exists())
         self.assertEqual(self.host.mcp.connections, {})
         with self.assertRaises(RuntimeFault) as denied:
             await self.host.agents.check("worker", project_id="q")
@@ -95,16 +109,16 @@ class ReadinessTests(unittest.IsolatedAsyncioTestCase):
         from oea.workspace.service import WorkspacePaths
         project = self.root / "project"
         project.mkdir()
-        settings = Workspace(sandbox="trusted", project=project, work=self.root / "uncreated-work", writable_project_paths=("../escape",))
+        settings = Workspace(sandbox="trusted", project=project, writable_project_paths=("../escape",))
         with self.assertRaises(RuntimeFault):
             WorkspacePaths.prepare(settings, "instance", "run", self.host.root)
-        self.assertFalse((self.root / "uncreated-work").exists())
+        self.assertFalse((self.host.root / "workspaces").exists())
 
     async def test_preview_uses_selected_project_folder_without_persisting_inherited_settings(self):
         project = self.root / "shared-project"
         project.mkdir()
         await self.host.projects.create("Folder project", folder=project, project_id="folder")
-        await self.host.agents.save(AgentDefinition(id="shared", name="Shared", workspace=Workspace(sandbox="trusted", work=self.root / "uncreated-work")))
+        await self.host.agents.save(AgentDefinition(id="shared", name="Shared", workspace=Workspace(sandbox="trusted")))
         saved = await self.host.agents.get("shared")
         events_before = await self.host.store.call(lambda db: one(db, "SELECT COUNT(*) AS count FROM events")["count"])
         check = await self.host.registry.call("agents.check", {"agent_id": "shared", "project_id": "folder"})
@@ -113,11 +127,11 @@ class ReadinessTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(check["workspace_check"]["state"], "resolved")
         self.assertEqual(await self.host.agents.get("shared"), saved)
         self.assertEqual(await self.host.store.call(lambda db: one(db, "SELECT COUNT(*) AS count FROM events")["count"]), events_before)
-        self.assertFalse((self.root / "uncreated-work").exists())
+        self.assertFalse((self.host.root / "workspaces").exists())
         for table in ("sessions", "instances", "runs", "actions", "usage", "budgets"):
             self.assertEqual(await self.host.store.call(lambda db: one(db, "SELECT COUNT(*) AS count FROM " + table)["count"]), 0)
         project.rmdir()
         unavailable = await self.host.agents.check("shared", project_id="folder")
         self.assertEqual(unavailable["workspace_check"]["state"], "needs_configuration")
         self.assertEqual(unavailable["workspace_check"]["issues"][0]["code"], "WORKSPACE_UNAVAILABLE")
-        self.assertFalse((self.root / "uncreated-work").exists())
+        self.assertFalse((self.host.root / "workspaces").exists())

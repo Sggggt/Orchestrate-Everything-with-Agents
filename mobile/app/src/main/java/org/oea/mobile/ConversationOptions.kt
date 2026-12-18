@@ -75,6 +75,10 @@ internal fun ComposerControls(model: ChatModel, enabled: Boolean, modifier: Modi
     val ring = palette.onSurfaceVariant
     val fill = palette.primary
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        if (settings.commands.isNotEmpty()) Text("/", Modifier.clickable(enabled = enabled, role = Role.Button) {
+            model.panel(Panel.Commands)
+        }.semantics { contentDescription = "原生命令与技能" }.padding(horizontal = 10.dp, vertical = 8.dp),
+            fontSize = 18.sp, fontWeight = titleWeight, color = palette.primary)
         val access = settings.permission
         if (!agent && access != null) {
             val current = access.choices.find { it.id == access.value }
@@ -122,6 +126,22 @@ internal fun ConversationOptions(panel: Panel, model: ChatModel, enabled: Boolea
     val agent = state.route.page == Page.Agent
     val active = enabled && settings.editable && (agent || !state.feed.task.running)
     if (panel == Panel.Window) return WindowPanel(model, active)
+    if (panel == Panel.Commands) {
+        var search by remember { mutableStateOf("") }
+        SearchField(search) { search = it }
+        LazyColumn(Modifier.heightIn(max = 400.dp)) {
+            items(settings.commands.filter { it.id.contains(search, true) || it.name.contains(search, true) }) { cmd ->
+                Column(Modifier.fillMaxWidth().clickable(enabled = enabled) {
+                    model.draft = model.draft.copy(text = cmd.id + " " + model.draft.text)
+                    model.panel(null)
+                }.padding(vertical = 10.dp)) {
+                    Text(cmd.id, color = palette.primary, fontWeight = titleWeight)
+                    Text(cmd.name, fontSize = 14.sp, color = palette.onSurfaceVariant)
+                }
+            }
+        }
+        return
+    }
     if (panel == Panel.Effort) {
         val effort = settings.effort ?: return
         val values = effort.choices
@@ -146,7 +166,16 @@ internal fun ConversationOptions(panel: Panel, model: ChatModel, enabled: Boolea
         return
     }
     val permissions = panel == Panel.Permission
-    val setting = if (permissions) settings.permission else settings.model
+    val approval = panel == Panel.Approval
+    if (permissions) {
+        if (settings.notice.isNotEmpty()) Text(settings.notice, color = palette.error)
+        settings.approval?.let {
+            TextButton(onClick = { model.panel(Panel.Approval) }, enabled = active) { Text("审批方式 · ${it.label}  ›") }
+            Text("沙箱范围", fontWeight = titleWeight)
+        }
+    }
+    if (approval) Text("审批方式不改变沙箱范围。自动审核可能允许工具在没有逐次提示时执行。", color = palette.onSurfaceVariant)
+    val setting = when { permissions -> settings.permission; approval -> settings.approval; else -> settings.model }
     val choices = if (agent) listOf(Choice("", "跟随 Agent 默认模型")) +
         state.choices.items.map { Choice(it.id, it.name) } else setting?.choices.orEmpty()
     if (agent) Text("只影响这个实例后续的新任务", color = palette.onSurfaceVariant)
@@ -155,12 +184,12 @@ internal fun ConversationOptions(panel: Panel, model: ChatModel, enabled: Boolea
         items(choices, key = { it.id }) { item ->
             Row(Modifier.fillMaxWidth().clickable(enabled = active) {
                 if (setting?.value == item.id) model.panel(null)
-                else model.select(if (permissions) "permission" else "model", item.id)
+                else model.select(when { permissions -> "permission"; approval -> "approval"; else -> "model" }, item.id)
             }.padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(if (permissions) permissionName(item) else item.name, fontSize = 16.sp)
                     val description = if (permissions) when (item.id) {
-                        "readOnly" -> "只读沙箱，按需请求确认"
+                        "readOnly" -> "只读沙箱，审批方式单独设置"
                         "workspaceWrite" -> "允许修改项目中的文件"
                         "dangerFullAccess" -> "可读写项目外文件并访问网络，使用电脑账户权限"
                         "plan" -> "先规划，再执行"

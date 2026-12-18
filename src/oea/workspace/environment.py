@@ -114,10 +114,11 @@ class WorkspacePaths:
         project = settings.project.expanduser().resolve() if settings.project else None
         state = Path(state_dir).resolve()
         if project:
-            require(project.is_dir(), "WORKSPACE_UNAVAILABLE", "Project directory is unavailable")
+            require(project.is_dir(), "WORKSPACE_UNAVAILABLE",
+                    "Restore the project directory or select an accessible folder in project settings.",
+                    details={"path": str(project)})
             require(not state.is_relative_to(project) and not project.is_relative_to(state),
                     "PERMISSION_DENIED", "Project cannot expose host state")
-        base = settings.work.expanduser().resolve() if settings.work else state / "workspaces"
         temporary, inputs = None, ()
         if scope is not None and scope.source == "application":
             from oea.applications.execution import instance_directory
@@ -130,19 +131,12 @@ class WorkspacePaths:
             inputs = (safe_child(directory.parent.parent, "inputs"),)
             require(not binding or not binding.get("work_dir") or Path(binding["work_dir"]) == work,
                     "PERMISSION_DENIED", "Application workspace binding does not match its ownership")
-        elif scope is not None and scope.source == "workflow":
-            if binding and binding.get("work_dir"):
-                previous = Path(binding["work_dir"])
-                work = safe_child(previous.parent, previous.name)
-            else:
-                work = safe_child(base if settings.work else state / "workflow-workspaces", instance_id + "/work")
-            temporary = safe_child(work.parent, "temp")
-        elif binding and binding.get("work_dir"):
-            previous = Path(binding["work_dir"])
-            work = safe_child(previous.parent, previous.name)
         else:
-            work = (base / instance_id).resolve()
-            require(work.is_relative_to(base), "PERMISSION_DENIED", "Instance directory escaped its workspace")
+            from oea.workspace.lifecycle import managed_paths
+            work, temporary = managed_paths(state, instance_id, workflow=scope is not None and scope.source == "workflow")
+            if binding and binding.get("work_dir") and Path(binding["work_dir"]) != work:
+                require(not Path(binding["work_dir"]).exists(), "WORKSPACE_MIGRATION_REQUIRED",
+                        "Stop the Host and run oea migrate-workspaces to retain the existing private files.")
         output = safe_child(work, "outputs/" + run_id)
         write_scope = settings.write_scope or "configured"
         writable = []
@@ -182,9 +176,13 @@ class WorkspacePaths:
         self.authorize_target(self.output_dir, write=True)
         if self.temp_dir is not None:
             self.authorize_target(self.temp_dir, write=True)
-        self.output_dir.mkdir(parents=True, exist_ok=True)
-        for directory in (*self.input_dirs, *((self.temp_dir,) if self.temp_dir else ())):
-            directory.mkdir(parents=True, exist_ok=True)
+        try:
+            self.output_dir.mkdir(parents=True, exist_ok=True)
+            for directory in (*self.input_dirs, *((self.temp_dir,) if self.temp_dir else ())):
+                directory.mkdir(parents=True, exist_ok=True)
+        except OSError as error:
+            raise RuntimeFault("WORKSPACE_UNAVAILABLE", "Check the private workspace volume and directory permissions.",
+                               details={"errno": error.errno}) from error
 
     def as_dict(self, *, internal=False):
         value = {"project_dir": str(self.project_dir) if self.project_dir else None, "work_dir": str(self.work_dir),
@@ -363,6 +361,13 @@ class ExecutionEnvironment:
 
     def variables(self, additions=None):
         temporary = self.paths.temp_dir or self.paths.work_dir / "tmp"
+        # A user can remove the active directory between tools. Recreate only
+        # owned directories before launch, never a caller-supplied cwd.
+        if not self.paths.output_dir.is_dir():
+            safe_child(self.paths.work_dir, "outputs/" + self.paths.output_dir.name)
+            self.paths.materialize()
+        if temporary.is_symlink() or temporary.is_junction():
+            raise RuntimeFault("WORKSPACE_UNSAFE", "Private temporary directories cannot be links")
         temporary.mkdir(exist_ok=True)
         # Win32 child-process initialization expands paths beneath APPDATA.
         # An existing DOS name keeps these expansions bounded; it names the
@@ -373,13 +378,13 @@ class ExecutionEnvironment:
         env = {key: value for key, value in os.environ.items() if key.upper() in names}
         if self.settings.environment_mode == "isolated":
             env.update(HOME=str(self.paths.work_dir), USERPROFILE=str(self.paths.work_dir), LOCALAPPDATA=profile, APPDATA=profile)
-        env.update(TEMP=str(temporary), TMP=str(temporary), TMPDIR=str(temporary),
-                   XDG_CACHE_HOME=str(temporary / "cache"), PIP_CACHE_DIR=str(temporary / "pip-cache"),
+        env.update(XDG_CACHE_HOME=str(temporary / "cache"), PIP_CACHE_DIR=str(temporary / "pip-cache"),
                    npm_config_cache=str(temporary / "npm-cache"), GOCACHE=str(temporary / "go-cache"),
                    PYTHONDONTWRITEBYTECODE="1", PYTHONUTF8="1")
         env.update(self.settings.environment)
         env.update(additions or {})
-        env.update(OEA_PROJECT_DIR=str(self.paths.project_dir or ""), OEA_WORK_DIR=str(self.paths.work_dir),
+        env.update(TEMP=str(temporary), TMP=str(temporary), TMPDIR=str(temporary),
+                   OEA_PROJECT_DIR=str(self.paths.project_dir or ""), OEA_WORK_DIR=str(self.paths.work_dir),
                    OEA_OUTPUT_DIR=str(self.paths.output_dir))
         return env
 

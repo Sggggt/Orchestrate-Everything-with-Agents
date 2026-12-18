@@ -11,6 +11,8 @@ import java.io.IOException
 private class Revoked : IOException()
 private val heartbeat = "{\"ping\":1}\n".toByteArray()
 
+internal const val CONNECTION_ERROR = "无法连接电脑，请检查两端网络及电脑端直连状态"
+
 /** Lifecycle and workbench callbacks run on main. One IO coroutine owns each endpoint. */
 internal class Connection(
     private val scope: CoroutineScope, private val peer: Peer, private val network: ConnectivityManager,
@@ -73,7 +75,7 @@ internal class Connection(
                 return fail("收到不兼容的消息，请检查两端版本")
             } catch (_: IOException) {
                 currentCoroutineContext().ensureActive()
-                val reason = "无法连接电脑，请检查两端网络及电脑端直连状态"
+                val reason = CONNECTION_ERROR
                 if (peer.code != null) return fail(reason)
                 if (++failures >= 6) {
                     phase(Phase.Offline)

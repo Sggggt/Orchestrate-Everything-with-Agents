@@ -25,6 +25,10 @@ class CandidateFiles:
         def read(db):
             run = self.scope(db, run_id, project_id)
             instance = need(db, "instances", run["instance_id"])
+            require(instance["removed_at"] is None, "INSTANCE_REMOVED", "The workspace has been removed")
+            session = need(db, "sessions", instance["session_id"])
+            require(not session["archived"] or instance["active_run_id"] == run_id,
+                    "SESSION_ARCHIVED", "Restore the session before inspecting unpublished files")
             return run, instance, self.host.applications.scope(db, instance["session_id"])
         run, instance, scope = await self.host.store.call(read)
         saved = RunConfiguration.model_validate_json(run["config_json"])

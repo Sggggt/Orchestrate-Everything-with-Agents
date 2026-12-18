@@ -31,6 +31,7 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
     private var refreshAgain = false
     private var streamVersion = 0L
     private var controlsVersion = 0L
+    private var providerEpoch = ""
     private val drafts = mutableStateMapOf<List<String?>, Draft>()
 
     private val route get() = screen.route
@@ -64,6 +65,7 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
 
     private fun start(next: Peer) {
         peer = next
+        providerEpoch = ""
         val restoring = next.code == null
         savedHome = if (restoring) next.home else null
         screen = Screen(
@@ -118,7 +120,22 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun ready(host: String) {
-        screen = screen.copy(phase = Phase.Online, host = host)
+        val epoch = peer?.providerEpoch.orEmpty()
+        val restarted = providerEpoch.isNotEmpty() && providerEpoch != epoch
+        providerEpoch = epoch
+        screen = screen.copy(phase = Phase.Online, host = host,
+            error = screen.error?.takeUnless { it == CONNECTION_ERROR })
+        if (restarted) {
+            // Provider receipts belong to the previous process. Never repeat an uncertain submission.
+            val unknown = pending.entries.removeAll { it.value.frame.string("op").startsWith("provider.") }
+            screen = screen.copy(recent = screen.recent.filter { it.page != Page.Thread })
+            if (route.page == Page.Thread) {
+                screen = screen.copy(route = route.back(), feed = Feed(), controls = Controls(),
+                    panel = null, directory = Directory(), loaded = false)
+                notice("电脑已重启，请从列表重新选择第三方对话")
+            }
+            if (unknown) errorMessage("电脑已重启，第三方操作结果待核对。请先查看原对话记录。")
+        }
         if (peer?.chatControls != true) notice("电脑端尚未提供对话设置，请更新到支持该功能的构建")
         rememberHome()
         // Restore only requests with server-side idempotency, including the original key and arguments.
@@ -274,7 +291,9 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
     private fun readPage(cursor: Any?) {
         val version = streamVersion
         val settings = controlsVersion
-        request(route.source, route.args().put("cursor", cursor)) { result ->
+        val args = route.args().put("cursor", cursor)
+        if (route.page == Page.Settings && route.archivedAgents) args.put("archived", true)
+        request(route.source, args) { result ->
             screen = if (route.isChat) {
                 val next = screen.feed.update(result, cursor != null, version != streamVersion)
                 val title = result.string("title")
@@ -317,10 +336,28 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
             "provider" -> if (route.provider != null && route.matches(frame)) invalidate()
             "provider.controls" -> if (route.page == Page.Thread && route.matches(frame)) readControls()
             "provider.delta" -> if (route.page == Page.Thread && route.matches(frame)) append(frame)
+            "provider.activity" -> if (route.page == Page.Thread && route.matches(frame)) activity(frame)
+            "activity" -> if (route.page == Page.Agent && route.matches(frame)) activity(frame)
             "chat.delta" -> if (route.page == Page.Group && route.matches(frame)) appendGroup(frame)
             "delta" -> if (route.page == Page.Agent && frame.string("instance_id") == route.target?.id &&
                 (frame.isNull("project_id") || route.matches(frame))) append(frame)
         }
+    }
+
+    private fun activity(frame: JSONObject) {
+        val feed = screen.feed
+        val item = Message(frame.getJSONObject("activity"))
+        val index = feed.messages.indexOfLast { it.id == item.id }
+        val previous = feed.messages.getOrNull(index)
+        if (previous != null && item.sequence > 0 && previous.sequence >= item.sequence) return
+        val updated = if (frame.has("delta")) {
+            if (previous == null || item.sequence != previous.sequence + 1) return invalidate()
+            item.copy(text = previous.text + frame.getString("delta"))
+        } else item
+        streamVersion++
+        val messages = if (index < 0) feed.messages + updated
+            else feed.messages.toMutableList().apply { set(index, updated) }
+        screen = screen.copy(feed = feed.copy(messages = messages))
     }
 
     private fun appendGroup(frame: JSONObject) {
@@ -422,6 +459,21 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
                 if (firstMessage.isNotBlank()) drafts[next.identity() + ""] = Draft(text = firstMessage)
                 notice(if (firstMessage.isNotBlank()) "已创建「${next.title}」，首条消息保留在草稿中" else "已创建「${next.title}」")
             }
+        }
+    }
+
+    fun archive(item: Item) {
+        val agent = route.page == Page.Settings
+        val target = !item.entry.archived
+        val args = route.args().put("archived", target)
+        if (agent) args.put("agent_id", item.id).put("revision", item.revision)
+        else args.put("session_id", item.id)
+        write(if (agent) "agent.archive" else "session.archive", args, keyed = false) { _, same ->
+            if (!agent) screen = screen.copy(recent = screen.recent.map {
+                if (it.session?.id == item.id) it.copy(session = item.entry.copy(archived = target)) else it
+            })
+            if (same) refresh()
+            notice(if (target) "已归档「${titleForUi(item.name)}」" else "已恢复「${titleForUi(item.name)}」")
         }
     }
 
@@ -533,9 +585,12 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
         write(op, args, keyed = false) { _, same -> if (same) refresh() }
     }
 
-    fun approve(requestId: String, allow: Boolean) {
+    fun approve(requestId: String, allow: Boolean, answers: Map<String, List<String>> = emptyMap(),
+                session: Boolean = false) {
         if (requestId != screen.feed.task.request) return
         val args = route.args().put("request_id", requestId).put("allow", allow)
+        if (session) args.put("session", true)
+        if (allow && answers.isNotEmpty()) args.put("answers", JSONObject(answers))
         write("provider.approve", args, keyed = false) { _, same ->
             if (same) {
                 if (screen.feed.task.request == requestId) {

@@ -36,6 +36,17 @@ def _directory(root, parts):
     return path
 
 
+def managed_paths(root, instance_id, *, workflow=False, archived=False):
+    parts = ["workflow-workspaces" if workflow else "workspaces", instance_id]
+    if archived:
+        parts.insert(0, "archive")
+    directory = _directory(root, parts)
+    if workflow:
+        from oea.workspace.paths import safe_child
+        return safe_child(directory, "work"), safe_child(directory, "temp")
+    return directory, None
+
+
 def _rename(root, source, target):
     before, after = _directory(root, source), _directory(root, target)
     if not before.exists():

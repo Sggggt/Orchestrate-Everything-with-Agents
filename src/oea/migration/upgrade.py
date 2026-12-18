@@ -64,9 +64,9 @@ def configuration(value, source, target):
     # require a real isolated backend for the new command capability.
     workspace["sandbox"] = "trusted" if "run_command" in old_tools else "native"
     workspace["network"] = "allow" if "run_command" in old_tools else "deny"
-    for field in ("project", "work"):
-        if field in workspace:
-            workspace[field] = remap(workspace[field], source, target)
+    workspace.pop("work", None)
+    if "project" in workspace:
+        workspace["project"] = remap(workspace["project"], source, target)
     workspace["references"] = [remap(path, source, target) for path in workspace.get("references", ())]
     for skill in value.get("skills", ()):
         if skill.get("path"):

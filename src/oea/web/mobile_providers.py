@@ -47,13 +47,15 @@ class Send(Selection, Write):
 
 
 class Configure(Selection):
-    option: Literal["model", "effort", "permission", "window"]
+    option: Literal["model", "effort", "permission", "approval", "window"]
     value: str = Field(max_length=256)
 
 
 class Approve(Selection):
     request_id: str
     allow: bool
+    session: bool = False
+    answers: dict[str, list[str]] = Field(default_factory=dict)
 
 
 OPERATIONS = {"provider.list": Project, "provider.threads": Threads, "provider.new": New,
@@ -111,7 +113,7 @@ class Providers:
             self.watchers[scope] = asyncio.create_task(self.watch(scope, binding["position"]))
         key = scope, spec.provider
         if key not in self.clients:
-            self.clients[key] = Client(project, spec.provider, folder, self.emit,
+            self.clients[key] = Client(project, spec.provider, folder, self.emit, redact=self.host.redact,
                                        commands=self.host.tools.providers["exec_command"].commands_enabled)
         client = self.clients[key]
         if op not in ("provider.new", "provider.send"):
@@ -141,7 +143,7 @@ class Providers:
         async with thread.lock:
             require(not client.closed, "PERMISSION_DENIED", "连接已撤销。")
             if op == "provider.approve":
-                return await client.approve(thread, spec.request_id, spec.allow)
+                return await client.approve(thread, spec.request_id, spec.allow, spec.session, spec.answers)
             if op == "provider.stop":
                 return await client.stop(thread)
             await client.connect()

@@ -35,6 +35,9 @@ class ExternalAccountTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_sequential_conversations_reuse_one_number_and_one_membership(self):
         first = await self.join()
+        online = (await self.host.members.list(self.session["id"], "p"))["items"][0]
+        self.assertTrue(online["logged_in"])
+        self.assertNotIn("connection_id", online)
         await self.call("external_agents.logout")
         for index in range(6):
             consumer = "next-" + str(index)
@@ -45,6 +48,8 @@ class ExternalAccountTests(unittest.IsolatedAsyncioTestCase):
         members = await self.host.members.list(self.session["id"], "p")
         self.assertEqual(len(accounts["items"]), 1)
         self.assertEqual(len(members["items"]), 1)
+        self.assertFalse(members["items"][0]["logged_in"])
+        self.assertTrue(members["items"][0]["can_notify"])
 
     async def test_occupied_numbers_are_not_stolen_and_registration_is_idempotent(self):
         parent, child = await self.join(), await self.join("child")

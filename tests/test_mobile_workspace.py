@@ -134,6 +134,24 @@ class WorkspaceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual("".join(p["text"] for p in parts), text)
         self.assertEqual([m["text"] for m in (await self.call("chat", self.chat))["items"]], [text])
 
+    async def test_archive_and_restore_respect_scope_and_revision(self):
+        session = await self.call("session.archive", dict(self.chat, archived=True))
+        self.assertTrue(session["archived"])
+        with self.assertRaises(RuntimeFault):
+            await self.call("run.send", dict(self.thread, key=uuid4().hex, text="Skip"))
+        await self.call("session.archive", dict(self.chat, archived=False))
+        agent = dict(self.project, agent_id="worker", revision=1, archived=True)
+        with self.assertRaises(RuntimeFault):
+            await self.call("agent.archive", dict(agent, revision=8))
+        saved = await self.call("agent.archive", agent)
+        self.assertTrue(saved["archived"])
+        self.assertFalse((await self.call("agents", self.project))["items"])
+        archived = await self.call("agents", dict(self.project, archived=True))
+        self.assertTrue(archived["items"][0]["archived"])
+        await self.call("agent.archive", dict(agent, revision=saved["revision"], archived=False))
+        self.assertTrue((await self.call("agents", self.project))["items"][0]["enabled"])
+        await self.call("history", self.thread)
+
     async def test_settings_apply_only_displayed_changes_at_original_revision(self):
         await self.call("watch", self.chat)
         item = (await self.call("agents", self.project))["items"][0]
@@ -234,6 +252,34 @@ class WorkspaceTests(unittest.IsolatedAsyncioTestCase):
         result = await other.call("run.cancel", dict(self.thread, run_id=next_run["id"]))
         self.assertEqual(result, {"id": next_run["id"], "state": "cancelled"})
 
+    async def test_only_public_summary_streams_and_rehydrates_with_the_instance(self):
+        async def complete(model, messages, *, emit, **kwargs):
+            await emit({"kind": "model.summary", "text": "Part "})
+            await emit({"kind": "model.summary", "text": "two"})
+            self.model.started.set()
+            await self.model.release.wait()
+            return Completion(text="Ready", usage={"prompt_tokens": 30, "completion_tokens": 10},
+                continuation={"reasoning_content": "hidden", "reasoning_details": [
+                    {"type": "reasoning.encrypted", "data": "hidden"},
+                    {"type": "reasoning.summary", "summary": "Part two"}]})
+
+        self.model.release.clear()
+        self.model.complete = complete
+        await self.call("watch", self.thread)
+        sent = await self.call("run.send", dict(self.thread, text="Check", key=uuid4().hex))
+        await asyncio.wait_for(self.model.started.wait(), 10)
+        first = await self.event(kind="activity")
+        second = await self.event(kind="activity")
+        self.assertEqual((first["activity"]["text"], second["delta"]), ("Part ", "two"))
+        self.assertEqual(first["activity"]["id"], second["activity"]["id"])
+        live = (await self.call("history", self.thread))["items"][-1]
+        self.assertEqual((live["state"], live["text"], live["sequence"]), ("running", "Part two", 2))
+        self.model.release.set()
+        await self.host.runs.result(sent["id"], timeout=10)
+        page = await self.call("history", self.thread)
+        self.assertEqual([row["text"] for row in page["items"]], ["Check", "Part two", "Ready"])
+        self.assertNotIn("hidden", json.dumps(page))
+
     async def test_human_reply_continues_original_graph_once(self):
         self.model.question = True
         run = await self.call("run.send", dict(self.thread, text="Ask me", key=uuid4().hex))
@@ -254,7 +300,10 @@ class WorkspaceTests(unittest.IsolatedAsyncioTestCase):
         replay = await self.connect().call("input.reply", args)
         self.assertEqual(replay, {"id": run["id"], "state": "completed"})
         history = await self.call("history", self.thread)
-        self.assertEqual([row["text"] for row in history["items"]], ["Ask me", "CSV", self.model.answer])
+        self.assertEqual([row["text"] for row in history["items"] if row["role"] != "activity"],
+                         ["Ask me", "CSV", self.model.answer])
+        tools = [row for row in history["items"] if row["role"] == "activity"]
+        self.assertEqual([(row["title"], row["state"]) for row in tools], [("wait_for_input", "completed")])
 
     async def test_foreign_oap_workflow_and_session_ids_cannot_read_control_or_subscribe(self):
         await self.call("watch", self.thread)

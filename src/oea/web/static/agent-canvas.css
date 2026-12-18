@@ -1,3 +1,4 @@
+@layer components {
 /* The architecture editor owns its viewport; the ordinary workbench keeps its layout. */
 .ag-muted{color:var(--muted);font-size:12px}
 .ag-settings{padding:24px 0 28px;border-top:1px solid var(--line)}
@@ -174,3 +175,4 @@ body.agent-canvas-open .ag-studio{position:fixed;inset:0;z-index:50}
 .ag-debug-body{grid-template-columns:190px 1fr}}
 @media(prefers-reduced-motion:reduce){.ag-preview-entry{transition:none}
 .ag-world{will-change:auto}}
+}

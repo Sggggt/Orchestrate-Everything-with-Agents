@@ -326,7 +326,7 @@ Project defaults are inherited unless the Agent overrides them; accepted Runs re
 
 Native execution continues to require MXC SDK 1.0.1 with Windows PSEC or Linux Bubblewrap. Unsupported policies fail explicitly. Linux `network="allow"` permits outbound traffic while inbound and host loopback access remain blocked by the backend. It does not provide unrestricted host networking.
 
-Linux host file reads preserve the backend's private process and device views. A newly bound external private instance directory narrows affected running commands, which stop with `permission_changed`; adding a default state-owned instance does not stop other instances.
+Linux host file reads preserve the private process and device views. Each instance uses managed storage under the Host data directory. New workspaces do not interrupt other running instances. Use [offline migration](migration/README.md#private-workspaces) for old external bindings.
 
 ## Managed file operations
 

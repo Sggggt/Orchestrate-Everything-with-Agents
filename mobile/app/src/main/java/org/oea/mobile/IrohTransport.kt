@@ -83,6 +83,7 @@ internal class IrohTransport private constructor(private val input: RecvStream, 
         val ready = readFrame(4096)
         require(ready.opt("type") == "ready" && ready.opt("version") == LINK_VERSION)
         peer.chatControls = ready.optBoolean("chat_controls")
+        peer.providerEpoch = ready.string("provider_epoch")
         return ready.getString("host")
     }
 

@@ -67,14 +67,14 @@ class Listen(Configuration):
             raise ValueError("Relay URLs must have distinct origins")
         return self
 
-    def options(self):
+    def options(self, secret=None, address=None):
         if self.relay_mode == "default":
             preset, relay = iroh.preset_n0(), iroh.RelayMode.default_mode()
         else:
             preset = iroh.preset_minimal()
             relay = iroh.RelayMode.custom_from_urls(self.relay_urls) if self.relay_urls else iroh.RelayMode.disabled()
-        return iroh.EndpointOptions(preset=preset, relay_mode=relay, alpns=[ALPN],
-                                    secret_key=iroh.SecretKey.generate().to_bytes())
+        return iroh.EndpointOptions(preset=preset, relay_mode=relay, alpns=[ALPN], bind_addr=address,
+                                    secret_key=secret or iroh.SecretKey.generate().to_bytes())
 
 
 def direct_addresses(addresses):
@@ -94,15 +94,16 @@ def invitation(spec: Listen, addr, code: str) -> str:
     else:
         require(addr.relay_url(), "RELAY_UNAVAILABLE", "No relay is available")
     ticket = iroh.EndpointTicket.from_addr(iroh.EndpointAddr(addr.id(), addr.relay_url(), direct))
-    payload = json.dumps({"ticket": str(ticket), **spec.model_dump()}, separators=(",", ":")).encode()
+    payload = json.dumps({"ticket": str(ticket), "relay_mode": spec.relay_mode,
+                          "relay_urls": spec.relay_urls}, separators=(",", ":")).encode()
     value = "OEA4|" + base64.urlsafe_b64encode(payload).decode().rstrip("=") + "|" + code
     require(len(value) <= 2048, "INVITATION_TOO_LONG", "Shorten the relay list or use shorter URLs")
     return value
 
 
-async def bind(spec: Listen):
+async def bind(spec: Listen, secret=None, address=None):
     try:
-        endpoint = await iroh.Endpoint.bind(spec.options())
+        endpoint = await iroh.Endpoint.bind(spec.options(secret, address))
     except iroh.IrohError:
         raise RuntimeFault("BIND_FAILED", "Could not start the mobile endpoint") from None
     if spec.relay_mode != "disabled":

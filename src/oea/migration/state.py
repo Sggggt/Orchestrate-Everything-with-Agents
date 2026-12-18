@@ -83,7 +83,12 @@ def upgrade_snapshot(data_dir=None, *, target=None, apply=False, in_place=False,
                 report["protected_storage_roots"] = protect_storage(original, destination)
                 converter(original, source, report)
                 report.update(applied=True, backup_dir=str(destination))
-                (destination / "migration-report.json").write_text(encode(report), encoding="utf-8")
+                # A backup may itself be a previous migration target. Keep its report intact.
+                summary = destination / "migration-report.json"
+                if summary.exists():
+                    summary = destination / "upgrade-report.json"
+                if not summary.exists():
+                    summary.write_text(encode(report), encoding="utf-8")
                 return report
         finally:
             lock.release()

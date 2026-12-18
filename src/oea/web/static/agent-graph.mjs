@@ -65,7 +65,7 @@ function curveArrow(curve){
 }
 export function pathBetween(from,to){return curvePath(curveGeometry(from,to));}
 export function arrowBetween(from,to){return curveArrow(curveGeometry(from,to));}
-export function edgeShape(edge,graph){const from=graph.nodes.find(n=>n.id===edge.source),to=graph.nodes.find(n=>n.id===edge.target);if(!from||!to)return {path:"",arrow:""};const input=port(to,"",graph,true),curve=curveGeometry(port(from,edge.branch,graph),{x:input.x-6,y:input.y});return {path:curvePath(curve),arrow:curveArrow(curve)};}
+export function edgeShape(edge,graph,index){const from=index?index.get(edge.source):graph.nodes.find(n=>n.id===edge.source),to=index?index.get(edge.target):graph.nodes.find(n=>n.id===edge.target);if(!from||!to)return {path:"",arrow:""};const input=port(to,"",graph,true),curve=curveGeometry(port(from,edge.branch,graph),{x:input.x-6,y:input.y});return {path:curvePath(curve),arrow:curveArrow(curve)};}
 export function edgePath(edge,graph){return edgeShape(edge,graph).path;}
 export function connect(graph,source,target,branch="default",id=crypto.randomUUID()){
   const from=graph.nodes.find(n=>n.id===source),to=graph.nodes.find(n=>n.id===target);

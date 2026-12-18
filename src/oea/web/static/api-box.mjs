@@ -92,7 +92,7 @@ export function modelForSave(advanced, connection) {
 
 const defaultModelTimeout = 600;
 
-function editModel(app, item, refresh) {
+export function editModel(app, item, refresh) {
   const currentModel = item?.model || { protocol: "openai", base_url: "https://api.openai.com/v1", model: "", max_output_tokens: null, timeout_seconds: defaultModelTimeout, token_parameter: "max_completion_tokens" };
   let activeProvider = detectProvider(item ? currentModel : null);
   const pricing = currentModel.pricing || null;
@@ -346,7 +346,7 @@ function editModel(app, item, refresh) {
         });
       }
       close();
-      await refresh();
+      await refresh(savedDraft);
       notify(uiMessage(`已保存模型「${saved.name}」的连接配置${newKey ? "，密钥已加密保存" : ""}。`, `Saved the connection for ${saved.name}.${newKey ? " The key was encrypted." : ""}`));
     } catch (error) {
       notify(error.message, true);

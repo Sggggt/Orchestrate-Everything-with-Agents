@@ -99,7 +99,9 @@ class ApplicationContractTests(unittest.TestCase):
             scope.app_id = "other"
 
     def test_grants_do_not_inherit_project_directories_or_trusted_execution(self):
-        for workspace in (Workspace(), Workspace(inherit_project=False, work=Path("work")),
+        with self.assertRaises(ValidationError):
+            Workspace(inherit_project=False, work=Path("work"))
+        for workspace in (Workspace(),
                           Workspace(inherit_project=False, project=Path("project")),
                           Workspace(inherit_project=False, sandbox="trusted")):
             with self.assertRaises(ValidationError):

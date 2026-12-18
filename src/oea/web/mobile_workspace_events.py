@@ -5,6 +5,7 @@ from contextlib import aclosing
 
 from oea.contracts.errors import RuntimeFault
 from oea.storage.persistence import one, rows
+from oea.web.mobile_activity import activities, summary
 
 
 ENDINGS = {"run.completed", "run.cancelled", "run.failed", "run.waiting", "run.needs_review"}
@@ -41,6 +42,28 @@ class Subscription:
             await self.emit(event)
 
     async def _progress(self, run_id):
+        pending = set()
+        wake = asyncio.Event()
+
+        def output(identity):
+            pending.add(identity)
+            wake.set()
+
+        async def forward():
+            while self.active() and self.run_id == run_id:
+                await wake.wait()
+                await asyncio.sleep(0.08)  # Coalesce bursts without backpressuring the process.
+                batch = tuple(pending)
+                pending.clear()
+                wake.clear()
+                items = await self.host.store.call(lambda db: activities(db, self.host, [run_id], action_ids=batch))
+                for item in items:
+                    if self.run_id == run_id:
+                        await self._activity(item)
+
+        observers = self.host.command_sessions.output_observers
+        observers.setdefault(run_id, set()).add(output)
+        forwarding = asyncio.create_task(forward())
         try:
             async with aclosing(self.host.events(run_id)) as stream:
                 async for frame in stream:
@@ -50,24 +73,43 @@ class Subscription:
                         await self.emit({"kind": "delta", "project_id": self.project_id, "session_id": self.session_id,
                             "instance_id": self.instance_id, "run_id": run_id,
                             "attempt_id": frame["attempt_id"], "sequence": frame["sequence"], "text": frame["text"]})
+                    elif frame["kind"] == "model.summary":
+                        first = frame["sequence"] == 1
+                        await self._activity(summary(frame["action_id"], frame["text"] if first else "",
+                                                     "running", frame["sequence"]), None if first else frame["text"])
                     elif frame["kind"] == "resync":
                         await self._changed("history")
                     elif frame["kind"] == "run.snapshot":
                         # A model may have started between accepting the work and subscribing.
                         live = self.host.models.streams.active.get(run_id)
-                        if live and live["sequence"]:
+                        if live and (live["sequence"] or live["attempt_id"] in self.host.models.public_summaries):
                             await self._changed("history")
         except (OSError, asyncio.TimeoutError):
             return
         except RuntimeFault as error:
             if error.code not in {"NOT_FOUND", "STORE_CLOSED"}:
                 raise
+        finally:
+            observers[run_id].discard(output)
+            if not observers[run_id]:
+                observers.pop(run_id)
+            await stop_task(forwarding)
+
+    async def _activity(self, item, delta=None):
+        if self.active():
+            frame = {"kind": "activity", "project_id": self.project_id, "session_id": self.session_id,
+                     "instance_id": self.instance_id, "activity": self.host.redact(item)}
+            if delta is not None:
+                frame["delta"] = delta
+            await self.emit(frame)
 
     def _read(self, db):
         # Advance past unrelated notifications too. Only take the event fields
         # needed for invalidation, never project business payloads onto the wire.
         end = one(db, "SELECT COALESCE(MAX(position),0) AS pos FROM events")["pos"]
         events = rows(db, """SELECT position,kind,session_id,instance_id,run_id,
+            CASE WHEN kind GLOB 'action.*' THEN json_extract(data_json,'$.action_id')
+                 WHEN kind='command.settled' THEN json_extract(data_json,'$.command_session_id') END AS action_id,
             CASE WHEN kind='message.accepted' THEN json_extract(data_json,'$.board_id') END AS board_id,
             CASE WHEN kind='message.accepted' THEN json_extract(data_json,'$.message_id') END AS message_id
             FROM events e WHERE position>? AND position<=? AND source='platform'
@@ -77,6 +119,11 @@ class Subscription:
             AND (run_id IS NULL OR EXISTS(SELECT 1 FROM runs r WHERE r.id=e.run_id
                 AND r.workflow_run_id IS NULL AND r.root_workflow_run_id IS NULL))
             ORDER BY position LIMIT ?""", (self.cursor, end, self.project_id, self.session_id, EVENT_PAGE))
+        if self.instance_id:
+            actions = {e["action_id"]: e for e in events if e["instance_id"] == self.instance_id and e["action_id"]}
+            if actions:
+                for item in activities(db, self.host, {e["run_id"] for e in actions.values()}, action_ids=actions):
+                    actions[item["id"]]["activity"] = item
         if self.group:
             # Only committed public board messages can cross into group chat. An
             # individual run's model stream may contain private work or tool input.
@@ -139,6 +186,8 @@ class Subscription:
                     self._apply(event, areas)
                     if event.get("message"):
                         await self._broadcast(event["message"])
+                    if event.get("activity"):
+                        await self._activity(event["activity"])
                     if event["kind"] == "project.deleted" or (
                         event["session_id"] == self.session_id and event["kind"] == "session.deleted"
                     ):

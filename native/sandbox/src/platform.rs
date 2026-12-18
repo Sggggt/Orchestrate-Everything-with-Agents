@@ -4,6 +4,38 @@ use std::io;
 
 pub type Watcher = Box<dyn FnOnce() -> io::Result<()> + Send>;
 
+#[cfg(target_os = "windows")]
+pub fn psec_denials(paths: Vec<String>) -> Result<Vec<String>, String> {
+    use std::collections::HashSet;
+    use std::path::Path;
+
+    // PSEC accepts a missing leaf, but rejects a missing parent with
+    // ERROR_PATH_NOT_FOUND. Keep a deny on the first absent component, so
+    // the destination stays private even if recreated while the child runs.
+    let mut checked = HashSet::new();
+    let mut denied = Vec::with_capacity(paths.len());
+    for path in &paths {
+        let mut root = Path::new(path);
+        while let Some(parent) = root.parent() {
+            if checked.contains(parent) {
+                break;
+            }
+            match parent.try_exists() {
+                Ok(true) => {
+                    checked.insert(parent);
+                    break;
+                }
+                Ok(false) if parent.parent().is_some() => root = parent,
+                _ => return Err("Cannot verify a protected directory. Check its volume and parent permissions.".into()),
+            }
+        }
+        denied.push(root.to_string_lossy().into_owned());
+    }
+    denied.sort_unstable();
+    denied.dedup();
+    Ok(denied)
+}
+
 pub fn inspect() -> Value {
     #[cfg(target_os = "windows")]
     {

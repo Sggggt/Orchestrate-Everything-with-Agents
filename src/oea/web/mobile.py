@@ -1,4 +1,4 @@
-"""Host-wide, opt-in Android pairing. The management HTTP server remains local."""
+"""Scoped, opt-in Android pairing. The management HTTP server remains local."""
 
 import asyncio
 import hashlib
@@ -9,14 +9,16 @@ import re
 import secrets
 import socket
 from contextlib import suppress
-from typing import Literal
+from typing import Annotated, Literal
 
 import iroh
+from cryptography.fernet import InvalidToken
 from pydantic import Field
 
 from oea.contracts.configuration import Configuration
 from oea.contracts.errors import RuntimeFault, require
-from oea.storage.persistence import encode
+from oea.security.secrets import atomic_write, dpapi
+from oea.storage.persistence import encode, rows
 from oea.web.mobile_auth import ServerAuth
 from oea.web.mobile_iroh import ALPN, IO_TIMEOUT, Listen, PathUpdates, _IrohStream, bind, invitation
 
@@ -25,6 +27,32 @@ PROTOCOL = 4
 PAIR_ATTEMPTS = 5
 PAIR_SECONDS = 300
 LOGGER = logging.getLogger(__name__)
+
+
+class PairOptions(Listen):
+    remember: bool = False
+    project_ids: list[Annotated[str, Field(min_length=1, max_length=256)]] | None = Field(None, min_length=1)
+
+
+class PairStore:
+    """Encrypted local pairing, deliberately outside the model/tool secret namespace."""
+
+    def __init__(self, host):
+        self.path = host.root / "mobile-pair.enc"
+        self.cipher = host.vault.fernet
+
+    def save(self, link):
+        addresses = link.server.bound_sockets()
+        # A direct-only client has no discovery service to look up a new port.
+        address = next((s for s in addresses if not s.startswith("[")), addresses[0])
+        data = encode({"spec": link.spec.model_dump(), "id": link.id, "projects": link.projects,
+                       "endpoint": link.server.secret_key().to_bytes().hex(), "address": address,
+                       "token": link.token.hex(), "phone": link.paired_endpoint_id}).encode()
+        atomic_write(self.path, self.cipher.encrypt(data) if self.cipher else dpapi(data))
+
+    def load(self):
+        data = self.path.read_bytes()
+        return json.loads(self.cipher.decrypt(data) if self.cipher else dpapi(data, decrypt=True))
 
 
 class Hello(Configuration):
@@ -55,7 +83,9 @@ class Link:
 
     def __init__(self, host, spec):
         self.host, self.spec = host, spec
+        self.projects = None
         self.id = secrets.token_hex(12)
+        self.provider_epoch = secrets.token_hex(12)
         self.name = socket.gethostname() or "OEA"
         self.token = self.code = self.active = self.server = None
         self.providers = self.paired_endpoint_id = None
@@ -70,21 +100,33 @@ class Link:
         self.changed.set()
         self.changed = asyncio.Event()
 
-    async def start(self):
-        self.code = f"{secrets.randbelow(1_000_000):06d}"
-        endpoint = await bind(self.spec)
-        try:
-            self.invitation = invitation(self.spec, endpoint.addr(), self.code)
-            self.matrix = qr_matrix(self.invitation)
-        except Exception:
-            await endpoint.close()
-            raise
+    async def start(self, saved=None):
+        if saved:
+            self.id, self.projects = saved["id"], saved["projects"]
+            self.token, self.paired_endpoint_id = bytes.fromhex(saved["token"]), saved["phone"]
+            endpoint = await bind(self.spec, bytes.fromhex(saved["endpoint"]), saved["address"])
+        else:
+            if self.spec.project_ids is not None:
+                records = await self.host.store.call(lambda db: rows(db,
+                    "SELECT id,created_at FROM projects WHERE id IN (SELECT value FROM json_each(?))",
+                    (encode(self.spec.project_ids),)))
+                self.projects = {row["id"]: row["created_at"] for row in records}
+                require(len(self.projects) == len(self.spec.project_ids), "INVALID_PROJECT", "Refresh the project list")
+            self.code = f"{secrets.randbelow(1_000_000):06d}"
+            endpoint = await bind(self.spec)
+            try:
+                self.invitation = invitation(self.spec, endpoint.addr(), self.code)
+                self.matrix = qr_matrix(self.invitation)
+            except Exception:
+                await endpoint.close()
+                raise
         self.server = endpoint
         loop = asyncio.get_running_loop()
         # UniFFI path notifications originate on Rust threads. Bind only for this link's lifetime.
         PathUpdates.bind_loop(loop)
-        self.expiry = loop.time() + PAIR_SECONDS
-        self.timeout = loop.call_at(self.expiry, self.revoke)
+        if not saved:
+            self.expiry = loop.time() + PAIR_SECONDS
+            self.timeout = loop.call_at(self.expiry, self.revoke)
         self.listener = asyncio.create_task(self._listen(endpoint))
 
     async def _listen(self, endpoint):
@@ -111,6 +153,7 @@ class Link:
     def status(self):
         state = self.state()
         result = {"id": self.id, "host": self.name, "relay_mode": self.spec.relay_mode, "version": PROTOCOL,
+                  "remember": self.spec.remember, "project_ids": self.spec.project_ids,
                   "state": state, "paired": self.token is not None, "online": state.startswith("online")}
         if self.code:
             result.update(code=self.code, matrix=self.matrix, invitation=self.invitation)
@@ -147,6 +190,12 @@ class Link:
             self.token, self.paired_endpoint_id = digest, phone_id
             self.code = self.matrix = self.invitation = None
             self.timeout.cancel()
+            if self.spec.remember:
+                try:
+                    PairStore(self.host).save(self)
+                except (OSError, RuntimeFault) as error:
+                    self.revoke()
+                    raise ValueError("Could not remember phone") from error
         elif not hmac.compare_digest(self.token, digest):
             raise ValueError("Invalid device")
 
@@ -164,21 +213,25 @@ class Link:
             raise ValueError("Invalid device credential")
         return hashlib.sha256(token.encode()).digest()
 
-    def revoke(self, reply=None):
+    def revoke(self, reply=None, *, shutdown=False):
         if self.server is None:
             return
-        self.timeout.cancel()
+        if self.timeout:
+            self.timeout.cancel()
+        if self.spec.remember and not shutdown:
+            PairStore(self.host).path.unlink(missing_ok=True)
         endpoint, stream = self.server, self.active
         self.server = self.code = self.token = self.matrix = self.active = None
         self.invitation = self.paired_endpoint_id = None
         self.notify()
-        self.closing = asyncio.create_task(self._finish(endpoint, stream, reply))
+        self.closing = asyncio.create_task(self._finish(endpoint, stream, reply, shutdown and self.spec.remember))
 
-    async def _finish(self, endpoint, stream, reply):
+    async def _finish(self, endpoint, stream, reply, retained):
         try:
             if stream and not stream.is_closing():
                 with suppress(OSError):
-                    write(stream, reply or {"type": "revoked"})
+                    if not retained:
+                        write(stream, reply or {"type": "revoked"})
                     await stream.finish()
             await endpoint.close()
             await self.listener
@@ -201,6 +254,15 @@ class Link:
         if self.active is not writer:
             return
         try:
+            if self.projects is not None and request.op not in {"projects", "models"} and not (
+                request.op == "watch" and not request.args
+            ):
+                project_id = request.args.get("project_id")
+                require(isinstance(project_id, str) and project_id in self.projects,
+                        "PERMISSION_DENIED", "此项目未授权给当前手机。")
+                project = await self.host.projects.get(project_id)
+                require(project["created_at"] == self.projects[project_id] and self.active is writer,
+                        "PERMISSION_DENIED", "项目已更换，请重新配对。")
             if request.op.startswith("provider."):
                 if self.providers is None:
                     from oea.web.mobile_providers import Providers
@@ -233,10 +295,11 @@ class Link:
             if active():
                 await self.emit(data)
 
-        workspace = Workspace(self.host, "mobile_" + self.id, event, active)
+        workspace = Workspace(self.host, "mobile_" + self.id, event, active, projects=self.projects)
         pending = set()
         try:
-            write(writer, {"type": "ready", "version": PROTOCOL, "host": self.name, "chat_controls": True})
+            write(writer, {"type": "ready", "version": PROTOCOL, "host": self.name, "chat_controls": True,
+                           "provider_epoch": self.provider_epoch})
             await writer.drain()
             while active():
                 line = await asyncio.wait_for(reader.readline(), timeout=IO_TIMEOUT)
@@ -307,22 +370,42 @@ class MobileAccess:
     def __init__(self, host):
         self.host, self.link = host, None
         self.lock = asyncio.Lock()
+        self.restore_error = False
+
+    async def restore(self):
+        async with self.lock:
+            store = PairStore(self.host)
+            if self.link or not store.path.exists():
+                return
+            try:
+                saved = store.load()
+                link = Link(self.host, PairOptions.model_validate(saved["spec"]))
+                await link.start(saved)
+            except (InvalidToken, OSError, ValueError, RuntimeFault) as error:
+                LOGGER.warning("Could not restore mobile pairing (%s)", getattr(error, "code", type(error).__name__))
+                self.restore_error = True
+                return
+            self.link, self.restore_error = link, False
 
     async def start(self, spec):
         async with self.lock:
             require(not self.link or not self.link.server, "MOBILE_ACTIVE", "Stop the current link first")
             if self.link and self.link.closing:
                 await asyncio.shield(self.link.closing)
-            link = Link(self.host, spec)
+            require(not self.restore_error, "PAIRING_UNAVAILABLE", "Retry or revoke the saved pairing first")
+            link = Link(self.host, spec if isinstance(spec, PairOptions) else PairOptions(**spec.model_dump()))
             await link.start()
             self.link = link
             return link.status()
 
-    async def stop(self, identity=None):
+    async def stop(self, identity=None, *, shutdown=False):
         async with self.lock:
             link = self.link
             if link:
                 require(identity in (None, link.id), "LINK_CHANGED", "Refresh the active link")
-                link.revoke()
+                link.revoke(shutdown=shutdown)
                 await asyncio.shield(link.closing)
                 self.link = None
+            elif self.restore_error and identity == "saved":
+                PairStore(self.host).path.unlink(missing_ok=True)
+                self.restore_error = False

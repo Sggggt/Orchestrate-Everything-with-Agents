@@ -14,6 +14,8 @@ The workbench imports a folder, ZIP upload or pinned Git source and previews con
 
 ## Official creation guidance
 
+The bundled Agent Factory and Plugin Creator are version 1.3.0. They use the Host’s current operations and tool schemas. OEA assigns private workspaces on first use. Leave `workspace.work` out of generated declarations. Specify business directory grants separately. The Codex and Antigravity client integrations have independent installation paths and follow the product version.
+
 Agent Factory defaults to direct group chat and one ordinary instance per Agent, with manager=None and no manager-model question. Only an explicit user request selects manager mode. If a manager is requested, confirm its authorized model or an existing explicit choice. Its graph and management capabilities are fixed by OEA; editable instructions contain duties and personalization rather than platform capability rules.
 
 The factory distinguishes definition creation, ordinary-instance creation, assignment and verified delivery. First manager creation requires two ordinary business instances of the same Agent/session, no existing manager and collaborative mode; an authorized controller creates it. Manager mode itself does not require a manager. Generated Skills retain these defaults and explain reply_to + mentions/agent_mentions for delivered replies. Configuration-only requests start no work. Plugin Creator builds a local reference package; portable export remains a controller operation that excludes credentials and private configuration.

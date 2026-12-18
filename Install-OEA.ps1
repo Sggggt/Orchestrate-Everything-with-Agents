@@ -41,6 +41,11 @@ if root.is_relative_to(source) or any((p/'.git').exists() for p in (root,*root.p
     raise SystemExit('OEA home must be outside source repositories')
 if os.name == 'nt':
     import ctypes
+    try:
+        ctypes.WinDLL("vcruntime140.dll")
+        ctypes.WinDLL("msvcp140.dll")
+    except OSError:
+        raise SystemExit('Install the Microsoft Visual C++ v14 x64 Redistributable and rerun the installer.')
     if str(root).startswith('\\\\') or ctypes.windll.kernel32.GetDriveTypeW(str(root.anchor)) == 4:
         raise SystemExit('OEA home must be on a local disk')
 for name in ('OneDrive','OneDriveConsumer','OneDriveCommercial'):
@@ -103,6 +108,6 @@ if (-not $NoPath) {
         [Environment]::SetEnvironmentVariable('Path', (($oeaUserPath.TrimEnd(';') + ';' + $oeaBin).TrimStart(';')), 'User')
     }
 }
-Write-Host 'OEA installed. Open Start-Workspace.cmd, or run oea serve from a new terminal.'
+Write-Host 'OEA installed. Open Start-Workspace.cmd, or run oea start from a new terminal.'
 Write-Host 'For Codex MCP, use command: oea, args: mcp. Start the host first.'
 if ($Editable) { Write-Host 'Development mode: this runtime imports the repository source directly.' }

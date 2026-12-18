@@ -60,14 +60,18 @@ class SharedFileMigrationTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(db.execute("SELECT state,input_hash FROM runs").fetchone(),("needs_review","original-input"))
                     self.assertEqual(db.execute("SELECT state,input_hash FROM actions").fetchone(),("needs_review","original-effect"))
                     self.assertEqual(db.execute("SELECT COUNT(*) FROM workspace_file_events").fetchone()[0],0)
+                from oea.migration.workspaces import migrate_workspaces
+                migrate_workspaces(target, apply=True, backup_dir=root / f"workspace-backup-{revision}")
                 async with Host(target) as host:
                     settings = Workspace(sandbox="trusted").resolved()
                     paths = host.protect_workspace(WorkspacePaths.prepare(settings,"reader","run",host.root),"reader")
                     with self.assertRaises(RuntimeFault):
                         paths.resolve(str(source / "private.txt"))
                     self.assertIn(str(source.resolve()),ExecutionEnvironment(paths,settings).filesystem_policy(())["denied"])
-                    retained = host.protect_workspace(WorkspacePaths.prepare(settings,"i","continued",host.root,binding={"work_dir":str(source / "workspaces/i")}),"i")
-                    with retained.open_read(str(source / "workspaces/i/progress.txt")) as stream:
+                    retained = host.protect_workspace(WorkspacePaths.prepare(settings,"i","continued",host.root,binding={"work_dir":str(target / "workspaces/i")}),"i")
+                    with self.assertRaises(RuntimeFault):
+                        retained.resolve(str(source / "workspaces/i/progress.txt"))
+                    with retained.open_read(str(target / "workspaces/i/progress.txt")) as stream:
                         self.assertEqual(stream.read(),b"retained private work")
                     with self.assertRaises(RuntimeFault):
                         retained.resolve(str(source / "private.txt"))
