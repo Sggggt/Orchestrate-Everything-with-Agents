@@ -29,7 +29,7 @@ Before installing, compare the SHA-256 digest of each downloaded file with its e
 ```sh
 python -m pip install "./orchestrate_everything_with_agents-4.8.1-py3-none-win_amd64.whl[web,mcp,workbench]"
 oea --version
-oea serve --allow-commands
+oea start --allow-commands
 ```
 
 For Linux, use the `linux_x86_64` filename instead. A virtual environment keeps the installation separate from other Python applications. The optional [Windows installer](#windows-shortcuts) manages one for you. For native backend prerequisites and policy limitations, see [native execution](native/README.md). Unsupported platforms or missing capabilities do not silently run commands without isolation.
@@ -73,7 +73,7 @@ Create a project, set its default directories and network policy, then configure
 
 [Download the latest signed APK](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/latest/download/oea-mobile.apk). Version 4.8.0 and later offer [on-device updates](../mobile/README.md#updates). Check the matching Host requirements before installing a newer protocol.
 
-After opening the workbench with `oea open`, choose **Connect phone → Automatic → Start link**. Scan the QR code or paste the complete invitation on the phone. Verify the six digits and tap **加密连接**. For a network where the phone can reach the computer directly, **Direct only** skips public discovery and relays. Before pairing, choose all ordinary projects or specific projects and whether to retain the authorization across Host restarts. The management port stays on loopback. See [pairing, access and revocation](../mobile/README.md#connect).
+After opening the workbench with `oea start` (or `oea open` against an already running Host), choose **Connect phone → Automatic → Start link**. Scan the QR code or paste the complete invitation on the phone. Verify the six digits and tap **加密连接**. For a network where the phone can reach the computer directly, **Direct only** skips public discovery and relays. Before pairing, choose all ordinary projects or specific projects and whether to retain the authorization across Host restarts. The management port stays on loopback. See [pairing, access and revocation](../mobile/README.md#connect).
 
 The app can operate OEA without installing any third-party client plugins. The optional Codex and Antigravity tabs require the corresponding [official CLI and local sign-in](../mobile/README.md#provider-setup) on the computer.
 
@@ -88,7 +88,7 @@ Keep the environment outside the checkout, and use its Python for SDK scripts.
 ```powershell
 python -m venv "$env:USERPROFILE\.venvs\oea"
 & "$env:USERPROFILE\.venvs\oea\Scripts\python.exe" -m pip install "./orchestrate_everything_with_agents-4.8.1-py3-none-win_amd64.whl[web,mcp,workbench]"
-& "$env:USERPROFILE\.venvs\oea\Scripts\oea.exe" serve --allow-commands
+& "$env:USERPROFILE\.venvs\oea\Scripts\oea.exe" start --allow-commands
 ```
 
 <a id="windows-cmd"></a>
@@ -97,7 +97,7 @@ python -m venv "$env:USERPROFILE\.venvs\oea"
 ```bat
 python -m venv "%USERPROFILE%\.venvs\oea"
 "%USERPROFILE%\.venvs\oea\Scripts\python.exe" -m pip install "./orchestrate_everything_with_agents-4.8.1-py3-none-win_amd64.whl[web,mcp,workbench]"
-"%USERPROFILE%\.venvs\oea\Scripts\oea.exe" serve --allow-commands
+"%USERPROFILE%\.venvs\oea\Scripts\oea.exe" start --allow-commands
 ```
 
 <a id="linux-macos"></a>
@@ -106,7 +106,7 @@ python -m venv "%USERPROFILE%\.venvs\oea"
 ```sh
 python3 -m venv "$HOME/.venvs/oea"
 "$HOME/.venvs/oea/bin/python" -m pip install "./orchestrate_everything_with_agents-4.8.1-py3-none-linux_x86_64.whl[web,mcp,workbench]"
-"$HOME/.venvs/oea/bin/oea" serve --allow-commands
+"$HOME/.venvs/oea/bin/oea" start --allow-commands
 ```
 
 Linux also requires the native backend's system dependencies. Installing a CLI environment does not make `import oea` available to another interpreter. Native macOS execution is not part of this release.

@@ -4,131 +4,143 @@
 
 <h1 align="center">Orchestrate Everything with Agents</h1>
 
-<p align="center"><strong>让一个更强大的 Agent 掌管全局 · 原生系统级沙箱 · 跨产品的本机多智能体协作枢纽</strong></p>
+<p align="center">
+  <strong>告别跨工具复制粘贴与失控烧钱 · 让一个更强大的 Agent 掌管全局 · 原生系统级沙箱 · 汇聚所有 AI 客户端的本机协作枢纽</strong>
+</p>
 
 <p align="center">
-  <a href="README.md">English</a> · 简体中文 · <a href="docs/user-guide.zh-CN.md">中文用户指南</a> · <a href="docs/getting-started.md">安装与启动</a> · <a href="docs/README.md">文档目录</a>
+  <a href="README.md">English</a> · 简体中文 · <a href="docs/user-guide.zh-CN.md">中文用户指南</a> · <a href="docs/getting-started.md">安装与启动</a> · <a href="https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases">版本下载 (v4.8.1)</a> · <a href="docs/README.md">文档目录</a>
+</p>
+
+<p align="center">
+  <sub>
+    <strong>MIT 开源许可</strong> · <strong>100% 本地优先</strong>（<code>127.0.0.1</code> + SQLite）· <strong>Python 3.12+</strong> · <strong>Windows x64</strong>（ProcessContainer/PSEC）与 <strong>Linux x64</strong>（Bubblewrap）· <strong>Android 10+</strong> 加密直连（实验性）· <em>暂不支持 macOS 原生沙箱</em>
+  </sub>
 </p>
 
 ---
 
-**Orchestrate Everything with Agents（`OEA`）** 是一款面向个人的轻量化、本地优先多智能体开发与协作平台——为真正需要深度产出的科研人员、开发者与创作者打造。在你的电脑上，把自己的 Agent、模型连接、本地工具、代码脚本与可复用工作流汇聚到同一个可掌控的工作空间。
+**Orchestrate Everything with Agents（`OEA`）** 是一款面向个人深度产出的轻量化、本地优先多智能体开发与协作平台——为工程师、科研人员与独立创作者打造，让你在自己的电脑上完全掌控模型连接、本地工具、代码文件与每一笔执行回执。
 
-你可以从一次单人对话起步，在真正需要隔离上下文时并行拉起多个独立实例，在可视化画布上白盒定制单个 Agent 的思考回路或跨步骤业务流水线，甚至邀请 **Codex**、**Antigravity** 等外部 AI 客户端以平等成员身份进入同一个持久群聊协同攻坚。
-
-### Android 移动工作台（实验性）· iroh 加密连接
-
-[下载最新正式版 APK](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/latest/download/oea-mobile.apk) · [手机更新说明](docs/user-guide.zh-CN.md#android-手机直连)
-
-**电脑和手机均使用 4.8.1** 时，在 Android 10 及以上手机扫码或粘贴完整配对信息，即可连接电脑。电脑端可限定项目，按需记住设备。手机可查看流式回复、命令输出、工具调用和公开思考摘要，阅读 Markdown 表格，归档或恢复会话与 Agent。自动模式下，网络不支持直连时可经中继转发加密数据。
-
-[已发布的安装包和校验文件](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases) · [安装 OEA](docs/getting-started.md) · [配对指南](docs/user-guide.zh-CN.md#android-手机直连) · [4.8.1 发行说明](docs/releases/4.8.1.md)
-
-手机上的 **Codex** 和 **Antigravity** 标签通过电脑上已登录的官方 CLI 访问绑定项目目录中的可用对话。可新建或继续对话，按提示确认操作。独立桌面窗口仍由原客户端控制，Antigravity 只显示 CLI 支持的会话。
+从单个足够强的 Agent 起步，仅在职责与上下文真正需要隔离时并行拉起多个独立实例；打开双层白盒 **LangGraph** 画布，按需定制单个 Agent 的推理回路或跨 Agent 业务流水线；把本机已登录的 **Codex**、**Antigravity** 等第三方 AI 客户端拉进同一个持久群聊协同核验；离开电脑时，还能通过端到端加密的 **Android 移动工作台（iroh QUIC）** 随时跟进流式进度与工具确认。
 
 <p align="center">
-  <img src="docs/assets/workbench-overview-zh.png" alt="OEA 会话总览——统一管理科研细分 Agent、独立实例、任务记录与可溯源研究产物" width="100%">
+  <img src="docs/assets/workbench-overview-zh.png" alt="OEA 4.8.1 会话总览——全新精简导航、多前沿模型专业 Agent、清晰任务状态与可溯源工作产物" width="100%">
 </p>
-<p align="center"><em>OEA 合成科研场景演示：绑定不同前沿模型的专业 Agent、独立上下文实例、执行回执与带来源归属的研究产物——纯本地静态直出，零前端构建依赖。</em></p>
+<p align="center"><em>OEA 4.8.1 本机工作台（纯合成演示工作区）：精简的「主页 / 智能体 / 交付物 / 构建」导航、绑定不同前沿模型的专业 Agent、清晰任务记录、可溯源工作产物与顶栏一键手机直连——纯本机静态直出，零前端构建依赖。</em></p>
 
 ---
 
-## 为什么选择 OEA？
+## 直击当下 AI Agent 工具的六大痛点
 
-市面上的多智能体工具往往走向两个极端：要么是把提示词包装成热闹的“角色扮演剧场”，文件还没动就先在礼貌寒暄里烧掉大量 Token；要么是封闭的云端流程图平台，把你的数据、密钥与执行环境锁在远程服务器里。OEA 选择了一条更克制、也更有战斗力的工程路线：
+市面上的 AI 工具常常让人陷入两难：**封闭客户端孤岛**彼此割裂、**形式主义多智能体群聊**一发消息就全员唤醒空烧 Token、**云端流程图平台**把文件与密钥锁在远程服务器、**本地封装脚本**又往往直接以宿主权限裸奔且毫无回执可查。
 
-- **拒绝形式主义群聊，先把单兵 Agent 做到极致。** OEA 从不强迫你为了跑通一件事先搭一套虚拟组织架构。单个 OEA Agent 默认就拥有原生操作系统级隔离沙箱（Windows **ProcessContainer/PSEC**、Linux **Bubblewrap**）、可组合的文件/补丁/命令/媒体工具、有界上下文记忆以及自主排障能力。确定性工作直接交给普通函数或图节点；只有当职责或上下文确实需要独立时，才按需增加并行实例或可选的 `manager` 协调角色。
-- **双层白盒图编排，拒绝不可控的黑盒提示词循环。** 既能向内打开 **Agent 架构画布**，像搭电路一样可视化改写*单个 Agent* 的推理、工具调用、反思自检与上下文恢复结构；也能向外打开 **业务工作流画布**，把多文献并行提取、质量门控与统计汇总固化为可复用的*多节点工作流*——双层画布统一由 **LangGraph** 驱动。
-- **打破产品孤岛，做所有第三方 Agent 的本机协作底座。** OEA 不是又一个封闭花园。你在 **Codex**、**Antigravity** 等客户端中的对话可以直接以持久注册身份加入 OEA 群聊，与平台内部实例或其他外部 Agent 互相 `@` 定向投递与核对；离线期间依然保留持久定向收件箱，而你可以直接阅读群聊全局进展，无需作为 `@` 目标被反复打扰。
-- **100% 本机掌控，用工程回执替代“盲猜重试”。** 单一轻量本机宿主（`127.0.0.1`）配合位于 Git 与云同步目录之外的 SQLite 状态库，将配置与持久状态保存在本机；模型调用和外部工具按已配置接口与授权范围访问网络。每一次模型调用、终端命令会话、工具动作与产物发布都绑定幂等键与持久回执——断线、超时或结果未知会如实标记待核对，绝不伪造成功或盲目重放副作用。
+OEA 用克制而硬核的本地工程体系逐一破局：
 
----
-
-## 核心界面一览
-
-截图来自独立的合成演示工作区。名称、消息和数值仅用于展示界面，不代表真实研究结果或模型能力验证。
-
-### 1. 跨产品协作群聊 —— 内部实例与 Codex / Antigravity 同处一室
-
-把本地精细配置的领域 Agent 与你日常顺手的外部 AI 客户端拉进同一个会话空间。输入 `@` 即可定向投递给指定实例或已入群的外部伙伴（如 `Codex`、`Antigravity`），支持默认请求处理或勾选“仅通知”，直接围绕带溯源引用的真实产物展开交叉核验。
-
-<p align="center">
-  <img src="docs/assets/group-chat-zh.png" alt="OEA 协作群聊——研究者、内部科研 Agent 与外部 Codex、Antigravity 在同一群聊协同核验" width="100%">
-</p>
-
-### 2. 可编程 Agent 架构工作台 —— 白盒定制单个 Agent 的思考方式
-
-走进单个 Agent 的内部控制流。从 **ReAct**、**Plan-and-Execute**、**Reflexion** 模板起步，或使用 13 种原生节点原语自由组合带类型的图状态、归约器、条件分支、循环、嵌套子图与独立试运行。候选草稿保存与正式生效版本严格分离，切换新版本绝不干扰在途运行。
-
-<p align="center">
-  <img src="docs/assets/agent-canvas-zh.png" alt="OEA Agent 架构画布——全屏可视化编辑 15 节点科研假设推演与复现自检回路" width="100%">
-</p>
-
-### 3. 可视化业务工作流画布 —— 把高价值经验沉淀为可复用流水线
-
-当一次探索跑通了值得反复执行的SOP——例如对数十篇论文并行提取实验条件、自动筛查对照组样本量、再交由计算 Agent 汇总拟合并生成简报——即可在 **工作流画布** 或 Python `WorkflowBuilder` 中将其连成版本化工作流，随时一键复跑。
-
-<p align="center">
-  <img src="docs/assets/workflow-canvas-zh.png" alt="OEA 业务工作流画布——编排多文献并行提取、条件门控与动力学荟萃统计流水线" width="100%">
-</p>
+| 市面常见痛点 | OEA 的工程解法 |
+| --- | --- |
+| **1. 客户端孤岛，人肉充当“复制粘贴路由器”**<br>同时付费使用 Codex、Antigravity、Claude 与 GPT，却只能在四五个窗口间来回搬运代码差异、日志和评审意见。 | **跨产品本机协作群聊。** 直接邀请本机已登录的 **Codex** 与 **Antigravity** 以持久注册身份加入 OEA 群聊，与本地沙箱 Agent 同房协作；用 `@` 精确投递并围绕带溯源引用的产物交叉核验，不再让同一个 AI 自己验收自己。 |
+| **2. “角色扮演剧场”式伪多智能体，一发消息就失控烧钱**<br>为了跑通一件事先强行搭一套虚拟组织架构，礼貌寒暄之间模型互相触发、预算悄然耗尽。 | **能力优先于形式 + 发送前影响预览。** 默认单兵强 Agent 起步，只有真正需要上下文隔离时才增加并行实例或可选 `manager`。发送前输入框明确预览本次将**请求处理**（唤醒本地实例并消耗预算）还是**仅通知**（静默送达、零模型调用），配以透明的缓存折算与成本预算账本。 |
+| **3. 云端锁死数据，本地工具又裸奔无隔离**<br>云端编排器迫使你把代码与密钥上传远程；许多所谓本地工具要么直接用当前用户全权裸跑，要么在沙箱不可用时静默降级。 | **100% 本地优先 + 真正的操作系统级原生沙箱。** 单一轻量本机宿主（`127.0.0.1`）、只写加密 **API Box**、位于 Git 与云同步目录之外的 SQLite 状态库。所有文件、补丁与终端命令均运行在 **Windows ProcessContainer/PSEC** 或 **Linux Bubblewrap** 边界内——后端不可用时明确报错，绝不静默降级裸跑。 |
+| **4. 黑盒提示词循环 + 超时断线只能盲猜重跑**<br>长任务中途超时或失败后只剩一堵聊天文字墙，既改不了 Agent 的思考逻辑，也分不清副作用到底有没有执行。 | **双层白盒 LangGraph 画布 + 诚实的工程回执。** 向内用 **Agent 架构画布**定制单体推理与自检回路，向外用 **工作流画布**编排并行流水线（统一 LangGraph 内核）。每条消息、任务、命令与产物均带幂等键与分离状态（`已保存 ≠ 已送达 ≠ 已读 ≠ 关联任务`），结果未知如实标为待核对，绝不盲目重放副作用。 |
+| **5. 离开电脑就失联，远程控制又要暴露端口或上云**<br>电脑正在跑回归测试、文献提取或代码审计，出门后要么彻底失联，要么被迫开公网端口或把工作区托管给第三方云。 | **端到端加密 Android 移动工作台（iroh QUIC）。** 扫码加六位核对码加密直连，支持按项目精确授权与可选重启后免重扫；在 Android 10+ 实时查看流式回复、命令输出与工具确认，并直接操作电脑端已登录的 **Codex / Antigravity** CLI 会话。 |
+| **6. 给自己的本地应用接 Agent，还要重写全套隔离与恢复**<br>想在自己的本地软件里嵌入可控 Agent，却不得不重复造一遍沙箱、权限校验、中断恢复与状态持久化轮子。 | **OAP 1.0 应用协议（`ApplicationClient`）+ Python SDK。** 通过 `/api/oap/v1` 直接复用 OEA 内核、原生沙箱、能力交集授权、未决副作用确认与断点流式恢复；应用会话与文件与个人工作台严格隔离。 |
 
 ---
 
-## 你可以用 OEA 做什么
+## 你今天就能跑起来的典型场景
 
-- **按项目隔离的个人智能体工作空间** —— 按项目统筹 Agent 定义、协作会话、持久留言板、项目私有或全局共享的 Skill，以及完整记录来源归属的不可变工作产物。
-- **统一 API Box 模型保险箱** —— 一次配置只写加密密钥，同时原生支持 **OpenAI Chat Completions** 与 **Anthropic Messages** 双协议；主推理、上下文摘要与可选的 `manager` 角色可各自绑定最合适的模型。
-- **真正的操作系统级原生沙箱** —— 本地读写搜索、结构化补丁、Python/Node 科学计算与长命令会话统一运行在受限目录与网络策略之内；环境不支持时明确报错，绝不静默降级裸跑。
-- **插件、业务 MCP 与按需工具发现** —— 全局导入插件与上游业务 MCP 服务，按 Agent 精细授权可用工具；复杂工具参数默认按需发现加载，把宝贵的上下文窗口留给真正的业务推理。
-- **透明的上下文、缓存与成本账本** —— 清晰区分总输入窗口、缓存命中折算、供应商实报用量、在途预留与根任务共享预算，不把估算值与未决账目混为一谈。
+- **多客户端交叉代码与方案核验** —— 本地复现核验 Agent 在原生沙箱跑完回归测试并发布核验清单，在群聊中 `@Codex` 定位并修复性能瓶颈，再 `@Antigravity` 与本地架构评审 Agent 交叉核查边界条件——全程保留可溯源回执。
+- **可控预算的多前沿模型协同** —— 在 **API Box** 一次配置 **OpenAI Chat Completions** 与 **Anthropic Messages** 密钥，为不同角色分别绑定最合适的模型，并清晰核算总上下文、缓存命中折算、供应商实报用量与根任务共享预算。
+- **把高价值探索沉淀为可复用流水线** —— 当一次多批次基准评测、多文献参数提取或质量门控流程跑通后，在 **工作流画布** 或 Python `WorkflowBuilder` 中固化为带并行实例、条件分支与汇总节点的版本化工作流，随时一键复跑。
+- **离桌移动监督与一键审批** —— 通勤或离桌期间在手机上实时跟踪流式推理摘要、命令日志、可横向滚动的 Markdown 表格，归档或恢复会话与 Agent，并随时响应 Codex 的 MCP/工具确认请求。
 
 ---
 
-## 五种使用方式
+## 核心界面一览（OEA 4.8.1）
 
-在电脑上启动一个 OEA 宿主，再按需连接浏览器、手机、外部客户端、Python 程序或独立应用。
+> 以下截图均采集自仓库外独立临时宿主生成的纯合成演示工作区，不含任何本机路径、凭据或真实业务数据；名称、对话与评测数值仅用于展示界面能力，不代表真实测试结论或模型表现。
+
+### 1. 跨产品协作群聊 —— 本地实例与 Codex / Antigravity 同房协同
+
+把本地精细授权的沙箱 Agent 与你日常顺手的外部 AI 客户端放进同一个持久群聊。发送前，输入框顶部的**投递预览条**会直接明示本次消息将**请求处理**（可能启动任务并消耗运行预算）还是**仅通知**（零模型调用）；`@` 选择器自动将离线外部成员置灰防误发，每条消息下方以精简单行回执呈现 `已保存 · 已送达 · 已读 · 关联任务`。
+
+<p align="center">
+  <img src="docs/assets/group-chat-zh.png" alt="OEA 4.8.1 协作群聊——本地沙箱实例、Codex 与 Antigravity 同房交叉核验，配有发送前影响预览条与请求处理/仅通知分段切换" width="100%">
+</p>
+
+### 2. 可编程 Agent 架构工作台 —— 白盒定制单个 Agent 的思考回路
+
+走进单个 Agent 的内部控制流。从 **ReAct**、**Plan-and-Execute**、**Reflexion** 模板起步，或使用 13 种原生节点原语自由组合带类型的图状态、归约器、条件分支、循环、嵌套子图与独立**试运行面板**。候选草稿与正式生效版本严格分离，切换新版本绝不干扰在途运行。
+
+<p align="center">
+  <img src="docs/assets/agent-canvas-zh.png" alt="OEA 4.8.1 Agent 架构画布——全屏可视化编辑 15 节点核验与发布自检回路，配有统一缩放/适应/相邻节点聚焦控件与简洁属性面板" width="100%">
+</p>
+
+### 3. 可视化业务工作流画布 —— 把成熟经验固化为可复用流水线
+
+把值得反复执行的多步任务——如多批次并行评测、多文献实验条件提取、质量门控筛查与结论汇总——编排成版本化的 **LangGraph** 工作流。OEA 4.8.1 为双画布提供统一的宽敞全屏视口、小地图导航与相邻节点聚焦控件，并与 Python `WorkflowBuilder` 保持完全语义一致。
+
+<p align="center">
+  <img src="docs/assets/workflow-canvas-zh.png" alt="OEA 4.8.1 业务工作流画布——宽敞全屏编辑器编排并行评测、条件门控、结论汇总与回归拦截流水线" width="100%">
+</p>
+
+---
+
+## Android 移动工作台 · iroh 端到端加密直连（实验性）
+
+在电脑上启动任务后，随时在 **Android 10+** 手机上通过单一端到端加密的 **iroh QUIC** 连接保持同步——无需开放公网端口，也无需把工作区上传云端。
+
+- **下载与校验更新：** [下载最新正式版签名 APK（`oea-mobile.apk`）](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/latest/download/oea-mobile.apk) 并核对同版本 [`SHA256SUMS`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases)。从 4.8.0 起应用启动时自动检查 GitHub 正式版，在校验 SHA-256 与签名身份后交由 Android 完成安装。*（4.7.x 用户需先手动安装一次正式版并重新配对。）*
+- **按项目授权与重启免重扫（两端均使用 OEA 4.8.1）：** 配对前可限定手机仅访问全部普通项目或指定项目，并按需开启重启后记住设备。应用私有会话与工作流内部执行保持严格隔离；电脑端随时可一键撤销配对。
+- **实时流式活动与表格阅读：** 实时查看流式回复、可展开的命令输出与工具活动、公开思考摘要，横向滚动阅读宽 Markdown 表格，并可直接在手机归档或恢复会话与 Agent。
+- **直控本机 Codex 与 Antigravity 会话：** 在绑定项目目录中新建或继续已登录官方 CLI 的 **Codex**（支持 MCP 确认、表单提问、Skill 选择以及沙箱范围与审批方式独立切换）与 **Antigravity**（保留宿主授权内的 ACP 模式并列出可用命令）对话。*（独立桌面窗口仍由原客户端控制；Antigravity 仅显示 CLI 支持的会话。）*
+- **三种加密连接模式：** **自动**（优先点对点直连，不可达时自动经加密中继转发）、**自建中继**（填入最多 3 个自托管 HTTPS iroh 中继地址，跳过公共发现）或 **仅直连**（不经任何发现服务与中继）。
+
+[安装与配对指南](docs/user-guide.zh-CN.md#android-手机直连) · [连接模式说明](mobile/README.md#connection-modes) · [第三方对话支持范围](mobile/README.md#provider-setup) · [4.8.1 发行说明](docs/releases/4.8.1.md)
+
+---
+
+## 快速开始 —— 五种使用方式
+
+在电脑上启动一个 OEA 宿主，再按需连接浏览器、Android 手机、外部 AI 客户端、Python 程序或独立本地应用。
 
 ### 1. 浏览器工作台（本机可视化指挥中心）
 
-支持 **Windows x64** 与 **Linux x64**，需 **Python 3.12+**。官方平台安装包（Wheel）已内置预编译原生沙箱组件，普通安装无需配置 Rust 编译链（Windows 环境需先确保安装微软官方 [Visual C++ v14 x64 运行库](docs/getting-started.md#windows-runtime)）。
+支持 **Windows x64** 与 **Linux x64**，需 **Python 3.12+**。官方平台安装包（Wheel）已内置预编译原生沙箱组件，普通安装无需配置 Rust 工具链（Windows 环境需确保已安装微软官方 [Visual C++ v14 x64 运行库](docs/getting-started.md#windows-runtime)）。
 
-从 [GitHub Releases](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases) 下载系统对应的 wheel 和同一版本的 `SHA256SUMS`，核对文件摘要。下文以 4.8.1 为例。安装后运行 `oea start`，即可启动宿主并打开工作台。[安装和升级](docs/getting-started.md)
-
-在下载目录执行以下命令。Linux 用户请将文件名末尾的 `win_amd64` 换为 `linux_x86_64`。
+从 [GitHub Releases](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases) 下载系统对应的 wheel 与同版本 `SHA256SUMS`，核对摘要后执行（Linux 用户请将 `win_amd64` 替换为 `linux_x86_64`）：
 
 ```sh
 python -m pip install "./orchestrate_everything_with_agents-4.8.1-py3-none-win_amd64.whl[web,mcp,workbench]"
-oea serve --allow-commands
+oea start --allow-commands
 ```
 
-在另一个终端打开已认证的浏览器工作台（默认地址 `http://127.0.0.1:8890`，普通未认证访问不会授予管理权限）：
+`oea start` 会自动启动（或复用）本机宿主（默认 `http://127.0.0.1:8890`）并直接打开已认证的浏览器工作台。*（如需分终端运行，也可在一个终端执行 `oea serve --allow-commands`，在另一个终端执行 `oea open`；普通未认证访问不会授予管理权限。）*
 
-```sh
-oea open
-```
-
-> **升级到 4.8.1** 请先停止宿主，更新 wheel 和已安装的客户端插件。使用 Android 工作台时，请同步更新 APK 并重新配对。控制协议 **8.0**、OAP **1.0**、状态 Schema **16** 保持不变。已有 Schema 16 无需转换表结构。旧版本如有外置私有工作目录，请在重启前[备份并迁移](docs/migration/README.md#private-workspaces)。更早的状态请按[离线升级](docs/migration/README.md#environment-permissions-in-460)处理。
+> **从旧版本升级到 4.8.1？** 请先停止宿主，更新平台 wheel 与已安装的客户端插件；使用 Android 工作台时同步更新 APK 并重新配对。控制协议 **8.0**、OAP **1.0** 与状态 Schema **16** 保持不变（已有 Schema 16 无需转换表结构）。如旧版本包含外置私有工作目录，请在重启前先完成[离线工作区迁移](docs/migration/README.md#private-workspaces)；更早版本请按[离线状态升级](docs/migration/README.md#environment-permissions-in-460)处理。详见[安装与升级](docs/getting-started.md)。
 
 ### 2. Android 移动工作台（实验性）
 
-从 4.8.0 起，应用启动时自动检查 GitHub 正式版。点「下载更新」，校验通过后点「安装更新」，按 Android 系统提示完成安装。配对页和「更多操作」也提供「检查更新」。使用 4.7.x 的手机需先手动安装一次正式版并重新配对。
-
-在电脑工作台顶栏选择 **手机直连 → 自动 → 开启直连**。手机扫码或粘贴完整配对信息，确认两端六位核对码一致后，点 **加密连接**。开启前也可以选择 **自建中继** 或 **仅直连**。应用私有会话和工作流内部执行保持隔离。要结束授权，在电脑端点 **关闭直连并撤销配对**。[安装与配对](docs/user-guide.zh-CN.md#android-手机直连) · [第三方对话支持范围](mobile/README.md#provider-setup)
+1. 在电脑工作台顶栏点击 **手机直连 → 自动 → 开启直连**（按需选择全部或指定普通项目，以及是否跨重启记住设备）。
+2. 在手机端点 **扫码配对** 扫描二维码（或私下复制完整配对信息后点 **粘贴配对信息**）。
+3. 核对两端显示的六位核对码完全一致后，点击 **加密连接**。
+4. 需要结束授权时，随时在电脑端点击 **关闭直连并撤销配对**。
 
 ### 3. 外部 AI 客户端（Codex 与 Antigravity 插件）
 
-只需在工作台 **插件 → MCP → 安装客户端插件** 中点击对应图标，或运行一行命令，即可将精简双工具控制 MCP（`platform_guide` + `platform_call`）与配套完整 Skill 一次性装入 **Codex** 或 **Antigravity**：
+在工作台 **构建 → 插件 → MCP → 安装客户端插件** 一键安装，或运行一行命令将精简双工具控制 MCP（`platform_guide` + `platform_call`）与配套完整 Skill 装入 **Codex** 或 **Antigravity**：
 
 ```sh
 oea install-integration --client codex
 oea install-integration --client antigravity
 ```
 
-重新加载客户端后，MCP 提供操作查询与调用，Skill 指引外部 Agent 选择工作流、核对回执和参与群聊。Android 直连独立配对，无需安装这些插件。详见 [MCP 与客户端插件指南](docs/mcp.md)。
+重新加载客户端后，外部 Agent 即可按需查询并调用平台操作、核对执行回执、编排工作流，并以持久注册号加入 OEA 群聊。*（Android 直连独立配对，无需安装这些插件。）* 详见 [MCP 与客户端插件指南](docs/mcp.md)。
 
 ### 4. Python SDK（在代码中嵌入与编排）
 
-在你的 Python 环境中直接创建独立 `Agent`，或通过 `PlatformClient`、`WorkflowBuilder`、`ArchitectureClient` 连接已有本机宿主完成自动化编排：
+在 Python 中直接启动独立 `Agent`，或通过 `PlatformClient`、`WorkflowBuilder`、`ArchitectureClient` 驱动已运行的本机宿主：
 
 ```python
 from oea import PlatformClient, WorkflowBuilder
@@ -136,7 +148,7 @@ from oea import PlatformClient, WorkflowBuilder
 graph = (
     WorkflowBuilder()
     .node("start", "start")
-    .node("brief", "template", value={"text": "研究专题简报：{{inputs.topic}}"})
+    .node("brief", "template", value={"text": "发布审计简报：{{inputs.topic}}"})
     .node("end", "end", outputs={"text": "{{nodes.brief.text}}"})
     .connect("start", "brief")
     .connect("brief", "end")
@@ -146,35 +158,44 @@ graph = (
 async def run_pipeline(data_dir, project_id):
     async with PlatformClient.from_data_dir(data_dir) as client:
         wf = await client.call("workflows.create", {
-            "project_id": project_id, "name": "专题简报流水线", "graph": graph.model_dump(mode="json"),
+            "project_id": project_id, "name": "发布审计流水线", "graph": graph.model_dump(mode="json"),
         })
         run = await client.call("workflows.run", {
             "workflow_id": wf["id"], "project_id": project_id,
-            "inputs": {"topic": "钙钛矿叠层电池 85 °C 湿热稳定性"}, "idempotency_key": "brief-001",
+            "inputs": {"topic": "INT8 KV-Cache 量化回归核验"}, "idempotency_key": "brief-001",
         })
         return await client.call("workflows.result", {
             "workflow_run_id": run["id"], "project_id": project_id, "timeout": 30,
         })
 ```
 
-可直接运行的示例脚本见 [`examples/`](examples/workflow.py)，完整接口说明见 **[Python SDK 指南](docs/sdk.md)**。
+可直接运行的示例脚本见 [`examples/`](examples/workflow.py)，完整接口参考见 **[Python SDK 指南](docs/sdk.md)**。
 
 ### 5. 外部应用协议 OAP 1.0（`ApplicationClient`）
 
-如果你正在开发自己的本地业务应用或专属前端，希望调用 OEA 中已经打磨好的 Agent 能力：在工作台 **应用接入** 页登记独立应用凭据并授权指定 Agent，即可通过 **OAP 1.0**（`/api/oap/v1`）与 `ApplicationClient` 发起会话、上传文件与流式读取事件。应用作用域拥有独立目录与上下文，业务记录不会混入你的个人工作台。详见 **[应用接入与 OAP 指南](docs/applications/README.md)**。
+如果你正在开发自己的本地业务应用或专属界面，希望复用 OEA 中已经打磨好的沙箱 Agent 能力：在 **构建 → 应用接入** 中登记应用凭据并授权指定 Agent，即可通过 **OAP 1.0**（`/api/oap/v1`）与 `ApplicationClient` 发起会话、上传文件并流式读取事件。应用作用域拥有独立目录与上下文，绝不混入个人工作台。详见 **[应用接入与 OAP 指南](docs/applications/README.md)**。
+
+---
+
+## 核心工程能力一览
+
+- **按项目隔离的个人智能体工作空间** —— 按项目统筹 Agent 定义、协作会话、持久留言板、项目私有或全局共享的 Skill 与不可变工作产物；Agent 设置内置角色模板与就地模型创建。
+- **统一 API Box 模型保险箱** —— 一次配置只写加密密钥，同时原生支持 **OpenAI Chat Completions** 与 **Anthropic Messages** 双协议；主推理、上下文摘要与可选 `manager` 角色可分别绑定最合适的模型。
+- **真正的操作系统级原生沙箱与受管私有工作区** —— 本地文件、结构化补丁、Python/Node 脚本与长命令会话运行在操作系统强制隔离的目录与网络策略之内；环境不支持时明确报错，诊断信息清晰区分本地文件系统路径与已分配上下文引用。
+- **插件、业务 MCP 与按需工具发现** —— 全局导入插件与上游业务 MCP 服务，按 Agent 精细授权可用工具；重型工具参数默认按需发现加载，把宝贵的上下文窗口留给核心业务推理。
+- **透明的上下文、缓存与成本账本** —— 清晰区分总输入窗口、缓存命中折算、供应商实报用量、在途预留与根任务共享预算，不把估算值与未决账目混为一谈。
+- **MIT 开源承诺** —— 本地单宿主全部核心能力——跨产品群聊、原生 OS 沙箱、双层 LangGraph 画布、Python SDK、OAP 1.0 协议、自带密钥（BYOK）以及自建中继/仅直连移动传输——全部基于 **MIT 许可证**开源。
 
 ---
 
 ## 项目文档导航
-
-README 聚焦产品全貌与快速入口；完整的配置细节、执行契约、协议边界与排障手册由下方专题文档承载：
 
 | 主题 | 推荐阅读 |
 | --- | --- |
 | **新手入门** | **[中文用户指南](docs/user-guide.zh-CN.md)**（[English](docs/user-guide.md)） · **[安装与快速开始](docs/getting-started.md)** |
 | **图编排与架构** | **[可编程 Agent 架构](docs/agent-architectures.md)** · **[业务工作流画布与节点](docs/workflows.md)** · **[交付要求与执行证据](docs/execution-quality.md)** |
 | **模型、工具与沙箱** | **[API Box 与模型协议](docs/models/README.md)** · **[工作底座与本机工具](docs/workbench.md)** · **[原生沙箱执行](docs/native/README.md)** · **[插件体系](docs/plugins/README.md)** · **[Skill 与执行策略](docs/skills.md)** |
-| **协作与外部接入** | **[多实例与跨产品群聊协作](docs/collaboration.md)** · **[MCP 与客户端插件](docs/mcp.md)** · **[外部应用接入（OAP 1.0）](docs/applications/README.md)** |
+| **协作与移动直连** | **[多实例与跨产品群聊协作](docs/collaboration.md)** · **[Android 移动工作台](mobile/README.md)** · **[移动端直连协议](docs/mobile.md)** · **[MCP 与客户端插件](docs/mcp.md)** · **[外部应用接入（OAP 1.0）](docs/applications/README.md)** |
 | **SDK 与底层设计** | **[Python SDK](docs/sdk.md)** · **[HTTP 与 RPC 接口](docs/api.md)** · **[系统架构设计](docs/architecture.md)** · **[代码模块与接口索引](docs/modules.md)** · **[离线状态升级](docs/migration/README.md)** |
 | **全量索引与版本** | **[文档总目录](docs/README.md)** · **[版本发行说明](docs/releases/README.md)** · **[品牌与视觉规范](docs/brand.md)** |
 

@@ -32,8 +32,6 @@ For **Codex** and **Antigravity**, bind a folder to the project and sign in to t
 
 **记住此电脑** is enabled by default. Android Keystore protects pairing details and your recent project and session. Drafts and transcripts stay in phone memory. The phone reconnects on return to the foreground. Choose **Stop link and revoke pairing** on the computer or **断开连接** on the connected phone. Offline removal requires stopping the link on the computer. Ending the link closes its provider processes. Accepted OEA runs retain their own lifecycle. Temporary pairings end on Host exit. Enable device retention on the computer as well to reconnect after a restart. [Connection guide](../mobile/README.md) · [Direct-link protocol 4](mobile.md)
 
-Run `oea start` to start or reuse the local workbench. Group chat offers a client check, join instructions and five editable starter prompts. Only the selected recipients receive notifications.
-
 ## Contents
 
 1. [Choose a way to work](#choose)
@@ -121,19 +119,19 @@ MSVC-built Windows wheels also require the [Microsoft Visual C++ v14 Redistribut
 
 ```sh
 python -m pip install "./PLATFORM_WHEEL.whl[web,mcp,workbench]"
-oea serve --allow-commands
+oea start --allow-commands
 ```
 
-Windows also provides `Install-OEA.ps1 -Wheel PLATFORM_WHEEL.whl` and `Start-Workspace.ps1`, which enables configured commands by default. See [installation](getting-started.md) for isolated environments, source builds and backend prerequisites.
-
-Run `oea open` in another terminal to open an authenticated browser session; pass the same `--data-dir` for custom state. The initial origin is `http://127.0.0.1:8890`. The Windows launcher opens a protected login link automatically. Plain homepage access does not grant management permissions. Ctrl+C stops a foreground host; closing the browser does not. One Host owns each state directory. Existing-host clients use PlatformClient.
+`oea start` starts (or reuses) the local Host and opens an authenticated browser workbench automatically (initial origin `http://127.0.0.1:8890`). To run the Host and browser login in separate terminals, start with `oea serve --allow-commands` and open with `oea open` in another terminal; pass the same `--data-dir` for custom state. Windows also provides `Install-OEA.ps1 -Wheel PLATFORM_WHEEL.whl` and `Start-Workspace.ps1`, which enables configured commands by default and opens a protected login link automatically. Plain homepage access does not grant management permissions. Ctrl+C stops a foreground host; closing the browser does not. One Host owns each state directory. Existing-host clients use PlatformClient. See [installation](getting-started.md) for isolated environments, source builds and backend prerequisites.
 
 Default state is `~/.oea/data`, outside Git, source and synchronized directories. `oea paths` only reports locations. `OEA_HOME` explicitly selects another absolute home; updating the environment does not move or migrate data. Source-only editable mode leaves native local tools unavailable until matching assets are supplied.
 
 <a id="first-task"></a>
 ## 4. Complete your first Agent task
 
-Start with a small text task so you can verify the model configuration before adding file or command tools.
+Run `oea start` to start or reuse the local workbench. If you already have Codex or Antigravity signed in with the OEA plugin enabled, you can start without adding a model key: open **Group chat**, run the local client check, copy the join instructions to your client, then pick a starter prompt, select recipients and inspect the delivery preview. External members receive notices without launching another model.
+
+When creating your own OEA Agent, start with a small text task so you can verify the model configuration before adding file or command tools.
 
 1. Open the project menu beside **当前项目** and choose **新建项目** (New project). Give the project a descriptive name.
 2. Use the menu beside **当前会话** to create a session with **新建会话** (New session).
@@ -235,13 +233,13 @@ Each ordinary instance receives its own `workspaces/<instance_id>` directory und
 
 Use the attachment control in a conversation to upload and assign files to the task. Keep the inserted `ArtifactRef` line in the message when sending that task. An artifact stored in the project is not automatically assigned to every Agent. State which source to use and what output you expect.
 
-Use **工作产物** (Work artifacts) to inspect source information, preview supported content and download the original file. A preview may show a bounded amount of content; use the original download or original action receipt for the complete evidence. A claimed filename in model prose is not a registered deliverable. If a file is required, bind publishing capability and configure the minimum artifact requirement under delivery settings.
+Use **Deliverables** (**交付物**) to inspect source information, preview supported content and download the original file. A preview may show a bounded amount of content; use the original download or original action receipt for the complete evidence. A claimed filename in model prose is not a registered deliverable. If a file is required, bind publishing capability and configure the minimum artifact requirement under delivery settings.
 
 For a first file task, enable reading, writing and artifact publishing, attach a document, and ask the Agent to produce a summary in its Run output directory and publish it. After completion, check the artifact record and download the file to verify its contents. This exercises input assignment, tool execution and delivery together.
 
 ### Business MCP tools
 
-1. Open **插件 → MCP**. Choose **从其他客户端导入工具** to select registrations from a detected client or a selected TOML/JSON file. Choose **从本地配置添加工具** to select `mcp.json` or its folder and review the preview. **手动添加工具** remains available for explicit program or HTTP settings.
+1. Open **Build → Plugins → MCP** (**构建 → 插件 → MCP**). Choose **从其他客户端导入工具** to select registrations from a detected client or a selected TOML/JSON file. Choose **从本地配置添加工具** to select `mcp.json` or its folder and review the preview. **手动添加工具** remains available for explicit program or HTTP settings.
 2. Select only the services you intend to import. Imported non-empty credentials are stored in the vault; existing registrations are skipped. MCP registrations are global, while use and receipts retain their project, Agent and Run authorization boundaries. Import saves configuration; connection and discovery are separate actions.
 3. Discover the service's current tool catalog. A saved service, a successful discovery and a successful tool call are separate results.
 4. Bind the selected service and upstream tool names to the Agent in **Tools and run settings**, then save its configuration.
@@ -255,7 +253,7 @@ The platform control MCP in [section 13](#mcp) operates OEA itself. Business MCP
 A Skill supplies instructions; its tools still need their own grants.
 
 1. Prepare an external directory containing `SKILL.md` and any referenced files.
-2. Open **插件 → Skills**, choose **添加技能**, and select `SKILL.md` or its folder with the system selector. Review the preview before choosing **添加技能**.
+2. Open **Build → Plugins → Skills** (**构建 → 插件 → Skills**), choose **添加技能**, and select `SKILL.md` or its folder with the system selector. Review the preview before choosing **添加技能**.
 3. Confirm its description, Markdown, reference files and visibility. The default is **全局可见**. Independent Skills may be restricted to one project; plugin-owned or plugin-referenced Skills must stay global.
 4. Bind the Skill to an Agent in **Tools and run settings**. Mark it required when its instructions must be loaded before execution, then save the Agent.
 5. Validate it with one relevant task and check the actual result and execution evidence.
@@ -273,7 +271,7 @@ The desktop **Group chat** tab shows external members in the `@` picker. Offline
 
 Use **通信与协调** for partner and optional manager preferences. Default to direct group chat and one ordinary instance per Agent; select manager mode only when explicitly requested. First manager creation requires two ordinary business instances of the same Agent/session and no existing manager. Ineligible manager options are disabled. Existing managers may replenish missing instances. An unfinished manager Run prevents switching back to direct mode.
 
-Group chat has one natural-language input. Select an Agent or exact instance, or type `@`. Sending requests handling by default: idle instances accept a new Run, and busy instances receive incremental context at existing model boundaries. Select “仅通知” for a notice that must not start idle work. Untargeted broadcasts start no models. Resume persistent waits through their original Run; child waits retain persistent interrupts.
+Group chat has one natural-language input. Select an Agent or exact instance, or type `@`. Before sending, the delivery preview bar above the composer shows which local recipients can start work under their budgets and which external members will receive a notice without launching a client. When local recipients are selected, switch between **Request work** (default: idle instances accept a new Run, and busy instances receive incremental context at existing model boundaries) and **Notify only** (delivers the message without starting idle work). Untargeted broadcasts start no models. Resume persistent waits through their original Run; child waits retain persistent interrupts.
 
 OEA owns the manager’s independent management graph and fixed tools. It delegates business execution, tracks progress, communicates and reads complete results and published artifacts for acceptance. It has no inherited business tools, Skills, plugins, workspace policy or custom execution. Model/summary, context, budget, partners and duties remain configurable. Host-owned system instructions explain capabilities and permissions; editable instruction fields contain duties and personalization.
 
@@ -286,7 +284,7 @@ A workflow belongs to one project and expresses a repeatable process. Use the br
 
 ### Canvas workflow
 
-1. Select a project and open **工作流**.
+1. Select a project and open **Build → Workflows** (**构建 → 工作流**).
 2. Create a definition and connect a start node, the work nodes and an end node.
 3. Define the expected input and map earlier outputs into later nodes.
 4. Save the draft, then validate it. A draft can be incomplete; execution requires a valid complete graph, available capabilities and valid input.
@@ -549,7 +547,7 @@ When reporting a problem, include the application version, operation, task/actio
 
 ### Import and export plugins
 
-Open **插件 → 已安装 → 添加插件** to choose a catalog entry, local folder, ZIP or HTTPS Git source pinned to a commit. Inspect its components, then choose **安装插件**. Use **更多操作 → 管理插件来源** to select a catalog JSON file or enter its HTTPS URL, preview its contents and add the source. A catalog lists installable packages; adding a source does not install every entry.
+Open **Build → Plugins → Installed → Add plugin** (**构建 → 插件 → 已安装 → 添加插件**) to choose a catalog entry, local folder, ZIP or HTTPS Git source pinned to a commit. Inspect its components, then choose **安装插件**. Use **更多操作 → 管理插件来源** to select a catalog JSON file or enter its HTTPS URL, preview its contents and add the source. A catalog lists installable packages; adding a source does not install every entry.
 
 Plugins and MCP registrations are global. Skills default to global visibility, and every Skill owned or referenced by a plugin must remain global. Installation does not grant capabilities to every Agent. Bind the required plugin, tools and Skills in the Agent configuration.
 
@@ -559,7 +557,7 @@ The built-in Plugin Creator packages capabilities, and Agent Factory creates pro
 
 ### Connect an external application
 
-Open **应用接入 → 接入应用**. Name the application, select the Agents it may use and review its allowed tools, Skills, folders and network access. You may save a registration without Agents and grant them later; it remains pending authorization.
+Open **Build → Applications → Connect application** (**构建 → 应用接入 → 接入应用**). Name the application, select the Agents it may use and review its allowed tools, Skills, folders and network access. You may save a registration without Agents and grant them later; it remains pending authorization.
 
 Save the generated OAP connection JSON through **配置到应用（写入配置文件）**, or choose **下载连接配置 JSON** and import it in software that supports OEA. Custom software implements the [OAP interface](applications/README.md). Saving a file does not establish an application connection. **验证接入** reports registration, enabled grants and observed authentication/activity facts; review business results in the application itself. Management pages do not show application conversations or artifacts.
 
