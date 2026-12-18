@@ -135,7 +135,7 @@ export function createWorkflowUI({ openInput, state, escape: esc, icon, badge, m
     if (ws.unavailable) return `<section class="panel-page">${empty(uiText("工作流引擎等待加载", "Workflow engine unavailable"), uiText("请在现有任务处理完成后重启平台服务，再重连 Codex MCP，以加载新的工作流能力。", "After active tasks finish, restart the platform and reconnect Codex MCP, to load the workflow engine."), "wf-check-engine", uiText("重新检查", "Check again"))}</section>`;
     return `<section class="wf-page canvas-studio ${ws.draft?"wf-studio":""} ${ws.library?"library-open":""}">
       <div class="wf-heading"><div class="canvas-heading">
-      ${ws.draft?`<button type="button" class="icon-btn" data-action="wf-back" ${uiAttr("aria-label","返回房间","Back to room")} ${uiAttr("title","返回房间","Back to room")}>${icon("arrow")}</button>
+      ${ws.draft?`<button type="button" class="icon-btn" data-action="wf-back" ${uiAttr("aria-label","返回主页","Back to home")} ${uiAttr("title","返回主页","Back to home")}>${icon("arrow")}</button>
       <button type="button" class="btn" data-action="wf-library" aria-expanded="${ws.library}">${icon("list")}${uiText("项目工作流","Project workflows")}</button>${canvasSubtitle(true)}`:
       `<h1>${uiText("工作流","Workflows")}</h1>`}</div>
       <div class="heading-actions">${ws.draft?controls():""}<button class="icon-btn" data-action="wf-code-graphs" ${uiAttr("title", "代码图", "Code graphs")} ${uiAttr("aria-label", "代码图", "Code graphs")}>${icon("flow")}</button><button class="icon-btn" data-action="wf-new" ${uiAttr("title", "建立工作流", "Create workflow")} ${uiAttr("aria-label", "建立工作流", "Create workflow")}>${icon("plus")}</button></div></div>

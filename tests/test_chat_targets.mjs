@@ -40,6 +40,21 @@ test("external members use product names and registration numbers with disabled 
  assert.ok(external.every(item=>item.category==="外部 Agent"&&item.kind!=="terminal"));
 });
 
+test("the picker disables signed-out members even when durable delivery is available",()=>{
+  const current=state();
+  const member={id:"peer",name:"Codex",registration_no:3,session_id:"s",can_notify:true,logged_in:false};
+  current.externalMembers=[member];
+  const target=()=>mentionTargets(current).find(item=>item.value==="external:peer");
+  assert.equal(target().label,"Codex #3（离线）");
+  assert.equal(target().disabled,true);
+  member.logged_in=true;
+  assert.equal(target().label,"Codex #3");
+  assert.equal(target().disabled,false);
+  member.left_at=1;
+  assert.equal(target().label,"Codex #3（已退出）");
+  assert.equal(target().disabled,true);
+});
+
 test("users are readers, never mention recipients",()=>{
  assert.ok(mentionTargets(state()).every(item=>item.value!=="user"));
 });

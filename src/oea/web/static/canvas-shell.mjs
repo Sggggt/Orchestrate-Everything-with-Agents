@@ -17,7 +17,7 @@ export function canvasTools(workflow=false){
 }
 
 export function canvasSubtitle(workflow=false){
-  return `<span class="canvas-subtitle">${workflow?uiText("工作流 · 跨 Agent 执行顺序","Workflow · Execution order across agents"):uiText("Agent 架构 · 单个队友的执行步骤","Agent architecture · Steps within one agent")}</span>`;
+  return `<span class="canvas-subtitle">${workflow?uiText("工作流 · 跨 Agent 执行顺序","Workflow · Execution order across agents"):uiText("Agent 架构 · 单个智能体的执行步骤","Agent architecture · Steps within one agent")}</span>`;
 }
 
 export function adjacentNodes(edges,selection){

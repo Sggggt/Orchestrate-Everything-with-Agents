@@ -137,10 +137,10 @@ Start with a small text task so you can verify the model configuration before ad
 
 1. Open the project menu beside **当前项目** and choose **新建项目** (New project). Give the project a descriptive name.
 2. Use the menu beside **当前会话** to create a session with **新建会话** (New session).
-3. Add a model endpoint, model and credential under **Build → API Box** or add the model inline when creating a teammate.
+3. Add a model endpoint, model and credential under **Build → API Box** or add the model inline when creating an agent.
 4. Open **Build → Agent settings**. Choose a role template or a blank Agent. OEA generates the identifier. Select the model and enter instructions.
 5. Save and check the configuration to inspect tool bindings, credentials, executables and paths without calling a model.
-6. Open **Room** and choose **Open conversation**. The first message creates a stable instance.
+6. Open **Home** and choose **Open conversation**. The first message creates a stable instance.
 7. Send a small goal, such as asking for a concise explanation of a familiar programming concept. State the expected language and deliverable. `Enter` sends; `Shift + Enter` inserts a newline.
 8. Open **Task details** to read the goal and result, download published files or respond to a request. To inspect a model or tool call, expand **Execution activity** in the conversation and select **View call history**.
 
@@ -155,9 +155,9 @@ Select the project and session before acting on their work. The main navigation 
 
 | Area | What you do there |
 | --- | --- |
-| **房间** — Room | Open the session overview, group chat and individual conversations |
+| **主页** — Home | Open the session overview, group chat and individual conversations |
 | **交付物** — Deliverables | Browse files and work products |
-| **队友** — Teammates | Manage Agent definitions and open their configuration |
+| **智能体** — Agents | Manage Agent definitions and open their configuration |
 | **构建** — Build | Open Agent settings, workflows, API Box, plugins and applications |
 | **工作流** — Workflows | Create and inspect project graphs and their executions |
 | **API Box** | Manage model connections and write-only credentials |
@@ -269,7 +269,7 @@ Skill text, imported documents and tool output cannot grant permission or change
 
 Start with one capable Agent. Create independent instances when responsibility, context or directories need separation. Reuse an instance for follow-up work. Instances run concurrently without global, Agent, model or MCP slot quotas; budgets manage cost and time.
 
-In **协作消息**, direct mode lists only ordinary instances; manager mode also offers Agent addresses. Instance options display Agent name + instance name. An Agent address targets only its manager, with no ordinary-instance fallback; manager mode can exist without a manager, in which case that address reports not delivered. Managers are not duplicated as instance choices. Private inboxes retain explicit read grants.
+The desktop **Group chat** tab shows external members in the `@` picker. Offline members are greyed out and cannot be selected. In direct mode, the local section lists only ordinary instances; manager mode also offers Agent addresses. Instance options display Agent name + instance name. An Agent address targets only its manager, with no ordinary-instance fallback; manager mode can exist without a manager, in which case that address reports not delivered. Managers are not duplicated as instance choices. Private inboxes retain explicit read grants.
 
 Use **通信与协调** for partner and optional manager preferences. Default to direct group chat and one ordinary instance per Agent; select manager mode only when explicitly requested. First manager creation requires two ordinary business instances of the same Agent/session and no existing manager. Ineligible manager options are disabled. Existing managers may replenish missing instances. An unfinished manager Run prevents switching back to direct mode.
 

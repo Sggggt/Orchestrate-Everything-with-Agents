@@ -15,7 +15,16 @@ export function mentionTargets({session,agents,instances,externalMembers=[]}) {
   const ordinary=available.filter(instance=>instance.role==="main");
   const managers=session.mode==="collaborative"?available.filter(instance=>instance.role==="manager"&&definitions.get(instance.agent_id).manager):[];
   const targets=[
-    ...externalMembers.filter(member=>member.session_id===session.id).map(member=>({value:"external:"+member.id,label:member.name+" #"+member.registration_no+(member.left_at!=null?label("（已退出）"," (left)"):""),title:label("注册号 #","Registration #")+member.registration_no,disabled:member.left_at!=null||member.can_notify===false,mentionNames:[member.name,String(member.registration_no),"#"+member.registration_no],kind:"agents",category:label("外部 Agent","External agents")})),
+    ...externalMembers.filter(member=>member.session_id===session.id).map(member=>{
+      const left=member.left_at!=null;
+      const offline=!left&&member.logged_in===false;
+      const status=left?label("（已退出）"," (left)"):offline?label("（离线）"," (offline)"):"";
+      return {value:"external:"+member.id,label:member.name+" #"+member.registration_no+status,
+        title:label("注册号 #","Registration #")+member.registration_no,
+        disabled:left||offline||member.can_notify===false,
+        mentionNames:[member.name,String(member.registration_no),"#"+member.registration_no],
+        kind:"agents",category:label("外部 Agent","External agents")};
+    }),
     ...managers.map(instance=>({value:"agent:"+instance.agent_id,label:definitions.get(instance.agent_id).name,title:"manager · "+conversationLabel(instance.name)+" · "+instance.agent_id,kind:"agents",category:"manager"})),
     ...ordinary.map(instance=>({value:instance.id,label:definitions.get(instance.agent_id).name+" · "+conversationLabel(instance.name),title:conversationLabel(instance.name),kind:"terminal",category:label("实例","Instance")}))
   ];

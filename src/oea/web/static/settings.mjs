@@ -138,7 +138,7 @@ export async function renderSettings(app, root) {
   async function renderBody() {
     const body = $("#config-body", root);
     if (!selected) {
-      body.innerHTML=`<section class="role-intro"><h2>${uiText("选择队友的职责","Choose a teammate’s role")}</h2>
+      body.innerHTML=`<section class="role-intro"><h2>${uiText("选择智能体的职责","Choose an agent’s role")}</h2>
         <p>${uiText("选择角色和模型，保存后即可开始对话。","Choose a role and model, then save to start a chat.")}</p>
         <div class="role-options">${roleTemplates.map((role,index)=>`<button type="button" data-role-template="${index}">${icon(role.icon)}
           <strong>${uiText(...role.label)}</strong><span>${uiText(...role.instructions)}</span></button>`).join("")}</div>
