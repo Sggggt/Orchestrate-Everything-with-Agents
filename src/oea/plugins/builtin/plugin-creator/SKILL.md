@@ -38,7 +38,7 @@ Declarative Agent wait nodes also select human/agent mode; Agent mode returns to
 
 ## Conversation adapters
 
-An Agent Provider v1 package contains plugin.json, an extensions.org.oea.agent_provider declaration and a provider.py entry point. The controller installs the package. The worker owns the native client calls and checks the exact project directory and thread. build_plugin only assembles existing MCP and Skill references. It cannot create a conversation adapter or grant access to a desktop client.
+An Agent Provider v1 package contains plugin.json, an extensions.org.oea.agent_provider declaration and a provider.py entry point. The controller installs the package. Keep native calls, permission translation, approvals and events in the plugin's adapter/ modules. The worker checks the exact project directory and thread. Declare optional launch_modes only for modes the provider implements. A mode ID selects a dedicated worker for a new conversation, never a command line or a permission change on another login. Client profile installation is reserved for trusted bundled integrations. build_plugin only assembles existing MCP and Skill references. It cannot create a conversation adapter or grant access to a desktop client.
 
 ## External chat collaboration
 

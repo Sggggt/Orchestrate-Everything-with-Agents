@@ -40,14 +40,6 @@ private fun effortName(value: String) = when (value) {
     else -> value
 }
 
-private fun permissionName(choice: Choice) = when (choice.id) {
-    "default" -> "默认"
-    "plan" -> "计划"
-    "accept-edits" -> "允许编辑"
-    "auto" -> "自动"
-    else -> choice.name
-}
-
 private fun WindowUsage.description(): String {
     val amount = used?.let { (if (estimated) "约 " else "") + "%,d".format(it) }
     return when {
@@ -68,41 +60,15 @@ internal fun ComposerControls(model: ChatModel, enabled: Boolean, modifier: Modi
         return
     }
     val active = enabled && settings.editable && (agent || !state.feed.task.running)
-    val usage = state.feed.usage
-    val limit = usage.limit ?: settings.capacity
-    val ratio = if (limit != null && limit > 0 && usage.used != null)
-        (usage.used.toFloat() / limit).coerceIn(0f, 1f) else null
-    val ring = palette.onSurfaceVariant
-    val fill = palette.primary
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         if (settings.commands.isNotEmpty()) Text("/", Modifier.clickable(enabled = enabled, role = Role.Button) {
             model.panel(Panel.Commands)
         }.semantics { contentDescription = "原生命令与技能" }.padding(horizontal = 10.dp, vertical = 8.dp),
             fontSize = 18.sp, fontWeight = titleWeight, color = palette.primary)
-        val access = settings.permission
-        if (!agent && access != null) {
-            val current = access.choices.find { it.id == access.value }
-            val label = current?.let(::permissionName) ?: access.value
-            val elevated = access.value in setOf("auto", "accept-edits", "dangerFullAccess")
-            val color = if (!elevated) palette.onSurfaceVariant else if (palette.surface.red < 0.5f)
-                Color(0xFFFFAD71) else Color(0xFFAC4800)
-            Text(label, fontSize = 13.sp, color = color, fontWeight = titleWeight, maxLines = 1,
-                modifier = Modifier.clickable(enabled = active, role = Role.Button) { model.panel(Panel.Permission) }
-                    .padding(horizontal = 5.dp, vertical = 12.dp))
-        }
-        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End,
+        Row(Modifier.weight(1f), horizontalArrangement = if (agent) Arrangement.End else Arrangement.Start,
             verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { model.panel(Panel.Window) }, modifier = Modifier.size(42.dp)) {
-                Canvas(Modifier.size(17.dp).semantics {
-                    contentDescription = "上下文窗口，" + usage.copy(limit = limit).description()
-                }) {
-                    val stroke = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round)
-                    drawCircle(ring.copy(alpha = 0.35f), style = stroke)
-                    if (ratio != null) drawArc(fill, -90f, ratio * 360f, false, style = stroke)
-                    else drawLine(ring, center, center.copy(y = 2.dp.toPx()), stroke.width, StrokeCap.Round)
-                }
-            }
-            val label = settings.model?.label.orEmpty().ifBlank { "模型" }
+            if (agent) WindowGauge(model)
+            val label = settings.model?.label.orEmpty().ifBlank { if (agent) "模型" else state.route.providerName }
             Row(Modifier.weight(1f, fill = false).clickable(enabled = active &&
                 (agent || !settings.model?.choices.isNullOrEmpty()), role = Role.Button) { model.panel(Panel.Model) }
                 .padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -116,6 +82,59 @@ internal fun ComposerControls(model: ChatModel, enabled: Boolean, modifier: Modi
                         .padding(horizontal = 7.dp, vertical = 12.dp), maxLines = 1)
             }
         }
+    }
+}
+
+@Composable
+private fun WindowGauge(model: ChatModel) {
+    val state = model.screen
+    val settings = state.controls
+    val usage = state.feed.usage
+    val limit = usage.limit ?: settings.capacity
+    val ratio = if (limit != null && limit > 0 && usage.used != null)
+        (usage.used.toFloat() / limit).coerceIn(0f, 1f) else null
+    val ring = palette.onSurfaceVariant
+    val fill = palette.primary
+    IconButton(onClick = { model.panel(Panel.Window) }, modifier = Modifier.size(42.dp)) {
+        Canvas(Modifier.size(17.dp).semantics {
+            contentDescription = "上下文窗口，" + usage.copy(limit = limit).description()
+        }) {
+            val stroke = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round)
+            drawCircle(ring.copy(alpha = 0.35f), style = stroke)
+            if (ratio != null) drawArc(fill, -90f, ratio * 360f, false, style = stroke)
+            else drawLine(ring, center, center.copy(y = 2.dp.toPx()), stroke.width, StrokeCap.Round)
+        }
+    }
+}
+
+@Composable
+internal fun ProviderStatus(model: ChatModel, enabled: Boolean) {
+    val state = model.screen
+    val settings = state.controls
+    val active = enabled && settings.editable && !state.feed.task.running
+    Row(Modifier.fillMaxWidth().padding(horizontal = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+        val access = settings.permission
+        if (access != null) {
+            val current = access.choices.find { it.id == access.value }
+            val label = current?.name ?: access.value
+            val elevated = current?.elevated == true
+            val color = if (!elevated) palette.onSurfaceVariant else if (palette.surface.red < 0.5f)
+                Color(0xFFFFAD71) else Color(0xFFAC4800)
+            Text(label, fontSize = 13.sp, color = color, fontWeight = titleWeight, maxLines = 1,
+                modifier = Modifier.clickable(enabled = active, role = Role.Button) { model.panel(Panel.Permission) }
+                    .padding(horizontal = 5.dp, vertical = 12.dp))
+        }
+        Spacer(Modifier.weight(1f))
+        if (state.feed.task.running) {
+            CircularProgressIndicator(Modifier.size(13.dp), strokeWidth = 2.dp)
+            Text("执行中", Modifier.padding(horizontal = 7.dp), fontSize = 13.sp, color = palette.onSurfaceVariant)
+        }
+        val usage = state.feed.usage
+        val capacity = usage.limit ?: settings.capacity
+        if (usage.used != null && capacity != null && capacity > 0) {
+            Text("${(100.0 * usage.used / capacity).roundToInt()}%", fontSize = 12.sp, color = palette.onSurfaceVariant)
+        }
+        WindowGauge(model)
     }
 }
 
@@ -168,13 +187,18 @@ internal fun ConversationOptions(panel: Panel, model: ChatModel, enabled: Boolea
     val permissions = panel == Panel.Permission
     val approval = panel == Panel.Approval
     if (permissions) {
-        if (settings.notice.isNotEmpty()) Text(settings.notice, color = palette.error)
+        if (settings.notice.isNotEmpty()) Text(settings.notice, color = palette.onSurfaceVariant)
+        for (mode in state.providerInfo?.launchModes.orEmpty().filter { it.id != settings.permission?.value }) {
+            TextButton(onClick = { model.panel(Panel.Launch(mode)) }, enabled = enabled) {
+                Text("新建独立 ${mode.name} 对话")
+            }
+        }
         settings.approval?.let {
             TextButton(onClick = { model.panel(Panel.Approval) }, enabled = active) { Text("审批方式 · ${it.label}  ›") }
             Text("沙箱范围", fontWeight = titleWeight)
         }
     }
-    if (approval) Text("审批方式不改变沙箱范围。自动审核可能允许工具在没有逐次提示时执行。", color = palette.onSurfaceVariant)
+    if (approval) Text("审批方式与访问范围分别设置。客户端要求的登录、表单与提问仍会显示。", color = palette.onSurfaceVariant)
     val setting = when { permissions -> settings.permission; approval -> settings.approval; else -> settings.model }
     val choices = if (agent) listOf(Choice("", "跟随 Agent 默认模型")) +
         state.choices.items.map { Choice(it.id, it.name) } else setting?.choices.orEmpty()
@@ -187,18 +211,9 @@ internal fun ConversationOptions(panel: Panel, model: ChatModel, enabled: Boolea
                 else model.select(when { permissions -> "permission"; approval -> "approval"; else -> "model" }, item.id)
             }.padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(if (permissions) permissionName(item) else item.name, fontSize = 16.sp)
-                    val description = if (permissions) when (item.id) {
-                        "readOnly" -> "只读沙箱，审批方式单独设置"
-                        "workspaceWrite" -> "允许修改项目中的文件"
-                        "dangerFullAccess" -> "可读写项目外文件并访问网络，使用电脑账户权限"
-                        "plan" -> "先规划，再执行"
-                        "default" -> "遵循电脑端的权限设置"
-                        "auto" -> "自动允许编辑和常规命令"
-                        "accept-edits" -> "自动允许工作区文件编辑"
-                        else -> null
-                    } else null
-                    if (description != null) Text(description, color = palette.onSurfaceVariant, fontSize = 13.sp)
+                    Text(item.name, fontSize = 16.sp)
+                    if (item.description.isNotBlank()) Text(item.description,
+                        color = palette.onSurfaceVariant, fontSize = 13.sp)
                 }
                 if (setting?.value == item.id) Icon(Icons.Rounded.Check, "已选中", tint = palette.primary)
             }

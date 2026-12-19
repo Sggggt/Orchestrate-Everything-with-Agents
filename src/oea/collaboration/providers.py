@@ -30,6 +30,7 @@ class Write(Scope):
 
 
 class New(Write):
+    launch_mode: str | None = Field(None, min_length=1, max_length=48)
     thread_id: str | None = Field(None, min_length=1)
     context_window: int | None = Field(None, gt=0, le=2**31 - 1)
 
@@ -108,7 +109,8 @@ class Providers:
                 for entry in self.registry.values()]
 
     def available(self, folder):
-        return {"items": [entry.available(folder) for entry in list(self.registry.values())]}
+        commands = self.host.tools.providers["exec_command"].commands_enabled
+        return {"items": [entry.available(folder, commands) for entry in list(self.registry.values())]}
 
     async def emit(self, event):
         view = self.selected
@@ -146,11 +148,23 @@ class Providers:
         scope = spec.project_id, binding["created_at"], folder
         if scope not in self.watchers:
             self.watchers[scope] = asyncio.create_task(self.watch(scope, binding["position"]))
-        key = scope, spec.provider
+        key = scope, spec.provider, None
         if key not in self.clients:
-            self.clients[key] = Client(registration, spec.project_id, folder, self.emit,
-                                       authority=self.host.tools.providers["exec_command"])
+            self.clients[key] = Client(registration, scope, self.emit, self.host.tools.providers["exec_command"])
         return self.clients[key]
+
+    def routed(self, base, route):
+        if not route["worker"]:
+            return base
+        client = self.clients.get((base.scope, base.provider, route["worker"]))
+        require(client and not client.closed, "LOGIN_CHANGED", "独立会话已退出。")
+        return client
+
+    async def retire(self, client):
+        key = client.scope, client.provider, client.worker
+        if self.clients.pop(key, None) is client:
+            self.paired.discard(client)
+            await client.close()
 
     async def call(self, op, args):
         require(op in OPERATIONS, "INVALID_REQUEST", "不支持这项第三方操作。")
@@ -167,6 +181,11 @@ class Providers:
         if op == "provider.new" and (spec.thread_id or spec.context_window):
             feature = "context_window"
         capabilities = client.registration.spec.capabilities
+        if op == "provider.new" and spec.launch_mode:
+            require(not spec.thread_id and spec.context_window is None and
+                    any(mode.id == spec.launch_mode for mode in client.registration.spec.launch_modes),
+                    "PROVIDER_UNSUPPORTED", "请从当前插件的独立对话启动选项中选择。")
+            require(client.authority.commands_enabled, "PERMISSION_DENIED", "电脑未授权命令执行。")
         require(not feature or feature in capabilities, "PROVIDER_UNSUPPORTED", "当前插件不支持此操作。")
         if op not in ("provider.new", "provider.send"):
             return await self.perform(client, op, spec)
@@ -183,9 +202,12 @@ class Providers:
 
     def summary(self, thread, route):
         number = route["registration_no"]
-        product = self.registry[route["provider"]].spec.name
+        spec = self.registry[route["provider"]].spec
+        label = f"{spec.name} #{number}"
+        if route["launch_mode"]:
+            label += " · " + next(mode.name for mode in spec.launch_modes if mode.id == route["launch_mode"])
         return {"id": route["thread_id"], "state": thread.get("state", "idle"),
-                "title": f"{product} #{number}", "registration_no": number}
+                "title": label, "registration_no": number}
 
     def join(self, db, spec, client, tid):
         binding = self.project(db, spec, write=True)
@@ -203,7 +225,8 @@ class Providers:
         account = account or accounts.create(db, spec.provider, client.registration.spec.name)
         accounts.claim(db, account, new_id("conversation"), self.owner, mobile=True)
         member = self.host.members.join_account(db, account, spec.session_id, spec.project_id)
-        chat_threads.bind(db, account, member_id=member["id"], owner=self.owner, tid=tid)
+        chat_threads.bind(db, account, member_id=member["id"], owner=self.owner, tid=tid, worker=client.worker,
+                          launch_mode=spec.launch_mode)
         return self.lookup(db, spec, tid)
 
     @staticmethod
@@ -219,10 +242,10 @@ class Providers:
         items, unavailable = [], 0
         for route in entries:
             try:
-                thread = await client.call("resolve", route["thread_id"])
+                thread = await self.routed(client, route).call("resolve", route["thread_id"])
                 await self.host.store.call(lambda db: self.lookup(db, spec, route["thread_id"], route["route"]))
             except RuntimeFault as error:
-                if error.code not in {"PERMISSION_DENIED", "NOT_FOUND", "PROVIDER_ERROR", "LOGIN_CHANGED"}:
+                if error.code not in {"PERMISSION_DENIED", "NOT_FOUND", "PROVIDER_ERROR", "LOGIN_CHANGED", "PROVIDER_DISCONNECTED"}:
                     raise
                 unavailable += 1
                 continue
@@ -250,18 +273,28 @@ class Providers:
         if op == "provider.threads":
             return await self.listing(client, spec)
         if op == "provider.new":
-            self.paired.add(client)
             if spec.thread_id:
                 return await self.replace_empty(client, spec)
-            created = await client.call("new", context_window=spec.context_window)
-            route = await self.host.store.call(lambda db: self.join(db, spec, client, created["id"]), transaction=True)
-            self.host.notify()
-            return self.summary(created, route)
+            if spec.launch_mode:
+                client = Client(client.registration, client.scope, self.emit, client.authority, new_id("worker"))
+                self.clients[client.scope, client.provider, client.worker] = client
+            self.paired.add(client)
+            try:
+                created = await client.call("new", context_window=spec.context_window,
+                                            **({"launch_mode": spec.launch_mode} if spec.launch_mode else {}))
+                route = await self.host.store.call(lambda db: self.join(db, spec, client, created["id"]), transaction=True)
+                client.member = route["member_id"] if client.worker else None
+                self.host.notify()
+                return self.summary(created, route)
+            finally:
+                if client.worker and not client.member:
+                    await self.retire(client)
         if op == "provider.send":
             require(spec.text.strip(), "INVALID_REQUEST", "请输入消息。")
         tid = spec.thread_id
+        route = await self.host.store.call(lambda db: self.lookup(db, spec, tid))
+        client = self.routed(client, route)
         async with client.lock(tid):
-            route = await self.host.store.call(lambda db: self.lookup(db, spec, tid))
             if op == "provider.leave":
                 thread = await client.call("resolve", tid)
                 require(thread.get("state") not in ("running", "waiting"), "PROVIDER_BUSY", "请先结束当前回合。")
@@ -270,6 +303,8 @@ class Providers:
                     member = one(db, "SELECT * FROM external_members WHERE id=?", (route["member_id"],))
                     return self.host.members.leave_account(db, member)
                 result = await self.host.store.call(leave, transaction=True)
+                if client.worker:
+                    await self.retire(client)
                 self.host.notify()
                 return result
             if op in ("provider.send", "provider.configure", "provider.approve"):
@@ -317,7 +352,7 @@ class Providers:
                 self.lookup(db, spec, spec.thread_id, target["route"])
                 return self.project(db, spec, write=True)
             binding = await self.host.store.call(current)
-            client = self.client(spec, binding)
+            client = self.routed(self.client(spec, binding), target)
             message = {k: receipt[k] for k in ("project_id", "session_id", "board_id", "id", "reply_to", "content")}
             message["sender"] = receipt["source"].get("name")
             message["recipient_registration_no"] = target["registration_no"]
@@ -336,6 +371,13 @@ class Providers:
             async for event in self.host.events_service.stream(project, after=after):
                 if event["kind"] == "project.deleted":
                     break
+                if event["kind"] in ("member.left", "member.login_changed"):
+                    member = event["data"].get("member_id")
+                    for client in list(self.clients.values()):
+                        if client.worker and member and client.member == member and client.scope == scope:
+                            if not await self.host.store.call(lambda db: one(db,
+                                    "SELECT 1 FROM chat_threads WHERE member_id=? AND worker=?", (member, client.worker))):
+                                await self.retire(client)
                 if event["kind"] == "project.updated":
                     current = await self.host.projects.get(project)
                     if directory(current["folder"]) != folder:
@@ -344,10 +386,12 @@ class Providers:
             if error.code != "NOT_FOUND":
                 raise
         finally:
-            clients = [self.clients.pop(key) for key in list(self.clients) if key[0] == scope]
-            self.paired.difference_update(clients)
-            self.watchers.pop(scope, None)
-            await asyncio.gather(*(client.close() for client in clients))
+            # During Host shutdown close() joins watchers first, then owns all remaining workers.
+            if not self.closed and not self.host.closing:
+                clients = [self.clients.pop(key) for key in list(self.clients) if key[0] == scope]
+                self.paired.difference_update(clients)
+                self.watchers.pop(scope, None)
+                await asyncio.gather(*(client.close() for client in clients))
 
     async def detach(self):
         """Revoke the phone without stopping independent group-only CLI clients."""
@@ -373,6 +417,7 @@ class Providers:
         for watcher in watchers:
             watcher.cancel()
         await asyncio.gather(*watchers, return_exceptions=True)
+        self.watchers.clear()
         await asyncio.gather(*(client.close() for client in self.clients.values()))
         await asyncio.gather(*(task for _, task in self.writes.values()), return_exceptions=True)
         await asyncio.gather(*self.wakes, return_exceptions=True)

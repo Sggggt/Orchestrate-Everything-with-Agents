@@ -16,19 +16,22 @@ class Registration:
     root: Path
     revision: int
 
-    def available(self, folder):
+    def available(self, folder, commands):
         installed = bool(folder and (self.root / "provider.py").is_file() and catalog.command(self.spec) is not None)
         detail = "" if installed else f"请先在电脑上安装并登录 {self.spec.name}。"
         if not folder:
             detail = "请先在电脑的项目设置中绑定可用的原件目录。"
         return {"id": self.spec.id, "name": self.spec.name, "available": installed,
-                "detail": detail, "capabilities": self.spec.capabilities}
+                "detail": detail, "capabilities": self.spec.capabilities,
+                "launch_modes": [m.model_dump() for m in self.spec.launch_modes] if commands else []}
 
 
 class Client:
-    def __init__(self, registration, project, directory, emit, authority):
+    def __init__(self, registration, scope, emit, authority, worker=None):
         self.registration = registration
-        self.project, self.directory, self.emit = project, directory, emit
+        self.scope, self.worker, self.emit = scope, worker, emit
+        self.project, _, self.directory = scope
+        self.member = None
         self.provider = registration.spec.id
         self.authority = authority
         self.locks = {}
@@ -61,6 +64,7 @@ class Client:
             if self.rpc and not self.rpc.reader.done():
                 return
             if self.rpc:
+                require(not self.worker, "PROVIDER_DISCONNECTED", "独立对话进程已结束，请核对原对话。")
                 await self.rpc.close()
             spec = self.registration.spec
             executable = catalog.command(spec)

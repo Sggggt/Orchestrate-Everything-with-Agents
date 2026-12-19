@@ -6,6 +6,7 @@ Product versions are independent of control protocol, OAP, state schema, graph f
 
 | Version | Notes |
 | --- | --- |
+| 4.10.0 | [Background connectivity, conversation controls and isolated launch modes](4.10.0.md) |
 | 4.9.0 | [Group mentions and signed-in conversations on Android](4.9.0.md) |
 | 4.8.1 | [Managed private workspaces, live Android activity and workbench updates](4.8.1.md) |
 | 4.8.0 | [Encrypted Android connections with iroh](4.8.0.md) |

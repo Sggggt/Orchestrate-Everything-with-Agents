@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  English · <a href="README.zh-CN.md">简体中文</a> · <a href="docs/user-guide.md">User Guide</a> · <a href="docs/getting-started.md">Quick Start</a> · <a href="https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases">Releases (v4.9.0)</a> · <a href="docs/README.md">Docs</a>
+  English · <a href="README.zh-CN.md">简体中文</a> · <a href="docs/user-guide.md">User Guide</a> · <a href="docs/getting-started.md">Quick Start</a> · <a href="https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases">Releases (v4.10.0)</a> · <a href="docs/README.md">Docs</a>
 </p>
 
 <p align="center">
@@ -92,12 +92,12 @@ Turn repeatable multi-step processes — such as parallel benchmark suites, mult
 Start Agent work on your computer, step away, and keep full visibility and control from **Android 10+** over a single end-to-end encrypted **iroh QUIC** connection — no open inbound ports and no cloud workspace upload required.
 
 - **Download & verified updates:** [Download the latest signed APK (`oea-mobile.apk`)](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/latest/download/oea-mobile.apk) and verify against the release [`SHA256SUMS`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases). Starting with 4.8.0, the app checks GitHub Releases automatically, verifies SHA-256 and signer identity, and hands the update to Android. *(Users on 4.7.x need one manual update and a fresh pairing.)*
-- **Scoped pairing & restart persistence (OEA 4.9.0 on both devices):** Choose whether a phone can access all ordinary projects or only selected projects, and optionally enable **Remember this device across Host restarts**. Application conversations and private workflow runs remain strictly isolated. Revoke access anytime with one click on the computer.
+- **Scoped pairing & restart persistence (OEA 4.10.0 on both devices):** Choose whether a phone can access all ordinary projects or only selected projects, and optionally enable **Remember this device across Host restarts**. Application conversations and private workflow runs remain strictly isolated. Revoke access anytime with one click on the computer.
 - **Full live activity & Markdown:** Follow streaming replies, expandable command output and tool calls, available public reasoning summaries, horizontally scrollable Markdown tables, and session/Agent archiving & restoration.
-- **Direct Codex & Antigravity tabs:** Choose a project session. The 4.9.0 tabs show only current group logins, opening a single conversation directly or listing multiple registration numbers. Start and join a new conversation if needed. Operate **Codex** (including MCP confirmations, form questions, Skill selection, and independent sandbox/approval choices) and **Antigravity** (ACP session mode preservation and command listing) CLI conversations in the project’s bound folder. *(Independent desktop windows stay under their original client’s control; Antigravity lists CLI sessions only.)*
+- **Mobile conversations.** Open an enabled provider from a project session. Keep the connection across app switches, expand grouped activity and steer or queue follow-ups. Codex full access can approve plain MCP tool calls automatically. Start a separate Antigravity Turbo conversation to keep existing permissions intact. See [conversation controls](mobile/README.md#conversation-controls).
 - **Three encrypted transport modes:** **Automatic** (direct P2P with encrypted relay fallback), **Custom relay** (bring up to three self-hosted HTTPS iroh relays), or **Direct only** (zero discovery servers or relays).
 
-[Pair a phone](mobile/README.md#connect) · [Connection modes](mobile/README.md#connection-modes) · [Provider setup](mobile/README.md#provider-setup) · [4.9.0 release notes](docs/releases/4.9.0.md)
+[Pair a phone](mobile/README.md#connect) · [Connection modes](mobile/README.md#connection-modes) · [Provider setup](mobile/README.md#provider-setup) · [4.10.0 release notes](docs/releases/4.10.0.md)
 
 ---
 
@@ -112,13 +112,13 @@ Requires **Python 3.12+** on **Windows x64** or **Linux x64**. Prebuilt platform
 Download the matching wheel and `SHA256SUMS` from [GitHub Releases](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases), verify the digest, and run (replace `win_amd64` with `linux_x86_64` on Linux):
 
 ```sh
-python -m pip install "./orchestrate_everything_with_agents-4.9.0-py3-none-win_amd64.whl[web,mcp,workbench]"
+python -m pip install "./orchestrate_everything_with_agents-4.10.0-py3-none-win_amd64.whl[web,mcp,workbench]"
 oea start --allow-commands
 ```
 
 `oea start` starts (or reuses) the local Host at `http://127.0.0.1:8890` and opens an authenticated browser workbench automatically. *(Prefer separate terminals? Run `oea serve --allow-commands` in one terminal and `oea open` in another; plain unauthenticated visits never grant management access.)*
 
-> **Upgrading an existing Host to 4.9.0?** Stop the Host, install the new platform wheel, refresh client plugins, and install the matching Android app. Control protocol **8.0**, OAP **1.0**, and state schema **16** are unchanged (schema 16 needs no table conversion). If your earlier installation stored external private workspaces, run [offline workspace migration](docs/migration/README.md#private-workspaces) before restarting. Earlier schemas require an [offline upgrade](docs/migration/README.md#environment-permissions-in-460). See [Installation & Upgrades](docs/getting-started.md).
+> **Upgrading an existing Host to 4.10.0?** Stop the Host, install the new platform wheel, refresh client plugins, and install the matching Android app. Control protocol **8.0**, OAP **1.0**, and state schema **16** are unchanged (schema 16 needs no table conversion). If your earlier installation stored external private workspaces, run [offline workspace migration](docs/migration/README.md#private-workspaces) before restarting. Earlier schemas require an [offline upgrade](docs/migration/README.md#environment-permissions-in-460). See [Installation & Upgrades](docs/getting-started.md).
 
 ### 2. Android Mobile Workbench (Experimental)
 

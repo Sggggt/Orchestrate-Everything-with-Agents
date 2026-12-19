@@ -1,4 +1,4 @@
-# OEA for Android 4.9.0 (experimental)
+# OEA for Android 4.10.0 (experimental)
 
 Start Agent work on the computer, follow the response from your phone and answer a question without reopening the desktop workbench. The native app uses Chinese controls. [中文使用指南](../docs/user-guide.zh-CN.md#android-手机直连)
 
@@ -6,7 +6,7 @@ Start Agent work on the computer, follow the response from your phone and answer
 
 ## Install
 
-Use **4.9.0 on both devices**. Choose a platform wheel and the signed Android APK from the same [published release](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases). Verify both files against its `SHA256SUMS`. For a source build, use the same revision for the [Host](../docs/native/README.md#build-and-package) and the [app](#build).
+Use **4.10.0 on both devices**. Choose a platform wheel and the signed Android APK from the same [published release](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases). Verify both files against its `SHA256SUMS`. For a source build, use the same revision for the [Host](../docs/native/README.md#build-and-package) and the [app](#build).
 
 [Install the Host](../docs/getting-started.md#quick-install) with the `web` extra and install [oea-mobile.apk](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/latest/download/oea-mobile.apk) on Android 10 or later. Run `oea start` to launch (or reuse) the Host and open the workbench, or start the Host with `oea serve` and open the workbench with `oea open` in another terminal.
 
@@ -59,18 +59,26 @@ The composer reads model and reasoning choices from the connected provider. Tap 
 
 [Antigravity ACP](https://antigravity.google/docs/ide/extensions/acp/) uses the official [Antigravity CLI](https://antigravity.google/docs/install/?tab=cli). Install `agy` on the Host’s `PATH` or in `tools/antigravity/` under the OEA home. Sign in with an interactive `agy` session on the computer. Personal Google accounts can also use `agy acp --login`. ACP lists compatible CLI histories and excludes the standalone App and IDE. For supported desktop sessions, see [Antigravity Remote Control](https://antigravity.google/docs/remote-control/).
 
+### Conversation controls
+
+Consecutive activity entries collapse into a work log. During a turn, use the send arrow to steer or tap **排队** to send after the turn finishes. The queue lives in phone memory and pauses on a thread switch, stopping a turn or losing the connection. Returning from the background with a live connection keeps the queue active.
+
+In **完全访问**, Codex automatically accepts an explicit MCP tool approval for this invocation when the request has no form fields. Login and data-entry requests still appear. The command approval policy is independent.
+
+Antigravity reports the standard session modes through ACP. With command access enabled on the Host, choose **新建 Turbo 对话** from the conversation menu or permission panel. This explicitly starts an isolated process with the [CLI permission flag](https://antigravity.google/docs/ide/extensions/acp/). It skips most tool approvals, including on group mentions. Existing conversations retain their own permissions.
+
 ### Reconnect and troubleshoot
 
 - If a relay is unavailable, check that both devices can reach it. Default relays use secure WebSockets on TCP port 443. Network tunnels can affect routing. The app has no explicit HTTP proxy setting and does not use `HTTP_PROXY` or `HTTPS_PROXY` to select a relay connection.
 - In **Direct only**, check that the devices have a usable network route and that UDP is allowed. If the computer’s addresses changed, start a new link. If direct traffic is blocked, use **Automatic** or **Custom relay**.
 - Stop the current link before changing modes. For a long custom invitation, shorten the relay list or the addresses.
 - If the code expires or the attempt limit is reached, start a fresh link on the computer. If a remembered pairing cannot reconnect, check the network and original port, then choose **Retry** on the computer. You can also revoke the saved device and pair again.
-- When the app returns to the foreground it reconnects and reloads the current view. The running app can retry unconfirmed keyed writes using their original keys. Check history before manually resending after losing the app process or an uncertain outcome.
+- Switching apps keeps the existing link alive through a connected-device foreground service. Revoking the link, removing the app task or stopping the process ends background connectivity. The app reconnects on an actual transport interruption. The running app can retry unconfirmed keyed writes using their original keys. Check history before manually resending after losing the app process or an uncertain outcome.
 - If a provider is unavailable, check the project’s bound folder, CLI installation, account sign-in and version on the computer. An installed CLI alone does not establish an authenticated session.
 
 ## Build
 
-The Android package is `org.oea.mobile` with `versionName` 4.9.0 and `versionCode` 41000. Use JDK 21, Gradle 8.14.3 and Android SDK Platform 36. Set `ANDROID_HOME`. Copy the mobile source directory to an empty external build directory and set `GRADLE_USER_HOME` outside the checkout. Run these commands in the copy.
+The Android package is `org.oea.mobile` with `versionName` 4.10.0 and `versionCode` 41100. Use JDK 21, Gradle 8.14.3 and Android SDK Platform 36. Set `ANDROID_HOME`. Copy the mobile source directory to an empty external build directory and set `GRADLE_USER_HOME` outside the checkout. Run these commands in the copy.
 
 ```sh
 gradle :app:assembleDebug

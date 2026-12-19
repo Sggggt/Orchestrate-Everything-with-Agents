@@ -7,7 +7,7 @@ from contextlib import suppress
 from oea.contracts.errors import RuntimeFault, require
 from oea.plugins.providers.api import AgentProvider
 from oea.plugins.providers.activity import TRUNCATED, clip
-from oea.plugins.providers.options import Controls
+from oea.plugins.providers.options import BaseControls
 from oea.plugins.providers.transport import Connection
 from oea.storage.persistence import encode
 
@@ -36,7 +36,7 @@ class Thread:
         self.segment = None
         self.activities = {}
         self.thought = self.plan = None
-        self.controls = Controls()
+        self.controls = client.controls_type()
         self.inspected = False
 
     def summary(self):
@@ -68,7 +68,7 @@ class Thread:
         """Keep the full, bounded snapshot in history and send only new output on each delta."""
         current = self.activities.get(item["id"])
         if not current:
-            # ACP has no item/completed boundary. Codex commits its own text item.
+            # Some protocols delimit a text segment when the next activity starts.
             if self.live and self.client.chunked_messages:
                 self.flush()
                 await self.changed()
@@ -142,7 +142,9 @@ class Thread:
 
 
 class CLIProvider(AgentProvider):
+    controls_type = BaseControls
     chunked_messages = False
+    startup_arguments = ()
 
     def __init__(self, **context):
         super().__init__(**context)
@@ -163,7 +165,7 @@ class CLIProvider(AgentProvider):
             if self.rpc:
                 await self.rpc.close()
             rpc = Connection(self.receive, self.disconnected, self.rpc_error, jsonrpc=self.jsonrpc)
-            await rpc.open(self.directory, [*self.executable, self.action])
+            await rpc.open(self.directory, [*self.executable, self.action, *self.startup_arguments])
             self.rpc = rpc
             try:
                 await self.initialize(rpc)
@@ -208,7 +210,8 @@ class CLIProvider(AgentProvider):
                          "provider": self.provider, "thread_id": thread.id})
 
 
-    async def new(self, context_window=None):
+    async def new(self, context_window=None, *, launch_mode=None):
+        require(launch_mode is None, "PROVIDER_UNSUPPORTED", "该客户端未实现此启动选项。")
         await self.connect()
         return await self.create(context_window)
 

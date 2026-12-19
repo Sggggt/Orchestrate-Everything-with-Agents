@@ -5,11 +5,12 @@ from pathlib import Path
 from oea import __version__
 from oea.contracts.errors import RuntimeFault, require
 from oea.plugins.providers.cli import CLIProvider, Thread, identity, messages
-from oea.plugins.providers.prompts import permission
+from .adapter.prompts import permission
 from oea.storage.persistence import encode
 from oea.security.secrets import redact_fields
-from oea.plugins.providers.activity import CODEX_DELTAS, activity, codex_activity, joined, patch_files, plan_text
-from oea.plugins.providers.options import codex_models, codex_skills
+from oea.plugins.providers.activity import activity, joined, plan_text
+from .adapter.activity import CODEX_DELTAS, codex_activity, patch_files
+from .adapter.options import Controls, codex_models, codex_skills
 
 
 def codex_message(item):
@@ -21,6 +22,7 @@ def codex_message(item):
 
 
 class Provider(CLIProvider):
+    controls_type = Controls
     action = "app-server"
     jsonrpc = False
 
@@ -217,6 +219,14 @@ class Provider(CLIProvider):
                 choice = permission(request, method, params, thread.changes, self.commands)
             except (KeyError, TypeError, ValueError):
                 choice = None
+            # Grant only this invocation. A session grant would outlive a later sandbox downgrade.
+            if (mcp and choice and self.commands and thread.controls.permission == "dangerFullAccess"
+                    and params.get("mode", "form") in ("form", "openai/form", "openaiForm")
+                    and isinstance(params.get("_meta"), dict)
+                    and params["_meta"].get("codex_approval_kind") == "mcp_tool_call"
+                    and not choice.questions and not params.get("url") and not params.get("elicitationId")):
+                await self.rpc.write({"id": request, "result": choice.reply(True, False, {})})
+                return
             if choice and len(encode(choice.view(""))) <= 65536:
                 thread.pending[identity()] = choice
                 thread.state = "waiting"

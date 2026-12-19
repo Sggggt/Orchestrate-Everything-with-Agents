@@ -1,6 +1,7 @@
 package org.oea.mobile
 
 import android.app.Application
+import android.content.Intent
 import android.net.ConnectivityManager
 import androidx.compose.runtime.*
 import androidx.lifecycle.AndroidViewModel
@@ -24,6 +25,7 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
     private var peer: Peer? = null
     private var link: Connection? = null
     private var visible = false
+    private var keepingLink = false
     private var closing: Job? = null
 
     private val pending = mutableStateMapOf<String, Request>()
@@ -34,6 +36,10 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
     private var providerEpoch = ""
     private var autoOpenProvider = true
     private val drafts = mutableStateMapOf<List<String?>, Draft>()
+    private val followUps = mutableStateMapOf<List<String?>, List<String>>()
+    val queued get() = followUps[route.identity()].orEmpty()
+    var runQueue by mutableStateOf(false)
+        private set
 
     private val route get() = screen.route
     private val draftKey get() = route.identity() + screen.feed.task.request
@@ -101,17 +107,37 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
 
     fun resume() {
         visible = true
+        // Connection.resume is idempotent while the original I/O job is alive.
         link?.resume()
+        if (screen.online) keepLink()
     }
 
-    fun pause() {
+    fun background() {
         visible = false
-        if (peer != null && screen.host.isEmpty()) return end(null)
-        link?.pause()
-        if (peer != null) phase(Phase.Offline)
+    }
+
+    private fun keepLink() {
+        if (keepingLink || !visible) return
+        val app = getApplication<Application>()
+        try {
+            app.startForegroundService(Intent(app, ComputerLinkService::class.java))
+            keepingLink = true
+        } catch (_: IllegalStateException) {
+            // The activity may have stopped during authentication. Retry when visible.
+            notice("系统暂不允许启动后台服务，当前连接仍可使用")
+        }
+    }
+
+    private fun releaseService() {
+        if (!keepingLink) return
+        val app = getApplication<Application>()
+        app.stopService(Intent(app, ComputerLinkService::class.java))
+        keepingLink = false
     }
 
     private fun phase(phase: Phase) {
+        runQueue = false
+        if (phase == Phase.Offline) releaseService()
         if (screen.phase == Phase.Closing) return end("已清除本机配对，请在电脑端确认直连已关闭")
         val unknown = pending.values.any { it.write && !it.replayable }
         pending.entries.removeAll { !it.value.replayable }
@@ -121,12 +147,14 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun ready(host: String) {
+        keepLink()
         val epoch = peer?.providerEpoch.orEmpty()
         val restarted = providerEpoch.isNotEmpty() && providerEpoch != epoch
         providerEpoch = epoch
         screen = screen.copy(phase = Phase.Online, host = host,
             error = screen.error?.takeUnless { it == CONNECTION_ERROR })
         if (restarted) {
+            followUps.clear()
             // Provider receipts belong to the previous process. Never repeat an uncertain submission.
             val unknown = pending.entries.removeAll { it.value.frame.string("op").startsWith("provider.") }
             screen = screen.copy(recent = screen.recent.filter { it.page != Page.Thread })
@@ -162,19 +190,25 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
     private fun end(reason: String?) {
         val unconfirmed = pending.values.any { it.write }
         closing?.cancel()
-        link?.pause()
+        link?.close()
+        releaseService()
         link = null
         peer = null
         savedHome = null
         stopReads()
         pending.clear()
         drafts.clear()
+        followUps.clear()
+        runQueue = false
         viewModelScope.launch { store.forget() }
         screen = Screen(phase = Phase.Idle, error = if (unconfirmed)
             (reason ?: "已断开") + "。有操作未收到回执，请在电脑上核对" else reason)
     }
 
-    override fun onCleared() { link?.pause() }
+    override fun onCleared() {
+        link?.close()
+        releaseService()
+    }
 
     private fun request(
         op: String, args: JSONObject, write: Boolean = false, keyed: Boolean = false,
@@ -199,6 +233,7 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
         val call = pending.remove(frame.getString("id")) ?: return
         if (frame.getString("type") == "error") {
             val op = call.frame.getString("op")
+            if (op == "provider.send" && call.route.identity() == route.identity()) runQueue = false
             val message = when (frame.string("code")) {
                 "INTERNAL_ERROR" -> "电脑端无法完成操作，请检查服务状态"
                 else -> frame.string("message").ifBlank { "操作失败，请刷新后重试" }
@@ -247,6 +282,7 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
 
     fun open(next: Route, autoOpen: Boolean = true) {
         if (screen.phase == Phase.Closing || next == route) return
+        runQueue = false
         autoOpenProvider = autoOpen
         val unwatch = route.session != null && next.session == null
         stopReads()
@@ -342,6 +378,12 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
                 val info = if (route.page == Page.Providers && result.optInt("unavailable") > 0)
                     "有登录会话暂时无法通过电脑端 CLI 打开，请核对原客户端和项目目录" else null
                 screen.copy(directory = directory, loading = false, loaded = true, notice = info ?: screen.notice)
+            }
+            if (route.page == Page.Thread && cursor == null && runQueue) {
+                when (screen.feed.task.state) {
+                    "idle" -> if (!refreshAgain && !busy) sendQueued()
+                    "failed", "interrupted", "cancelled" -> runQueue = false
+                }
             }
             if (refreshAgain) {
                 refreshAgain = false
@@ -463,7 +505,7 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
         op: String, args: JSONObject, keyed: Boolean = true,
         complete: (JSONObject, Boolean) -> Unit
     ) {
-        if (busy || !screen.online || route.archived || screen.feed.task.readOnly && op != "provider.leave") return
+        if (busy || !screen.online || route.archived || screen.feed.task.readOnly && op !in setOf("provider.leave", "provider.new")) return
         val origin = route
         errorMessage(null)
         request(op, args, write = true, keyed = keyed) { result ->
@@ -473,18 +515,29 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun createProvider(mode: Choice? = null) {
+        if (route.provider == null || (mode != null && (screen.panel != Panel.Launch(mode) ||
+                screen.providerInfo?.launchModes?.contains(mode) != true))) return
+        val list = route.copy(page = Page.Providers, target = null, directThread = false)
+        val direct = route.page == Page.Providers && screen.directory.items.isEmpty()
+        val args = list.args()
+        if (mode != null) args.put("launch_mode", mode.id)
+        write("provider.new", args) { result, same ->
+            val next = list.open(Entry(result)).copy(directThread = direct)
+            if (same) open(next) else notice("已创建「${next.title}」")
+        }
+    }
+
     fun create(name: String = "", agent: Item? = null, firstMessage: String = "") {
         val op = when (route.page) {
             Page.Sessions -> "session.create"
             Page.Dialogs -> "instance.create"
-            Page.Providers -> "provider.new"
             else -> return
         }
         val args = route.args().put("agent_id", agent?.id).put("name", name.trim().ifBlank { null })
         val origin = route
-        val direct = origin.page == Page.Providers && screen.directory.items.isEmpty()
         write(op, args) { result, same ->
-            val next = origin.open(Entry(result)).copy(directThread = direct)
+            val next = origin.open(Entry(result))
             if (same) {
                 open(next)
                 if (firstMessage.isNotBlank()) {
@@ -556,7 +609,9 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun leaveGroup() {
+        val key = route.identity()
         write("provider.leave", route.args(), keyed = false) { _, same ->
+            followUps.remove(key)
             if (same) open(route.copy(page = Page.Providers, target = null, directThread = false))
             notice("已退出群聊")
         }
@@ -570,6 +625,45 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
                 val saved = drafts.remove(previous)
                 open(route.copy(target = Entry(result)))
                 saved?.let { draft = it }
+            }
+        }
+    }
+
+    fun queueNext() {
+        if (route.page != Page.Thread || !screen.feed.task.running || busy) return
+        val text = draft.text
+        if (text.isBlank()) return
+        if (text.codePointCount(0, text.length) > 65536) return errorMessage("单条消息最多 65,536 个字符，请分开发送")
+        if (queued.isEmpty()) runQueue = true
+        followUps[route.identity()] = queued + text
+        draft = Draft()
+    }
+
+    fun removeQueued(index: Int) {
+        if (busy || index !in queued.indices) return
+        val remaining = queued.toMutableList().apply { removeAt(index) }
+        if (remaining.isEmpty()) {
+            followUps.remove(route.identity())
+            runQueue = false
+        } else followUps[route.identity()] = remaining
+    }
+
+    fun toggleQueue() {
+        if (busy || queued.isEmpty()) return
+        runQueue = !runQueue
+        if (runQueue) refresh()
+    }
+
+    fun sendQueued() {
+        val text = queued.firstOrNull() ?: return
+        val key = route.identity()
+        if (route.page != Page.Thread || !screen.loaded || screen.feed.task.request.isNotEmpty()) return
+        write("provider.send", route.args().put("text", text)) { _, same ->
+            val remaining = followUps[key].orEmpty().drop(1)
+            if (remaining.isEmpty()) followUps.remove(key) else followUps[key] = remaining
+            if (same) {
+                if (remaining.isEmpty()) runQueue = false
+                refresh()
             }
         }
     }
@@ -619,6 +713,7 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun stop() {
+        runQueue = false
         val args = route.args()
         val op = if (route.page == Page.Thread) "provider.stop" else {
             args.put("run_id", screen.feed.task.id)

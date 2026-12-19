@@ -23,6 +23,19 @@ internal fun Options(panel: Panel, model: ChatModel) {
     val state = model.screen
     val enabled = state.online && !model.busy
     fun close() = model.panel(null)
+    if (panel is Panel.Launch) {
+        AlertDialog(onDismissRequest = ::close, containerColor = palette.surface,
+            title = { Text("新建 ${panel.mode.name} 对话？") },
+            text = {
+                Column {
+                    Text("将启动独立的 ${state.route.providerName} 进程并登录当前群聊。${panel.mode.description}")
+                    state.error?.let { Warning(it, model) }
+                }
+            }, confirmButton = {
+                TextButton(onClick = { model.createProvider(panel.mode) }, enabled = enabled) { Text("新建并开启 ${panel.mode.name}") }
+            }, dismissButton = { TextButton(onClick = ::close) { Text("取消") } })
+        return
+    }
     if (panel == Panel.NewSession) {
         var name by remember { mutableStateOf("") }
         AlertDialog(onDismissRequest = ::close, containerColor = palette.surface, title = { Text("新建会话") },

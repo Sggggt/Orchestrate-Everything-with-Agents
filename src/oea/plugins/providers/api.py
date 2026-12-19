@@ -13,8 +13,8 @@ class AgentProvider(ABC):
         self.emit, self.executable, self.commands = emit, executable, False
 
     @abstractmethod
-    async def new(self, context_window=None):
-        """Create and return a native conversation summary with id and state."""
+    async def new(self, context_window=None, *, launch_mode=None):
+        """Create a native conversation. Only declared isolated modes receive launch_mode."""
 
     @abstractmethod
     async def resolve(self, thread_id):

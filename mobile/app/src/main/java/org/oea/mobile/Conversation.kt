@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.os.Build
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -44,6 +45,8 @@ internal fun Conversation(state: Screen, model: ChatModel) {
     val task = feed.task
     val enabled = state.online && state.loaded && !model.busy && !route.archived && !task.readOnly
     val group = route.page == Page.Group
+    val provider = route.page == Page.Thread
+    val timeline = remember(feed.messages, provider) { timelineEntries(feed.messages, provider) }
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val bottom by remember { derivedStateOf { !list.canScrollBackward } }
@@ -53,7 +56,8 @@ internal fun Conversation(state: Screen, model: ChatModel) {
         if (list.firstVisibleItemIndex < 2 && list.firstVisibleItemScrollOffset == 0) list.scrollToItem(0)
     }
     Column(Modifier.fillMaxSize()) {
-        if (task.running || task.detail.isNotBlank() || task.state !in listOf("", "idle")) {
+        if (task.detail.isNotBlank() || (!provider && task.running) ||
+            (!task.running && task.state !in listOf("", "idle"))) {
             TaskBanner(task, enabled, model)
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -63,7 +67,8 @@ internal fun Conversation(state: Screen, model: ChatModel) {
                         route.archived -> "此处暂无消息"
                         group -> "发一条群聊消息，或点 @ 选择成员"
                         task.running -> "正在处理…"
-                        else -> "发消息给${if (route.provider == null) route.title else route.providerName}"
+                        provider -> "想让 ${route.providerName} 做什么？"
+                        else -> "发消息给${route.title}"
                     })
                 }
             }
@@ -76,10 +81,13 @@ internal fun Conversation(state: Screen, model: ChatModel) {
                 feed.partial?.let { row ->
                     item("message." + row.id) { TranscriptMessage(route, row, streaming = true) }
                 }
-                items(feed.messages.asReversed(), key = { "message." + it.id }) { msg ->
-                    TranscriptMessage(route, msg, reference = references[msg.replyTo], reply = if (group && !route.archived) {
-                        { model.draft = model.draft.copy(reply = msg) }
-                    } else null)
+                items(timeline.asReversed(), key = { "message." + it.first().id }) { entries ->
+                    val msg = entries.first()
+                    if (provider && msg.isWorkStep) WorkSteps(route, entries)
+                    else TranscriptMessage(route, msg, reference = references[msg.replyTo],
+                        reply = if (group && !route.archived) {
+                            { model.draft = model.draft.copy(reply = msg) }
+                        } else null)
                 }
                 if (feed.earlier != null) item {
                     MoreButton("查看更早消息", state.online && !state.loading) { model.refresh(true) }
@@ -101,7 +109,10 @@ internal fun Conversation(state: Screen, model: ChatModel) {
             if (task.request.isNotEmpty()) {
                 key(task.request) { Prompt(task, providerQuestion, enabled, model) }
             }
-            if (!providerQuestion) Composer(model, group, enabled)
+            if (!providerQuestion) {
+                if (provider) FollowUps(model, enabled)
+                Composer(model, group, enabled)
+            }
         }
     }
 }
@@ -118,7 +129,7 @@ private fun TaskBanner(task: Task, enabled: Boolean, model: ChatModel) {
             color = if (task.state == "failed") palette.error else palette.onSurfaceVariant,
             style = MaterialTheme.typography.bodyLarge, maxLines = if (expanded) 8 else 2,
             overflow = TextOverflow.Ellipsis)
-        if (task.running && !model.screen.route.archived && !task.readOnly &&
+        if (model.screen.route.page != Page.Thread && task.running && !model.screen.route.archived && !task.readOnly &&
             (model.screen.route.provider == null || model.screen.providerInfo?.capabilities?.contains("stop") == true)) {
             TextButton(onClick = model::stop, enabled = enabled,
                 colors = ButtonDefaults.textButtonColors(contentColor = palette.error)) {
@@ -133,7 +144,13 @@ private fun TaskBanner(task: Task, enabled: Boolean, model: ChatModel) {
 private fun Prompt(task: Task, approval: Boolean, enabled: Boolean, model: ChatModel) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
         HorizontalDivider(Modifier.padding(bottom = 10.dp))
-        Text(if (approval) "需要你的确认" else "等待你答复", fontWeight = titleWeight, fontSize = 14.sp)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(if (approval && task.questions.isNotEmpty()) "需要你补充信息" else if (approval) "需要你的确认" else "等待你答复",
+                Modifier.weight(1f), fontWeight = titleWeight, fontSize = 14.sp)
+            if (approval && model.screen.providerInfo?.capabilities?.contains("stop") == true) {
+                TextButton(onClick = model::stop, enabled = enabled) { Text("停止回合") }
+            }
+        }
         Spacer(Modifier.height(5.dp))
         val answers = remember { mutableStateMapOf<String, List<String>>() }
         var session by remember { mutableStateOf(false) }
@@ -188,11 +205,13 @@ private fun Composer(model: ChatModel, group: Boolean, enabled: Boolean) {
     val draft = model.draft
     val task = model.screen.feed.task
     val question = task.request.isNotBlank()
+    val native = model.screen.route.page == Page.Thread
     val placeholder = when {
         group && draft.mentions.isNotEmpty() -> if (draft.notifyOnly) "仅通知选中成员" else "请选中成员处理…"
         group -> "发到群聊…"
         question -> "输入答复…"
         task.running -> if (model.screen.route.page == Page.Agent) "加入下一条任务…" else "追加消息…"
+        native -> "给 ${model.screen.route.providerName} 发消息…"
         else -> "发送消息…"
     }
     Column(Modifier.fillMaxWidth().background(palette.surface).padding(horizontal = 10.dp, vertical = 8.dp)) {
@@ -234,8 +253,9 @@ private fun Composer(model: ChatModel, group: Boolean, enabled: Boolean) {
                 }
             }
         }
-        Column(Modifier.fillMaxWidth().background(palette.surfaceVariant.copy(alpha = 0.52f),
-            RoundedCornerShape(24.dp)).padding(horizontal = 8.dp, vertical = 4.dp)) {
+        val shell = if (native) Modifier.border(1.dp, palette.outlineVariant, RoundedCornerShape(22.dp))
+            else Modifier.background(palette.surfaceVariant.copy(alpha = 0.52f), RoundedCornerShape(24.dp))
+        Column(shell.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
             key(task.request) {
                 BasicTextField(value = draft.text, onValueChange = { model.draft = draft.copy(text = it) },
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = palette.onSurface),
@@ -257,18 +277,29 @@ private fun Composer(model: ChatModel, group: Boolean, enabled: Boolean) {
                 } else {
                     ComposerControls(model, enabled, Modifier.weight(1f))
                 }
-                FilledIconButton(onClick = model::send, enabled = enabled && draft.text.isNotBlank(),
+                if (native && task.running && draft.text.isNotBlank()) {
+                    TextButton(onClick = model::queueNext, enabled = enabled,
+                        contentPadding = PaddingValues(horizontal = 6.dp)) { Text("排队") }
+                }
+                if (native && task.running && draft.text.isBlank() && model.screen.providerInfo?.capabilities?.contains("stop") == true) {
+                    FilledIconButton(onClick = model::stop, enabled = enabled,
+                        colors = IconButtonDefaults.filledIconButtonColors(containerColor = palette.onSurface)) {
+                        Box(Modifier.size(13.dp).background(palette.surface, RoundedCornerShape(3.dp)))
+                    }
+                } else FilledIconButton(onClick = model::send, enabled = enabled && draft.text.isNotBlank(),
                     modifier = Modifier.size(44.dp)) {
                     if (model.busy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                    else Icon(painterResource(R.drawable.up), if (question) "提交答复" else "发送")
+                    else Icon(painterResource(R.drawable.up),
+                        if (question) "提交答复" else if (native && task.running) "立即追加" else "发送")
                 }
             }
         }
+        if (native) ProviderStatus(model, enabled)
     }
 }
 
 @Composable
-private fun TranscriptMessage(
+internal fun TranscriptMessage(
     route: Route, msg: Message, reference: Message? = null, streaming: Boolean = false, reply: (() -> Unit)? = null
 ) {
     val user = msg.role == "user"
@@ -312,7 +343,7 @@ private fun TranscriptMessage(
                 Icon(if (expanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
                     if (expanded) "收起" else "展开", Modifier.size(16.dp), palette.onSurfaceVariant)
             }
-        } else if (route.page == Page.Group || streaming) {
+        } else if (route.page == Page.Group || streaming && route.page != Page.Thread) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (route.page == Page.Group) Text(label, Modifier.weight(1f, fill = false), color = palette.onSurfaceVariant,
                     fontWeight = titleWeight, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -327,7 +358,8 @@ private fun TranscriptMessage(
         val showBody = !activity || expanded && msg.text.isNotEmpty()
         if (showBody) {
             val body = if (user) Modifier.padding(start = 26.dp)
-                .background(palette.primaryContainer, RoundedCornerShape(18.dp, 4.dp, 18.dp, 18.dp))
+                .background(if (route.page == Page.Thread) palette.surfaceVariant.copy(alpha = 0.65f) else palette.primaryContainer,
+                    RoundedCornerShape(18.dp, 4.dp, 18.dp, 18.dp))
                 .padding(horizontal = 14.dp, vertical = 10.dp)
             else if (route.page == Page.Group) Modifier
                 .background(palette.surface, RoundedCornerShape(4.dp, 18.dp, 18.dp, 18.dp))

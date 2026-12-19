@@ -158,6 +158,14 @@ class LocalUIHelperTests(unittest.IsolatedAsyncioTestCase):
         response = await self.client.post("/api/ui/clients/configure", json={"client": "codex", "action": "apply"})
         self.assertEqual(response.status_code, 404)
 
+    async def test_installable_clients_and_discovery_follow_manifests(self):
+        installed = (await self.client.get("/api/ui/clients")).json()["result"]["items"]
+        clients = {row["id"]: row["name"] for row in installed}
+        self.assertEqual(clients["codex"], "Codex")
+        self.assertEqual(clients["antigravity"], "Antigravity")
+        found = (await self.client.get("/api/ui/mcp/detect-clients")).json()["result"]["items"]
+        self.assertTrue(set(clients) <= {row["id"] for row in found})
+
     async def test_client_install_requires_management_auth_and_rejects_arbitrary_paths(self):
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=self.app), base_url="http://127.0.0.1:8890") as raw:
             denied = await raw.post("/api/ui/clients/install", json={"client": "codex"})

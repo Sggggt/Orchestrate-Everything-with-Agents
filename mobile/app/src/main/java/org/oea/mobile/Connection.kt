@@ -120,7 +120,7 @@ internal class Connection(
         }
     }
 
-    fun pause() {
+    fun close() {
         outgoing = null
         job?.cancel()
     }

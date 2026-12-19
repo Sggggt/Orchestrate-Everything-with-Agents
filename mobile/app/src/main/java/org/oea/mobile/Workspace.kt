@@ -34,7 +34,7 @@ internal data class Item(
     val entry: Entry, val detail: String, val kind: String, val available: Boolean,
     val state: String, val agentId: String, val modelRef: String, val modelName: String, val revision: Long,
     val globalAgent: Boolean = false, val readOnly: Boolean = false,
-    val capabilities: Set<String> = emptySet()
+    val capabilities: Set<String> = emptySet(), val launchModes: List<Choice> = emptyList()
 ) {
     constructor(row: JSONObject) : this(
         Entry(row), row.string("description").ifBlank { row.string("detail") },
@@ -44,7 +44,7 @@ internal data class Item(
         row.string("agent_id"), row.string("model_ref"), row.string("model_name"), row.optLong("revision"),
         row.optBoolean("global_agent"), row.optBoolean("read_only"),
         row.optJSONArray("capabilities")?.let { list -> (0 until list.length()).map { list.getString(it) }.toSet() }
-            ?: emptySet()
+            ?: emptySet(), row.choices("launch_modes")
     )
     val id get() = entry.id
     val name get() = entry.name
@@ -124,7 +124,7 @@ internal data class Message(
 
 private fun JSONObject.choices(key: String): List<Choice> {
     val array = optJSONArray(key) ?: return emptyList()
-    return List(array.length()) { i -> array.getJSONObject(i).let { Choice(it.getString("id"), it.string("name")) } }
+    return List(array.length()) { i -> Choice(array.getJSONObject(i)) }
 }
 
 internal data class Question(val id: String, val label: String, val choices: List<Choice>,
@@ -167,10 +167,14 @@ internal data class WindowUsage(val used: Long?, val limit: Long?, val estimated
     )
 }
 
-internal data class Choice(val id: String, val name: String)
+internal data class Choice(val id: String, val name: String,
+    val description: String = "", val elevated: Boolean = false) {
+    constructor(row: JSONObject) : this(row.getString("id"), row.string("name"),
+        row.string("description"), row.optBoolean("elevated"))
+}
 internal data class Setting(val value: String, val choices: List<Choice>) {
     constructor(data: JSONObject) : this(data.string("value"), data.getJSONArray("choices").let { rows ->
-        List(rows.length()) { i -> rows.getJSONObject(i).let { Choice(it.getString("id"), it.getString("name")) } }
+        List(rows.length()) { i -> Choice(rows.getJSONObject(i)) }
     })
     val label get() = choices.find { it.id == value }?.name ?: value
 }
@@ -243,6 +247,7 @@ internal data class Draft(
 internal sealed interface Panel {
     data object NewSession : Panel
     data object NewAgent : Panel
+    data class Launch(val mode: Choice) : Panel
     data object Members : Panel
     data object Model : Panel
     data object Effort : Panel

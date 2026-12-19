@@ -18,6 +18,44 @@ for path in sorted(ROOT.glob("*/plugin.json")):
     BUNDLED[manifest["name"]] = manifest
 
 
+class ClientIntegration(BaseModel):
+    """Only packaged manifests may specify local installation destinations."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    name: str
+    layout: Literal["marketplace_toml", "directory_json"]
+    profile: str
+    profile_env: str | None = None
+
+    @property
+    def marketplace(self):
+        return self.layout == "marketplace_toml"
+
+    @property
+    def folder(self):
+        override = os.environ.get(self.profile_env) if self.profile_env else None
+        return Path(override) if override else Path.home() / self.profile
+
+    @property
+    def configuration(self):
+        return "config.toml" if self.marketplace else "mcp_config.json"
+
+
+CLIENTS = {}
+for manifest in BUNDLED.values():
+    extension = manifest["extensions"]["org.oea"]
+    if "client_integration" in extension:
+        product = extension["agent_provider"]
+        CLIENTS[product["id"]] = ClientIntegration(name=product["name"], **extension["client_integration"])
+
+
+class LaunchMode(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+    id: str = Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,47}$")
+    name: str = Field(min_length=1, max_length=48)
+    description: str = Field(min_length=1, max_length=256)
+
+
 class ProviderSpec(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
     protocol: Literal[1]
@@ -25,6 +63,7 @@ class ProviderSpec(BaseModel):
     name: str = Field(min_length=1, max_length=60, pattern=r"^[\w .+-]+$")
     thread_metadata: list[list[str]] = Field(default_factory=list, max_length=8)
     capabilities: list[Literal["stop", "approve", "controls", "context_window"]] = Field(default_factory=list)
+    launch_modes: list[LaunchMode] = Field(default_factory=list, max_length=12)
     executable: str | None = Field(default=None, pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_.-]*$")
     home_tool: bool = False
     windows_npm: str | None = Field(default=None, pattern=r"^[@a-zA-Z0-9*_/.-]+$")
@@ -44,6 +83,8 @@ def parse(manifest, root=None):
     require(manifest["name"] == "provider-" + spec.id and spec.name.strip() == spec.name and
             all(1 <= len(path) <= 4 and all(0 < len(key) <= 128 for key in path)
                 for path in spec.thread_metadata), "INVALID_PLUGIN", "Invalid provider identity or metadata path")
+    require(len({mode.id for mode in spec.launch_modes}) == len(spec.launch_modes),
+            "INVALID_PLUGIN", "Launch mode IDs must be unique")
     if spec.windows_npm:
         require(all(part not in ("", ".", "..") and "**" not in part for part in spec.windows_npm.split("/")),
                 "INVALID_PLUGIN_PATH", "Use a relative npm binary directory")

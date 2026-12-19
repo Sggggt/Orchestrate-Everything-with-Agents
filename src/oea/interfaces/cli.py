@@ -10,6 +10,7 @@ import httpx
 
 from oea import __version__
 from oea.interfaces.client import PlatformClient
+from oea.plugins.providers.catalog import CLIENTS
 from oea.contracts.configuration import AgentDefinition
 from oea.contracts.domain import MessageSpec, RunSpec
 from oea.contracts.errors import RuntimeFault, require
@@ -27,7 +28,7 @@ def parser():
     schema.add_argument("model", choices=("agent", "run", "message"), nargs="?", default="agent")
     schema.add_argument("--output", type=Path)
     integration = commands.add_parser("install-integration", help="Install the OEA MCP and Skill plugin in a client profile")
-    integration.add_argument("--client", choices=("codex", "antigravity"), required=True)
+    integration.add_argument("--client", choices=tuple(CLIENTS), required=True)
     integration.add_argument("--data-dir", type=Path, help="Existing OEA Host state; defaults to the standard OEA data directory")
     integration.add_argument("--replace", action="store_true", help="Back up and replace an existing OEA plugin or legacy integration")
     migrate = commands.add_parser("migrate", help="Inspect or convert legacy state offline into a new directory")

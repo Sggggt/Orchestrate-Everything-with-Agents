@@ -13,6 +13,7 @@ from pydantic_core import from_json
 from oea.contracts.configuration import Configuration, PROTOCOL_VERSION
 from oea.contracts.errors import RuntimeFault, require
 from oea.interfaces.clients import install_integration
+from oea.plugins.providers.catalog import CLIENTS
 from oea.mcp import clients as mcp_clients
 from oea.web.desktop import pick_local_path, reveal_local_path
 
@@ -74,7 +75,7 @@ class ImportClientRequest(Configuration):
 
 
 class ClientInstallRequest(Configuration):
-    client: str = Field(pattern=r"^(codex|antigravity)$")
+    client: str = Field(min_length=1, max_length=54)
     replace: bool = False
 
 
@@ -168,9 +169,14 @@ def router():
         opened = await asyncio.to_thread(reveal_local_path, params.path)
         return _envelope({"opened": True, "path": opened})
 
+    @api.get("/clients")
+    async def client_integrations():
+        return _envelope({"items": [{"id": key, "name": value.name} for key, value in CLIENTS.items()]})
+
     @api.post("/clients/install")
     async def install_client(request: Request):
         params = await _json_body(request, ClientInstallRequest)
+        require(params.client in CLIENTS, "INVALID_REQUEST", "Unknown client integration")
         result = await asyncio.to_thread(install_integration, params.client,
                                          data_dir=request.app.state.host.root, replace=params.replace)
         return _envelope(result)

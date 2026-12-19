@@ -41,14 +41,7 @@ export async function showImportClients({ onImported }) {
     candidatesHost.innerHTML = `<p class="muted-status">${icon("refresh")}</p>`;
     importBtn.disabled = true;
     try {
-      let page;
-      try {
-        page = await uiCall("/api/ui/mcp/client-candidates", { body: { config_path: cleaned, format: fmt } });
-      } catch (err) {
-        if (err.code === "UI_HELPER_UNAVAILABLE" && cleaned.toLowerCase().endsWith(".toml")) {
-          page = { ...(await rpc("mcp.codex_candidates", { config_path: cleaned })), format: "codex_toml" };
-        } else throw err;
-      }
+      const page = await uiCall("/api/ui/mcp/client-candidates", { body: { config_path: cleaned, format: fmt } });
       currentFormat = page.format || fmt;
       currentItems = page.items || [];
       if (!currentItems.length) {
@@ -93,14 +86,7 @@ export async function showImportClients({ onImported }) {
     if (!names.length) return;
     importBtn.disabled = true;
     try {
-      let result;
-      try {
-        result = await uiCall("/api/ui/mcp/import-client", { body: { config_path: currentPath, format: currentFormat, server_names: names } });
-      } catch (err) {
-        if (err.code === "UI_HELPER_UNAVAILABLE" && currentPath.toLowerCase().endsWith(".toml")) {
-          result = await rpc("mcp.import_codex", { config_path: currentPath, server_names: names });
-        } else throw err;
-      }
+      const result = await uiCall("/api/ui/mcp/import-client", { body: { config_path: currentPath, format: currentFormat, server_names: names } });
       await onImported();
       close();
       notify(uiMessage(`已导入 ${result.imported.length} 个 MCP 工具${result.skipped.length ? `，跳过 ${result.skipped.length} 个` : ""}${result.errors.length ? `，${result.errors.length} 个失败` : ""}`,`Imported ${result.imported.length} MCP tools. Skipped: ${result.skipped.length}. Failed: ${result.errors.length}.`));
@@ -255,16 +241,20 @@ function confirmClientReplacement(name) {
   });
 }
 
-export function showClientInstaller() {
+export async function showClientInstaller() {
   const content = element('<div class="client-installer"></div>');
   let dismissed = false;
-  for (const [name, client, glyph, color] of [
-    ["Codex", "codex", "terminal", "iris"],
-    ["Antigravity", "antigravity", "layers", "ocean"],
-  ]) {
+  let items;
+  try {
+    ({ items } = await uiCall("/api/ui/clients", { method: "GET" }));
+  } catch (error) {
+    return notify(error.message, true);
+  }
+  for (const [index, {name, id: client}] of items.entries()) {
+    const [glyph, color] = index % 2 ? ["layers", "ocean"] : ["terminal", "iris"];
     const label = uiMessage(`安装 ${name} 插件`,`Install ${name} plugin`);
     const row = element(`<section class="client-install-row">
-      <span class="library-glyph pigment-${color}">${icon(glyph)}</span><h3>${name}</h3>
+      <span class="library-glyph pigment-${color}">${icon(glyph)}</span><h3>${escape(name)}</h3>
       ${iconButton("download", label)}</section>`);
     const button = $("button", row);
     function setButton(symbol, title, disabled) {

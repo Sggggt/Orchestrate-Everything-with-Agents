@@ -16,6 +16,7 @@ from tomlkit.exceptions import ParseError
 
 from oea.contracts.errors import RuntimeFault, require
 from oea.interfaces.integration import stage_integration
+from oea.plugins.providers.catalog import CLIENTS
 from oea.security.files import atomic_write
 from oea.storage.persistence import new_id
 from oea.workspace.paths import external_path, resolve_data_dir, safe_child, user_home
@@ -76,28 +77,26 @@ def _runtime_entry(data_dir):
 
 def install_integration(client: str, *, data_dir: Path | None = None, replace: bool = False):
     """Install MCP and Skill together; replacing existing integration files requires an explicit flag."""
-    require(client in {"codex", "antigravity"}, "INVALID_REQUEST", "Choose codex or antigravity")
+    require(client in CLIENTS, "INVALID_REQUEST", "Choose a bundled client integration")
+    integration = CLIENTS[client]
     application = external_path(user_home())
     data = resolve_data_dir(data_dir)
-    profile = external_path(
-        Path(os.environ.get("CODEX_HOME", str(Path.home() / ".codex")))
-        if client == "codex" else Path.home() / ".gemini" / "config"
-    )
+    profile = external_path(integration.folder)
     entry = _runtime_entry(data)
-    entry["env"]["OEA_CLIENT_PRODUCT"] = "Codex" if client == "codex" else "Antigravity"
+    entry["env"]["OEA_CLIENT_PRODUCT"] = integration.name
     identity = new_id("integration")
     client_backup = profile / ".oea-backups" / identity
     source_backup = application / "backups" / "client-plugins" / identity
     legacy = _target(profile, "skills/orchestrate-everything-with-agents", data)
-    config = _target(profile, "config.toml" if client == "codex" else "mcp_config.json", data)
+    config = _target(profile, integration.configuration, data)
     previous = _read(config)
     raw = previous.decode("utf-8-sig") if previous is not None else ""
     try:
-        settings = tomlkit.parse(raw) if client == "codex" else json.loads(raw) if raw.strip() else {}
+        settings = tomlkit.parse(raw) if integration.marketplace else json.loads(raw) if raw.strip() else {}
     except (ParseError, ValueError):
         raise RuntimeFault("INVALID_CLIENT_CONFIG", "Client configuration is invalid; original files are unchanged") from None
     require(isinstance(settings, MutableMapping), "INVALID_CLIENT_CONFIG", "Client configuration must be an object")
-    servers = settings.get("mcp_servers" if client == "codex" else "mcpServers", {})
+    servers = settings.get("mcp_servers" if integration.marketplace else "mcpServers", {})
     require(isinstance(servers, MutableMapping), "INVALID_CLIENT_CONFIG", "MCP settings must be an object")
     conflicts = [config] if "oea" in servers else []
     if legacy.exists():
@@ -112,18 +111,18 @@ def install_integration(client: str, *, data_dir: Path | None = None, replace: b
         client_staging = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix=".oea-plugin-", dir=profile)))
         package = stage_integration(staging / "bundle", client=client)
         plugin = Path(package["plugin_path"])
-        mcp = plugin / ("mcp.json" if client == "codex" else "mcp_config.json")
+        mcp = plugin / ("mcp.json" if integration.marketplace else "mcp_config.json")
         declaration = json.loads(mcp.read_text(encoding="utf-8"))
         local_entry = dict(entry)
-        if client == "codex":
+        if integration.marketplace:
             executable = Path(entry["command"])
             local_entry = {**entry, "command": executable.name,
                            "env": {**entry["env"], "PATH": str(executable.parent)}}
         declaration["mcpServers"]["oea"].update(local_entry)
         mcp.write_text(json.dumps(declaration, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         resources = []
-        if client == "codex":
-            source = _target(application, "client-plugins/codex", data)
+        if integration.marketplace:
+            source = _target(application, "client-plugins/" + client, data)
             version = json.loads((plugin / "plugin.json").read_text(encoding="utf-8"))["version"]
             target = _target(profile, "plugins/cache/oea/oea/" + version, data)
             resources.append((source, staging / "bundle", source_backup / "distribution"))

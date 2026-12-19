@@ -25,8 +25,8 @@ class Provider(AgentProvider):
         super().__init__(**kw)
         self.calls = {}
 
-    async def new(self, context_window=None):
-        return await self.resolve("new-thread")
+    async def new(self, context_window=None, launch_mode=None):
+        return await self.resolve(launch_mode or "new-thread")
 
     async def resolve(self, thread_id):
         return {"id": thread_id, "state": "idle"}
@@ -118,6 +118,43 @@ class ProviderPluginsTest(unittest.IsolatedAsyncioTestCase):
         await self.host.plugins.set_enabled(plugin["id"], True, disabled["revision"])
         self.assertFalse((await self.call("threads"))["items"])
         self.assertEqual((await self.join(tid))["id"], member["id"])
+
+    async def test_manifest_drives_optional_isolated_launch_without_product_branches(self):
+        mode = {"id": "review", "name": "Review", "description": "Isolated review"}
+        self.manifest["extensions"]["org.oea"]["agent_provider"]["launch_modes"] = [mode]
+        await self.install()
+        async def modes():
+            result = await self.host.providers.call("provider.list", {"project_id": "p"})
+            return next(row["launch_modes"] for row in result["items"] if row["id"] == "sample")
+        self.assertEqual(await modes(), [])
+        self.host.tools.providers["exec_command"].commands_enabled = True
+        self.assertEqual(await modes(), [mode])
+        with self.assertRaises(RuntimeFault):
+            await self.call("new", launch_mode="unknown", key=secrets.token_hex(16))
+        plain = await self.call("new", key=secrets.token_hex(16))
+        isolated = await self.call("new", launch_mode="review", key=secrets.token_hex(16))
+        self.assertEqual(isolated["id"], mode["id"])
+        self.assertIn(mode["name"], isolated["title"])
+        first = await self.call("history", thread_id=plain["id"])
+        second = await self.call("history", thread_id=isolated["id"])
+        self.assertNotEqual(first["pid"], second["pid"])
+        await self.call("leave", thread_id=isolated["id"])
+        self.assertEqual((await self.call("history", thread_id=plain["id"]))["pid"], first["pid"])
+
+    async def test_host_shutdown_waits_for_all_provider_processes(self):
+        self.manifest["extensions"]["org.oea"]["agent_provider"]["launch_modes"] = [
+            {"id": "separate", "name": "Separate", "description": "Fresh process"}]
+        self.host.tools.providers["exec_command"].commands_enabled = True
+        await self.install()
+        await self.call("new", key=secrets.token_hex(16))
+        await self.call("new", launch_mode="separate", key=secrets.token_hex(16))
+        pipes = [client.rpc for client in self.host.providers.clients.values()]
+        await self.host.aclose()
+        self.assertEqual(len(pipes), 2)
+        for rpc in pipes:
+            self.assertTrue(rpc.reader.done())
+            self.assertTrue(rpc.transport.is_closing())
+            self.assertIsNotNone(rpc.process.returncode)
 
     async def test_wrong_thread_never_receives_body_and_update_invalidates_login(self):
         plugin = await self.install()

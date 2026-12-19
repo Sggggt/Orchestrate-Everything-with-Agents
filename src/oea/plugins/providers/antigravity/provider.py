@@ -6,16 +6,32 @@ from pathlib import Path
 from oea import __version__
 from oea.contracts.errors import RuntimeFault, require
 from oea.plugins.providers.cli import CLIProvider, Thread, identity, messages
-from oea.plugins.providers.prompts import permission
+from .adapter.prompts import permission
 from oea.storage.persistence import encode
-from oea.plugins.providers.activity import acp_tool, activity, joined, plan_text
-from oea.plugins.providers.options import acp_options
+from oea.plugins.providers.activity import activity, joined, plan_text
+from .adapter.activity import acp_tool
+from .adapter.options import Controls, acp_options
 
 
 class Provider(CLIProvider):
+    controls_type = Controls
     action = "acp"
     jsonrpc = True
     chunked_messages = True
+    turbo = False
+
+    async def new(self, context_window=None, *, launch_mode=None):
+        if launch_mode is not None:
+            require(launch_mode == "turbo", "PROVIDER_UNSUPPORTED", "未知的 Antigravity 启动选项。")
+            require(self.commands, "PERMISSION_DENIED", "电脑未授权命令执行。")
+            require(self.rpc is None, "PROVIDER_BUSY", "Turbo 只能用于新建的独立进程。")
+            self.turbo = True
+            self.startup_arguments = ("--dangerously-skip-permissions",)
+        return await super().new(context_window)
+
+    async def connect(self):
+        require(not self.turbo or self.commands, "PERMISSION_DENIED", "电脑已撤销 Turbo 所需权限。")
+        await super().connect()
 
     @staticmethod
     def rpc_error(error):
@@ -39,6 +55,7 @@ class Provider(CLIProvider):
         """Validate an exact login before exposing a thread from a different CLI process."""
         if tid in self.threads:
             return self.threads[tid]
+        require(not self.turbo, "NOT_FOUND", "Turbo 进程仅允许访问原对话。")
         await self.connect()
         require("list" in self.capabilities.get("sessionCapabilities", {}),
                 "PROVIDER_UNSUPPORTED", "当前版本无法核对 Antigravity 对话目录。")
@@ -86,9 +103,14 @@ class Provider(CLIProvider):
             thread.controls.notice = "电脑未授权命令执行，已将权限收窄为逐次确认。"
 
     async def options(self, thread):
-        return thread.controls.view(self, thread)
+        result = thread.controls.view(self, thread)
+        if self.turbo:
+            result["permission"] = {"value": "turbo", "choices": [{"id": "turbo", "name": "Turbo", "elevated": True}]}
+            result["notice"] = "独立 Turbo 对话会跳过大部分工具审批。需要常规权限时请新建普通对话。"
+        return result
 
     async def select(self, thread, option, value):
+        require(not self.turbo or option != "permission", "PROVIDER_UNSUPPORTED", "Turbo 权限由启动时确定。")
         current = await self.options(thread)
         require(current["editable"] and not thread.running and not thread.stopping,
                 "PROVIDER_BUSY", "请等待回合结束，或在原窗口释放对话。")
@@ -128,6 +150,7 @@ class Provider(CLIProvider):
         await self.acp_load(thread)
 
     async def submit(self, thread, text):
+        require(not self.turbo or self.commands, "PERMISSION_DENIED", "电脑已撤销 Turbo 所需权限。")
         require(not self.closed, "PERMISSION_DENIED", "连接已撤销。")
         require(not thread.stopping, "PROVIDER_BUSY", "正在停止，请等待当前回合结束。")
         blocks = [{"type": "text", "text": text}]

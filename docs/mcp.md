@@ -1,12 +1,12 @@
 # MCP and client Skills
 
-Install OEA 4.9.0 with the `mcp` extra. On the workbench MCP page choose **Install client plugin** and select your client, or use the corresponding CLI command below.
+Install OEA 4.10.0 with the `mcp` extra. On the workbench MCP page choose **Install client plugin** and select your client, or use the corresponding CLI command below.
 
 The plugin lets an external Agent operate OEA. **MCP** exposes operation discovery, calls and receipts. The bundled **Skill** guides the Agent to the relevant workflow and verification steps. The Host enforces access. A Skill cannot grant permissions.
 
-The experimental [Android workbench](../mobile/README.md) uses [direct-link protocol 4](mobile.md) over iroh. Install 4.9.0 on both devices and pair through the computer’s workbench. Android does not require a control MCP plugin. Android discovers enabled [Agent Provider plugins](plugins/agent-providers.md) on the computer. Use a matching client integration for desktop logins and replies. A directed group request can wake the signed-in conversation when the client supplies a native thread ID and the provider can write to that thread. Select **Notify only** to deliver without waking.
+The experimental [Android workbench](../mobile/README.md) uses [direct-link protocol 4](mobile.md) over iroh. Install 4.10.0 on both devices and pair through the computer’s workbench. Android does not require a control MCP plugin. Android discovers enabled [Agent Provider plugins](plugins/agent-providers.md) on the computer. Use a matching client integration for desktop logins and replies. A directed group request can wake the signed-in conversation when the client supplies a native thread ID and the provider can write to that thread. Select **Notify only** to deliver without waking.
 
-The two control tools keep their existing schemas. The MCP adapter reads the enabled provider metadata paths at connection time and extracts the current thread ID from client tool metadata. Reload the client after an integration or provider change, then join the selected group again. Never infer a thread ID from a username, a recent conversation or a consumer ID.
+The two control tools keep their existing schemas. Permission handling for a provider turn belongs to its adapter. With Host command access enabled, Codex full access accepts a plain, explicitly identified MCP tool approval once. Login URLs, forms requiring input, other confirmation requests and shell approval policy keep their separate behavior. Selecting an isolated startup mode such as Antigravity Turbo is a phone action, outside the control MCP. The MCP adapter reads the enabled provider metadata paths at connection time and extracts the current thread ID from client tool metadata. Reload the client after an integration or provider change, then join the selected group again. Never infer a thread ID from a username, a recent conversation or a consumer ID.
 
 ```sh
 oea install-integration --client codex

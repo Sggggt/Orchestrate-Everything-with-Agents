@@ -42,9 +42,14 @@ test("client plugin installation", async t => {
   };
   t.after(() => { hooks.deregister(); delete globalThis.__installerUI; });
   const { showClientInstaller } = await import("../src/oea/web/static/mcp-onboarding.mjs");
-  function start(ctx, clientIndex, responses) {
+  async function start(ctx, clientIndex, responses) {
     const requests = [];
     ctx.mock.method(globalThis, "fetch", async (url, options) => {
+      if (url === "/api/ui/clients") {
+        assert.equal(options.method, "GET");
+        return Response.json({result: {items: [{name:"Codex",id:"codex"}, {name:"Antigravity",id:"antigravity"},
+          {name:"Sample",id:"sample"}]}});
+      }
       assert.equal(url, "/api/ui/clients/install");
       assert.equal(options.method, "POST");
       requests.push(JSON.parse(options.body));
@@ -53,15 +58,20 @@ test("client plugin installation", async t => {
     });
     opened = null;
     dialogs.length = notices.length = 0;
-    showClientInstaller();
+    await showClientInstaller();
     return { button: dialogs[0].children[clientIndex].querySelector("button"), requests };
   }
   const installed = { result: { installed: true, requires_client_reload: true } };
+  await t.test("renders a third integration from the host catalog", async ctx => {
+    const {button, requests} = await start(ctx, 2, [installed]);
+    await button.click();
+    assert.deepEqual(requests, [{client: "sample"}]);
+  });
   const conflict = { error: { code: "INTEGRATION_CONFLICT", safe_message: "Conflict" } };
 
   await t.test("a second click cannot duplicate a pending or successful install", async ctx => {
     const response = Promise.withResolvers();
-    const { button, requests } = start(ctx, 0, [response.promise]);
+    const { button, requests } = await start(ctx, 0, [response.promise]);
     const installing = button.click();
     button.click();
     assert.equal(button.disabled, true);
@@ -76,7 +86,7 @@ test("client plugin installation", async t => {
   });
 
   await t.test("cancel preserves the conflict and only confirmation submits a replacement", async ctx => {
-    const { button, requests } = start(ctx, 1, [conflict, conflict, installed]);
+    const { button, requests } = await start(ctx, 1, [conflict, conflict, installed]);
     opened = Promise.withResolvers();
     const first = button.click();
     (await opened.promise).querySelector("[data-cancel]").click();
@@ -97,7 +107,7 @@ test("client plugin installation", async t => {
 
   await t.test("an unavailable client profile can be retried without replacement", async ctx => {
     const unavailable = { error: { code: "CLIENT_PROFILE_UNAVAILABLE", safe_message: "Profile in use" } };
-    const { button, requests } = start(ctx, 0, [unavailable, installed]);
+    const { button, requests } = await start(ctx, 0, [unavailable, installed]);
     await button.click();
     assert.equal(button.disabled, false);
     assert.equal(notices.at(-1).error, true);

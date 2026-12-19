@@ -53,6 +53,10 @@ The [Codex](../../src/oea/plugins/providers/codex/provider.py) and [Antigravity]
 
 Declare optional capabilities only when implemented. `controls` exposes `controls(thread_id)` and `configure(thread_id, option, value)`. `context_window` adds a numeric window setting. `stop` exposes `stop(thread_id)`. `approve` exposes `approve(thread_id, request_id, allow, session, answers)`. Use the [mobile operation and event shapes](../mobile.md#provider-operations). Send a snapshot invalidation with `await self.emit({"kind": "provider", "thread_id": thread_id})`. Streaming events use `provider.delta`, `provider.activity` and `provider.controls`. OEA supplies the project, group and product identity.
 
+### Isolated launch modes
+
+From 4.10.0, declare optional `launch_modes` under `agent_provider`. Each entry supplies a unique `id`, a `name` and a `description`. Accept the optional keyword `launch_mode` on `new`. Only an explicit new conversation can select an advertised mode, with Host command access enabled. The Host dedicates a worker to this login. The plugin owns the native startup arguments and the approval policy. Permission choices may include `description` and `elevated`. Keep implementation modules in the package’s `adapter/` directory and use relative imports. Only bundled declarations may specify client installation profiles.
+
 ## Changes and recovery
 
 Enable, update or remove providers through the normal plugin operations. Disabling or replacing a provider invalidates its routes and closes its workers. Rejoin the chat to establish a fresh binding. The OEA plugin installed inside a third-party client supplies the control MCP and Skills. Installing that client integration alone does not register a new provider on the Host.

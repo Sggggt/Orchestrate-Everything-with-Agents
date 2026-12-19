@@ -96,5 +96,7 @@ class Connection:
                 with suppress(ProcessLookupError):
                     self.transport.close()
                 await self.process.wait()
+            # A Windows helper can keep an inherited pipe open after the process exits.
+            self.transport.close()
             self.reader.cancel()
             await asyncio.gather(self.reader, return_exceptions=True)

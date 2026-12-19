@@ -33,12 +33,13 @@ def validate_credential_entries(environment: dict[str, str], headers: dict[str, 
 
 def detect_clients() -> list[dict]:
     """Detect local configuration paths for supported AI clients."""
-    from oea.interfaces.clients import antigravity_config_path, codex_config_path
+    from oea.plugins.providers.catalog import CLIENTS
 
     home = Path.home()
     candidates = [
-        ("codex", "Codex", codex_config_path(), "codex_toml"),
-        ("antigravity", "Antigravity", antigravity_config_path(), "mcp_servers_json"),
+        (key, client.name, client.folder / client.configuration,
+         "codex_toml" if client.marketplace else "mcp_servers_json")
+        for key, client in CLIENTS.items()
     ]
     if sys.platform == "win32":
         appdata = os.environ.get("APPDATA")

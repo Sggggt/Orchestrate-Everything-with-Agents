@@ -24,4 +24,4 @@ external_agents.list/login/register/logout/disconnect 管理通信身份。优�
 
 ## Agent Provider v1
 
-控制 MCP 的 platform_guide、platform_call 入参保持不变。连接时从 /api/protocol 的 agent_providers 读取元数据路径，由适配器从原生工具调用上下文提取会话 ID。不要用 consumer_id 或模型参数猜测、覆盖目标线程。定向请求只尝试唤醒原绑定，notify_only=true、广播、离线投递和原键重放不唤醒。WAKE_UNCONFIRMED 表示未确认唤醒，核对原消息回执和原生会话。手机端 provider.* 操作不属于控制 MCP。
+控制 MCP 的 platform_guide、platform_call 入参保持不变。连接时从 /api/protocol 的 agent_providers 读取元数据路径，由适配器从原生工具调用上下文提取会话 ID。不要用 consumer_id 或模型参数猜测、覆盖目标线程。定向请求只尝试唤醒原绑定，notify_only=true、广播、离线投递和原键重放不唤醒。WAKE_UNCONFIRMED 表示未确认唤醒，核对原消息回执和原生会话。手机端 provider.* 操作不属于控制 MCP。手机仅对声明了 launch_modes 且宿主允许命令执行的插件，在新建时按明确选择传入 launch_mode。普通会话不传该字段。

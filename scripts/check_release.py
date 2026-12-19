@@ -231,9 +231,21 @@ def product_issues(version):
     locked = tomllib.loads((native / "Cargo.lock").read_text(encoding="utf-8"))["package"]
     if crate["version"] != version or [p["version"] for p in locked if p["name"] == crate["name"]] != [version]:
         errors.append("Native crate or lock file does not match the product version")
-    for client in ("codex", "antigravity"):
+    declared = set()
+    for path in (ROOT / "src/oea/plugins/providers").glob("*/plugin.json"):
+        manifest = json.loads(path.read_text(encoding="utf-8"))
+        extension = manifest["extensions"]["org.oea"]
+        client = path.parent.name
+        if (manifest["version"] != version or extension["agent_provider"]["id"] != client
+                or manifest["name"] != "provider-" + client or not (path.parent / "provider.py").is_file()):
+            errors.append(f"{client}: provider does not match its manifest or product version")
+        if "client_integration" in extension:
+            declared.add(client)
+    if declared != {p.parent.parent.name for p in (ROOT / "integrations").glob("*/oea/plugin.json")}:
+        errors.append("Client integrations and provider declarations differ")
+    for client in declared:
         manifest = ROOT / "integrations" / client / "oea/plugin.json"
-        if json.loads(manifest.read_text(encoding="utf-8"))["version"] != version:
+        if not manifest.is_file() or json.loads(manifest.read_text(encoding="utf-8"))["version"] != version:
             errors.append(f"{client}: integration does not match the product version")
     if not (ROOT / "docs/releases" / f"{version}.md").is_file():
         errors.append("Release notes for this version are missing")
@@ -293,8 +305,8 @@ def main():
         if not (ROOT / name).is_file():
             errors.append(f"Missing {name}")
     logo = ROOT / "src/oea/web/static/mark.svg"
-    skill_logo = ROOT / "integrations/codex/oea/skills/orchestrate-everything-with-agents/assets/mark.svg"
-    if not logo.is_file() or not skill_logo.is_file() or logo.read_bytes() != skill_logo.read_bytes():
+    marks = list((ROOT / "integrations").glob("*/oea/skills/orchestrate-everything-with-agents/assets/mark.svg"))
+    if not logo.is_file() or not marks or any(logo.read_bytes() != mark.read_bytes() for mark in marks):
         errors.append("Skill logo must match the canonical frontend mark")
     if errors:
         print("\n".join(errors))

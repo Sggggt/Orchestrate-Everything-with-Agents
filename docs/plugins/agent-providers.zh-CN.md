@@ -1,6 +1,6 @@
 # 第三方 Agent 对话插件开发指南
 
-适用于 OEA 4.9.0 的 **Agent Provider v1**。本文用一个可安装的本地回显示例，演示手机私聊、群聊 @ 和原生会话绑定。接入新产品时，沿用这套接口即可复用现有的群聊路由和 Android 页面。
+适用于 OEA 4.10.0 的 **Agent Provider v1**。本文用一个可安装的本地回显示例，演示手机私聊、群聊 @ 和原生会话绑定。接入新产品时，沿用这套接口即可复用现有的群聊路由和 Android 页面。
 
 [通用模板目录](../../examples/provider-example-chat/) · [Python 接口](../../src/oea/plugins/providers/api.py) · [Codex 实现](../../src/oea/plugins/providers/codex/provider.py) · [Antigravity 实现](../../src/oea/plugins/providers/antigravity/provider.py)
 
@@ -242,6 +242,18 @@ Agent 决定公开回复时，通过已获准的 OEA 工具调用 `messages.send
 | `approve` | `approve(thread_id, request_id, allow, session, answers)` 只处理该会话尚未完成的原始请求。`history` 通过 `pending` 提供请求 ID 和问题。 |
 
 耗时任务可以在供应商确认接收后返回当前状态，通过事件持续更新。当前插件传输层单次请求等待 45 秒。超时时先核对原会话，避免重复发起可能已经执行的操作。
+
+### 声明独立启动模式
+
+4.10.0 起，若某种权限必须在进程启动时选择，在 `agent_provider` 中提供 `launch_modes`。例如下面的选项会让手机显示一个独立创建入口。没有这项能力时省略该字段。
+
+```json
+{"launch_modes": [{"id": "review", "name": "Review", "description": "使用独立进程执行评审。"}]}
+```
+
+插件的 `new(self, context_window=None, *, launch_mode=None)` 只接受本插件声明的 ID。普通创建仍走原来的默认分支。宿主仅在命令授权有效时提供独立模式，校验选择后创建专用进程。插件自行把选项转换为原生参数，结束对话时回收资源。界面只读名称、说明和标识，不传命令行。需要强调的权限选择可在 `choices` 项中返回 `description` 和 `elevated: true`。
+
+将专用协议、权限、事件和工具确认代码放在自己的 `adapter/` 下，入口用相对导入。通过工作台安装即可增加会话提供方。写入桌面客户端配置目录的安装器另有信任边界，只有发行包内声明的 `client_integration` 可用，普通插件不取得该权限。
 
 ## 6. 接入验收与排查
 

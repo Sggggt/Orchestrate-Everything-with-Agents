@@ -101,6 +101,9 @@ private fun Header(state: Screen, model: ChatModel, recent: () -> Unit, leave: (
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (route.project != null) Icon(Icons.Rounded.ArrowDropDown, null, Modifier.size(20.dp))
             }
+            if (route.page == Page.Thread) Text(
+                listOfNotNull(route.project?.name, route.session?.name).joinToString(" / ") { titleForUi(it) },
+                color = palette.onSurfaceVariant, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (state.recent.isNotEmpty()) IconButton(onClick = recent) {
             Icon(painterResource(R.drawable.history), "最近对话", Modifier.size(22.dp))
@@ -122,6 +125,14 @@ private fun Header(state: Screen, model: ChatModel, recent: () -> Unit, leave: (
                     })
                 }
                 if (route.page == Page.Thread) {
+                    DropdownMenuItem(text = { Text("新建普通对话") },
+                        enabled = state.online && !model.busy && !route.archived,
+                        onClick = { menu = false; model.createProvider() })
+                    for (mode in state.providerInfo?.launchModes.orEmpty()) {
+                        DropdownMenuItem(text = { Text("新建 ${mode.name} 对话") },
+                            enabled = state.online && !model.busy && !route.archived,
+                            onClick = { menu = false; model.panel(Panel.Launch(mode)) })
+                    }
                     DropdownMenuItem(text = { Text("退出当前群聊") },
                         enabled = state.online && !model.busy && !state.feed.task.running && !route.archived,
                         onClick = { menu = false; model.leaveGroup() })
@@ -205,7 +216,7 @@ private fun DirectoryPage(state: Screen, model: ChatModel) {
                         when (page) {
                             Page.Sessions -> model.panel(Panel.NewSession)
                             Page.Dialogs -> model.panel(Panel.NewAgent)
-                            else -> model.create()
+                            else -> model.createProvider()
                         }
                     }, enabled = state.online && !model.busy, contentPadding = PaddingValues(horizontal = 14.dp)) {
                         if (model.busy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
@@ -234,6 +245,12 @@ private fun DirectoryPage(state: Screen, model: ChatModel) {
                 style = MaterialTheme.typography.bodyLarge)
             if (ready) Text("仅显示「${titleForUi(route.session!!.name)}」中已登录的账号",
                 color = palette.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+            if (ready && !route.archived) for (mode in state.providerInfo?.launchModes.orEmpty()) {
+                TextButton(onClick = { model.panel(Panel.Launch(mode)) }, enabled = state.online && !model.busy) {
+                    Icon(Icons.Rounded.Add, null, Modifier.size(17.dp))
+                    Text(" 新建 ${mode.name} 对话")
+                }
+            }
         }
         if (page == Page.Dialogs) item {
             Shortcut(R.drawable.group, "协作群聊",

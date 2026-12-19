@@ -74,7 +74,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStart() { super.onStart(); model.resume(); updates.check(automatic = true) }
-    override fun onStop() { model.pause(); super.onStop() }
+    override fun onStop() { model.background(); super.onStop() }
 }
 
 @Composable

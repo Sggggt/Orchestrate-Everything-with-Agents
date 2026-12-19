@@ -2,7 +2,7 @@
 
 [Install and pair](../mobile/README.md) · [中文指南](user-guide.zh-CN.md#android-手机直连) · [Web management routes](web/README.md#management-interface-adapters)
 
-OEA 4.9.0 pairs one Android client with a running Host. Both devices must use protocol 4. Pair again after upgrading from 4.7.x. A pairing covers all ordinary projects by default. A limited pairing covers selected project identities and their sessions. Global Agent settings are then read-only. Archived sessions are read-only. Application data and private workflow execution remain outside this scope. Control protocol 8.0, OAP 1.0 and state schema 16 remain unchanged.
+OEA 4.10.0 pairs one Android client with a running Host. Both devices must use protocol 4. Pair again after upgrading from 4.7.x. A pairing covers all ordinary projects by default. A limited pairing covers selected project identities and their sessions. Global Agent settings are then read-only. Archived sessions are read-only. Application data and private workflow execution remain outside this scope. Control protocol 8.0, OAP 1.0 and state schema 16 remain unchanged.
 
 ## Pairing and transport
 
@@ -47,7 +47,7 @@ If the user enables **记住此电脑**, Android encrypts the endpoint secret, t
 
 Send one UTF-8 JSON object per line. Limit requests to 512 KiB, responses to 32 MiB and pending writes to 32 MiB including the write in progress. Text submissions accept up to 65,536 characters. The phone sends `{"ping":1}` after 15 seconds without an outgoing frame. The Host replies with `{"type":"pong"}`. Workbench reads and writes time out after 45 seconds.
 
-A temporary disconnect leaves the pairing active. The phone watches the default network and retries interrupted connections with increasing delays up to eight seconds. After six consecutive failures it reports offline. Moving to the background closes the endpoint. Returning to the foreground resumes the pairing and refreshes the active view.
+A temporary disconnect leaves the pairing active. The phone watches the default network and retries interrupted connections with increasing delays up to eight seconds. After six consecutive failures it reports offline. A connected Android client uses a connected-device foreground service to keep the same endpoint, subscription and heartbeat across app switches. Returning to the foreground reuses a live connection. The service ends on disconnection, revocation, removal of the app task or retry exhaustion. Network loss or OS process termination can still require reconnection.
 
 The connected phone can revoke the link with `disconnect` and empty arguments. The computer can revoke it independently. A `revoked` frame ends authorization. Host exit ends temporary pairings. When the computer opts into retention, the Host stores the endpoint key and bind address, mobile endpoint ID, token digest, link ID and project scope in an encrypted local record. It reuses the original endpoint after restart without reopening initial pairing. An explicit revocation deletes the record. A restored pairing does not restore provider processes or their in-memory write receipts. The phone compares `provider_epoch` from `ready` and never repeats a pending provider submission across a process change.
 
@@ -88,9 +88,9 @@ Every provider operation includes `project_id`. Except for `provider.list`, incl
 
 | Operation | Additional fields | Result or behavior |
 | --- | --- | --- |
-| `provider.list` | None | Enabled plugin IDs, display names, directory and client availability, setup details and capabilities |
+| `provider.list` | None | Enabled plugin IDs, display names, directory and client availability, setup details, capabilities and eligible `launch_modes` |
 | `provider.threads` | None | Accessible current group logins, ordered by registration number, and an unavailable count |
-| `provider.new` | `key`, `context_window?`, `thread_id?` | Create a thread and sign it in to the group. Supply the existing empty mobile Codex thread only to replace its window while retaining the account. |
+| `provider.new` | `key`, `context_window?`, `thread_id?`, `launch_mode?` | Create a thread and sign it in to the group. Supply the existing empty mobile Codex thread only to replace its window while retaining the account. |
 | `provider.leave` | `thread_id` | Leave the group and release a mobile-created login |
 | `provider.history` | `thread_id`, `cursor?` | Messages, status, `read_only`, available live text, `context_usage` and pending approval |
 | `provider.controls` | `thread_id` | Current model, reasoning effort, permission and supported choices for this conversation |
@@ -100,6 +100,10 @@ Every provider operation includes `project_id`. Except for `provider.list`, incl
 | `provider.approve` | `thread_id`, `request_id`, `allow`, `session?`, `answers?` | Respond to the original prompt. Answers map question IDs to lists of strings. |
 
 Use only thread IDs returned for this group and provider. The Host rechecks the login for history, controls, commands and approvals. Leaving a group or changing logins invalidates the old selection. A phone disconnect preserves the login until the pairing is revoked or the Host exits. Ordinary OEA runs keep their own lifecycle. See [provider support and desktop limits](../mobile/README.md#provider-setup).
+
+For a new isolated conversation, pass a declared `launch_mode` ID alone with the normal scope and write key. The Host checks command authorization, routes this login to a dedicated worker and retires it on exit. Existing thread IDs, numeric context windows and arbitrary process arguments cannot be combined with this mode. Providers own each option’s name, description, elevation indicator and native behavior. With no advertised modes the mobile client omits the field. The standard creation path remains unchanged. Android keeps queued follow-ups in memory and pauses dispatch on a conversation change, disconnection or stop. A background transition alone leaves the queue active.
+
+In Codex full access, the adapter accepts only explicit field-free MCP tool approval forms for the active conversation and turn, once per invocation. Login URLs, questions, permission grants and ordinary forms retain interactive handling. No grant is persisted for later turns.
 
 The Host advertises these controls with `chat_controls: true` on the protocol 4 ready frame. Choose `model`, `effort`, `permission` or Codex `approval` using a returned choice ID. The `commands` list supplies Codex Skills or ACP slash commands. Session grants are offered only for supported prompts. Codex reads `model/list` and applies the chosen model, effort and sandbox at the next turn. The default is read-only. Workspace write and full access require a Host started with command access. Full access permits operations outside the project folder. Antigravity uses the session's ACP select options. Only modes allowed by the Host appear.
 

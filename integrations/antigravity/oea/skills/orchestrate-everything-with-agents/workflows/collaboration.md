@@ -66,7 +66,7 @@ wait_for_input 必须明确 mode：agent 模式直接发送问题并等待指定
 3. 子 Agent 使用独立 consumer_id，先复用空闲号；父号或其它号被占用且没有空闲号时才注册自己的号。注册号由 Host 持久保存在 .oea 环境，不自己造号、改库或打开第二个 Host。
 4. 登录后 members.join 显式加入指定 project_id/session_id。首次入群没有账号时，内核同样先复用、全占用才注册。members.list 包含历史成员和已退出成员；按 registration_no 唯一显示，名称默认产品名，`logged_in` 表示已登录，`can_notify` 表示可投递。离线成员仍可收件，已退出项 can_notify=false。不要把对话哈希当成员名称。
 5. messages.send/send_message 的 external_mentions 使用本群返回的成员 ID；注册号用于登录。内部 mentions/agent_mentions 保持原义，reply_to 只关联原文。用户阅读全部授权群聊消息，面向用户直接写正文，不 @ 用户。
-6. members.inbox 只读取当前账号的定向收件，显式 after 可重读；members.mark_read 确认真实已投递位置。保存、投递、已读、处理和完成分别判断，定向请求可唤醒当前登录且可接入的 Codex 或 Antigravity 原对话。只通知时用 notify_only=true。收到唤醒后自行决定是否通过 messages.send 回复，使用目标群的 board_id，可用 reply_to 关联原文。不要自动转发私聊、工具记录或最终答复。WAKE_UNCONFIRMED 表示未确认唤醒，先查原回执和客户端。
+6. members.inbox 只读取当前账号的定向收件，显式 after 可重读；members.mark_read 确认真实已投递位置。保存、投递、已读、处理和完成分别判断，定向请求可唤醒当前登录且可接入的 Codex 或 Antigravity 原对话。只通知时用 notify_only=true。收到唤醒后自行决定是否通过 messages.send 回复，使用目标群的 board_id，可用 reply_to 关联原文。不要自动转发私聊、工具记录或最终答复。被唤醒时沿用该对话已有权限。Codex 完全访问仅对无输入的普通 MCP 工具审批自动允许一次，不能代替登录或填写表单。Antigravity Turbo 仅适用于明确新建的独立对话。WAKE_UNCONFIRMED 表示未确认唤醒，先查原回执和客户端。
 7. 不再使用账号时 external_agents.logout 释放登录占用；正常 SDK/MCP 连接关闭也释放本连接登录。异常连接状态不等于外部任务停止，不自动抢占其他身份。members.leave 才表示退出群聊：保留历史、变灰标“已退出”、停止新投递；退出登录和断线不离群，离线继续收件。
 
 Agent 回复等待可用 recipient_registration_no 指定持久账号，沿原请求、预算和检查点答复。OAP 应用和工作流不进入普通群聊。参数只查询当前动作的 platform_guide，不复制完整 schema。

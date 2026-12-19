@@ -100,7 +100,7 @@ def peer(acp):
             update("agent_message_chunk", " two")
             send(id=rid, result={})
         elif method == "session/new":
-            tid = secrets.token_hex(8)
+            tid = ("turbo-" if "--dangerously-skip-permissions" in sys.argv else "regular-") + secrets.token_hex(8)
             acp_event("available_commands_update", availableCommands=[{"name": "goal", "description": "Goal"}])
             send(id=rid, result={"sessionId": tid, "configOptions": options})
         elif method == "session/set_mode":
@@ -171,6 +171,18 @@ def peer(acp):
                     "_meta": {"codex_approval_kind": "mcp_tool_call", "persist": ["session", "always"],
                               "tool_params": {"authorization": "private"}}})
                 continue
+            if params["input"][0]["text"] == "mcp approval":
+                send(id=5, method="mcpServer/elicitation/request", params={**turn, "turnId": None,
+                    "serverName": "fixture", "mode": "form", "message": "Use tool?",
+                    "requestedSchema": {"type": "object", "properties": {}},
+                    "_meta": {"codex_approval_kind": "mcp_tool_call", "persist": ["session"]}})
+                continue
+            if params["input"][0]["text"] == "mcp form":
+                send(id=7, method="mcpServer/elicitation/request", params={**turn,
+                    "serverName": "fixture", "mode": "form", "message": "Optional fields",
+                    "requestedSchema": {"type": "object", "properties": {"note": {"type": "string"}}},
+                    "_meta": {"codex_approval_kind": "mcp_tool_call"}})
+                continue
             if params["input"][0]["text"] == "unsupported":
                 send(id=3, method="mcpServer/elicitation/request", params={**turn, "turnId": "other",
                     "serverName": "fixture", "message": "Expired", "mode": "form",
@@ -212,6 +224,22 @@ def peer(acp):
         elif rid == 2:
             assert frame["result"] == {"answers": {"q": {"answers": ["two"]}, "b": {"answers": ["value"]}}}
             complete("ok")
+        elif rid == 5:
+            assert frame["result"] == {"action": "accept", "content": {}}
+            send(id=6, method="mcpServer/elicitation/request", params={**turn,
+                "serverName": "fixture", "mode": "form", "message": "Separate confirmation",
+                "requestedSchema": {"type": "object", "properties": {}}})
+        elif rid == 6:
+            assert frame["result"]["action"] == "decline"
+            complete("unmarked prompt declined")
+        elif rid == 7:
+            assert frame["result"]["action"] == "decline"
+            send(id=8, method="mcpServer/elicitation/request", params={**turn,
+                "serverName": "fixture", "mode": "url", "message": "Sign in",
+                "url": "https://example.com/authorize", "_meta": {"codex_approval_kind": "mcp_tool_call"}})
+        elif rid == 8:
+            assert frame["result"]["action"] == "decline"
+            complete("declined login")
         elif rid in (3, 4):
             assert frame["result"] == {"action": "cancel"}
             if rid == 4:
@@ -404,6 +432,67 @@ class MobileProvidersTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.call("threads"))["items"], [replacement])
         with self.assertRaises(RuntimeFault):
             await self.call("history", thread_id=original["id"])
+
+    async def test_codex_full_access_only_auto_grants_plain_tool_calls(self):
+        authority = self.host.tools.providers["exec_command"]
+        authority.commands_enabled = True
+        scope = {"thread_id": (await self.call("new"))["id"]}
+        await self.call("configure", **scope, option="permission", value="dangerFullAccess")
+        await self.call("send", **scope, text="mcp approval")
+        pending = (await self.state(scope, "waiting"))["pending"]
+        self.assertIn("Separate confirmation", pending["prompt"])
+        await self.call("approve", **scope, request_id=pending["id"], allow=False)
+        await self.state(scope, "idle")
+        await self.call("send", **scope, text="mcp form")
+        form = (await self.state(scope, "waiting"))["pending"]
+        self.assertEqual(form["questions"][0]["id"], "note")
+        await self.call("approve", **scope, request_id=form["id"], allow=False)
+        url = (await self.state(scope, "waiting"))["pending"]
+        self.assertIn("https://example.com/authorize", url["prompt"])
+        await self.call("approve", **scope, request_id=url["id"], allow=False)
+        await self.state(scope, "idle")
+        await self.call("configure", **scope, option="permission", value="workspaceWrite")
+        await self.call("send", **scope, text="mcp approval")
+        pending = (await self.state(scope, "waiting"))["pending"]
+        self.assertIn("Use tool?", pending["prompt"])
+
+    async def test_turbo_requires_grant_and_owns_only_one_login(self):
+        args = {"provider": "antigravity"}
+        authority = self.host.tools.providers["exec_command"]
+        self.assertFalse(next(x for x in (await self.providers.call("provider.list",
+            {"project_id": "a"}))["items"] if x["id"] == "antigravity")["launch_modes"])
+        with self.assertRaises(RuntimeFault):
+            await self.call("new", **args, launch_mode="turbo")
+        authority.commands_enabled = True
+        with self.assertRaises(RuntimeFault):
+            await self.call("new", launch_mode="turbo")
+        normal = await self.call("new", **args)
+        self.assertTrue(normal["id"].startswith("regular-"))
+        with self.assertRaises(RuntimeFault):
+            await self.call("new", **args, launch_mode="turbo", thread_id=normal["id"])
+        key = secrets.token_hex(16)
+        fast = await self.call("new", **args, key=key, launch_mode="turbo")
+        self.assertEqual(fast, await self.call("new", **args, key=key, launch_mode="turbo"))
+        self.assertTrue(fast["id"].startswith("turbo-"))
+        scope = dict(args, thread_id=fast["id"])
+        self.assertEqual((await self.call("controls", **scope))["permission"]["value"], "turbo")
+        with self.assertRaises(RuntimeFault):
+            await self.call("configure", **scope, option="permission", value="default")
+        self.assertEqual((await self.call("controls", **args, thread_id=normal["id"]))["permission"]["value"], "default")
+        self.assertEqual(len((await self.call("threads", **args))["items"]), 2)
+        member = next(m for m in (await self.host.members.list(self.sessions["a"], "a"))["items"]
+                      if m["registration_no"] == fast["registration_no"])
+        await self.mention(member["id"], "wake-turbo")
+        await asyncio.gather(*self.providers.wakes)
+        self.assertIn("handled " + fast["id"], (await self.state(scope, "idle"))["items"][-1]["text"])
+        self.assertFalse((await self.call("history", **args, thread_id=normal["id"]))["items"])
+        isolated = next(c for c in self.providers.clients.values() if c.worker)
+        authority.commands_enabled = False
+        with self.assertRaises(RuntimeFault):
+            await self.call("send", **scope, text="revoked")
+        await self.call("leave", **scope)
+        await asyncio.wait_for(isolated.rpc.process.wait(), 5)
+        self.assertEqual(len((await self.call("threads", **args))["items"]), 1)
 
     async def test_codex_activity_skill_and_elicitation(self):
         await self.login("review")

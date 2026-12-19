@@ -132,7 +132,7 @@ export function createWorkflowUI({ openInput, state, escape: esc, icon, badge, m
   function page() {
     if (!state.project) return `<section class="panel-page">${empty(uiText("先选择一个项目", "Select a project"), uiText("每个工作流只属于一个项目。创建项目后，即可在画布上组织工作。", "Create a project to organize its workflows on the canvas."), "new-project", uiText("创建项目", "Create project"))}</section>`;
     if (ws.projectId !== state.project.id) return `<section class="wf-page"><p class="wf-muted">${uiText("正在加载当前项目的工作流…", "Loading project workflows…")}</p></section>`;
-    if (ws.unavailable) return `<section class="panel-page">${empty(uiText("工作流引擎等待加载", "Workflow engine unavailable"), uiText("请在现有任务处理完成后重启平台服务，再重连 Codex MCP，以加载新的工作流能力。", "After active tasks finish, restart the platform and reconnect Codex MCP, to load the workflow engine."), "wf-check-engine", uiText("重新检查", "Check again"))}</section>`;
+    if (ws.unavailable) return `<section class="panel-page">${empty(uiText("工作流引擎等待加载", "Workflow engine unavailable"), uiText("请在现有任务处理完成后重启平台服务，再重连控制 MCP，以加载新的工作流能力。", "After active tasks finish, restart the platform and reconnect the control MCP, to load the workflow engine."), "wf-check-engine", uiText("重新检查", "Check again"))}</section>`;
     return `<section class="wf-page canvas-studio ${ws.draft?"wf-studio":""} ${ws.library?"library-open":""}">
       <div class="wf-heading"><div class="canvas-heading">
       ${ws.draft?`<button type="button" class="icon-btn" data-action="wf-back" ${uiAttr("aria-label","返回主页","Back to home")} ${uiAttr("title","返回主页","Back to home")}>${icon("arrow")}</button>
@@ -549,7 +549,7 @@ export function createWorkflowUI({ openInput, state, escape: esc, icon, badge, m
         await load(ws.projectId, true);
         toast(localLabel("工作流已移入回收站", "Workflow moved to trash"));
       } catch (error) {
-        if (error.code === "METHOD_NOT_FOUND") throw new Error(localLabel("请重启平台服务并重连 Codex MCP，以加载工作流删除能力。", "Restart the platform and reconnect Codex MCP, to enable workflow deletion."));
+        if (error.code === "METHOD_NOT_FOUND") throw new Error(localLabel("请重启平台服务并重连控制 MCP，以加载工作流删除能力。", "Restart the platform and reconnect the control MCP, to enable workflow deletion."));
         throw error;
       } finally {
         modal.pending = false;

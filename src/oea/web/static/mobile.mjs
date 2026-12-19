@@ -113,7 +113,7 @@ export function mobileDialog(projects = [], current = null) {
     const names = ids?.map(id => projects.find(p => p.id === id)?.name ?? id);
     const scope = ids ? uiText("仅限所选项目 · {0}。", "Selected projects only · {0}. ", names.join("、")) :
       uiText("允许访问所有普通项目、会话和全局 Agent 设置。", "Access all ordinary projects, sessions and global Agent settings. ");
-    return scope + uiText("手机可发起任务、归档和调用电脑上已登录的 Codex 与 Antigravity。项目选择不限制第三方工具自身的文件权限。关闭直连或在线解绑即撤权。", "The phone can run tasks, archive items and use signed-in Codex and Antigravity clients. Their own file permissions still apply. Stop the link or unpair online to revoke access.");
+    return scope + uiText("手机可发起任务、归档和调用已登录的其他 Agent。项目选择不限制第三方工具自身的文件权限。关闭直连或在线解绑即撤权。", "The phone can run tasks, archive items and use other signed-in agents. Their own file permissions still apply. Stop the link or unpair online to revoke access.");
   }
   function show(info) {
     box.innerHTML = `<div class="mobile-scope">${icon("shield")}<strong>${uiText(...modes[info.relay_mode])}</strong></div>

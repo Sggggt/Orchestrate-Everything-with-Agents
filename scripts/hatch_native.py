@@ -37,6 +37,16 @@ class NativeBuildHook(BuildHookInterface):
             if not source.is_relative_to(root) or hashlib.sha256(source.read_bytes()).hexdigest() != entry["sha256"]:
                 raise ValueError("Native runtime asset failed its manifest check")
             include[str(source)] = "oea/_native/" + relative.as_posix()
+        # Ship only client bundles explicitly declared by a packaged provider.
+        source_root = Path(self.root)
+        for path in (source_root / "src/oea/plugins/providers").glob("*/plugin.json"):
+            extension = json.loads(path.read_text(encoding="utf-8"))["extensions"]["org.oea"]
+            if "client_integration" in extension:
+                client = path.parent.name
+                bundle = source_root / "integrations" / client
+                if not (bundle / "oea/plugin.json").is_file() or extension["agent_provider"]["id"] != client:
+                    raise ValueError(f"Missing or mismatched client integration for {client}")
+                include[str(bundle)] = "oea/integrations/" + client
         build_data["force_include"].update(include)
         build_data["force_include_editable"] = {**self.build_config.get_force_include(), **include}
         build_data["pure_python"] = False

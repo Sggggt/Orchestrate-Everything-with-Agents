@@ -12,7 +12,7 @@ def initialize(db):
         CREATE TEMP TABLE chat_threads(
             member_id TEXT PRIMARY KEY, registration_no INTEGER NOT NULL,
             provider TEXT NOT NULL, thread_id TEXT NOT NULL, route TEXT NOT NULL UNIQUE,
-            owner TEXT, folder TEXT NOT NULL);
+            owner TEXT, folder TEXT NOT NULL, worker TEXT, launch_mode TEXT);
         CREATE INDEX temp.chat_thread_identity ON chat_threads(provider,thread_id);
         CREATE INDEX temp.chat_thread_account ON chat_threads(registration_no);
         CREATE TEMP TRIGGER forget_provider AFTER UPDATE OF revision ON main.plugins
@@ -43,7 +43,7 @@ def initialize(db):
     """)
 
 
-def bind(db, account, *, member_id=None, owner=None, tid=None):
+def bind(db, account, *, member_id=None, owner=None, tid=None, worker=None, launch_mode=None):
     tid, product = tid or provider_thread.get(), account["product_key"]
     if not tid or not one(db, "SELECT 1 FROM plugins WHERE id=? AND enabled=1 AND removed=0 "
                           "AND json_extract(manifest_json,'$.extensions.\"org.oea\".agent_provider.id')=?",
@@ -62,8 +62,8 @@ def bind(db, account, *, member_id=None, owner=None, tid=None):
         if member["thread_id"]:
             require(member["thread_id"] == tid, "ACCOUNT_IN_USE", "Log in explicitly to change conversations")
             continue
-        db.execute("INSERT INTO chat_threads VALUES(?,?,?,?,?,?,?)",
-                   (member["id"], number, product, tid, new_id("route"), owner, member["folder"]))
+        db.execute("INSERT INTO chat_threads VALUES(?,?,?,?,?,?,?,?,?)",
+                   (member["id"], number, product, tid, new_id("route"), owner, member["folder"], worker, launch_mode))
         changed(db, member)
 
 
