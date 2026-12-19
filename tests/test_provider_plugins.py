@@ -24,12 +24,15 @@ class Provider(AgentProvider):
     def __init__(self, **kw):
         super().__init__(**kw)
         self.calls = {}
+        self.created = set()
 
     async def new(self, context_window=None, launch_mode=None):
-        return await self.resolve(launch_mode or "new-thread")
+        tid = f"window-{context_window}-{os.getpid()}" if context_window else launch_mode or "new-thread"
+        self.created.add(tid)
+        return await self.resolve(tid)
 
     async def resolve(self, thread_id):
-        return {"id": thread_id, "state": "idle"}
+        return {"id": thread_id, "state": "idle", "empty": thread_id in self.created and not self.calls.get(thread_id)}
 
     async def prepare(self, thread_id):
         return await self.resolve("foreign" if thread_id == "bad" else thread_id)
@@ -140,6 +143,26 @@ class ProviderPluginsTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotEqual(first["pid"], second["pid"])
         await self.call("leave", thread_id=isolated["id"])
         self.assertEqual((await self.call("history", thread_id=plain["id"]))["pid"], first["pid"])
+
+    async def test_window_replacement_stays_in_the_isolated_login(self):
+        spec = self.manifest["extensions"]["org.oea"]["agent_provider"]
+        spec["capabilities"] = ["context_window"]
+        spec["launch_modes"] = [{"id": "review", "name": "Review", "description": "Isolated review"}]
+        self.host.tools.providers["exec_command"].commands_enabled = True
+        await self.install()
+        plain = await self.call("new", key=secrets.token_hex(16))
+        original = await self.call("new", launch_mode="review", key=secrets.token_hex(16))
+        worker = (await self.call("history", thread_id=original["id"]))["pid"]
+        replacement = await self.call("new", thread_id=original["id"], context_window=4096,
+                                      key=secrets.token_hex(16))
+        self.assertEqual(replacement["id"], f"window-4096-{worker}")
+        self.assertEqual(replacement["registration_no"], original["registration_no"])
+        self.assertEqual(replacement["title"], original["title"])
+        self.assertEqual((await self.call("history", thread_id=replacement["id"]))["pid"], worker)
+        self.assertNotEqual((await self.call("history", thread_id=plain["id"]))["pid"], worker)
+        with self.assertRaises(RuntimeFault) as changed:
+            await self.call("history", thread_id=original["id"])
+        self.assertEqual(changed.exception.code, "LOGIN_CHANGED")
 
     async def test_host_shutdown_waits_for_all_provider_processes(self):
         self.manifest["extensions"]["org.oea"]["agent_provider"]["launch_modes"] = [

@@ -253,11 +253,13 @@ class Providers:
         return {"items": items, "cursor": None, "unavailable": unavailable}
 
     async def replace_empty(self, client, spec):
+        old = await self.host.store.call(lambda db: self.lookup(db, spec, spec.thread_id))
+        client = self.routed(client, old)
         async with client.lock(spec.thread_id):
-            old = await self.host.store.call(lambda db: self.lookup(db, spec, spec.thread_id))
             thread = await client.call("resolve", spec.thread_id)
             require(old["owner"] == self.owner and thread.get("empty") is True,
                     "PROVIDER_BUSY", "只能为当前空白对话重新设置窗口。")
+            await self.check(client, spec, old, write=True)
             created = await client.call("new", context_window=spec.context_window)
             def switch(db):
                 self.project(db, spec, write=True)

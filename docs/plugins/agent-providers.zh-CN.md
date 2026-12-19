@@ -161,7 +161,13 @@ asyncio.run(install())
 
 OEA 为每个项目目录和产品按需启动独立 Python 进程，同一进程可处理多条会话。入口类固定为 `Provider`。把供应商连接代码放在 `provider.py`，也可放进 `adapter/` 并用 `from .adapter import ...` 相对导入。导出插件时会保留入口和 `adapter/` 中的 Python 源码。
 
-插件以桌面用户身份运行，执行 Agent 的原生沙箱不覆盖插件进程。用 `self.directory` 指定供应商的工作目录，用 `self.executable` 获取已解析的启动参数序列。每次请求按 `self.commands` 核对当前命令权限。标准输出由插件协议占用，诊断写入标准错误，避免输出凭据或私聊正文。
+插件以桌面用户身份运行，执行 Agent 的原生沙箱不覆盖插件进程。用 `self.directory` 指定供应商的工作目录，用 `self.executable` 获取已解析的启动参数序列。每次请求按 `self.commands` 核对当前命令权限。
+
+### 运行环境与诊断
+
+宿主使用自己的 Python 解释器，以 `python -I -B` 启动独立的 worker。`-I` 启用 Python 隔离模式，忽略 `PYTHONPATH` 等 Python 环境变量，不加载用户级 site-packages，也不会自动把当前目录加入模块搜索路径。`-B` 禁止写入字节码缓存。worker 显式加载 OEA SDK 和插件入口。包内模块使用相对导入，第三方依赖须能从宿主的 Python 环境导入。
+
+标准输出专用于 JSONL 协议，不要用 `print()` 输出日志。[传输层](../../src/oea/plugins/providers/transport.py)将标准错误重定向到 `DEVNULL`，写入 stderr 的内容会被丢弃。要让调用方看到失败原因，抛出带错误码和安全提示的 `oea.RuntimeFault`，避免包含凭据、私聊正文或原始异常栈。
 
 ### 实现会话方法
 

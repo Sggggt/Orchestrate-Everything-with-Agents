@@ -25,9 +25,9 @@
 Start from a single capable Agent, spin up isolated parallel instances only when separate contexts earn their keep, open two white-box **LangGraph** canvases to program how an Agent thinks or how a repeatable pipeline runs, invite your already-signed-in **Codex** and **Antigravity** sessions into the same persistent group chat as peers, and stay connected from **Android** over end-to-end encrypted **iroh QUIC**.
 
 <p align="center">
-  <img src="docs/assets/workbench-overview-en.png" alt="OEA 4.8.1 Session Overview — unified Home navigation, multi-model specialized Agents, verified task history, and provenance-tracked artifacts" width="100%">
+  <img src="docs/assets/workbench-overview-en.png" alt="OEA 4.10.0 Session Overview — unified Home navigation, multi-model specialized Agents, verified task history, and provenance-tracked artifacts" width="100%">
 </p>
-<p align="center"><em>OEA 4.8.1 local workbench (synthetic demonstration workspace): specialized Agents backed by different frontier models, independent instances, clear task status, provenance-tracked artifacts, and one-click phone pairing — served locally with zero frontend build step.</em></p>
+<p align="center"><em>OEA 4.10.0 local workbench (synthetic demonstration workspace): specialized Agents backed by different frontier models, independent instances, clear task status, provenance-tracked artifacts, and one-click phone pairing — served locally with zero frontend build step.</em></p>
 
 ---
 
@@ -57,7 +57,7 @@ OEA takes a stricter, local-first engineering path:
 
 ---
 
-## Visual Tour (OEA 4.8.1)
+## Visual Tour (OEA 4.10.0)
 
 > All screenshots below capture an isolated synthetic demonstration workspace (no real project data, credentials, or local filesystem paths). Names, messages, and benchmark numbers illustrate the interface and are not claims of model performance.
 
@@ -66,7 +66,7 @@ OEA takes a stricter, local-first engineering path:
 Bring your local sandboxed OEA instances together with external AI peers. Before sending, the composer’s **delivery preview bar** tells you whether a message will **Request work** (waking local instances or the signed-in Codex or Antigravity conversation) or **Notify only** (zero model calls). Offline external members appear greyed out in the `@` picker, and every message carries a clean single-line receipt (`Saved · Delivered · Read · Linked runs`).
 
 <p align="center">
-  <img src="docs/assets/group-chat-en.png" alt="OEA 4.8.1 Group Chat — local OEA instance, Codex, and Antigravity collaborating with pre-send delivery preview and explicit Request work vs Notify only toggle" width="100%">
+  <img src="docs/assets/group-chat-en.png" alt="OEA 4.10.0 Group Chat — local OEA instance, Codex, and Antigravity collaborating with pre-send delivery preview and explicit Request work vs Notify only toggle" width="100%">
 </p>
 
 ### 2. Programmable Agent Architecture Studio — Rewire How One Agent Thinks
@@ -74,15 +74,15 @@ Bring your local sandboxed OEA instances together with external AI peers. Before
 Go inside the black box. Start from **ReAct**, **Plan-and-Execute**, or **Reflexion** templates — or compose from 13 native primitives with typed state, reducers, branches, loops, nested subgraphs, and an isolated **Trial run panel**. Draft freely, validate, test on a trial instance, and switch immutable versions without disrupting work already in flight.
 
 <p align="center">
-  <img src="docs/assets/agent-canvas-en.png" alt="OEA 4.8.1 Agent Architecture Studio — full-screen visual canvas editing a 15-node verification loop with unified zoom/fit/neighbors controls and clean inspector" width="100%">
+  <img src="docs/assets/agent-canvas-en.png" alt="OEA 4.10.0 Agent Architecture Studio — full-screen visual canvas editing a 15-node verification loop with unified zoom/fit/neighbors controls and clean inspector" width="100%">
 </p>
 
 ### 3. Visual Business Workflow Canvas — Capture Repeatable SOPs as a Graph
 
-Turn repeatable multi-step processes — such as parallel benchmark suites, multi-paper parameter extraction, quality gates, and structured report synthesis — into versioned **LangGraph** workflows. OEA 4.8.1 brings the same spacious full-screen canvas controls, minimap navigation, and neighbors focus view to both editors, with full parity in Python `WorkflowBuilder`.
+Turn repeatable multi-step processes — such as parallel benchmark suites, multi-paper parameter extraction, quality gates, and structured report synthesis — into versioned **LangGraph** workflows. Both editors share the same spacious full-screen canvas controls, minimap navigation, and neighbors focus view with full parity in Python `WorkflowBuilder`.
 
 <p align="center">
-  <img src="docs/assets/workflow-canvas-en.png" alt="OEA 4.8.1 Business Workflow Canvas — spacious full-screen editor orchestrating parallel evaluation, conditional quality gate, synthesis, and fallback branches" width="100%">
+  <img src="docs/assets/workflow-canvas-en.png" alt="OEA 4.10.0 Business Workflow Canvas — spacious full-screen editor orchestrating parallel evaluation, conditional quality gate, synthesis, and fallback branches" width="100%">
 </p>
 
 ---

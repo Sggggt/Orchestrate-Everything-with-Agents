@@ -37,7 +37,11 @@ For desktop logins the OEA control MCP client reads the advertised `thread_metad
 
 ## Python interface
 
-Export a class named `Provider` derived from [AgentProvider](../../src/oea/plugins/providers/api.py). OEA passes `project`, `provider`, `directory`, `executable` and an async `emit` callback by keyword. The worker sets `self.commands` from the Host grant before each request. Respect this grant when offering modes and starting work. Keep stdout for the worker protocol. Raise `oea.RuntimeFault` with a safe message on failure.
+Export a class named `Provider` derived from [AgentProvider](../../src/oea/plugins/providers/api.py). OEA passes `project`, `provider`, `directory`, `executable` and an async `emit` callback by keyword. The worker sets `self.commands` from the Host grant before each request. Respect this grant when offering modes and starting work.
+
+The Host starts the worker with its own interpreter using `python -I -B`. Isolated mode ignores Python environment variables such as `PYTHONPATH` and excludes the user site and current directory from the default import path. Bytecode cache writes are disabled. The worker loads the SDK and plugin entry point explicitly. Use relative imports for packaged helpers and make external dependencies available in the Host Python environment.
+
+Reserve stdout for the JSONL protocol. The [transport](../../src/oea/plugins/providers/transport.py) redirects stderr to `DEVNULL`, so diagnostics written there are discarded. Raise `oea.RuntimeFault` with an error code and a safe message for the caller. Omit credentials, private conversations and tracebacks.
 
 | Async method | Contract |
 | --- | --- |
