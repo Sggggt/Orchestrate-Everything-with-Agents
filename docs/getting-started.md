@@ -71,6 +71,8 @@ Create a project, set its default directories and network policy, then configure
 
 ### Android workbench (experimental)
 
+The `web` extra includes Pillow for image uploads and previews. If you installed only the base package, install the matching wheel with `[web]` before connecting the phone.
+
 [Download the latest signed APK](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/latest/download/oea-mobile.apk). Version 4.8.0 and later offer [on-device updates](../mobile/README.md#updates). Check the matching Host requirements before installing a newer protocol.
 
 After opening the workbench with `oea start` (or `oea open` against an already running Host), choose **Connect phone → Automatic → Start link**. Scan the QR code or paste the complete invitation on the phone. Verify the six digits and tap **加密连接**. For a network where the phone can reach the computer directly, **Direct only** skips public discovery and relays. Before pairing, choose all ordinary projects or specific projects and whether to retain the authorization across Host restarts. The management port stays on loopback. See [pairing, access and revocation](../mobile/README.md#connect).
