@@ -34,6 +34,11 @@ async def _json_body(request: Request, model, *, max_bytes: int = 1024 * 1024):
         raise RuntimeFault("INVALID_REQUEST", "Parameters do not match this workbench helper") from None
 
 
+class ConversationRequest(Configuration):
+    op: str
+    args: dict
+
+
 class PickRequest(Configuration):
     mode: str = Field(pattern=r"^(file|folder|save)$")
     category: str = Field(default="general", min_length=1, max_length=64)
@@ -94,6 +99,37 @@ class WriteAppConfigRequest(Configuration):
 def router():
     api = APIRouter(prefix="/api/ui")
     pick_lock = asyncio.Lock()
+
+    @api.post("/conversation")
+    async def conversation(request: Request):
+        command = await _json_body(request, ConversationRequest)
+        host = request.app.state.host
+        return _envelope(host.redact(await host.providers.call(command.op, command.args, desktop=True)))
+
+    @api.get("/conversation/events")
+    async def conversation_events(request: Request, project_id: str, session_id: str, provider: str, thread_id: str):
+        from oea.collaboration.providers import Selection
+        providers = request.app.state.host.providers
+        spec = Selection(project_id=project_id, session_id=session_id, provider=provider, thread_id=thread_id)
+        await providers.host.store.call(lambda db: providers.lookup(db, spec, thread_id))
+        key = project_id, provider, thread_id
+
+        async def changes():
+            signal = asyncio.Event()
+            listeners = providers.listeners.setdefault(key, set())
+            listeners.add(signal)
+            try:
+                signal.set()
+                while not providers.closed:
+                    await signal.wait()
+                    signal.clear()
+                    yield "data: changed\n\n"
+                    await asyncio.sleep(0.25)
+            finally:
+                listeners.remove(signal)
+                if not listeners:
+                    providers.listeners.pop(key, None)
+        return StreamingResponse(changes(), media_type="text/event-stream")
 
     @api.get("/mobile/clients")
     async def local_clients(request: Request):

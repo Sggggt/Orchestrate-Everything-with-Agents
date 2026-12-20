@@ -299,7 +299,7 @@ class Link:
         workspace = Workspace(self.host, "mobile_" + self.id, event, active, projects=self.projects)
         pending = set()
         try:
-            write(writer, {"type": "ready", "version": PROTOCOL, "host": self.name, "chat_controls": True,
+            write(writer, {"type": "ready", "version": PROTOCOL, "host": self.name, "chat_controls": True, "image_upload": True,
                            "provider_epoch": self.provider_epoch})
             await writer.drain()
             while active():

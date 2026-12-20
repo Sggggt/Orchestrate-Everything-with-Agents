@@ -1,6 +1,10 @@
 """Paired user operations on an isolated Host, graphs and deterministic model."""
 
 import asyncio
+import base64
+from io import BytesIO
+
+from PIL import Image
 import json
 import tempfile
 import unittest
@@ -24,6 +28,7 @@ class MobileModel:
         self.answer = "Done"
 
     async def complete(self, model, messages, *, emit, **kwargs):
+        self.messages = messages
         self.calls += 1
         usage = {"prompt_tokens": 30, "completion_tokens": 10}
         if self.question and self.calls == 1:
@@ -62,6 +67,45 @@ class WorkspaceTests(unittest.IsolatedAsyncioTestCase):
         self.chat = dict(self.project, session_id=session["id"])
         instance = await self.call("instance.create", dict(self.chat, agent_id="worker", name="First", key=uuid4().hex))
         self.thread = dict(self.chat, instance_id=instance["id"])
+
+    async def test_images_reach_private_and_directed_group_model_inputs(self):
+        data = BytesIO()
+        Image.new("RGB", (16, 24)).save(data, format="PNG")
+        raw, key = data.getvalue(), uuid4().hex
+        async def chunk(offset, value, final):
+            return await self.call("image.upload", dict(self.chat, key=key, offset=offset,
+                data=base64.b64encode(value).decode(), final=final))
+        await chunk(0, raw[:20], False)
+        with self.assertRaises(RuntimeFault):
+            await chunk(21, raw[20:], True)
+        image = (await chunk(20, raw[20:], True))["id"]
+        self.assertEqual((await self.call("image.read", dict(self.chat, image_id=image)))["data"],
+                         base64.b64encode(raw).decode())
+        preview = await self.call("image.read", dict(self.chat, image_id=image, thumbnail=True))
+        with Image.open(BytesIO(base64.b64decode(preview["data"]))) as thumb:
+            self.assertEqual(thumb.format, "PNG")
+        other = await self.call("session.create", dict(self.project, name="Other", key=uuid4().hex))
+        with self.assertRaises(RuntimeFault):
+            await self.call("image.read", dict(self.project, session_id=other["id"], image_id=image))
+        with self.assertRaises(RuntimeFault):
+            await chunk(0, b"invalid", True)
+        for group in (False, True):
+            params = dict(text="", key=uuid4().hex, image_ids=[image])
+            if group:
+                receipt = await self.call("chat.send", dict(self.chat, **params, mentions=[self.thread["instance_id"]]))
+                row = (await self.call("chat", self.chat))["items"][-1]
+                self.assertEqual(row["image_ids"], [image])
+                run_id = (await self.host.store.call(lambda db: db.execute(
+                    "SELECT run_id FROM deliveries WHERE message_id=?", (receipt["id"],)).fetchone()))["run_id"]
+            else:
+                run_id = (await self.call("run.send", dict(self.thread, **params)))["id"]
+            await self.host.runs.result(run_id, timeout=15)
+            images = [block["image_url"]["url"] for msg in self.model.messages if isinstance(msg["content"], list)
+                      for block in msg["content"] if block["type"] == "image_url"]
+            self.assertEqual(images, ["data:image/png;base64," + base64.b64encode(raw).decode()])
+            history = await self.call("history", self.thread)
+            self.assertNotIn("base64", json.dumps(history))
+            self.assertTrue(any(row.get("image_ids") == [image] for row in history["items"]))
 
     def connect(self):
         phone = Workspace(self.host, "mobile_test", self.events.put, lambda: self.connected)

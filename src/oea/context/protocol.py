@@ -17,8 +17,17 @@ def retained_message(row):
     return with_evidence(json.loads(row["body_json"]), row.get("message_evidence", {}))
 
 
+def with_images(text, ids):
+    return [{"type": "text", "text": text}, *(
+        {"type": "oea_image", "artifact_id": identity, "upload": True} for identity in ids)]
+
+
 def project_message(row, model, run_id):
     message = retained_message(row)
+    if row.get("board_text") is not None and row["run_id"] == run_id:
+        ids = json.loads(row["reply_source_json"]).get("image_ids")
+        if ids:
+            message["content"] = with_images(message["content"], ids)
     if message.get("role") != "assistant":
         return message
     # Normalize only the working view of older immutable model receipts.

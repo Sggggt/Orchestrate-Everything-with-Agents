@@ -1,6 +1,8 @@
 """Exercise the paired adapter with real pipes and deterministic CLI peers."""
 
 import asyncio
+import base64
+from io import BytesIO
 import json
 import os
 import secrets
@@ -48,7 +50,7 @@ def peer(acp):
         assert params.get("cwd", folder) == folder
         if method == "initialize":
             send(id=rid, result={"protocolVersion": 1, "agentCapabilities": {
-                "loadSession": True, "sessionCapabilities": {"list": {}}}} if acp else {})
+                "loadSession": True, "promptCapabilities": {"image": True}, "sessionCapabilities": {"list": {}}}} if acp else {})
         elif method == "initialized":
             continue
         elif method == "skills/list":
@@ -117,6 +119,11 @@ def peer(acp):
         elif method == "session/prompt":
             tid = params["sessionId"]
             jobs.append(rid)
+            if params["prompt"][-1]["type"] == "image":
+                block = params["prompt"][-1]
+                assert block["mimeType"] == "image/png" and base64.b64decode(block["data"]).startswith(b"\x89PNG")
+                complete("image accepted")
+                continue
             if params["prompt"][0]["text"].startswith("OEA group mention"):
                 complete("handled " + tid)
                 continue
@@ -140,6 +147,16 @@ def peer(acp):
                         (("allow_always", "all"), ("allow_once", "yes"), ("reject_once", "no"))]})
         elif method == "turn/start":
             tid = params["threadId"]
+            if params["input"][-1]["type"] == "image":
+                assert params["input"][-1]["url"].startswith("data:image/png;base64,iVBOR")
+                turn = {"threadId": tid, "turnId": "turn"}
+                send(id=rid, result={"turn": {"id": "turn"}})
+                send(method="turn/started", params={"threadId": tid, "turn": {"id": "turn"}})
+                if params["input"][0]["type"] == "text":
+                    send(method="item/completed", params={**turn, "item": {
+                        "type": "userMessage", "id": "input", "content": params["input"]}})
+                complete("image accepted")
+                continue
             if params["input"][0]["text"] == "check controls":
                 assert params["model"] == "advanced" and params["effort"] == "high"
                 assert params["sandboxPolicy"]["type"] == "workspaceWrite"
@@ -262,6 +279,22 @@ def peer(acp):
 
 
 if __name__ == "__main__" and sys.argv[1:2] == ["peer"]:
+    if sys.argv[2] == "claude-code":
+        tid = sys.argv[sys.argv.index("--session-id") + 1]
+        for line in sys.stdin:
+            packet = json.loads(line)
+            if packet["type"] == "control_request":
+                print(json.dumps({"type": "control_response", "response": {"subtype": "success",
+                      "request_id": packet["request_id"], "response": {"models": [
+                          {"value": "default", "displayName": "Default"}]}}}), flush=True)
+                continue
+            assert packet["type"] == "user" and packet["session_id"] == tid
+            source = packet["message"]["content"][0]["source"]
+            assert source["media_type"] == "image/png" and base64.b64decode(source["data"]).startswith(b"\x89PNG")
+            print(json.dumps({"type": "assistant", "session_id": tid, "message": {"content": [
+                {"type": "thinking", "thinking": "hidden"}, {"type": "text", "text": "image accepted"}]}}))
+            print(json.dumps({"type": "result", "subtype": "success", "session_id": tid}), flush=True)
+        sys.exit(0)
     peer(sys.argv[2] == "antigravity")
     sys.exit()
 
@@ -308,6 +341,40 @@ class MobileProvidersTest(unittest.IsolatedAsyncioTestCase):
         return await self.host.messages.send_public(MessageSpec(board_id=board["id"], content="Please review",
             idempotency_key=key, external_mentions=[member, member], **values), lambda db: None)
 
+
+    async def test_image_blocks_and_desktop_group_logins(self):
+        from PIL import Image
+        from oea.web.mobile_workspace import Workspace
+        image = BytesIO()
+        Image.new("RGB", (10, 12)).save(image, format="PNG")
+        scope = {"project_id": "a", "session_id": self.sessions["a"]}
+        phone = Workspace(self.host, "mobile", self.receive, lambda: True)
+        self.addAsyncCleanup(phone.close)
+        uploaded = await phone.call("image.upload", dict(scope, key=secrets.token_hex(16), offset=0, final=True,
+            data=base64.b64encode(image.getvalue()).decode()))
+        for product in ("codex", "antigravity", "claude-code"):
+            with self.subTest(product=product):
+                args = dict(scope, provider=product)
+                created = await self.providers.call("provider.new", dict(args, key=secrets.token_hex(16)), desktop=True)
+                thread = dict(args, thread_id=created["id"])
+                await self.call("history", **thread)
+                await self.call("send", **thread, text="", image_ids=[uploaded["id"]])
+                history = await self.state(thread, "idle")
+                self.assertIn("image accepted", history["items"][-1]["text"])
+                self.assertEqual([item.get("image_ids") for item in history["items"] if item["role"] == "user"],
+                                 [[uploaded["id"]]])
+                self.assertNotIn("base64", json.dumps(history))
+                self.assertNotIn("hidden", json.dumps(history))
+                members = (await self.host.members.list(**scope))["items"]
+                member = next(m for m in members if m["registration_no"] == created["registration_no"])
+                await self.mention(member["id"], secrets.token_hex(16), image_ids=[uploaded["id"]])
+                await asyncio.gather(*self.providers.wakes)
+                again = await self.state(thread, "idle")
+                self.assertGreater(len(again["items"]), len(history["items"]))
+                self.assertEqual(sum(bool(item.get("image_ids")) for item in again["items"]), 2)
+                await self.providers.detach()
+                self.assertEqual((await self.call("history", **thread))["id"], created["id"])
+                self.providers.output = self.receive
 
     async def state(self, thread, expected):
         async with asyncio.timeout(5):

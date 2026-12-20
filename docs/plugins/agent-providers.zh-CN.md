@@ -1,6 +1,6 @@
 # 第三方 Agent 对话插件开发指南
 
-适用于 OEA 4.10.0 的 **Agent Provider v1**。本文用一个可安装的本地回显示例，演示手机私聊、群聊 @ 和原生会话绑定。接入新产品时，沿用这套接口即可复用现有的群聊路由和 Android 页面。
+适用于 OEA 4.10.1 的 **Agent Provider v1**。本文用一个可安装的本地回显示例，演示手机私聊、群聊 @ 和原生会话绑定。接入新产品时，沿用这套接口即可复用现有的群聊路由和 Android 页面。
 
 [通用模板目录](../../examples/provider-example-chat/) · [Python 接口](../../src/oea/plugins/providers/api.py) · [Codex 实现](../../src/oea/plugins/providers/codex/provider.py) · [Antigravity 实现](../../src/oea/plugins/providers/antigravity/provider.py)
 
@@ -215,8 +215,9 @@ OEA 为每个项目目录和产品按需启动独立 Python 进程，同一进�
 | --- | --- | --- |
 | [Codex 清单](../../src/oea/plugins/providers/codex/plugin.json) | 先读 `threadId`，再尝试 `x-codex-turn-metadata` 下的 `thread_id` | [App Server 适配器](../../src/oea/plugins/providers/codex/provider.py)用 `turn/start` 开始回合，忙碌时用 `turn/steer` 指定当前回合。 |
 | [Antigravity 清单](../../src/oea/plugins/providers/antigravity/plugin.json) | 读取单个键 `antigravity.google/conversation_id` | [ACP 适配器](../../src/oea/plugins/providers/antigravity/provider.py)用 `session/prompt` 指定 `sessionId`，从 `session/update` 接收事件。 |
+| [Claude Code 清单](../../src/oea/plugins/providers/claude-code/plugin.json) | 由插件新建独立进程，指定会话 UUID 并核对返回事件 | [stream-json 适配器](../../src/oea/plugins/providers/claude-code/provider.py)只向原进程发送输入，不接管外部终端。 |
 
-两者都通过[共用的 CLI 适配代码](../../src/oea/plugins/providers/cli.py)把群聊消息交给原会话。新产品可直接继承 `AgentProvider`，自行实现供应商协议。
+三个插件都通过[共用的 CLI 适配代码](../../src/oea/plugins/providers/cli.py)把群聊消息交给原会话。新产品可直接继承 `AgentProvider`，自行实现供应商协议。
 
 ### 一条消息如何到达插件
 
@@ -249,7 +250,15 @@ Agent 决定公开回复时，通过已获准的 OEA 工具调用 `messages.send
 
 耗时任务可以在供应商确认接收后返回当前状态，通过事件持续更新。当前插件传输层单次请求等待 45 秒。超时时先核对原会话，避免重复发起可能已经执行的操作。
 
+### 图片与听写
+
+在 `capabilities` 中加入 `"images"` 后，插件必须同时支持 `send(thread_id, text, images=())` 和 `wake(thread_id, message, images=())`。纯图片私聊的 `text` 可以为空。每张图片包含 `artifact_id`、`mime_type` 和不带前缀的 Base64 `data`。一次至多 4 张，单张至多 5 MiB、2000 万像素。宿主核对项目、会话、上传记录、格式、摘要与登录状态。插件将图片映射为原生内容块。历史消息的 `image_ids` 只保留对应上传 ID，便于工作台重新查看，禁止把原始图片数据写进历史或活动事件。没有图片时仍使用原签名。
+
+手机从「其他 Agent」打开插件，电脑从群聊打开。听写由 Android 公共输入栏在设备上完成。插件只接收用户确认发送的文字，不请求麦克风或读取音频。
+
 ### 声明独立启动模式
+
+如果产品每次新建都需要独占进程，可像 Claude Code 一样在 `agent_provider` 设置 `isolated: true`。这一字段只决定进程生命周期，不授予命令权限。
 
 4.10.0 起，若某种权限必须在进程启动时选择，在 `agent_provider` 中提供 `launch_modes`。例如下面的选项会让手机显示一个独立创建入口。没有这项能力时省略该字段。
 

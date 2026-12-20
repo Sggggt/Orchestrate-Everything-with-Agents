@@ -150,23 +150,26 @@ private fun Header(state: Screen, model: ChatModel, recent: () -> Unit, leave: (
 private fun Tabs(route: Route, model: ChatModel) {
     HorizontalDivider()
     val providers = if (route.session == null) emptyList() else model.screen.providers
-    val scrollable = providers.size > 2
-    val row = Modifier.fillMaxWidth().background(palette.surface).padding(horizontal = 4.dp, vertical = 6.dp)
-    Row(if (scrollable) row.horizontalScroll(rememberScrollState()) else row) {
+    var choose by remember(route) { mutableStateOf(false) }
+    if (choose) ProviderPicker(providers, { choose = false }) { product ->
+        choose = false
+        model.open(Route(Page.Providers, route.project, route.session, provider = product.id, providerName = product.name))
+    }
+    Row(Modifier.fillMaxWidth().background(palette.surface).padding(horizontal = 4.dp, vertical = 6.dp)) {
         val project = route.project
         val tabs = listOf(
             Route(Page.Sessions, project) to ("会话" to R.drawable.note),
             Route(Page.Settings, project) to ("Agent 设置" to R.drawable.agent)
-        ) + providers.map {
-            Route(Page.Providers, project, route.session, provider = it.id, providerName = it.name) to
-                (it.name to R.drawable.terminal)
-        }
+        ) + if (route.session != null) listOf(
+            Route(Page.Providers, project, route.session) to ("其他 Agent" to R.drawable.terminal)
+        ) else emptyList()
         for ((target, label) in tabs) {
-            val selected = route.copy(archivedAgents = false) == target || route.page == Page.Dialogs && target.page == Page.Sessions
+            val selected = route.page == Page.Providers && target.page == Page.Providers ||
+                route.copy(archivedAgents = false) == target || route.page == Page.Dialogs && target.page == Page.Sessions
             val tint = if (selected) palette.primary else palette.onSurfaceVariant
-            val width = if (scrollable) Modifier.widthIn(min = 88.dp, max = 150.dp).padding(horizontal = 8.dp)
-                else Modifier.weight(if (label.first.length > 8) 1.22f else 1f)
-            Column(width.clip(cardShape).clickable { model.open(target) }.padding(vertical = 3.dp),
+            Column(Modifier.weight(1f).clip(cardShape).clickable {
+                if (target.page == Page.Providers) choose = true else model.open(target)
+            }.padding(vertical = 3.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(Modifier.width(54.dp).height(30.dp)
                     .background(if (selected) palette.primaryContainer else Color.Transparent, CircleShape),
@@ -175,6 +178,24 @@ private fun Tabs(route: Route, model: ChatModel) {
                 }
                 Text(label.first, color = tint, fontSize = 14.sp,
                     fontWeight = if (selected) titleWeight else FontWeight.Normal, maxLines = 1)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ProviderPicker(items: List<Item>, dismiss: () -> Unit, open: (Item) -> Unit) {
+    ModalBottomSheet(onDismissRequest = dismiss, containerColor = palette.surface) {
+        Text("其他 Agent", fontWeight = titleWeight, fontSize = 20.sp, modifier = Modifier.padding(horizontal = 20.dp))
+        if (items.isEmpty()) Text("电脑端暂无已启用的对话插件", Modifier.padding(20.dp))
+        LazyColumn(Modifier.navigationBarsPadding().padding(vertical = 12.dp)) {
+            items(items) { product ->
+                ListItem(headlineContent = { Text(product.name, fontWeight = titleWeight) },
+                    leadingContent = { Icon(painterResource(R.drawable.terminal), null, tint = palette.primary) },
+                    supportingContent = { Text(if (product.available) "查看当前群聊的对话" else product.detail) },
+                    trailingContent = { Icon(painterResource(R.drawable.chevron), null) },
+                    modifier = Modifier.clickable { open(product) })
             }
         }
     }

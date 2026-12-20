@@ -1,6 +1,14 @@
 package org.oea.mobile
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -138,6 +146,7 @@ internal fun ProviderStatus(model: ChatModel, enabled: Boolean) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ConversationOptions(panel: Panel, model: ChatModel, enabled: Boolean) {
     val state = model.screen
@@ -167,16 +176,62 @@ internal fun ConversationOptions(panel: Panel, model: ChatModel, enabled: Boolea
         if (values.isEmpty()) return
         var selected by remember(effort) { mutableIntStateOf(values.indexOfFirst { it.id == effort.value }.coerceAtLeast(0)) }
         val label = effortName(values[selected].id)
-        Text(label, fontSize = 22.sp, color = palette.primary, fontWeight = titleWeight)
-        if (values.size > 1) {
-            Slider(value = selected.toFloat(), onValueChange = { selected = it.roundToInt() },
-                steps = values.size - 2, valueRange = 0f..values.lastIndex.toFloat(), enabled = active,
-                modifier = Modifier.semantics { contentDescription = "推理强度，$label" })
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                values.forEachIndexed { index, choice ->
-                    Text(effortName(choice.id), fontSize = 13.sp,
-                        color = if (selected == index) palette.primary else palette.onSurfaceVariant,
-                        modifier = Modifier.clickable(enabled = active) { selected = index }.padding(vertical = 8.dp))
+        val haptic = LocalHapticFeedback.current
+        fun choose(index: Int) {
+            if (selected != index) {
+                selected = index
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            }
+        }
+        Surface(shape = cardShape, color = palette.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(label, fontSize = 22.sp, color = palette.primary, fontWeight = titleWeight, modifier = Modifier.weight(1f))
+                    Text("${selected + 1} / ${values.size}", color = palette.onSurfaceVariant, fontSize = 13.sp)
+                }
+                val detail = values[selected].description
+                if (detail.isNotBlank()) Text(detail, color = palette.onSurfaceVariant, fontSize = 14.sp,
+                    modifier = Modifier.padding(top = 6.dp))
+                if (values.size > 1) {
+                    val tint = palette.primary
+                    val accent = palette.tertiary
+                    val base = palette.outlineVariant
+                    val surface = palette.surface
+                    val fraction = 1f / values.size
+                    BoxWithConstraints(Modifier.fillMaxWidth()) {
+                        val inset = maxOf(0.dp, maxWidth * (fraction / 2f) - 12.dp)
+                        Slider(value = selected.toFloat(), onValueChange = { choose(it.roundToInt()) },
+                            steps = values.size - 2, valueRange = 0f..values.lastIndex.toFloat(), enabled = active,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = inset)
+                                .semantics { contentDescription = "推理强度，$label" },
+                            thumb = {
+                                Box(Modifier.size(24.dp).background(tint, CircleShape).padding(4.dp)
+                                    .background(surface, CircleShape).padding(4.dp).background(tint, CircleShape))
+                            },
+                            track = {
+                                Canvas(Modifier.fillMaxWidth().height(20.dp)) {
+                                    val start = Offset(0f, center.y)
+                                    val step = size.width / values.lastIndex
+                                    drawLine(base, start, Offset(size.width, center.y), 5.dp.toPx(), StrokeCap.Round)
+                                    if (selected > 0) drawLine(Brush.horizontalGradient(listOf(accent, tint)),
+                                        start, Offset(step * selected, center.y), 5.dp.toPx(), StrokeCap.Round)
+                                    for (i in values.indices) drawCircle(if (i <= selected) tint else base,
+                                        4.dp.toPx(), Offset(i * step, center.y))
+                                }
+                            })
+                    }
+                    Row(Modifier.fillMaxWidth()) {
+                        values.forEachIndexed { index, choice ->
+                            val chosen = index == selected
+                            Text(effortName(choice.id), fontSize = 13.sp, textAlign = TextAlign.Center,
+                                fontWeight = if (chosen) titleWeight else null,
+                                color = if (chosen) palette.primary else palette.onSurfaceVariant, maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f).clip(CircleShape)
+                                    .background(if (chosen) palette.primaryContainer else Color.Transparent)
+                                    .clickable(enabled = active) { choose(index) }.padding(vertical = 9.dp))
+                        }
+                    }
                 }
             }
         }

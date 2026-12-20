@@ -112,13 +112,15 @@ internal data class Message(
     val id: String, val role: String, val name: String, val text: String,
     val time: Long = 0, val replyTo: String = "", val delivered: Int = 0, val read: Int = 0,
     val position: Long = 0, val kind: String = "", val title: String = "",
-    val state: String = "", val sequence: Long = 0, val wakeUnconfirmed: Int = 0
+    val state: String = "", val sequence: Long = 0, val wakeUnconfirmed: Int = 0,
+    val images: List<String> = emptyList()
 ) {
     constructor(row: JSONObject) : this(
         row.getString("id"), if (row.optBoolean("user")) "user" else row.string("role"),
         row.string("name"), row.string("text"), row.optLong("time"), row.string("reply_to"),
         row.optInt("delivered"), row.optInt("read"), row.optLong("position"),
-        row.string("kind"), row.string("title"), row.string("state"), row.optLong("sequence"), row.optInt("wake_unconfirmed")
+        row.string("kind"), row.string("title"), row.string("state"), row.optLong("sequence"), row.optInt("wake_unconfirmed"),
+        row.optJSONArray("image_ids")?.let { ids -> List(ids.length()) { ids.getString(it) } }.orEmpty()
     )
 }
 
@@ -241,7 +243,7 @@ internal data class Feed(
 
 internal data class Draft(
     val text: String = "", val mentions: List<Item> = emptyList(), val notifyOnly: Boolean = false,
-    val reply: Message? = null
+    val images: List<Photo> = emptyList(), val reply: Message? = null
 )
 
 internal sealed interface Panel {

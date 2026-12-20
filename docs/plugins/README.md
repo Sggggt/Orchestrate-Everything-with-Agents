@@ -16,11 +16,11 @@ The workbench imports a folder, ZIP upload or pinned Git source and previews con
 
 [中文开发指南与通用模板](agent-providers.zh-CN.md) · [Installable example](../../examples/provider-example-chat/)
 
-[Agent Provider v1](agent-providers.md) connects group mentions and Android to native conversations. The bundled Codex and Antigravity plugins and installed third-party adapters share the plugin lifecycle. Disabling or replacing a provider closes its workers and invalidates existing routes. A provider can declare isolated launch modes for new conversations. The workbench lists client installers only for trusted bundles with a client integration declaration. A client-side OEA MCP integration supplies the native identity for an external login and the tools to reply.
+[Agent Provider v1](agent-providers.md) connects group mentions, the desktop workbench and Android to native conversations. The bundled Codex, Antigravity and Claude Code plugins and installed third-party adapters share the plugin lifecycle. Disabling or replacing a provider closes its workers and invalidates existing routes. A provider can declare isolated launch modes for new conversations. The workbench lists client installers only for trusted bundles with a client integration declaration. A client-side OEA MCP integration supplies the native identity for an external login and the tools to reply.
 
 ## Official creation guidance
 
-The bundled Agent Factory and Plugin Creator are version 1.3.2. They use the Host’s current operations and tool schemas. OEA assigns private workspaces on first use. Leave `workspace.work` out of generated declarations. Specify business directory grants separately. The Codex and Antigravity client integrations have independent installation paths and follow the product version.
+The bundled Agent Factory and Plugin Creator are version 1.3.3. They use the Host’s current operations and tool schemas. OEA assigns private workspaces on first use. Leave `workspace.work` out of generated declarations. Specify business directory grants separately. The Codex and Antigravity client integrations have independent installation paths and follow the product version.
 
 Agent Factory defaults to direct group chat and one ordinary instance per Agent, with manager=None and no manager-model question. Only an explicit user request selects manager mode. If a manager is requested, confirm its authorized model or an existing explicit choice. Its graph and management capabilities are fixed by OEA; editable instructions contain duties and personalization rather than platform capability rules.
 

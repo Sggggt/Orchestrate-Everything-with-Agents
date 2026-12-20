@@ -29,11 +29,11 @@ class AgentProvider(ABC):
         """Return the requested page of public conversation items and state."""
 
     @abstractmethod
-    async def send(self, thread_id, text):
+    async def send(self, thread_id, text, images=()):
         """Start or steer a private turn on the already prepared conversation."""
 
     @abstractmethod
-    async def wake(self, thread_id, message):
+    async def wake(self, thread_id, message, images=()):
         """Process one directed group request, keeping private output private."""
 
     async def close(self):

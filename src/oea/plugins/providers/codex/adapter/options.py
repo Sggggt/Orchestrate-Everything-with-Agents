@@ -61,13 +61,14 @@ class Controls(BaseControls):
         model = self.model or next((key for key, row in models.items() if row["isDefault"]), None)
         config = models.get(model, {})
         efforts = {e["reasoningEffort"]: e["reasoningEffort"] for e in config.get("supportedReasoningEfforts", [])}
+        descriptions = {e["reasoningEffort"]: e.get("description", "") for e in config.get("supportedReasoningEfforts", [])}
         permissions = PERMISSIONS if client.commands else {"readOnly": PERMISSIONS["readOnly"]}
         approvals = APPROVALS if client.commands else {k: APPROVALS[k] for k in ("user", "untrusted")}
         return {"editable": editable,
                 "notice": ("完全访问下自动允许普通 MCP 工具调用。表单、登录及其他确认仍需手动处理。"
                            if self.permission == "dangerFullAccess" and client.commands else ""),
                 "model": selection(model, {k: v["displayName"] for k, v in models.items()}),
-                "effort": selection(self.effort or config.get("defaultReasoningEffort"), efforts),
+                "effort": selection(self.effort or config.get("defaultReasoningEffort"), efforts, descriptions),
                 "permission": selection(self.permission, permissions, DESCRIPTIONS, ("dangerFullAccess",)),
                 "approval": selection(self.approval, approvals),
                 "commands": [{"id": name, "name": (skill.get("shortDescription") or skill["description"])[:256]}

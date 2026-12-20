@@ -62,9 +62,10 @@ class ProviderSpec(BaseModel):
     id: str = Field(pattern=r"^[a-z0-9][a-z0-9.-]{0,53}$")
     name: str = Field(min_length=1, max_length=60, pattern=r"^[\w .+-]+$")
     thread_metadata: list[list[str]] = Field(default_factory=list, max_length=8)
-    capabilities: list[Literal["stop", "approve", "controls", "context_window"]] = Field(default_factory=list)
+    capabilities: list[Literal["stop", "approve", "controls", "context_window", "images"]] = Field(default_factory=list)
     launch_modes: list[LaunchMode] = Field(default_factory=list, max_length=12)
     executable: str | None = Field(default=None, pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_.-]*$")
+    isolated: bool = False
     home_tool: bool = False
     windows_npm: str | None = Field(default=None, pattern=r"^[@a-zA-Z0-9*_/.-]+$")
 

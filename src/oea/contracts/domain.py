@@ -73,9 +73,12 @@ class RunSpec(Configuration):
     budget_id: str | None = None
     policy: UsePolicy = Field(default_factory=UsePolicy)
     artifact_ids: tuple[str, ...] = Field(default=(), max_length=32)
+    image_ids: tuple[str, ...] = Field(default=(), max_length=4, description=(
+        "Distinct PNG, JPEG or WebP upload IDs from this platform session for direct model input. "
+        "Do not also list these IDs in artifact_ids."))
     display: RunDisplay = Field(default_factory=RunDisplay)
 
-    @field_validator("artifact_ids")
+    @field_validator("artifact_ids", "image_ids")
     @classmethod
     def unique_artifacts(cls, value):
         if len(set(value)) != len(value) or any(not identity for identity in value):
@@ -92,6 +95,9 @@ class RunSpec(Configuration):
 
 
 class MessageSpec(Configuration):
+    image_ids: tuple[str, ...] = Field(default=(), max_length=4, description=(
+        "Distinct image upload IDs from the same group session. Visible to group members. "
+        "Directed work can forward the images to supported providers. Do not duplicate artifact_ids."))
     board_id: str
     content: str = Field(min_length=1, max_length=65536)
     notify_only: bool = Field(default=False, description="Only notify recipients without starting idle instances or waking external conversations. Busy recipients receive messages at existing context boundaries.")

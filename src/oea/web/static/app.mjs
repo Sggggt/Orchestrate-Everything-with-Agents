@@ -1,3 +1,4 @@
+import { openImage } from "./composer-images.mjs";
 import { $, iconButton, rpc, element, modal, notify, empty } from "./ui.mjs";
 import { connectionLabels, shell, overview, workspacePages } from "./workbench-shell.mjs";
 import { setMessage, message as uiMessage, uiText, label as languageLabel, uiAttr, switchPreference } from "./preferences.mjs";
@@ -15,6 +16,7 @@ import { renderWorkflows } from "./workflows.mjs";
 import { renderAgentCanvas } from "./agent-canvas.mjs";
 import { transitionView } from "./motion.mjs";
 
+document.addEventListener?.("click",openImage);
 let browserTicket=new URLSearchParams(location.hash.slice(1)).get("oea-login");
 if(browserTicket)history.replaceState(null,"",location.pathname+location.search+"#workspace");
 

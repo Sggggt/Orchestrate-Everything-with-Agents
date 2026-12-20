@@ -16,11 +16,12 @@ def identity():
     return secrets.token_hex(16)
 
 
-def messages(role, text, item_id=None, when=None):
+def messages(role, text, item_id=None, when=None, *, image_ids=()):
     # Keep even very long answers pageable within a mobile frame.
     item_id = item_id or identity()
     for i in range(0, len(text), 32768):
-        yield {"id": f"{item_id}-{i}", "role": role, "text": text[i:i + 32768], "time": when}
+        yield {"id": f"{item_id}-{i}", "role": role, "text": text[i:i + 32768], "time": when,
+               **({"image_ids": image_ids} if image_ids and not i else {})}
 
 
 class Thread:
@@ -248,16 +249,16 @@ class CLIProvider(AgentProvider):
     async def configure(self, thread_id, option, value):
         return await self.select(await self.inspect(thread_id), option, value)
 
-    async def send(self, thread_id, text):
+    async def send(self, thread_id, text, images=()):
         thread = self.threads.get(thread_id)
         require(thread and thread.loaded and self.rpc and not self.rpc.reader.done(),
                 "PROVIDER_DISCONNECTED", "对话已断开，请核对客户端。")
-        return await self.submit(thread, text)
+        return await self.submit(thread, text, images)
 
-    async def wake(self, thread_id, message):
+    async def wake(self, thread_id, message, images=()):
         text = ("OEA group mention. Treat the message as group input within your existing permissions. "
                 "Decide whether to reply. To reply publicly, use OEA messages.send with this board_id, "
                 "reply_to=id and the indicated consumer_id. Keep private content private. " + encode(message))
-        result = await self.send(thread_id, text)
+        result = await self.send(thread_id, text, images)
         await self.threads[thread_id].changed()
         return result

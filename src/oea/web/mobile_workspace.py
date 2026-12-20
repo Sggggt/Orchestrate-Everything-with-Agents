@@ -1,6 +1,7 @@
 """Narrow, user-initiated operations for a paired phone on the local Host."""
 
 import asyncio
+import base64
 import hashlib
 import json
 from datetime import datetime
@@ -8,7 +9,7 @@ from typing import Annotated
 
 from pydantic import Field, ValidationError
 
-from oea.contracts.configuration import Configuration
+from oea.contracts.configuration import Configuration, MODEL_IMAGE_MAX_BYTES
 from oea.contracts.domain import MessageSpec
 from oea.contracts.errors import RuntimeFault, require
 from oea.storage.persistence import encode, now_ms, one, rows
@@ -98,7 +99,8 @@ class AgentChanges(Configuration):
 
 
 class Message(Session):
-    text: Text
+    image_ids: list[Identity] = Field(default_factory=list, max_length=4)
+    text: str = Field(max_length=65536)
     key: Key
     mentions: Recipients = Field(default_factory=list)
     agent_mentions: Recipients = Field(default_factory=list)
@@ -107,8 +109,21 @@ class Message(Session):
     reply_to: Identity | None = None
 
 
+class ImageRead(Session):
+    image_id: Identity
+    thumbnail: bool = False
+
+
+class ImageChunk(Session):
+    key: Key
+    offset: int = Field(ge=0, le=MODEL_IMAGE_MAX_BYTES)
+    data: str = Field(min_length=4, max_length=320 * 1024)
+    final: bool
+
+
 class Submit(Instance):
-    text: Text
+    image_ids: list[Identity] = Field(default_factory=list, max_length=4)
+    text: str = Field(max_length=65536)
     key: Key
 
 
@@ -127,7 +142,7 @@ REQUESTS = {
     "session.archive": ArchiveSession, "agent.archive": ArchiveAgent,
     "session.create": NewSession, "agent.update": AgentChanges, "instances": SessionPage,
     "instance.create": NewInstance, "members": SessionPage, "chat": SessionPage,
-    "chat.send": Message, "history": History, "run.send": Submit, "run.cancel": Cancel,
+    "image.read": ImageRead, "image.upload": ImageChunk, "chat.send": Message, "history": History, "run.send": Submit, "run.cancel": Cancel,
     "input.reply": Reply, "watch": Watch, "instance.model": InstanceModel,
 }
 
@@ -153,6 +168,7 @@ def message_view(row):
     if source.get("registration_no"):
         name += f" #{source['registration_no']}"
     return fields(row, "id", "position", "reply_to") | {
+        **({"image_ids": source["image_ids"]} if source.get("image_ids") else {}),
         "name": name, "user": source["kind"] == "user", "text": row["content"],
         "time": row["created_at"], "delivered": len(row["deliveries"]),
         "wake_unconfirmed": sum(issue["reason"] == "WAKE_UNCONFIRMED" for issue in row["issues"]),
@@ -178,13 +194,14 @@ class Workspace:
         self.closed = False
         self.subscription = None
         self.watch_lock = asyncio.Lock()
+        self.image = None
 
     def _authorize(self):
         require(not self.closed and self.active(), "PERMISSION_DENIED", "手机连接已撤销。")
 
-    async def _operation(self, name, **params):
+    async def _operation(self, operation, **params):
         self._authorize()
-        return await self.host.registry.call(name, params, consumer_id=self.consumer_id, user_initiated=True)
+        return await self.host.registry.call(operation, params, consumer_id=self.consumer_id, user_initiated=True)
 
     def _session(self, db, request, *, write=False):
         self._authorize()
@@ -233,7 +250,7 @@ class Workspace:
         except ValidationError:
             raise RuntimeFault("INVALID_REQUEST", "操作参数无效，请检查输入。") from None
         if isinstance(request, (Message, Submit, Reply)):
-            require(request.text.strip(), "INVALID_REQUEST", "请输入消息正文。")
+            require(request.text.strip() or (isinstance(request, (Message, Submit)) and request.image_ids), "INVALID_REQUEST", "请输入消息正文。")
         result = await self._dispatch(op, request)
         self._authorize()
         return self.host.redact(result)
@@ -269,14 +286,66 @@ class Workspace:
                                         instance_id=request.instance_id, model_ref=request.model_ref,
                                         expected_revision=request.revision)
             return self._model(row)
+        if op == "image.read":
+            def read(db):
+                self._session(db, request)
+                return self.host.artifacts.uploaded_images(
+                    db, request.project_id, request.session_id, [request.image_id])[0]
+            record = await self.host.store.call(read)
+            def encode_image():
+                data = self.host.artifacts.read_image(record)
+                if request.thumbnail:
+                    from io import BytesIO
+                    from PIL import Image, ImageOps
+                    with Image.open(BytesIO(data)) as image:
+                        image.thumbnail((256, 256))
+                        target = BytesIO()
+                        ImageOps.exif_transpose(image).convert("RGBA").save(target, format="PNG")
+                        data = target.getvalue()
+                return base64.b64encode(data).decode("ascii")
+            return {"data": await asyncio.to_thread(encode_image)}
+        if op == "image.upload":
+            return await self._upload(request)
         if op == "chat.send":
             return await self._send(request)
         if op == "run.send":
             await self.host.store.call(lambda db: self._instance(db, request, write=True))
             run = await self._operation("runs.submit", spec={"instance_id": request.instance_id,
-                "input": request.text, "idempotency_key": self._key(request)})
+                "input": request.text or "[图片]", "image_ids": request.image_ids, "idempotency_key": self._key(request)})
             return {"id": run.id, "state": run.state}
         return await self._control(request)
+
+    async def _upload(self, request):
+        # A single bounded, connection-local buffer. Never persist partial images.
+        from oea.workspace.media import image_bytes
+        key = request.project_id, request.session_id, request.key
+        if not request.offset:
+            await self.host.store.call(lambda db: self._session(db, request, write=True))
+            self.image = key, bytearray()
+        require(self.image and self.image[0] == key and request.offset == len(self.image[1]),
+                "INVALID_REQUEST", "图片分块已过期，请重新选择图片。")
+        raw = self.image[1]
+        try:
+            chunk = base64.b64decode(request.data, validate=True)
+        except ValueError:
+            raise RuntimeFault("IMAGE_INVALID", "图片分块格式无效。") from None
+        require(len(raw) + len(chunk) <= MODEL_IMAGE_MAX_BYTES, "IMAGE_TOO_LARGE", "单张图片不能超过 5 MiB。")
+        raw.extend(chunk)
+        if not request.final:
+            return {"offset": len(raw)}
+        self.image = None
+        mime, digest = await asyncio.to_thread(image_bytes, raw)
+        await self.host.store.call(lambda db: self._session(db, request, write=True))
+        receipt = await self._operation("artifacts.begin_upload", project_id=request.project_id,
+            session_id=request.session_id, name=f"image-{digest[:12]}.{mime.split('/')[1]}",
+            bytes=len(raw), sha256=digest, idempotency_key=self._key(request))
+        if receipt["state"] != "completed":
+            async def chunks():
+                yield bytes(raw)
+            self._authorize()
+            receipt = await self.host.artifacts.write_upload(receipt["id"], request.project_id, chunks(),
+                                                              consumer_id=self.consumer_id)
+        return {"id": receipt["id"], "offset": len(raw)}
 
     def _key(self, request):
         return f"mobile:{self.consumer_id}:{request.key}"
@@ -419,7 +488,7 @@ class Workspace:
 
     async def _send(self, request):
         board_id, _ = await self.host.store.call(lambda db: self._board(db, request, write=True))
-        spec = MessageSpec(board_id=board_id, content=request.text, idempotency_key=self._key(request),
+        spec = MessageSpec(board_id=board_id, content=request.text or "[图片]", image_ids=request.image_ids, idempotency_key=self._key(request),
             mentions=request.mentions, agent_mentions=request.agent_mentions, external_mentions=request.external_mentions,
             reply_to=request.reply_to, notify_only=request.notify_only)
         receipt = await self.host.messages.send_public(spec, lambda db: self._session(db, request, write=True))
@@ -498,7 +567,8 @@ class Workspace:
             role, text = row["role"], "".join(parts)
             if role == "user" and source.get("kind") != "user":
                 role, text = "system", f"{source.get('name') or '协作输入'}\n{text}"
-            items.append({"id": row["id"], "role": role, "text": text, "time": row["created_at"]})
+            items.append({"id": row["id"], "role": role, "text": text, "time": row["created_at"],
+                          **({"image_ids": source["image_ids"]} if source.get("image_ids") else {})})
         items.reverse()
         if included:
             def read(db):
@@ -557,4 +627,5 @@ class Workspace:
 
     async def close(self):
         self.closed = True
+        self.image = None
         await self._watch(None)

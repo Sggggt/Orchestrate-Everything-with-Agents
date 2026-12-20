@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "provider-antigravity",
-  "version": "4.10.0",
+  "version": "4.10.1",
   "description": "Group mentions and signed-in conversations through the Antigravity CLI.",
   "extensions": {
     "org.oea": {
@@ -17,7 +17,8 @@
         "capabilities": [
           "controls",
           "approve",
-          "stop"
+          "stop",
+          "images"
         ],
         "executable": "agy",
         "home_tool": true,

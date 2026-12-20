@@ -1,4 +1,4 @@
-# OEA for Android 4.10.0 (experimental)
+# OEA for Android 4.10.1 (experimental)
 
 Start Agent work on the computer, follow the response from your phone and answer a question without reopening the desktop workbench. The native app uses Chinese controls. [中文使用指南](../docs/user-guide.zh-CN.md#android-手机直连)
 
@@ -6,7 +6,7 @@ Start Agent work on the computer, follow the response from your phone and answer
 
 ## Install
 
-Use **4.10.0 on both devices**. Choose a platform wheel and the signed Android APK from the same [published release](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases). Verify both files against its `SHA256SUMS`. For a source build, use the same revision for the [Host](../docs/native/README.md#build-and-package) and the [app](#build).
+Use **4.10.1 on both devices**. Choose a platform wheel and the signed Android APK from the same [published release](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases). Verify both files against its `SHA256SUMS`. For a source build, use the same revision for the [Host](../docs/native/README.md#build-and-package) and the [app](#build).
 
 [Install the Host](../docs/getting-started.md#quick-install) with the `web` extra and install [oea-mobile.apk](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/latest/download/oea-mobile.apk) on Android 10 or later. Run `oea start` to launch (or reuse) the Host and open the workbench, or start the Host with `oea serve` and open the workbench with `oea open` in another terminal.
 
@@ -43,7 +43,7 @@ OEA, Codex and Antigravity show live replies with expandable tool activity, comm
 - **Group chat.** Open **协作群聊** and select recipients with the **@** button. A directed message can ask an OEA instance or manager to handle work. Choose **仅通知** for a notice. Replies link to an earlier message. Use the recipient picker for delivery and check the counts. A plain broadcast starts no model. Requests can wake the exact Codex or Antigravity conversation signed in to the addressed account. The Agent can use the OEA plugin to reply. Its private output is never forwarded automatically.
 - **Agent conversations.** Create an instance with an optional first message, follow live responses, answer requests for input and request cancellation. Previously accepted OEA runs have their own lifecycle when a phone disconnects.
 - **Agent settings.** Edit the name, description, availability and default model. The Host checks the revision and preserves the rest of the definition. Changes apply to future work.
-- **Third-party conversations.** Bind the project folder on the computer and sign in to the appropriate CLI. Open a session and tap **Codex** or **Antigravity**. A single accessible login opens directly. Multiple current logins appear by registration number. **新建并登录群聊** creates a conversation and joins the group. Choose **退出当前群聊** in its menu to leave. Support for steering, confirmations and interruption depends on the CLI. Switching views leaves other work running. Ending the pairing closes the provider processes managed for this link.
+- **Third-party conversations.** Bind the project folder on the computer and sign in to the appropriate CLI. Open a session, tap **其他 Agent** and choose an enabled product such as Codex, Antigravity or Claude Code. A single accessible login opens directly. Multiple current logins appear by registration number. **新建并登录群聊** creates a conversation and joins the group. Choose **退出当前群聊** in its menu to leave. Support for steering, confirmations and interruption depends on the CLI. Switching views leaves other work running. Ending the pairing closes the provider processes managed for this link.
 
 ### Provider setup
 
@@ -60,6 +60,12 @@ The composer reads model and reasoning choices from the connected provider. Tap 
 [Antigravity ACP](https://antigravity.google/docs/ide/extensions/acp/) uses the official [Antigravity CLI](https://antigravity.google/docs/install/?tab=cli). Install `agy` on the Host’s `PATH` or in `tools/antigravity/` under the OEA home. Sign in with an interactive `agy` session on the computer. Personal Google accounts can also use `agy acp --login`. ACP lists compatible CLI histories and excludes the standalone App and IDE. For supported desktop sessions, see [Antigravity Remote Control](https://antigravity.google/docs/remote-control/).
 
 ### Conversation controls
+
+Use the photo icon to attach up to four images to an ordinary task, a group message or a supported provider turn. Android decodes camera images, scales the longest edge to at most 2560 pixels and uploads PNG or JPEG files up to 5 MiB each. Tap a thumbnail in a message to view it. Uploads remain session artifacts when removed from a draft.
+
+Use the microphone in group chat and any conversation to dictate locally. Android 12+ with an on-device recognition service and the selected language pack is required. Only the phone's recognizer receives the sound. Review and edit the draft before sending. Tap a reasoning label or drag the slider to a supported level and apply.
+
+[Claude Code](https://code.claude.com/docs/en/cli-reference) uses a dedicated stream-json process with a new session ID per login. Install the latest native CLI and log in first. OEA reads the model list at initialization. With Host commands disabled, the provider starts in restricted mode with Read, Glob and Grep. With commands enabled, the client's permission policy applies. Tools requiring approval are denied in this noninteractive mode. Configure the OEA control MCP in the client separately for explicit public replies. No private responses are reposted automatically.
 
 Consecutive activity entries collapse into a work log. During a turn, use the send arrow to steer or tap **排队** to send after the turn finishes. The queue lives in phone memory and pauses on a thread switch, stopping a turn or losing the connection. Returning from the background with a live connection keeps the queue active.
 
@@ -78,7 +84,7 @@ Antigravity reports the standard session modes through ACP. With command access 
 
 ## Build
 
-The Android package is `org.oea.mobile` with `versionName` 4.10.0 and `versionCode` 41100. Use JDK 21, Gradle 8.14.3 and Android SDK Platform 36. Set `ANDROID_HOME`. Copy the mobile source directory to an empty external build directory and set `GRADLE_USER_HOME` outside the checkout. Run these commands in the copy.
+The Android package is `org.oea.mobile` with `versionName` 4.10.1 and `versionCode` 41101. Use JDK 21, Gradle 8.14.3 and Android SDK Platform 36. Set `ANDROID_HOME`. Copy the mobile source directory to an empty external build directory and set `GRADLE_USER_HOME` outside the checkout. Run these commands in the copy.
 
 ```sh
 gradle :app:assembleDebug

@@ -192,6 +192,13 @@ class Runs:
                 account = one(db, "SELECT * FROM external_accounts WHERE registration_no=?", (number,))
                 input_origin.update(registration_no=number, name=account["name"], product=account["product"])
         input_origin = self.host.inputs.reply_route(db, input_origin)
+        if spec.image_ids:
+            require(scope.source == "platform" and not (parent or source_message_id or model_probe)
+                    and isinstance(spec.input, str) and not set(spec.image_ids).intersection(spec.artifact_ids)
+                    and len(spec.image_ids) + len(spec.artifact_ids) <= 32,
+                    "INVALID_REQUEST", "Attach images once to an ordinary conversation")
+            self.host.artifacts.uploaded_images(db, instance["project_id"], instance["session_id"], spec.image_ids)
+            input_origin["image_ids"] = spec.image_ids
         db.execute("INSERT INTO runs(id,instance_id,root_run_id,root_workflow_run_id,parent_run_id,workflow_run_id,budget_id,state,input_json,idempotency_key,input_hash,model_role,created_at,updated_at,config_json,source_message_id) VALUES(?,?,?,?,?,?,?,'accepted',?,?,?,?,?,?,?,?)",
                    (identity, spec.instance_id, root_run_id, root_workflow_run_id, spec.parent_run_id, workflow_run_id, budget_id,
                     encode(self.host.redact(spec.input)), spec.idempotency_key, fingerprint, instance["role"], now_ms(), now_ms(), snapshot.model_dump_json(), source_message_id))
@@ -200,8 +207,8 @@ class Runs:
               data={"root_run_id": root_run_id, "root_workflow_run_id": root_workflow_run_id, "workflow_run_id": workflow_run_id, "budget_id": budget_id,
                     **({"purpose": "model_probe"} if model_probe else {})})
         db.execute("UPDATE runs SET input_source_json=? WHERE id=?", (encode(input_origin), identity))
-        self.host.artifacts.assign(db, identity, instance, spec.artifact_ids, parent)
-        db.execute("UPDATE runs SET policy_json=?,artifact_count=?,display_json=? WHERE id=?", (spec.policy.model_dump_json(), len(spec.artifact_ids), encode(self.host.redact(spec.display.model_dump(mode="json"))), identity))
+        self.host.artifacts.assign(db, identity, instance, spec.artifact_ids + spec.image_ids, parent)
+        db.execute("UPDATE runs SET policy_json=?,artifact_count=?,display_json=? WHERE id=?", (spec.policy.model_dump_json(), len(spec.artifact_ids) + len(spec.image_ids), encode(self.host.redact(spec.display.model_dump(mode="json"))), identity))
         if workflow_context is not None:
             db.execute("UPDATE runs SET workflow_context_json=? WHERE id=?", (encode(workflow_context), identity))
             for source_id in workflow_context.get("source_runs", ()):

@@ -3,6 +3,9 @@ import { message as uiMessage, uiOption, uiText, label as languageLabel, uiAttr 
 import { markdown } from "./markdown.mjs";
 import { mentionTargets,externalJoinInstruction,conversationLabel,deliveryPlan } from "./chat-targets.mjs";
 
+import { attachImages, imageLinks } from "./composer-images.mjs";
+import { openProviderChat } from "./provider-chat.mjs";
+
 const drafts=new Map();let active=null;
 function draft(session){if(!drafts.has(session))drafts.set(session,{content:"",board_id:null,recipients:[],notifyOnly:false,reply:null,key:crypto.randomUUID()});return drafts.get(session);}
 const nearBottom=feed=>feed.scrollHeight-feed.scrollTop-feed.clientHeight<90;
@@ -20,11 +23,11 @@ export async function renderChat(app,root){
   s.externalMembers=externalMembers;
   d.board_id=d.reply?.board_id||general?.id;
   root.className="panel-page collaboration-page";
-  root.innerHTML=`<div class="v2-actions chat-controls"><label class="sr-only" for="collaboration-mode">${uiText("协作模式", "Collaboration mode")}</label><select id="collaboration-mode"><option value="direct" ${uiOption("直接管理", "Direct management")}>${languageLabel("直接管理", "Direct management")}</option><option value="collaborative" ${uiOption("manager 协作", "Manager coordination")}>${languageLabel("manager 协作", "Manager coordination")}</option></select><button class="icon-btn" id="add-instance" ${uiAttr("title", "添加实例", "Add instance")} ${uiAttr("aria-label", "添加实例", "Add instance")}>${icon("plus")}</button></div><section class="v2-chat"><div id="message-feed" class="conversation group-conversation v2-feed" role="log" ${uiAttr("aria-label", "群聊消息", "Group messages")}></div><button id="new-messages" class="v2-new-messages" hidden></button><form id="group-composer" class="composer v2-composer"><div id="reply-strip"></div>
+  root.innerHTML=`<div class="v2-actions chat-controls"><button id="other-agents" class="btn">${uiText("其他 Agent","Other agents")}</button><label class="sr-only" for="collaboration-mode">${uiText("协作模式", "Collaboration mode")}</label><select id="collaboration-mode"><option value="direct" ${uiOption("直接管理", "Direct management")}>${languageLabel("直接管理", "Direct management")}</option><option value="collaborative" ${uiOption("manager 协作", "Manager coordination")}>${languageLabel("manager 协作", "Manager coordination")}</option></select><button class="icon-btn" id="add-instance" ${uiAttr("title", "添加实例", "Add instance")} ${uiAttr("aria-label", "添加实例", "Add instance")}>${icon("plus")}</button></div><section class="v2-chat"><div id="message-feed" class="conversation group-conversation v2-feed" role="log" ${uiAttr("aria-label", "群聊消息", "Group messages")}></div><button id="new-messages" class="v2-new-messages" hidden></button><form id="group-composer" class="composer v2-composer"><div id="reply-strip"></div>
     <div id="send-preview" role="status" hidden></div>
     <div id="recipient-chips" ${uiAttr("aria-label", "收件人", "Recipients")}></div>
     <label class="sr-only" for="message-content">${uiText("消息正文", "Message")}</label>
-    <textarea id="message-content" maxlength="65536" ${uiAttr("placeholder", "写消息，输入 @ 选择收件人…", "Write a message. Type @ to select a recipient…")} required></textarea>
+    <textarea id="message-content" maxlength="65536" ${uiAttr("placeholder", "写消息，输入 @ 选择收件人…", "Write a message. Type @ to select a recipient…")}></textarea>
     <div class="v2-compose-bottom"><div class="recipient-picker">
       <button type="button" class="icon-btn mention-button" id="message-target" aria-expanded="false" aria-controls="recipient-menu" ${uiAttr("title", "选择收件人", "Choose recipients")} ${uiAttr("aria-label", "选择收件人", "Choose recipients")}>@</button>
       <div id="recipient-menu" ${uiAttr("aria-label", "收件人", "Recipients")} hidden></div>
@@ -111,6 +114,8 @@ export async function renderChat(app,root){
     }finally{menu.removeAttribute("aria-busy");}
   }
   picker.onclick=()=>{if(menu.hidden){token=null;openPicker();}else closePicker();};
+  $("#other-agents",root).onclick=()=>openProviderChat(projectId,sessionId,Boolean(s.session.archived));
+  const photos=attachImages(composer,input,picker,d,projectId,sessionId);
   composer.addEventListener("focusout",event=>{if(!composer.contains(event.relatedTarget))closePicker();});
   composer.addEventListener("keydown",event=>{
     if(event.isComposing||menu.hidden)return;
@@ -139,15 +144,16 @@ export async function renderChat(app,root){
   $(".v2-composer").onsubmit=async event=>{
     event.preventDefault();
     const button=composer.querySelector("button[type=submit]");
-    if(button.disabled||!d.content.trim())return;
+    if(button.disabled||d.uploading||(!d.content.trim()&&!d.images.length))return;
     const sentKey=d.key;
     closePicker();button.disabled=true;
     try{
       const plan=deliveryPlan(d.recipients,d.notifyOnly,d.reply?.owner);
-      const spec={board_id:d.board_id,content:d.content,idempotency_key:d.key,...plan.spec};
+      const spec={board_id:d.board_id,content:d.content||"[图片]",image_ids:d.images.map(image=>image.id),idempotency_key:d.key,...plan.spec};
       if(d.reply)spec.reply_to=d.reply.id;
       const receipt=await rpc("messages.send",{spec});
       if(d.key===sentKey){
+        photos.clear();
         d.content="";d.recipients=[];d.reply=null;d.board_id=general?.id;d.notifyOnly=false;d.key=crypto.randomUUID();
         if(composer.isConnected){input.value="";updateReply();}
       }
@@ -279,7 +285,7 @@ async function copyJoin(s){
   catch{notify(uiMessage("未能复制入群指令。","Could not copy the join instructions."),true);}
 }
 function renderFeed(app,bottom=false){const feed=$("#message-feed");if(!feed||!active)return;const scroll=feed.scrollTop;const s=app.state;
-  feed.innerHTML=`${active.records.length?`<p><button class="btn" id="older-messages">${uiText("查看更早消息", "View earlier messages")}</button></p>`:starterPanel()}${active.records.map(message=>{const source=message.source,{name}=messageSource(message,s);return `<article class="v2-message ${escape(source.kind)}">${sourceAvatar(message,s)}<div class="v2-message-main"><div class="v2-message-meta"><strong>${escape(name)}</strong><time>${dateMarkup(message.created_at)}</time></div><div class="message-recipients">${recipientLabels(message,s).map(label=>`<span>${escape(label)}</span>`).join("")}</div>${message.reply_to?`<div class="v2-muted">${uiText("↳ 关联原讨论", "↳ Original discussion")}</div>`:""}<div class="v2-bubble markdown">${markdown(message.content)}</div><div class="v2-message-foot">${deliverySummary(message)}<button data-reply="${escape(message.id)}" ${uiAttr("title", "答复", "Reply")} ${uiAttr("aria-label", "答复", "Reply")}>${icon("reply")}</button><button data-receipt="${escape(message.id)}" ${uiAttr("title", "消息回执", "Message receipt")} ${uiAttr("aria-label", "消息回执", "Message receipt")}>${icon("list")}</button></div></div></article>`;}).join("")}`;
+  feed.innerHTML=`${active.records.length?`<p><button class="btn" id="older-messages">${uiText("查看更早消息", "View earlier messages")}</button></p>`:starterPanel()}${active.records.map(message=>{const source=message.source,{name}=messageSource(message,s);return `<article class="v2-message ${escape(source.kind)}">${sourceAvatar(message,s)}<div class="v2-message-main"><div class="v2-message-meta"><strong>${escape(name)}</strong><time>${dateMarkup(message.created_at)}</time></div><div class="message-recipients">${recipientLabels(message,s).map(label=>`<span>${escape(label)}</span>`).join("")}</div>${message.reply_to?`<div class="v2-muted">${uiText("↳ 关联原讨论", "↳ Original discussion")}</div>`:""}<div class="v2-bubble markdown">${imageLinks(source.image_ids,s.project.id)}${markdown(message.content)}</div><div class="v2-message-foot">${deliverySummary(message)}<button data-reply="${escape(message.id)}" ${uiAttr("title", "答复", "Reply")} ${uiAttr("aria-label", "答复", "Reply")}>${icon("reply")}</button><button data-receipt="${escape(message.id)}" ${uiAttr("title", "消息回执", "Message receipt")} ${uiAttr("aria-label", "消息回执", "Message receipt")}>${icon("list")}</button></div></div></article>`;}).join("")}`;
   for(const button of feed.querySelectorAll("[data-starter]"))button.onclick=()=>{
     const input=$("#message-content"), task=starters[Number(button.dataset.starter)];
     input.value+=(input.value?"\n":"")+languageLabel(task[2],task[3]);

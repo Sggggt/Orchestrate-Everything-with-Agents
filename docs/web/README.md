@@ -17,6 +17,10 @@ Cross-module calls use explicit Python objects and injected services. The shared
 
 ## Management interface adapters
 
+In **Group chat → Other agents**, choose an enabled provider and a current login. The authenticated workbench uses `POST /api/ui/conversation` with a provider operation and its arguments. `GET /api/ui/conversation/events` signals changes for a selected project, session, provider and thread. The browser reloads the scoped history. Phone disconnection leaves desktop-created logins intact.
+
+Use the image button, paste or drop in an Agent conversation, a group or an image-capable provider chat. The browser uses the existing artifact upload endpoint. Click a sent thumbnail to view the image and click again to switch to actual size. Uploaded images remain session artifacts even if removed from a draft.
+
 The toolbar’s **Connect phone** dialog starts and inspects an [experimental Android connection](../../mobile/README.md) through authenticated local `POST` and `GET` requests to `/api/ui/mobile`. The browser follows status at `/api/ui/mobile/{id}/events` and revokes the pairing with `DELETE /api/ui/mobile/{id}`. Closing the dialog leaves the link active.
 
 The dialog defaults to **Automatic**. Send `{"relay_mode":"default","relay_urls":[]}` to use public discovery and relays, or `{"relay_mode":"disabled","relay_urls":[]}` for **Direct only**. **Custom relay** accepts one to three distinct HTTPS origins, for example `{"relay_mode":"custom","relay_urls":["https://relay.example.com"]}`. The phone receives the selected policy in the invitation.

@@ -149,11 +149,15 @@ class Provider(CLIProvider):
             return
         await self.acp_load(thread)
 
-    async def submit(self, thread, text):
+    async def submit(self, thread, text, images=()):
         require(not self.turbo or self.commands, "PERMISSION_DENIED", "电脑已撤销 Turbo 所需权限。")
         require(not self.closed, "PERMISSION_DENIED", "连接已撤销。")
         require(not thread.stopping, "PROVIDER_BUSY", "正在停止，请等待当前回合结束。")
-        blocks = [{"type": "text", "text": text}]
+        blocks = [{"type": "text", "text": text}] if text.strip() else []
+        if images:
+            require(self.capabilities.get("promptCapabilities", {}).get("image"), "PROVIDER_UNSUPPORTED",
+                    "当前版本的 Antigravity 未声明图片输入支持，请更新 CLI。")
+            blocks.extend({"type": "image", "mimeType": i["mime_type"], "data": i["data"]} for i in images)
         mode = thread.controls.options.get("permission")
         if mode:
             require(mode[1]["value"] in {v["id"] for v in mode[1]["choices"]}, "PERMISSION_DENIED",
@@ -164,7 +168,7 @@ class Provider(CLIProvider):
         try:
             thread.in_flight += 1
             reply = await self.rpc.begin("session/prompt", {"sessionId": thread.id, "prompt": blocks})
-            thread.items.extend(messages("user", text))
+            thread.items.extend(messages("user", text or "[图片]", image_ids=[i["artifact_id"] for i in images]))
             task = asyncio.create_task(self.acp_result(thread, reply))
             thread.prompts.add(task)
         except RuntimeFault as error:

@@ -57,7 +57,15 @@ The [Codex](../../src/oea/plugins/providers/codex/provider.py) and [Antigravity]
 
 Declare optional capabilities only when implemented. `controls` exposes `controls(thread_id)` and `configure(thread_id, option, value)`. `context_window` adds a numeric window setting. `stop` exposes `stop(thread_id)`. `approve` exposes `approve(thread_id, request_id, allow, session, answers)`. Use the [mobile operation and event shapes](../mobile.md#provider-operations). Send a snapshot invalidation with `await self.emit({"kind": "provider", "thread_id": thread_id})`. Streaming events use `provider.delta`, `provider.activity` and `provider.controls`. OEA supplies the project, group and product identity.
 
-### Isolated launch modes
+### Image input and device dictation
+
+Declare `images` in `capabilities` when both `send(thread_id, text, images=())` and `wake(thread_id, message, images=())` accept images. A private image-only message may have empty text. Each object has an `artifact_id`, `mime_type` and raw Base64 `data`. The Host checks the session uploads, content, hashes and login before forwarding up to four images, at most 5 MiB and 20 megapixels each. Translate them into native input blocks. Return only the original `image_ids` on user history items for preview. Keep binary payloads out of history and events. Calls without images retain the original signature.
+
+Desktop and Android use the same provider catalog. Android performs dictation on the device before submission. Providers receive only the edited text and selected images.
+
+## Isolated launch modes
+
+For clients requiring an exclusive process on every new conversation, set `isolated: true` in `agent_provider`. This option conveys no command grant. The [Claude Code adapter](../../src/oea/plugins/providers/claude-code/provider.py) uses a dedicated [stream-json](https://code.claude.com/docs/en/cli-reference) session with a specific UUID and validates the native events. It does not import unrelated terminal sessions.
 
 From 4.10.0, declare optional `launch_modes` under `agent_provider`. Each entry supplies a unique `id`, a `name` and a `description`. Accept the optional keyword `launch_mode` on `new`. Only an explicit new conversation can select an advertised mode, with Host command access enabled. The Host dedicates a worker to this login. The plugin owns the native startup arguments and the approval policy. Permission choices may include `description` and `elevated`. Keep implementation modules in the package’s `adapter/` directory and use relative imports. Only bundled declarations may specify client installation profiles.
 

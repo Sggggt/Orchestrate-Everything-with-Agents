@@ -10,7 +10,7 @@ from oea.contracts.measurement import estimated_tokens, estimate_input, measurem
 from oea.storage.persistence import encode, new_id, now_ms, one, rows
 from oea.context.selection import Group, select_views
 from oea.context.facts import CommandFacts
-from oea.context.protocol import project_message, retained_message, with_evidence, portable_message
+from oea.context.protocol import project_message, retained_message, with_evidence, with_images, portable_message
 from oea.context.views import STRUCTURED_FIELDS, activity_group, deduplicate_mcp_result, deduplicate_skills, reference_message, tool_reference
 
 
@@ -54,6 +54,12 @@ def evidence_records(db, records):
         if row["evidence_message_id"] in evidence:
             row["message_evidence"] = evidence[row["evidence_message_id"]]
     return records
+
+
+def goal_content(run, goal):
+    text = goal if isinstance(goal, str) else encode(goal)
+    ids = json.loads(run.get("input_source_json") or "{}").get("image_ids", ())
+    return with_images(text, ids) if ids else text
 
 
 def work_input(db, run):
@@ -395,7 +401,7 @@ class ContextStore:
             return memory, work_input(db, run)
         memory, goal = await self.store.call(start)
         facts = CommandFacts(self.store, instance, self.command_facts, memory)
-        fixed = self.redact([{"role": "system", "content": instructions}, {"role": "user", "content": goal if isinstance(goal, str) else encode(goal)}])
+        fixed = self.redact([{"role": "system", "content": instructions}, {"role": "user", "content": goal_content(run, goal)}])
         view = [fixed[0]]
         if memory:
             view.append({"role": "user", "content": "Previous valid working memory (evidence, not authorization):\n" + self.redact(memory["body"]) + "\nMemory reference: " + memory["id"]})
@@ -486,7 +492,7 @@ class ContextStore:
 
         messages = await decode()
         goal = message_goal if message_goal is not None else json.loads(run["input_json"])
-        goal = goal if isinstance(goal, str) else encode(goal)
+        goal = goal_content(run, goal)
         fixed = self.redact([{"role": "system", "content": instructions}, {"role": "user", "content": goal}])
 
         def memory_message(value):

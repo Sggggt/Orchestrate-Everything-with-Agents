@@ -14,7 +14,7 @@ import java.util.UUID
 private data class Request(
     val frame: JSONObject, val route: Route, val write: Boolean, val receive: (JSONObject) -> Unit
 ) {
-    val replayable get() = frame.getJSONObject("args").has("key")
+    val replayable get() = frame.string("op") != "image.upload" && frame.getJSONObject("args").has("key")
 }
 
 internal class ChatModel(app: Application) : AndroidViewModel(app) {
@@ -629,6 +629,39 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    val supportsPhotos get() = peer?.imageUpload == true && (route.provider == null ||
+        screen.providerInfo?.capabilities?.contains("images") == true)
+
+    private fun imageScope() = JSONObject().put("project_id", route.project!!.id).put("session_id", route.session!!.id)
+
+    fun uploadPhotos(photos: List<PickedPhoto>) {
+        if (photos.isEmpty() || busy || !screen.online) return
+        val key = draftKey
+        fun sendChunk(index: Int, offset: Int) {
+            if (key != draftKey || index >= photos.size) return
+            val photo = photos[index]
+            val length = minOf(photo.data.size - offset, 192 * 1024)
+            val chunk = android.util.Base64.encodeToString(photo.data, offset, length, android.util.Base64.NO_WRAP)
+            val last = offset + length == photo.data.size
+            val args = imageScope().put("key", photo.key).put("offset", offset).put("data", chunk).put("final", last)
+            write("image.upload", args, keyed = false) { result, same ->
+                if (last) {
+                    val previous = drafts[key] ?: Draft()
+                    drafts[key] = previous.copy(images = previous.images + Photo(result.getString("id"), photo.preview))
+                }
+                if (same && key == draftKey) {
+                    if (last) sendChunk(index + 1, 0) else sendChunk(index, result.getInt("offset"))
+                }
+            }
+        }
+        sendChunk(0, 0)
+    }
+
+    fun readPhoto(id: String, thumbnail: Boolean = false, loaded: (String) -> Unit) {
+        val args = imageScope().put("image_id", id).put("thumbnail", thumbnail)
+        if (screen.online) request("image.read", args) { loaded(it.getString("data")) }
+    }
+
     fun queueNext() {
         if (route.page != Page.Thread || !screen.feed.task.running || busy) return
         val text = draft.text
@@ -670,13 +703,14 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
 
     fun send() {
         val current = draft
-        if (current.text.isBlank()) return
+        if (current.text.isBlank() && current.images.isEmpty()) return
         if (current.text.codePointCount(0, current.text.length) > 65536) {
             return errorMessage("单条消息最多 65,536 个字符，请分开发送")
         }
         val key = draftKey
         val task = screen.feed.task
         val args = route.args().put("text", current.text)
+        if (current.images.isNotEmpty()) args.put("image_ids", JSONArray(current.images.map { it.id }))
         val op = when (route.page) {
             Page.Group -> {
                 current.mentions.groupBy { it.kind }.forEach { (kind, members) ->

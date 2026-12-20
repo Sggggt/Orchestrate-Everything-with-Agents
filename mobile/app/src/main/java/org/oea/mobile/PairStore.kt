@@ -20,6 +20,7 @@ internal class Peer(
     val host: HostTicket, val secret: ByteArray, val token: String, val remember: Boolean,
     var code: String? = null, val home: Route = Route()
 ) {
+    var imageUpload = false
     var chatControls = false
     var providerEpoch = ""
 

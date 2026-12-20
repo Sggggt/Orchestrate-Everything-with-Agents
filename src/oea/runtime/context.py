@@ -4,7 +4,6 @@ import asyncio
 import base64
 import hashlib
 import json
-from pathlib import Path
 
 from jsonschema import ValidationError
 from oea.contracts.schema_validation import schema_validator, validate_value
@@ -20,7 +19,6 @@ from oea.storage.persistence import encode, event, one, rows, now_ms
 from oea.tools.contracts import ToolSpec
 from oea.tools.discovery import search, summaries
 from oea.workspace.service import schema
-from oea.workspace.paths import safe_child
 from oea.collaboration.coordination import COORDINATION_TOOLS
 
 
@@ -765,19 +763,21 @@ class RunContext:
                 if part.get("type") != "oea_image":
                     parts.append(part)
                     continue
-                await self.host.authorize(self.run["id"], "view_image")
                 identity = part["artifact_id"]
+                # User input is explicitly assigned. Tool evidence still requires its current grant.
+                if not part.get("upload"):
+                    await self.host.authorize(self.run["id"], "view_image")
                 if identity not in encoded:
                     artifact = await self.host.artifacts.authorize_for_run(self, identity)
+                    if part.get("upload"):
+                        require(artifact and artifact["origin"] == "upload" and artifact["session_id"] == self.instance["session_id"],
+                                "PERMISSION_DENIED", "Image input must belong to this session")
                     require(artifact is not None and artifact["media_type"] in {"image/png", "image/jpeg", "image/webp"} and artifact["bytes"] <= MODEL_IMAGE_MAX_BYTES,
                         "PERMISSION_DENIED", "Image is outside this instance's assigned artifacts")
                     encoded_size = 4 * ((artifact["bytes"] + 2) // 3) + len("data:" + artifact["media_type"] + ";base64,")
                     require(image_bytes + encoded_size <= MODEL_REQUEST_IMAGE_BYTES, "MODEL_REQUEST_TOO_LARGE", "Encoded images exceed the model request's transport bound", origin="local", stage="prepare", measurement=measurement("encoded_image_bytes", image_bytes + encoded_size, "byte", "measured", limit=MODEL_REQUEST_IMAGE_BYTES, limit_source="MODEL_REQUEST_IMAGE_BYTES"), details={"request_sent": False})
-                    path = safe_child(self.host.root / "artifacts", identity)
-                    require(path == Path(artifact["path"]).resolve(), "ARTIFACT_INVALID", "Image path does not match its managed artifact")
                     def encode_image():
-                        raw = path.read_bytes()
-                        require(len(raw) == artifact["bytes"] and hashlib.sha256(raw).hexdigest() == artifact["sha256"], "ARTIFACT_CHANGED", "Original image artifact changed")
+                        raw = self.host.artifacts.read_image(artifact)
                         return "data:" + artifact["media_type"] + ";base64," + base64.b64encode(raw).decode("ascii")
                     encoded[identity] = await asyncio.to_thread(encode_image)
                 image_bytes += len(encoded[identity])

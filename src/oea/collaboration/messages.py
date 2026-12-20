@@ -121,6 +121,13 @@ class Messages:
                 member = one(db, "SELECT id FROM external_members WHERE session_id=? AND registration_no=? AND is_alias=0 AND left_at IS NULL", (board["session_id"], account["registration_no"]))
                 require(member is not None, "EXTERNAL_MEMBER_REQUIRED", "Explicitly join this chat with members.join before sending")
                 origin["member_id"] = member["id"]
+        if spec.image_ids:
+            require(not source and board["scope"] == "session" and len(set(spec.image_ids)) == len(spec.image_ids)
+                    and not set(spec.image_ids).intersection(spec.artifact_ids)
+                    and len(spec.artifact_ids) + len(spec.image_ids) <= 32,
+                    "INVALID_REQUEST", "Attach images once to a session chat")
+            self.host.artifacts.uploaded_images(db, board["project_id"], board["session_id"], spec.image_ids)
+            origin["image_ids"] = spec.image_ids
         db.execute("INSERT INTO messages(id,project_id,session_id,board_id,source_json,body,root_run_id,root_workflow_run_id,idempotency_key,input_hash,created_at,notify_only) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
             (identity, board["project_id"], board["session_id"], board["id"], encode(origin), self.host.redact(spec.content),
              source[0]["root_run_id"] if source else None, source[0]["root_workflow_run_id"] if source else None, spec.idempotency_key, fingerprint, now_ms(), int(spec.notify_only)))
@@ -146,7 +153,7 @@ class Messages:
                 accepted_refs.append(reference)
             except RuntimeFault:
                 issues.append({"field": "context_refs", "target": reference, "reason": "REFERENCE_UNAVAILABLE"})
-        for artifact_id in dict.fromkeys(spec.artifact_ids):
+        for artifact_id in dict.fromkeys(spec.artifact_ids + spec.image_ids):
             artifact = one(db, "SELECT project_id,instance_id FROM artifacts WHERE id=?", (artifact_id,))
             if artifact and artifact["project_id"] == board["project_id"] and (not source or artifact["instance_id"] == source[1]["id"] or one(db, "SELECT 1 FROM run_artifacts WHERE run_id=? AND artifact_id=?", (source_run_id, artifact_id))):
                 db.execute("INSERT INTO message_artifacts VALUES(?,?)", (identity, artifact_id))

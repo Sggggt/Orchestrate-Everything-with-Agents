@@ -9,9 +9,13 @@ def digest(data):
     return sha256(data).hexdigest()
 
 def image_type(path, paths=None):
-    from PIL import Image, UnidentifiedImageError
     with (paths.open_read(str(path)) if paths else path.open("rb")) as stream:
         raw = stream.read(MODEL_IMAGE_MAX_BYTES + 1)
+    return image_bytes(raw)
+
+
+def image_bytes(raw):
+    from PIL import Image, UnidentifiedImageError
     require(len(raw) <= MODEL_IMAGE_MAX_BYTES, "IMAGE_TOO_LARGE", "Image input is limited to 5 MiB")
     try:
         with Image.open(BytesIO(raw)) as image:

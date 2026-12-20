@@ -1,6 +1,7 @@
 """Group routing, current-login checks and paired access to conversation plugins."""
 
 import asyncio
+import base64
 import hashlib
 import json
 from pathlib import Path
@@ -44,7 +45,8 @@ class History(Selection):
 
 
 class Send(Selection, Write):
-    text: str = Field(min_length=1, max_length=65536)
+    text: str = Field(max_length=65536)
+    image_ids: list[str] = Field(default_factory=list, max_length=4)
 
 
 class Configure(Selection):
@@ -78,6 +80,8 @@ class Providers:
         self.registry = {}
         self.output = self.selected = None
         self.owner = new_id("mobile")
+        self.desktop = new_id("desktop")
+        self.listeners = {}
         self.clients, self.watchers, self.writes = {}, {}, {}
         self.wakes, self.paired = set(), set()
         self.closed = False
@@ -113,6 +117,9 @@ class Providers:
         return {"items": [entry.available(folder, commands) for entry in list(self.registry.values())]}
 
     async def emit(self, event):
+        key = event["project_id"], event["provider"], event["thread_id"]
+        for signal in self.listeners.get(key, ()):
+            signal.set()
         view = self.selected
         if not self.output or not view or self.closed:
             return
@@ -166,7 +173,7 @@ class Providers:
             self.paired.discard(client)
             await client.close()
 
-    async def call(self, op, args):
+    async def call(self, op, args, *, desktop=False):
         require(op in OPERATIONS, "INVALID_REQUEST", "不支持这项第三方操作。")
         try:
             spec = OPERATIONS[op].model_validate(args, strict=True)
@@ -178,6 +185,9 @@ class Providers:
             return await asyncio.to_thread(self.available, directory(binding["folder"]))
         client = self.client(spec, binding)
         feature = {"provider.stop": "stop", "provider.approve": "approve", "provider.configure": "controls"}.get(op)
+        if op == "provider.send" and spec.image_ids:
+            feature = "images"
+            require(len(set(spec.image_ids)) == len(spec.image_ids), "INVALID_REQUEST", "请勿重复添加同一张图片。")
         if op == "provider.new" and (spec.thread_id or spec.context_window):
             feature = "context_window"
         capabilities = client.registration.spec.capabilities
@@ -188,12 +198,12 @@ class Providers:
             require(client.authority.commands_enabled, "PERMISSION_DENIED", "电脑未授权命令执行。")
         require(not feature or feature in capabilities, "PROVIDER_UNSUPPORTED", "当前插件不支持此操作。")
         if op not in ("provider.new", "provider.send"):
-            return await self.perform(client, op, spec)
+            return await self.perform(client, op, spec, desktop)
 
         digest = hashlib.sha256(encode([op, spec, binding["folder"], binding["created_at"]]).encode()).digest()
-        intent = spec.project_id, spec.key
+        intent = desktop, spec.project_id, spec.key
         if intent not in self.writes:
-            task = asyncio.create_task(self.perform(client, op, spec))
+            task = asyncio.create_task(self.perform(client, op, spec, desktop))
             self.writes[intent] = digest, task
             task.add_done_callback(lambda done: None if done.cancelled() else done.exception())
         previous, task = self.writes[intent]
@@ -209,7 +219,7 @@ class Providers:
         return {"id": route["thread_id"], "state": thread.get("state", "idle"),
                 "title": label, "registration_no": number}
 
-    def join(self, db, spec, client, tid):
+    def join(self, db, spec, client, tid, owner):
         binding = self.project(db, spec, write=True)
         require(not client.closed and binding["folder"] == str(client.directory),
                 "PROJECT_UNAVAILABLE", "项目目录已更换。")
@@ -223,9 +233,9 @@ class Providers:
             ORDER BY m.id IS NULL,a.registration_no LIMIT 1""", (spec.session_id, spec.provider, spec.session_id))
         accounts = self.host.external_agents
         account = account or accounts.create(db, spec.provider, client.registration.spec.name)
-        accounts.claim(db, account, new_id("conversation"), self.owner, mobile=True)
+        accounts.claim(db, account, new_id("conversation"), owner, mobile=True)
         member = self.host.members.join_account(db, account, spec.session_id, spec.project_id)
-        chat_threads.bind(db, account, member_id=member["id"], owner=self.owner, tid=tid, worker=client.worker,
+        chat_threads.bind(db, account, member_id=member["id"], owner=owner, tid=tid, worker=client.worker,
                           launch_mode=spec.launch_mode)
         return self.lookup(db, spec, tid)
 
@@ -271,20 +281,22 @@ class Providers:
             self.host.notify()
             return self.summary(created, route)
 
-    async def perform(self, client, op, spec):
+    async def perform(self, client, op, spec, desktop):
         if op == "provider.threads":
             return await self.listing(client, spec)
         if op == "provider.new":
             if spec.thread_id:
                 return await self.replace_empty(client, spec)
-            if spec.launch_mode:
+            owner = self.desktop if desktop else self.owner
+            if spec.launch_mode or desktop or client.registration.spec.isolated:
                 client = Client(client.registration, client.scope, self.emit, client.authority, new_id("worker"))
                 self.clients[client.scope, client.provider, client.worker] = client
-            self.paired.add(client)
+            if not desktop:
+                self.paired.add(client)
             try:
                 created = await client.call("new", context_window=spec.context_window,
                                             **({"launch_mode": spec.launch_mode} if spec.launch_mode else {}))
-                route = await self.host.store.call(lambda db: self.join(db, spec, client, created["id"]), transaction=True)
+                route = await self.host.store.call(lambda db: self.join(db, spec, client, created["id"], owner), transaction=True)
                 client.member = route["member_id"] if client.worker else None
                 self.host.notify()
                 return self.summary(created, route)
@@ -292,7 +304,7 @@ class Providers:
                 if client.worker and not client.member:
                     await self.retire(client)
         if op == "provider.send":
-            require(spec.text.strip(), "INVALID_REQUEST", "请输入消息。")
+            require(spec.text.strip() or spec.image_ids, "INVALID_REQUEST", "请输入消息。")
         tid = spec.thread_id
         route = await self.host.store.call(lambda db: self.lookup(db, spec, tid))
         client = self.routed(client, route)
@@ -309,10 +321,10 @@ class Providers:
                     await self.retire(client)
                 self.host.notify()
                 return result
-            if op in ("provider.send", "provider.configure", "provider.approve"):
+            if not desktop and route["owner"] != self.desktop and op in ("provider.send", "provider.configure", "provider.approve"):
                 self.paired.add(client)
             if op == "provider.send":
-                return await self.send(client, spec, route, "send", text=spec.text)
+                return await self.send(client, spec, route, "send", image_ids=spec.image_ids, text=spec.text)
             if op == "provider.controls" and "controls" not in client.registration.spec.capabilities:
                 return {"editable": False, "commands": []}
             params = spec.model_dump(exclude={"project_id", "session_id", "provider", "thread_id"})
@@ -322,7 +334,8 @@ class Providers:
             if op in ("provider.history", "provider.controls"):
                 await self.check(client, spec, route, write=False)
             if op == "provider.history":
-                self.selected, self.validated = spec, self.host.changed
+                if not desktop:
+                    self.selected, self.validated = spec, self.host.changed
                 return {**result, **self.summary(result, route)}
             return result
 
@@ -334,7 +347,18 @@ class Providers:
         require(not client.closed and not self.closed and self.registry.get(spec.provider) is client.registration,
                 "LOGIN_CHANGED", "会话登录或插件已更换。")
 
-    async def send(self, client, spec, route, method, **payload):
+    async def send(self, client, spec, route, method, *, image_ids=(), **payload):
+        if image_ids:
+            require("images" in client.registration.spec.capabilities, "PROVIDER_UNSUPPORTED", "插件不支持图片。")
+            artifacts = self.host.artifacts
+            records = await self.host.store.call(lambda db: artifacts.uploaded_images(
+                db, spec.project_id, spec.session_id, image_ids))
+
+            def encode_images():
+                return [{"artifact_id": row["id"], "mime_type": row["media_type"],
+                         "data": base64.b64encode(artifacts.read_image(row)).decode("ascii")} for row in records]
+
+            payload["images"] = await asyncio.to_thread(encode_images)
         # No message crosses the process boundary until the writer has acquired
         # this exact thread and the original login has been checked again.
         await client.call("prepare", spec.thread_id)
@@ -360,7 +384,8 @@ class Providers:
             message["recipient_registration_no"] = target["registration_no"]
             message["consumer_id"] = target["consumer_id"]
             async with client.lock(spec.thread_id):
-                await self.send(client, spec, target, "wake", message=message)
+                await self.send(client, spec, target, "wake", message=message,
+                                image_ids=receipt["source"].get("image_ids", ()))
         except RuntimeFault as error:
             # The durable inbox survives failure. Never retry an uncertain provider turn.
             await self.host.store.call(lambda db: chat_threads.unconfirmed(db, target, receipt["id"], error.code),
@@ -405,15 +430,19 @@ class Providers:
         self.owner = new_id("mobile")
         clients = [self.clients.pop(k) for k in list(self.clients) if self.clients[k] in self.paired]
         self.paired.clear()
-        self.writes.clear()
+        self.writes = {k: v for k, v in self.writes.items() if k[0]}
         await asyncio.gather(*(client.close() for client in clients))
 
     async def close(self):
         if self.closed:
             return
         self.closed = True
+        for listeners in self.listeners.values():
+            for signal in listeners:
+                signal.set()
         self.output = self.selected = None
-        await self.host.store.call(lambda db: chat_threads.release(db, "l.connection_id=?", (self.owner,)), transaction=True)
+        await self.host.store.call(lambda db: chat_threads.release(
+            db, "l.connection_id IN (?,?)", (self.owner, self.desktop)), transaction=True)
         self.host.notify()
         watchers = list(self.watchers.values())
         for watcher in watchers:

@@ -339,6 +339,32 @@ class Artifacts:
         self.host.coordination.related(db, actor, record["run_id"])
         return record
 
+    @staticmethod
+    def uploaded_images(db, project_id, session_id, identities):
+        from oea.contracts.configuration import MODEL_IMAGE_MAX_BYTES
+        records = []
+        for identity in identities:
+            row = one(db, """SELECT * FROM artifacts WHERE id=? AND project_id=? AND session_id=?
+                         AND origin='upload'""", (identity, project_id, session_id))
+            require(row, "PERMISSION_DENIED", "请选择当前会话中上传的图片。")
+            require(row["media_type"] in {"image/png", "image/jpeg", "image/webp"}
+                    and 0 < row["bytes"] <= MODEL_IMAGE_MAX_BYTES,
+                    "IMAGE_INVALID", "请选择不超过 5 MiB 的 PNG、JPEG 或 WebP 图片。")
+            records.append(row)
+        return records
+
+    def read_image(self, record):
+        from oea.workspace.media import image_bytes
+        path = safe_child(self.host.root / "artifacts", record["id"])
+        require(path == Path(record["path"]).resolve(), "ARTIFACT_INVALID", "Image path mismatch")
+        with path.open("rb") as stream:
+            raw = stream.read(record["bytes"] + 1)
+        require(len(raw) == record["bytes"] and hashlib.sha256(raw).hexdigest() == record["sha256"],
+                "ARTIFACT_CHANGED", "Original image artifact changed")
+        if record["origin"] == "upload":
+            require(image_bytes(raw)[0] == record["media_type"], "IMAGE_INVALID", "图片格式与文件类型不符。")
+        return raw
+
     def assign(self, db, run_id, instance, artifact_ids, parent=None):
         parent_instance = one(db, "SELECT * FROM instances WHERE id=?", (parent["instance_id"],)) if parent and artifact_ids else None
         application = bool(artifact_ids) and one(db, "SELECT source FROM sessions WHERE id=?", (instance["session_id"],))["source"] == "application"

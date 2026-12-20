@@ -15,7 +15,9 @@ from .adapter.options import Controls, codex_models, codex_skills
 
 def codex_message(item):
     if item["type"] == "userMessage":
-        return "user", "".join(part["text"] for part in item["content"] if part["type"] == "text")
+        text = "".join(part["text"] for part in item["content"] if part["type"] == "text")
+        has_images = any(part["type"] in ("image", "localImage") for part in item["content"])
+        return "user", text or ("[图片]" if has_images else "")
     if item["type"] == "agentMessage":
         return "assistant", item["text"]
     return None, ""
@@ -163,12 +165,20 @@ class Provider(CLIProvider):
                     "PROVIDER_BUSY", "请先在电脑端结束执行。")
             thread.loaded = True
 
-    async def submit(self, thread, text):
+    async def submit(self, thread, text, images=()):
         require(not self.closed, "PERMISSION_DENIED", "连接已撤销。")
         require(not thread.stopping, "PROVIDER_BUSY", "正在停止，请等待当前回合结束。")
-        blocks = [{"type": "text", "text": text}]
-        if self.skills and (skill := self.skills.get(text.split(maxsplit=1)[0])):
+        blocks = [{"type": "text", "text": text}] if text.strip() else []
+        blocks.extend({"type": "image", "url": f"data:{i['mime_type']};base64,{i['data']}"} for i in images)
+        if text.strip() and self.skills and (skill := self.skills.get(text.split(maxsplit=1)[0])):
             blocks.append({"type": "skill", "name": skill["name"], "path": skill["path"]})
+        # App Server can omit the user event or normalize its image URLs. Keep
+        # the original OEA references on this writer, never on another thread.
+        attached = []
+        if images:
+            attached = list(messages("user", text or "[图片]", image_ids=[i["artifact_id"] for i in images]))
+            thread.items.extend(attached)
+            thread.image_echoes = getattr(thread, "image_echoes", []) + [text or "[图片]"]
         steering = thread.running
         if not steering:
             thread.running, thread.state, thread.detail = True, "running", ""
@@ -183,6 +193,12 @@ class Provider(CLIProvider):
                 if thread.running:
                     thread.turn = result["turn"]["id"]
         except RuntimeFault as error:
+            if attached:
+                for entry in attached:
+                    if entry in thread.items:
+                        thread.items.remove(entry)
+                if (text or "[图片]") in thread.image_echoes:
+                    thread.image_echoes.remove(text or "[图片]")
             if not steering and thread.running and not thread.turn:
                 await thread.finish("failed", error.safe_message)
             raise
@@ -270,6 +286,7 @@ class Provider(CLIProvider):
         elif method == "turn/completed":
             turn = params["turn"]
             if thread.turn == turn["id"]:
+                thread.image_echoes = []
                 if turn["status"] == "failed":
                     await thread.finish("failed", "Codex 执行失败，请检查电脑端登录状态和模型配置。")
                 else:
@@ -314,6 +331,10 @@ class Provider(CLIProvider):
                         await thread.progress(step)
                 elif final:
                     role, text = codex_message(item)
+                    if (role == "user" and text in getattr(thread, "image_echoes", ())
+                            and any(part["type"] in ("image", "localImage") for part in item["content"])):
+                        thread.image_echoes.remove(text)
+                        return
                     if role == "assistant":
                         text = text or "".join(thread.live)
                         thread.live.clear()

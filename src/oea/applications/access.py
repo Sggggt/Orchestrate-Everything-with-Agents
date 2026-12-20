@@ -32,7 +32,7 @@ def objects(params):
         value = params.get(key)
         if value:
             yield ALIASES.get(key, key), value
-    for key, kind in (("artifact_ids", "artifact_id"), ("context_refs", "reference")):
+    for key, kind in (("image_ids", "artifact_id"), ("artifact_ids", "artifact_id"), ("context_refs", "reference")):
         for value in params.get(key, ()):
             yield kind, value
     spec = params.get("spec")

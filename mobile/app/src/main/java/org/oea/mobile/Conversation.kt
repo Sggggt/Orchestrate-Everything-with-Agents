@@ -84,7 +84,7 @@ internal fun Conversation(state: Screen, model: ChatModel) {
                 items(timeline.asReversed(), key = { "message." + it.first().id }) { entries ->
                     val msg = entries.first()
                     if (provider && msg.isWorkStep) WorkSteps(route, entries)
-                    else TranscriptMessage(route, msg, reference = references[msg.replyTo],
+                    else TranscriptMessage(route, msg, model = model, reference = references[msg.replyTo],
                         reply = if (group && !route.archived) {
                             { model.draft = model.draft.copy(reply = msg) }
                         } else null)
@@ -256,6 +256,7 @@ private fun Composer(model: ChatModel, group: Boolean, enabled: Boolean) {
         val shell = if (native) Modifier.border(1.dp, palette.outlineVariant, RoundedCornerShape(22.dp))
             else Modifier.background(palette.surfaceVariant.copy(alpha = 0.52f), RoundedCornerShape(24.dp))
         Column(shell.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
+            PhotoStrip(model, enabled)
             key(task.request) {
                 BasicTextField(value = draft.text, onValueChange = { model.draft = draft.copy(text = it) },
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = palette.onSurface),
@@ -277,16 +278,20 @@ private fun Composer(model: ChatModel, group: Boolean, enabled: Boolean) {
                 } else {
                     ComposerControls(model, enabled, Modifier.weight(1f))
                 }
-                if (native && task.running && draft.text.isNotBlank()) {
+                key(task.request) {
+                    if (!question && model.supportsPhotos) PhotoPicker(model, enabled)
+                    Dictation(model, enabled)
+                }
+                if (native && task.running && draft.text.isNotBlank() && draft.images.isEmpty()) {
                     TextButton(onClick = model::queueNext, enabled = enabled,
                         contentPadding = PaddingValues(horizontal = 6.dp)) { Text("排队") }
                 }
-                if (native && task.running && draft.text.isBlank() && model.screen.providerInfo?.capabilities?.contains("stop") == true) {
+                if (native && task.running && draft.text.isBlank() && draft.images.isEmpty() && model.screen.providerInfo?.capabilities?.contains("stop") == true) {
                     FilledIconButton(onClick = model::stop, enabled = enabled,
                         colors = IconButtonDefaults.filledIconButtonColors(containerColor = palette.onSurface)) {
                         Box(Modifier.size(13.dp).background(palette.surface, RoundedCornerShape(3.dp)))
                     }
-                } else FilledIconButton(onClick = model::send, enabled = enabled && draft.text.isNotBlank(),
+                } else FilledIconButton(onClick = model::send, enabled = enabled && (draft.text.isNotBlank() || draft.images.isNotEmpty()),
                     modifier = Modifier.size(44.dp)) {
                     if (model.busy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                     else Icon(painterResource(R.drawable.up),
@@ -300,7 +305,7 @@ private fun Composer(model: ChatModel, group: Boolean, enabled: Boolean) {
 
 @Composable
 internal fun TranscriptMessage(
-    route: Route, msg: Message, reference: Message? = null, streaming: Boolean = false, reply: (() -> Unit)? = null
+    route: Route, msg: Message, model: ChatModel? = null, reference: Message? = null, streaming: Boolean = false, reply: (() -> Unit)? = null
 ) {
     val user = msg.role == "user"
     val activity = msg.role in setOf("tool", "system", "activity")
@@ -366,6 +371,7 @@ internal fun TranscriptMessage(
                 .padding(horizontal = 14.dp, vertical = 10.dp)
             else Modifier.fillMaxWidth()
             Column(body, horizontalAlignment = Alignment.Start) {
+                if (model != null && msg.images.isNotEmpty()) MessagePhotos(model, msg.images)
                 if (msg.replyTo.isNotBlank()) {
                     Text(reference?.let { "↳ ${if (it.role == "user") "我" else titleForUi(it.name, "成员")}  ${it.text}" } ?: "↳ 引用较早的消息",
                         Modifier.padding(bottom = 6.dp), fontSize = 15.sp, maxLines = 2,
@@ -375,6 +381,7 @@ internal fun TranscriptMessage(
                     msg.kind == "command" || msg.kind == "file" -> SelectionContainer(
                         Modifier.horizontalScroll(rememberScrollState()).padding(top = 6.dp)
                     ) { Text(msg.text, lineHeight = 21.sp, fontSize = 14.sp, fontFamily = FontFamily.Monospace) }
+                    msg.text == "[图片]" && msg.images.isNotEmpty() -> Unit
                     else -> Answer(msg.text)
                 }
             }

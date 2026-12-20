@@ -38,12 +38,7 @@ export function renderArtifactsPage(app,root){
   if(page.query&&page.signature!==signature)load(false).catch(error=>notify(error.message,true));
 }
 
-export async function uploadArtifact(app,onUploaded){
-  const project_id=app.state.project?.id,session_id=app.state.session?.id;
-  if(!session_id){notify(uiMessage("先创建一个会话", "Create a session first"));return;}
-  const input=document.createElement("input");input.type="file";
-  input.onchange=async()=>{try{
-    const file=input.files[0];if(!file)return;
+export async function uploadFile(file,project_id,session_id){
     if(file.size>50*1024*1024)throw new Error(languageLabel("文件不能超过 50 MB。", "Files must be 50 MB or smaller."));
     const hex=buffer=>[...new Uint8Array(buffer)].map(value=>value.toString(16).padStart(2,"0")).join("");
     const sha256=hex(await crypto.subtle.digest("SHA-256",await file.arrayBuffer()));
@@ -54,7 +49,19 @@ export async function uploadArtifact(app,onUploaded){
       const response=await fetch(`/api/artifact-uploads/${encodeURIComponent(receipt.id)}/content?project_id=${encodeURIComponent(project_id)}`,{method:"PUT",headers:{"Content-Type":"application/octet-stream","X-OEA-Protocol-Version":controlProtocol,"X-OEA-Consumer-ID":localStorage.getItem("oea-consumer")},body:file});
       const result=await response.json();if(result.error)throw new Error(result.error.safe_message);if(!response.ok||result.result?.state!=="completed")throw new Error(languageLabel("请读取原上传回执，核对文件是否已完整接收。", "Check the original upload receipt to verify that the file was received in full."));
     }
-    localStorage.removeItem(slot);notify(uiMessage("产物已收存", "Artifact saved"));onUploaded?.({id:receipt.id,name:receipt.name});
+    localStorage.removeItem(slot);
+    return {id:receipt.id,name:receipt.name};
+}
+
+export async function uploadArtifact(app,onUploaded,onImage){
+  const project_id=app.state.project?.id,session_id=app.state.session?.id;
+  if(!session_id){notify(uiMessage("先创建一个会话", "Create a session first"));return;}
+  const input=document.createElement("input");input.type="file";
+  input.onchange=async()=>{try{
+    const file=input.files[0];if(!file)return;
+    if(onImage && ["image/png","image/jpeg","image/webp"].includes(file.type))return onImage([file]);
+    const receipt=await uploadFile(file,project_id,session_id);
+    notify(uiMessage("产物已收存", "Artifact saved"));onUploaded?.(receipt);
     if(app.state.project?.id===project_id&&app.state.session?.id===session_id){await app.reloadInstances();if(app.state.page==="artifacts")renderArtifactsPage(app,$("#page"));else if(app.state.page==="overview")await app.render();}
   }catch(error){notify(error.message,true);}};
   input.click();

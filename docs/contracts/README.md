@@ -72,3 +72,9 @@ Cross-module calls use explicit Python objects and injected services. The shared
 `RuntimeFault` retains cause and exposes origin, stage, purpose, reason, action_id, attempt_id, measurement, evidence_ref and continuation. The ordinary `diagnostic` function derives a display projection from these facts. provider_accepted remains null without evidence; entering send, receiving a response and reported billable usage are separate facts.
 
 Control protocol 8.0 configuration, MCP and Web share these types. Total input, uncached input, cost and finalization/recovery reserves use distinct fields. `MessageSpec` carries a board and free-form content: `notify_only=False` requests directed handling and `True` sends a notice, without a message-purpose enum. A directed reply combines `reply_to` with recipient fields. New definitions default to `manager=None`; an explicitly configured manager uses OEA's fixed graph/tools and separate editable duties, context and budget. A null manager model reference follows the Agent default. Native Workspace policy remains distinct from explicit trusted mode.
+
+## Conversation images
+
+Control protocol 8.0 accepts optional `image_ids` on `runs.submit` and `messages.send` inside `spec`. Supply up to four distinct completed upload IDs from the same ordinary session. The combined limit with `artifact_ids` is 32 distinct references. Direct input is limited to PNG, JPEG and WebP, 5 MiB and 20 megapixels per image. The Host verifies scope and content before forwarding images. A compatible model is required. This field does not grant filesystem access or change OAP 1.0.
+
+History can include upload IDs in the source metadata. The [Android protocol](../mobile.md) and [Agent Provider v1](../plugins/agent-providers.md) project them onto message items. Only the outgoing model or plugin request carries encoded pixels.
