@@ -328,7 +328,18 @@ private fun DirectoryPage(state: Screen, model: ChatModel) {
         if (list.cursor != null) item {
             MoreButton("加载更多", state.online && !state.loading) { model.refresh(true) }
         }
-        if (rows.isEmpty() && state.loaded && !(page == Page.Providers && state.providerInfo?.available != true)) item {
+        if (page == Page.Providers && list.otherChats.isNotEmpty() && search.isBlank()) {
+            if (rows.isEmpty()) item {
+                Text("本群暂无对话。离线注册号可用于新建对话。", color = palette.onSurfaceVariant)
+            }
+            item { Text("其他群聊中的对话", fontWeight = titleWeight, modifier = Modifier.padding(top = 12.dp)) }
+            items(list.otherChats) { group ->
+                Shortcut(R.drawable.group, "${group.project.name} / ${group.session.name}",
+                    subtitle = group.detail, enabled = state.online && !model.busy) {
+                    model.open(route.copy(project = group.project, session = group.session))
+                }
+            }
+        } else if (rows.isEmpty() && state.loaded && !(page == Page.Providers && state.providerInfo?.available != true)) item {
             EmptyView(if (search.isNotBlank()) "已加载的列表中没有匹配项" else when (page) {
                 Page.Projects -> "暂无项目"
                 Page.Sessions -> "暂无会话"

@@ -164,6 +164,8 @@ For 4.10.3, inspect older private workspace bindings with [oea migrate-workspace
 3. Inspect private files with `oea migrate-workspaces --data-dir STATE_DIRECTORY`. If `changed` is true, repeat the command with `--backup-dir NEW_BACKUP_DIRECTORY --apply`. Choose a separate, unused path for this backup. Check that a subsequent inspection reports zero pending instances.
 4. Refresh installed client plugins with `oea install-integration --client codex --replace` or `oea install-integration --client antigravity --replace`. The installer backs up the previous integration. Reload the client and [start the Host](#start) with the original data directory. Run `oea request host.status` to check the running service.
 
+For the updated 4.10.3 packages, use Android build **41104** and verify the wheel against the current `SHA256SUMS`. A previous 4.10.3 build can have the same wheel filename. Use a fresh download and follow the reinstall steps below.
+
 To reapply a wheel with the same installed version, stop the Host and client MCP processes, verify the current release checksums, then run `python -m pip install --force-reinstall --no-deps PLATFORM_WHEEL.whl`. The Windows installer also reapplies the selected wheel after resolving dependencies. Use matching Host and SDK package contents; the version string alone does not identify an exact archive. Refresh client plugins and official Skill revisions afterward.
 
 Continue with the [User Guide](user-guide.md), [中文指南](user-guide.zh-CN.md), [SDK](sdk.md) and [workflows](workflows.md).

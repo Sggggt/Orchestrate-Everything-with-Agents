@@ -187,7 +187,7 @@ class Runs:
         else:
             input_origin = self.host.inputs.reply_origin(caller)
         if input_origin.get("kind") == "external" and not input_origin.get("registration_no"):
-            number = self.host.inputs.registration(db, caller)
+            number = self.host.inputs.registration(db, caller, instance["session_id"])
             if number:
                 account = one(db, "SELECT * FROM external_accounts WHERE registration_no=?", (number,))
                 input_origin.update(registration_no=number, name=account["name"], product=account["product"])

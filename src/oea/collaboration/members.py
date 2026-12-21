@@ -28,7 +28,8 @@ class Members:
         Members.scope(db, session_id, project_id)
         require(0 <= cursor < 2**63 and 1 <= limit <= 100, "INVALID_REQUEST", "Read a bounded member page")
         values = rows(db, """SELECT m.*,l.registration_no IS NOT NULL AS logged_in FROM external_members m
-                       LEFT JOIN external_account_logins l ON l.registration_no=m.registration_no
+                       LEFT JOIN chat_logins l ON l.registration_no=m.registration_no
+                           AND (l.bound_session IS NULL OR l.bound_session=m.session_id)
                        WHERE m.session_id=? AND m.is_alias=0 AND m.position>? ORDER BY m.position LIMIT ?""",
                       (session_id, cursor, limit + 1))
         return {"items": [Members.view(row) | {"logged_in": bool(row["logged_in"])} for row in values[:limit]],
@@ -43,7 +44,7 @@ class Members:
         def write(db):
             session = self.scope(db, session_id, project_id)
             require(not session["archived"], "SESSION_ARCHIVED", "Restore the chat before joining")
-            account = self.host.external_agents.acquire(db, allow_register=True)
+            account = self.host.external_agents.acquire(db, allow_register=True, session_id=session_id)
             member = self.join_account(db, account, session_id, project_id)
             if self.host.external_agents.product(ExternalAgents.actor()[2])[0] == account["product_key"]:
                 chat_threads.bind(db, account, member_id=member["id"])
@@ -71,7 +72,7 @@ class Members:
         """Leave this chat; stop new deliveries while retaining history and unread receipts."""
         def write(db):
             self.scope(db, session_id, project_id)
-            account = ExternalAgents.logged_in(db, required=True)
+            account = ExternalAgents.logged_in(db, required=True, session_id=session_id)
             member = one(db, "SELECT * FROM external_members WHERE session_id=? AND registration_no=? AND is_alias=0", (session_id, account["registration_no"]))
             require(member is not None, "NOT_FOUND", "This conversation has not joined the chat")
             return self.leave_account(db, member)
@@ -91,7 +92,7 @@ class Members:
 
     def own(self, db, session_id, project_id):
         self.scope(db, session_id, project_id)
-        account = ExternalAgents.logged_in(db, required=True)
+        account = ExternalAgents.logged_in(db, required=True, session_id=session_id)
         member = one(db, "SELECT * FROM external_members WHERE session_id=? AND registration_no=? AND is_alias=0", (session_id, account["registration_no"]))
         require(member is not None, "EXTERNAL_MEMBER_REQUIRED", "Explicitly join this chat first")
         return member

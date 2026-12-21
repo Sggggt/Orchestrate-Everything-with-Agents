@@ -17,6 +17,12 @@ def initialize(db):
             owner TEXT, folder TEXT NOT NULL, worker TEXT, launch_mode TEXT);
         CREATE INDEX temp.chat_thread_identity ON chat_threads(provider,thread_id);
         CREATE INDEX temp.chat_thread_account ON chat_threads(registration_no);
+        -- A native login only activates the selected groups. Other retained
+        -- memberships still receive offline deliveries under the same number.
+        CREATE TEMP VIEW chat_logins AS
+            SELECT l.*,m.session_id AS bound_session,t.owner IS NOT NULL AS managed
+            FROM external_account_logins l LEFT JOIN chat_threads t USING(registration_no)
+            LEFT JOIN external_members m ON m.id=t.member_id;
         CREATE TEMP TRIGGER forget_provider AFTER UPDATE OF revision ON main.plugins
             WHEN OLD.id GLOB 'provider-*' BEGIN
             DELETE FROM external_account_logins WHERE registration_no IN (
@@ -59,7 +65,10 @@ def bind(db, account, *, member_id=None, owner=None, tid=None, worker=None, laun
         FROM external_members m JOIN projects p ON p.id=m.project_id
         LEFT JOIN chat_threads t ON t.member_id=m.id
         WHERE m.registration_no=? AND m.is_alias=0 AND m.left_at IS NULL
-        AND (? IS NULL OR m.id=?) AND p.folder IS NOT NULL""", (number, member_id, member_id))
+        AND (m.id=? OR (? IS NULL AND EXISTS (
+            SELECT 1 FROM provider_conversations c WHERE c.session_id=m.session_id AND c.provider=?
+            AND c.folder=p.folder AND c.thread_id=? AND c.registration_no=m.registration_no)))
+        AND p.folder IS NOT NULL""", (number, member_id, member_id, product, tid))
     for member in members:
         if member["thread_id"]:
             require(member["thread_id"] == tid, "ACCOUNT_IN_USE", "Log in explicitly to change conversations")

@@ -6,9 +6,7 @@ from oea.storage.persistence import event, now_ms, one, rows
 
 def accounts(db, spec, limited, number=None):
     # A restricted pairing may only administer identities local to this project.
-    return rows(db, """SELECT a.*, l.registration_no IS NOT NULL AS occupied,
-        EXISTS (SELECT 1 FROM external_members m WHERE m.registration_no=a.registration_no
-            AND m.is_alias=0 AND m.left_at IS NULL AND m.session_id<>:session) AS elsewhere
+    return rows(db, """SELECT a.*, l.registration_no IS NOT NULL AS occupied
         FROM external_accounts a LEFT JOIN external_account_logins l USING(registration_no)
         WHERE a.product_key=:product AND a.deleted_at IS NULL
         AND (:number IS NULL OR a.registration_no=:number)
@@ -18,7 +16,7 @@ def accounts(db, spec, limited, number=None):
             AND (a.created_project IS NULL OR a.created_project=:project)
             AND NOT EXISTS (SELECT 1 FROM external_members m
                 WHERE m.registration_no=a.registration_no AND m.is_alias=0 AND m.project_id<>:project)))
-        ORDER BY a.registration_no""", {"session": spec.session_id, "project": spec.project_id,
+        ORDER BY a.registration_no""", {"project": spec.project_id,
                                         "product": spec.provider, "number": number, "limited": limited})
 
 
@@ -30,8 +28,7 @@ def account(db, spec, limited):
 
 def free(db, spec, limited):
     entry = account(db, spec, limited)
-    require(not entry["occupied"] and not entry["elsewhere"], "ACCOUNT_IN_USE",
-            "该账号正在使用或已加入其他群聊，请选择其他账号。")
+    require(not entry["occupied"], "ACCOUNT_IN_USE", "该注册号已有对话登录，请选择其他注册号。")
     return entry
 
 
@@ -70,8 +67,6 @@ def choices(db, spec, limited):
                 else:
                     reason = "other_login"
                     location = {"project": binding["project"], "chat": binding["chat"]}
-            elif entry["elsewhere"]:
-                reason = "other_chat"
             elif current:
                 reason = "bound"
         result.append({"registration_no": number, "name": entry["name"], "current": same,

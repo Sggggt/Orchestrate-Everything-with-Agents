@@ -257,7 +257,7 @@ class Providers:
         if op == "provider.accounts":
             return await self.host.store.call(lambda db: provider_accounts.choices(db, spec, limited))
         if op == "provider.threads":
-            return await self.host.store.call(lambda db: self.listing(db, spec, binding))
+            return await self.host.store.call(lambda db: self.listing(db, spec, binding, limited))
         if op == "provider.new":
             require(spec.thread_id or spec.registration_no, "INVALID_REQUEST", "请选择登录账号。")
         feature = {"provider.stop": "stop", "provider.approve": "approve", "provider.configure": "controls"}.get(op)
@@ -315,7 +315,7 @@ class Providers:
                 "PROJECT_UNAVAILABLE", "项目目录已更换。")
         account = provider_accounts.free(db, spec, limited)
         accounts = self.host.external_agents
-        accounts.claim(db, account, new_id("conversation"), owner, mobile=True)
+        accounts.claim(db, account, new_id("conversation"), owner, restore=False)
         member = self.host.members.join_account(db, account, spec.session_id, spec.project_id)
         chat_threads.bind(db, account, member_id=member["id"], owner=owner, tid=tid, worker=client.worker,
                           launch_mode=launch_mode)
@@ -331,14 +331,25 @@ class Providers:
                 "LOGIN_CHANGED", "这个群聊账号已退出或切换对话。")
         return values[0]
 
-    def listing(self, db, spec, binding):
+    def listing(self, db, spec, binding, limited):
         entries = rows(db, """SELECT c.thread_id,c.registration_no,c.provider,c.updated_at,a.name,t.launch_mode,t.route
             FROM provider_conversations c JOIN external_accounts a USING(registration_no)
             LEFT JOIN external_members m ON m.session_id=c.session_id AND m.registration_no=c.registration_no AND m.is_alias=0
             LEFT JOIN chat_threads t ON t.member_id=m.id AND t.thread_id=c.thread_id AND t.provider=c.provider
             WHERE c.session_id=? AND c.provider=? AND c.folder=?
             ORDER BY t.route IS NOT NULL DESC,c.updated_at DESC,c.id DESC""", (spec.session_id, spec.provider, binding["folder"]))
+        # Navigation only. Thread IDs, login handles and messages stay in their original chat.
+        groups = rows(db, """SELECT p.id AS project_id,p.name AS project,s.id AS session_id,s.name AS chat,
+                COUNT(*) AS total, json_group_array(DISTINCT c.registration_no) AS numbers
+            FROM provider_conversations c JOIN sessions s ON s.id=c.session_id
+            JOIN projects p ON p.id=s.project_id AND p.folder=c.folder
+            WHERE c.provider=? AND s.source='platform' AND s.archived=0 AND s.id<>?
+                AND (NOT ? OR p.id=?)
+            GROUP BY s.id ORDER BY max(c.updated_at) DESC,s.id""",
+            (spec.provider, spec.session_id, limited, spec.project_id))
         return {"items": [{**self.summary({}, row), "updated_at": row["updated_at"]} for row in entries],
+                "other_chats": [{**group, "numbers": json.loads(group["numbers"])} for group in groups
+                                if group["project_id"] not in self.host.project_deletion_scopes],
                 "cursor": None}
 
     def select(self, db, spec, client, limited):

@@ -374,7 +374,10 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
                     controls = controls ?: screen.controls)
             } else {
                 val initial = if (cursor == null) emptyList() else screen.directory.items
-                val directory = Directory((initial + result.rows(::Item)).distinctBy { it.id }, result.cursor())
+                val groups = result.optJSONArray("other_chats")?.let { rows ->
+                    List(rows.length()) { ProviderGroup(rows.getJSONObject(it)) }
+                }.orEmpty()
+                val directory = Directory((initial + result.rows(::Item)).distinctBy { it.id }, result.cursor(), groups)
                 screen.copy(directory = directory, loading = false, loaded = true)
             }
             if (route.page == Page.Thread && cursor == null && runQueue) {

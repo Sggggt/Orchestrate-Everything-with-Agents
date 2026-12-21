@@ -51,10 +51,15 @@ class ExternalAgents:
         return one(db, "SELECT * FROM external_accounts WHERE registration_no=last_insert_rowid()")
 
     @staticmethod
-    def logged_in(db, *, required=False):
+    def logged_in(db, *, required=False, session_id=None):
         consumer, connection, _ = ExternalAgents.actor()
-        account = one(db, "SELECT a.* FROM external_accounts a JOIN external_account_logins l USING(registration_no) WHERE l.consumer_id=? AND l.connection_id=?", (consumer, connection))
+        account = one(db, """SELECT a.*,l.bound_session,l.managed FROM external_accounts a
+            JOIN chat_logins l USING(registration_no) WHERE l.consumer_id=? AND l.connection_id=?
+            ORDER BY l.bound_session=? DESC LIMIT 1""", (consumer, connection, session_id))
         require(account is not None or not required, "EXTERNAL_LOGIN_REQUIRED", "Log in with an existing registration number before using this identity")
+        if account and session_id:
+            require(account["bound_session"] in (None, session_id), "PERMISSION_DENIED",
+                    "This conversation is signed in to a different chat")
         return account
 
     def product(self, name):
@@ -64,28 +69,35 @@ class ExternalAgents:
                     return entry.spec.id, entry.spec.name
         return product_identity(name)
 
-    def claim(self, db, account, consumer, connection, *, mobile=False):
+    def claim(self, db, account, consumer, connection, *, restore=True):
         owner = one(db, "SELECT * FROM external_account_logins WHERE registration_no=?", (account["registration_no"],))
         require(owner is None or owner["consumer_id"] == consumer, "ACCOUNT_IN_USE", "This registration number is occupied by another external Agent",
                 details={"registration_no": account["registration_no"]})
-        if owner and owner["connection_id"] == connection:
-            current = one(db, "SELECT thread_id FROM chat_threads WHERE registration_no=? LIMIT 1",
-                          (account["registration_no"],))
-            if current and current["thread_id"] == provider_thread.get():
+        replaced = None
+        if owner:
+            current = rows(db, "SELECT thread_id,member_id FROM chat_threads WHERE registration_no=? LIMIT 2",
+                           (account["registration_no"],))
+            if current and owner["connection_id"] == connection and current[0]["thread_id"] == provider_thread.get():
                 return account
+            if len(current) == 1:
+                replaced = current[0]["member_id"]
         chat_threads.release(db, "l.consumer_id=?", (consumer,))
         db.execute("INSERT INTO external_account_logins(registration_no,consumer_id,connection_id,logged_in_at) VALUES(?,?,?,?) "
                    "ON CONFLICT(registration_no) DO UPDATE SET consumer_id=excluded.consumer_id,connection_id=excluded.connection_id,logged_in_at=excluded.logged_in_at",
                    (account["registration_no"], consumer, connection, now_ms()))
         db.execute("INSERT INTO external_account_aliases(consumer_id,registration_no) VALUES(?,?) ON CONFLICT(consumer_id) DO UPDATE SET registration_no=excluded.registration_no", (consumer, account["registration_no"]))
-        if not mobile and account["product_key"] == self.product((operation_context.get() or {}).get("agent_name"))[0]:
-            chat_threads.bind(db, account)
+        if restore and account["product_key"] == self.product((operation_context.get() or {}).get("agent_name"))[0]:
+            # Only restore exact saved threads or the same caller's one live replacement.
+            # An explicit join below binds its target after creating the membership.
+            chat_threads.bind(db, account, member_id=replaced)
         return account
 
-    def acquire(self, db, *, allow_register):
+    def acquire(self, db, *, allow_register, session_id=None):
         consumer, connection, name = ExternalAgents.actor()
         current = ExternalAgents.logged_in(db)
         if current:
+            require(not session_id or not current["managed"] or current["bound_session"] == session_id,
+                    "PERMISSION_DENIED", "This conversation is signed in to a different chat")
             return current
         other_connection = one(db, "SELECT 1 FROM external_account_logins WHERE consumer_id=?", (consumer,))
         require(other_connection is None, "ACCOUNT_IN_USE", "This conversation has another login connection; explicitly log in again to replace it")
@@ -95,7 +107,7 @@ class ExternalAgents:
         require(account is not None or allow_register, "EXTERNAL_LOGIN_REQUIRED", "No reusable account is available; register a new number only when existing numbers are occupied")
         if account is None:
             account = ExternalAgents.create(db, key, product)
-        return self.claim(db, account, consumer, connection)
+        return self.claim(db, account, consumer, connection, restore=session_id is None)
 
     async def open(self):
         # These are Host connection facts, not external process/task termination.

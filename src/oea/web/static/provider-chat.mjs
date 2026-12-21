@@ -16,9 +16,10 @@ async function call(action,args) {
   return body.result;
 }
 
-export function openProviderChat(project_id,session_id,archived){
+export function openProviderChat(project_id,session_id,archived,destination=null){
   const root=element('<div class="provider-chat"></div>');
-  modal(message("其他 Agent","Other agents"),root,{size:"wide"});
+  const suffix=destination?` · ${destination.project} / ${destination.chat}`:"";
+  const close=modal(message("其他 Agent"+suffix,"Other agents"+suffix),root,{size:"wide"});
   let stream, generation=0;
   const observer=new MutationObserver(()=>{
     if(!root.isConnected){generation++;stream?.close();observer.disconnect();}
@@ -36,10 +37,12 @@ export function openProviderChat(project_id,session_id,archived){
     root.innerHTML=`<p data-loading>${uiText("正在连接…","Connecting…")}</p>`;
     return ++generation;
   }
-  async function list(){
+  async function list(providerId){
     const ticket=reset();
     const {items}=await call("list",{project_id});
     if(ticket!==generation)return;
+    const selected=items.find(product=>product.id===providerId);
+    if(selected)return threads(selected);
     root.innerHTML=`<p>${uiText("选择产品，查看当前群聊的对话记录。","Choose a product to see conversations in this chat.")}</p>`;
     for(const product of items){
       const row=element(`<button class="provider-row">${icon("terminal")}<strong>${escape(product.name)}</strong>
@@ -66,7 +69,7 @@ export function openProviderChat(project_id,session_id,archived){
   async function threads(product){
     const ticket=reset();
     const scope={project_id,session_id,provider:product.id};
-    const {items}=await call("threads",scope);
+    const {items,other_chats=[]}=await call("threads",scope);
     if(ticket!==generation)return;
     root.innerHTML=`<div class="provider-actions"><button class="btn" data-products>${uiText("返回","Back")}</button>
       <strong>${escape(product.name)}</strong><button class="btn" data-manage>${uiText("账号管理","Manage accounts")}</button>
@@ -90,7 +93,20 @@ export function openProviderChat(project_id,session_id,archived){
         root.append(actions);
       }else root.append(row);
     }
-    if(!items.length)root.append(element(`<p>${uiText("本群还没有对话记录。","No conversations in this chat yet.")}</p>`));
+    if(!items.length)root.append(element(`<p>${uiText("本群暂无对话。离线注册号可用于新建对话。","No conversations here. You can reuse a signed-out registration for a new conversation.")}</p>`));
+    if(other_chats.length)root.append(element(`<strong>${uiText("其他群聊中的对话","Conversations in other chats")}</strong>`));
+    for(const group of other_chats){
+      const numbers=group.numbers.map(n=>"#"+n).join(" · ");
+      const link=element(`<button class="provider-row">
+        <strong>${escape(group.project)} / ${escape(group.chat)}</strong>
+        <small>${escape(numbers)} · ${uiText("{0} 条对话","{0} conversations",group.total)}</small>
+        ${icon("chevron")}</button>`);
+      link.onclick=async()=>{
+        await close();
+        openProviderChat(group.project_id,group.session_id,false,{...group,provider:product.id});
+      };
+      root.append(link);
+    }
   }
   async function accounts(product,thread=null,manage=false){
     const ticket=reset();
@@ -153,7 +169,6 @@ export function openProviderChat(project_id,session_id,archived){
         entry.reason==="this_chat"?uiText("本群已有对话登录","Signed in to this chat"):
         entry.reason==="other_login"?uiText("已登录 · {0} / {1}","Signed in · {0} / {1}",entry.location.project,entry.location.chat):
         entry.reason==="external"?uiText("外部连接已登录，未绑定本群对话","External login without a conversation in this chat"):
-        entry.reason==="other_chat"?uiText("已加入其他群聊，当前离线","Offline member of another chat"):
         entry.reason==="bound"?uiText("此对话已登录，请先登出","Sign out of this conversation first"):
         entry.occupied?uiText("使用中","In use"):
         archived?uiText("已归档","Archived"):uiText("可用","Available");
@@ -255,5 +270,5 @@ export function openProviderChat(project_id,session_id,archived){
     stream.onmessage=()=>refresh();
     stream.onerror=()=>{if(ticket===generation)refresh();};
   }
-  list().catch(error);
+  list(destination?.provider).catch(error);
 }

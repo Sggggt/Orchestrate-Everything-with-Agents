@@ -62,7 +62,7 @@ internal fun ColumnScope.AccountPicker(panel: Panel.Accounts, model: ChatModel, 
                 account.reason == "this_chat" -> "本群已有对话登录"
                 account.reason == "other_login" -> "已登录 · ${account.location}"
                 account.reason == "external" -> "外部连接已登录，未绑定本群对话"
-                account.reason == "other_chat" -> "已加入其他群聊，当前离线"
+                account.reason == "other_chat" -> "电脑端版本较旧，尚不支持跨群复用"
                 account.reason == "bound" -> "此对话已登录，请先登出"
                 account.occupied -> "使用中"
                 archived -> "已归档"

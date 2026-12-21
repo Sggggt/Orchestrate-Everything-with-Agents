@@ -102,7 +102,7 @@ class Messages:
             caller = operation_context.get() or {}
             prior_origin = json.loads(previous["source_json"])
             if not source and caller.get("consumer_id") and not caller.get("user_initiated") and prior_origin.get("registration_no"):
-                account = ExternalAgents.logged_in(db, required=True)
+                account = ExternalAgents.logged_in(db, required=True, session_id=board["session_id"])
                 require(account["registration_no"] == prior_origin["registration_no"], "IDEMPOTENCY_CONFLICT", "Message key belongs to another registered external identity")
             if source:
                 recipients = rows(db, "SELECT i.agent_id FROM deliveries d JOIN instances i ON i.id=d.instance_id WHERE d.message_id=?", (previous["id"],))
@@ -114,7 +114,7 @@ class Messages:
             "kind": "external", "name": self.host.redact(context.get("agent_name") or "External Agent"), "consumer_id": context.get("consumer_id")}) if not source else {
             "kind": "instance", "instance_id": source[1]["id"], "name": source[1]["name"], "agent_id": source[1]["agent_id"], "run_id": source[0]["id"]}
         if origin["kind"] == "external" and origin.get("consumer_id"):
-            account = ExternalAgents.logged_in(db, required=board["scope"] == "session")
+            account = ExternalAgents.logged_in(db, required=board["scope"] == "session", session_id=board["session_id"])
             if account:
                 origin.update(registration_no=account["registration_no"], product=account["product"], name=account["name"])
             if board["scope"] == "session":

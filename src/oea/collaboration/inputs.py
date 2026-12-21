@@ -19,13 +19,15 @@ class Inputs:
         self.host = host
 
     @staticmethod
-    def registration(db, source):
+    def registration(db, source, session_id=None):
         if source.get("kind") == "external" and source.get("registration_no"):
             return source["registration_no"]
         if source.get("kind") or source.get("user_initiated") or not source.get("consumer_id"):
             return None
         consumer = source["consumer_id"]
-        login = one(db, "SELECT registration_no FROM external_account_logins WHERE consumer_id=? AND connection_id=?", (consumer, source.get("connection_id") or "sdk:" + consumer))
+        login = one(db, """SELECT registration_no FROM chat_logins WHERE consumer_id=? AND connection_id=?
+            AND (bound_session IS NULL OR bound_session=?)""",
+            (consumer, source.get("connection_id") or "sdk:" + consumer, session_id))
         return login["registration_no"] if login else None
 
     @staticmethod
@@ -291,17 +293,17 @@ class Inputs:
     def record_reply(self, db, request, value, *, source=None, key=None):
         source = source or operation_context.get() or {}
         internal = continuing_input.get() == request["id"]
+        number = self.registration(db, source, request["session_id"])
         if not internal:
             if request["mode"] == "human":
                 require(source.get("user_initiated") or source.get("kind") == "user", "PERMISSION_DENIED", "This input requires a real client user's reply")
             elif request["recipient_instance_id"]:
                 require(source.get("kind") == "instance" and source.get("instance_id") == request["recipient_instance_id"], "PERMISSION_DENIED", "Reply must come from the requested instance")
             elif request.get("recipient_registration_no"):
-                require(not source.get("user_initiated") and self.registration(db, source) == request["recipient_registration_no"], "PERMISSION_DENIED", "Reply must come from the registered external account")
+                require(not source.get("user_initiated") and number == request["recipient_registration_no"], "PERMISSION_DENIED", "Reply must come from the registered external account")
             else:
                 require(not source.get("user_initiated") and (source.get("consumer_id") == request["recipient_consumer_id"]
                         or source.get("application_id") == request["recipient_consumer_id"]), "PERMISSION_DENIED", "Reply must come from the requested external Agent")
-        number = self.registration(db, source)
         if number and not source.get("registration_no"):
             account = one(db, "SELECT * FROM external_accounts WHERE registration_no=?", (number,))
             source = {**source, "registration_no": number, "name": account["name"], "product": account["product"]}

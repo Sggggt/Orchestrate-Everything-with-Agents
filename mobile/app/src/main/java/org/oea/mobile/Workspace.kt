@@ -164,7 +164,18 @@ internal data class Task(
     }
 }
 
-internal data class Directory(val items: List<Item> = emptyList(), val cursor: Any? = null)
+internal data class ProviderGroup(val project: Entry, val session: Entry, val detail: String) {
+    constructor(row: JSONObject) : this(
+        Entry(row.getString("project_id"), row.getString("project")),
+        Entry(row.getString("session_id"), row.getString("chat")),
+        row.getJSONArray("numbers").let { numbers ->
+            (0 until numbers.length()).joinToString(" · ") { "#${numbers.getLong(it)}" }
+        } + " · ${row.getInt("total")} 条对话"
+    )
+}
+
+internal data class Directory(val items: List<Item> = emptyList(), val cursor: Any? = null,
+                              val otherChats: List<ProviderGroup> = emptyList())
 internal data class WindowUsage(val used: Long?, val limit: Long?, val estimated: Boolean) {
     constructor(data: JSONObject?) : this(
         data?.optLong("input_tokens", -1)?.takeIf { it >= 0 },

@@ -407,6 +407,56 @@ class MobileProvidersTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await desktop("open", key=secrets.token_hex(16), **target, **first))["id"], thread["id"])
         self.assertEqual(len((await self.call("threads"))["items"]), 1)
 
+    async def test_offline_memberships_do_not_reserve_numbers_or_activate_other_chats(self):
+        group = dict(project_id="a", session_id=self.sessions["a"])
+        second = dict(project_id="b", session_id=self.sessions["b"])
+        original = await self.login("past")
+        number = original["registration_no"]
+        await self.host.registry.call("external_agents.logout", consumer_id="codexpast", agent_name="codex")
+        # All numbers in the target group's picker can have existing offline memberships.
+        for i in range(2):
+            extra = await self.call("new", **group)
+            await self.call("logout", thread_id=extra["id"], login_id=extra["login_id"],
+                            registration_no=extra["registration_no"], **group)
+        options = (await self.call("accounts", **second))["items"]
+        self.assertEqual(len(options), 3)
+        self.assertTrue(all(row["available"] and not row["occupied"] for row in options))
+        listing = await self.call("threads", **second)
+        self.assertEqual(listing["items"], [])
+        location, = listing["other_chats"]
+        self.assertEqual((location["project_id"], location["session_id"], location["total"]),
+                         ("a", group["session_id"], 3))
+        self.assertNotIn("past", json.dumps(location))
+        self.assertNotIn("login_id", location)
+        restricted = await self.providers.call("provider.threads", dict(second, provider="codex"), limited=True)
+        self.assertFalse(restricted["other_chats"])
+        created = await self.call("new", **second, registration_no=number)
+        self.assertTrue((await self.host.members.list(**second))["items"][0]["logged_in"])
+        prior = (await self.host.members.list(**group))["items"][0]
+        self.assertEqual(prior["id"], original["id"])
+        self.assertTrue(prior["can_notify"])
+        self.assertFalse(prior["logged_in"])
+        self.assertFalse(any(t["logged_in"] for t in (await self.call("threads", **group))["items"]))
+        self.assertEqual(len((await self.mention(original["id"], "offline"))["deliveries"]), 1)
+        self.assertFalse(self.providers.wakes)
+        caller = dict(consumer_id="plugin", agent_name="codex", provider_thread_id=created["id"])
+        for op in ("members.inbox", "members.leave", "members.join"):
+            with self.assertRaises(RuntimeFault) as denied:
+                await self.host.registry.call(op, group, **caller)
+            self.assertEqual(denied.exception.code, "PERMISSION_DENIED")
+        board = next(b for b in (await self.host.boards.list(**group))["items"] if b["scope"] == "session")
+        with self.assertRaises(RuntimeFault):
+            await self.host.registry.call("messages.send", {"spec": {"board_id": board["id"],
+                "content": "wrong chat", "idempotency_key": "cross-group"}}, **caller)
+        with self.assertRaises(RuntimeFault):
+            await self.call("open", **group, thread_id="past", registration_no=number)
+        await self.call("logout", **second, thread_id=created["id"], registration_no=number,
+                        login_id=created["login_id"])
+        await self.call("open", **group, thread_id="past", registration_no=number)
+        inbox = await self.host.registry.call("members.inbox", group, **dict(caller, provider_thread_id="past"))
+        self.assertEqual(len(inbox["items"]), 1)
+        self.assertFalse((await self.host.members.list(**second))["items"][0]["logged_in"])
+
     async def test_occupancy_distinguishes_other_projects_and_unmapped_logins(self):
         other = await self.login("elsewhere", project="b")
         local = await self.login("past")
@@ -423,6 +473,24 @@ class MobileProvidersTest(unittest.IsolatedAsyncioTestCase):
         scope = dict(project_id="a", session_id=self.sessions["a"], provider="codex")
         limited = await self.providers.call("provider.accounts", scope, limited=True)
         self.assertNotIn(other["registration_no"], [a["registration_no"] for a in limited["items"]])
+
+    async def test_native_reuse_never_creates_history_in_prior_groups(self):
+        original = await self.login("past", consumer="first")
+        await self.host.registry.call("external_agents.logout", consumer_id="first", agent_name="codex")
+        reused = await self.login("review", project="b", consumer="second")
+        self.assertEqual(original["registration_no"], reused["registration_no"])
+        prior = (await self.call("threads"))["items"]
+        self.assertEqual([(t["id"], t["logged_in"]) for t in prior], [("past", False)])
+        self.assertFalse((await self.host.members.list(self.sessions["a"], "a"))["items"][0]["logged_in"])
+        await self.host.registry.call("external_agents.logout", consumer_id="second", agent_name="codex")
+        await self.host.registry.call("external_agents.login", {"registration_no": reused["registration_no"]},
+                                      consumer_id="second", agent_name="codex", provider_thread_id="review")
+        self.assertTrue((await self.call("threads", project_id="b"))["items"][0]["logged_in"])
+        self.assertEqual((await self.call("threads"))["items"], prior)
+        await self.login("review", consumer="second")
+        self.assertEqual({t["id"] for t in (await self.call("threads"))["items"]}, {"past", "review"})
+        for project in ("a", "b"):
+            self.assertTrue((await self.host.members.list(self.sessions[project], project))["items"][0]["logged_in"])
 
     async def test_logout_requires_the_observed_login_even_after_same_number_reconnects(self):
         member = await self.login("past", consumer="same", connection="original")
