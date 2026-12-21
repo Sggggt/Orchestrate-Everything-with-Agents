@@ -5,7 +5,6 @@ import hashlib
 import json
 import os
 import re
-import tomllib
 from contextlib import AsyncExitStack
 from datetime import timedelta
 from pathlib import Path
@@ -17,7 +16,8 @@ from jsonschema.exceptions import SchemaError
 
 from oea.contracts.configuration import Configuration, Model
 from oea.contracts.errors import RuntimeFault, require
-from oea.mcp.clients import forbid_control_bridge, validate_credential_entries
+from oea.mcp.clients import TOML, client_candidates, import_client
+from oea.plugins.providers.catalog import CATALOG
 from oea.storage.persistence import encode, event, new_id, now_ms, one, rows
 from oea.tools.contracts import ToolSpec
 from oea.interfaces.registry import operation_context
@@ -167,6 +167,9 @@ class UpstreamMCP:
         self.host, self.connections, self.configurations = host, {}, {}
         self.retiring, self.retirement, self.retirement_dirty = set(), None, False
         self.discovering, self.calling = {}, {}
+        # Retain the published protocol-8 SDK method names from the trusted distribution.
+        setattr(self, TOML["preview"], self.toml_candidates)
+        setattr(self, TOML["import"], self.import_toml)
 
     async def open(self):
         values = await self.host.store.call(lambda db: rows(db, "SELECT config_json,revision FROM mcp_servers"))
@@ -257,100 +260,16 @@ class UpstreamMCP:
         if re.fullmatch(r"[a-z][a-z0-9_-]{0,63}", name):
             return name
         label = re.sub(r"[^a-z0-9_-]", "-", name.lower()).strip("-")[:44]
-        return "codex-" + label + "-" + hashlib.sha256(name.encode("utf-8")).hexdigest()[:8]
+        return CATALOG["legacy_server_prefix"] + label + "-" + hashlib.sha256(name.encode("utf-8")).hexdigest()[:8]
 
-    @staticmethod
-    def read_codex(config_path):
-        source = Path(config_path).expanduser()
-        require(source.is_absolute() and not str(source).startswith(("\\\\", "//")), "INVALID_REQUEST", "Choose an explicit local Codex TOML file")
-        try:
-            require(source.is_file() and source.stat().st_size <= 2097152, "MCP_IMPORT_FAILED", "Codex configuration is unavailable or too large")
-            entries = tomllib.loads(source.read_text(encoding="utf-8-sig")).get("mcp_servers", {})
-        except (OSError, UnicodeError, ValueError):
-            raise RuntimeFault("MCP_IMPORT_FAILED", "Cannot read the selected Codex MCP configuration") from None
-        require(isinstance(entries, dict), "MCP_IMPORT_FAILED", "Codex MCP registrations must be a table")
-        return entries
+    async def toml_candidates(self, config_path: Path, *, cursor: int = 0, limit: int = 25):
+        """Preview an explicit local TOML file without connecting or returning credentials."""
+        page = await client_candidates(self.host, config_path, format=TOML["format"], cursor=cursor, limit=limit)
+        return {"items": page["items"], "cursor": page["cursor"]}
 
-    def codex_definition(self, name, source):
-        """Normalize one selected registration; never connect during import."""
-        require(isinstance(source, dict), "MCP_IMPORT_UNSUPPORTED", "MCP registration must be a table")
-        require(not any(source.get(key) for key in ("http_headers_helper", "oauth", "executor")),
-                "MCP_IMPORT_UNSUPPORTED", "Dynamic authentication and remote executors require explicit platform configuration")
-        command, args = source.get("command"), source.get("args", [])
-        require(isinstance(args, list) and all(isinstance(value, str) for value in args), "MCP_IMPORT_UNSUPPORTED", "MCP command arguments must be text")
-        require(command is None or isinstance(command, str), "MCP_IMPORT_UNSUPPORTED", "MCP command must be text")
-        forbid_control_bridge(command, args)
-        allowed = source.get("enabled_tools")
-        denied = source.get("disabled_tools", [])
-        require((allowed is None or isinstance(allowed, list) and all(isinstance(value, str) for value in allowed)) and
-                isinstance(denied, list) and all(isinstance(value, str) for value in denied), "MCP_IMPORT_UNSUPPORTED", "MCP tool filters must be lists of names")
-        require(not denied or allowed is not None, "MCP_IMPORT_UNSUPPORTED", "A denylist-only service requires an explicit tool allowlist before import")
-        env, headers = source.get("env", {}), source.get("http_headers", {})
-        inherited, header_env = source.get("env_vars", []), source.get("env_http_headers", {})
-        require(all(isinstance(value, dict) and all(isinstance(key, str) and isinstance(item, str) for key, item in value.items()) for value in (env, headers, header_env)),
-                "MCP_IMPORT_UNSUPPORTED", "Environment and header entries must be text mappings")
-        require(isinstance(inherited, list) and all(isinstance(value, str) for value in inherited), "MCP_IMPORT_UNSUPPORTED", "Only local environment variable names can be imported")
-        bearer = source.get("bearer_token_env_var")
-        require(bearer is None or isinstance(bearer, str), "MCP_IMPORT_UNSUPPORTED", "Bearer token reference must be an environment variable name")
-        require(not (command and (headers or header_env or bearer)) and not (not command and (env or inherited)),
-                "MCP_IMPORT_UNSUPPORTED", "Choose credentials matching the MCP transport")
-        definition = MCPServer(id=self.client_identity(name), name=name[:80],
-            description="Imported from local Codex MCP configuration", command=(command, *args) if command else (),
-            transport="stdio" if command else "streamable_http", url=source.get("url", ""), cwd=source.get("cwd") or None,
-            enabled=source.get("enabled", True), allowed_tools=tuple(value for value in allowed if value not in denied) if allowed is not None else None,
-            timeout_seconds=source.get("tool_timeout_sec", 120))
-        missing = [key for key in (*inherited, *header_env.values(), *((bearer,) if bearer else ())) if key not in os.environ]
-        require(not missing, "MCP_CREDENTIAL_REQUIRED", "A referenced environment variable is unavailable to this platform process")
-        environment = {**env, **{key: os.environ[key] for key in inherited}}
-        credentials = {**headers, **{key: os.environ[variable] for key, variable in header_env.items()}}
-        if bearer:
-            credentials["Authorization"] = "Bearer " + os.environ[bearer]
-        validate_credential_entries(environment, credentials)
-        return definition, environment, credentials
-
-    async def codex_candidates(self, config_path: Path, *, cursor: int = 0, limit: int = 25):
-        """Preview one explicit local TOML file without returning credentials or connecting."""
-        require(type(cursor) is int and cursor >= 0 and type(limit) is int and 1 <= limit <= 100, "INVALID_REQUEST", "Use a bounded page")
-        entries = list((await asyncio.to_thread(self.read_codex, config_path)).items())
-        items = []
-        for name, source in entries[cursor:cursor + limit]:
-            candidate = {"name": name, "id": self.client_identity(name), "registered": self.client_identity(name) in self.configurations}
-            try:
-                definition, environment, headers = self.codex_definition(name, source)
-                candidate.update(transport=definition.transport, enabled=definition.enabled, has_credentials=bool(environment or headers), importable=True)
-            except (RuntimeFault, ValueError, TypeError):
-                candidate.update(importable=False, error={"code": "MCP_IMPORT_UNSUPPORTED", "message": "This registration requires explicit platform configuration"})
-            items.append(candidate)
-        return {"items": items, "cursor": cursor + limit if cursor + limit < len(entries) else None}
-
-    async def import_codex(self, config_path: Path, server_names: tuple[str, ...]):
-        """Import selected business registrations into local storage without connecting."""
-        self.host.assert_open()
-        require(0 < len(server_names) <= 32 and all(isinstance(name, str) and name for name in server_names), "INVALID_REQUEST", "Choose 1 to 32 exact Codex registration names")
-        entries = await asyncio.to_thread(self.read_codex, config_path)
-        imported, skipped, errors = [], [], []
-        for name in dict.fromkeys(server_names):
-            try:
-                require(name in entries, "NOT_FOUND", "The selected Codex registration no longer exists")
-                definition, environment, headers = self.codex_definition(name, entries[name])
-                if definition.id in self.configurations:
-                    skipped.append({"name": name, "id": definition.id})
-                    continue
-                references = {"environment_refs": {}, "header_refs": {}, "environment": {key: "" for key, value in environment.items() if not value}}
-                for field, values in (("environment_refs", environment), ("header_refs", headers)):
-                    for key, value in values.items():
-                        if not value:
-                            continue
-                        identity = new_id("credential")
-                        await asyncio.to_thread(self.host.vault.set, identity, value)
-                        references[field][key] = "vault:" + identity
-                require(not self.host.vault.contains_secret(definition.model_dump(mode="json")), "MCP_IMPORT_UNSUPPORTED", "Move credentials out of public command and URL fields before importing")
-                saved = await self.save(definition.model_copy(update=references), expected_revision=0)
-                imported.append(saved)
-            except (RuntimeFault, ValueError, TypeError) as error:
-                fault = error if isinstance(error, RuntimeFault) else RuntimeFault("MCP_IMPORT_UNSUPPORTED", "This registration requires explicit platform configuration")
-                errors.append({"name": name, "error": fault.as_dict()})
-        return {"imported": imported, "skipped": skipped, "errors": errors}
+    async def import_toml(self, config_path: Path, server_names: tuple[str, ...]):
+        """Import selected business registrations without connecting."""
+        return await import_client(self.host, config_path, server_names, format=TOML["format"])
 
     async def register_directory(self, directory: Path):
         """Register explicit public connection configuration without connecting."""

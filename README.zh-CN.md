@@ -129,9 +129,13 @@ oea start --allow-commands
 3. 核对两端显示的六位核对码完全一致后，点击 **加密连接**。
 4. 需要结束授权时，随时在电脑端点击 **关闭直连并撤销配对**。
 
-### 3. 外部 AI 客户端（Codex 与 Antigravity 插件）
+### 3. 外部 AI 客户端
 
-在工作台 **构建 → 插件 → MCP → 安装客户端插件** 一键安装，或运行一行命令将精简双工具控制 MCP（`platform_guide` + `platform_call`）与配套完整 Skill 装入 **Codex** 或 **Antigravity**：
+[4.11.0 源码变更](docs/releases/4.11.0.md) · [已发布的安装包](docs/getting-started.md#quick-install)
+
+[从源码构建 DeepSeek Harness、Hermes Agent 和 Claude Code 插件](integrations/README.zh-CN.md)。一次构建生成三套客户端插件，以及 Harness 和 Hermes 的两个可选对话插件。Claude Code 的对话插件已随 OEA 宿主提供。
+
+Codex 和 Antigravity 可在工作台 **构建 → 插件 → MCP → 安装客户端插件** 安装控制 MCP（`platform_guide` 和 `platform_call`）与完整 Skill，也可运行对应的命令。
 
 ```sh
 oea install-integration --client codex

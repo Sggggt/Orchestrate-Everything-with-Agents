@@ -2,7 +2,7 @@
 
 [English](user-guide.md) · 简体中文 · [文档目录](README.md)
 
-本指南介绍 OEA 4.10.3 的本机对话、工具、协作和工作流。设置 Agent 和查看任务进度可参阅浏览器操作章节，接入外部客户端可参阅 SDK 和 MCP 章节。本版使用控制协议 8.0、OAP 1.0 和状态 Schema 17。
+本指南介绍 OEA 4.11.0 的本机对话、工具、协作和工作流。设置 Agent 和查看任务进度可参阅浏览器操作章节，接入外部客户端可参阅 SDK 和 MCP 章节。本版使用控制协议 8.0、OAP 1.0 和状态 Schema 17。
 
 
 总览页的实例选择与实例管理仅显示当前会话的实例，加载更多时保持相同范围。工作流实例归属引擎独立会话，继续从工作流页面查看。
@@ -11,7 +11,7 @@
 
 首次安装或从 4.7.x 升级时，请用手机打开[正式版 APK 固定链接](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/latest/download/oea-mobile.apk)。正式版从 4.8.0 起，在应用启动或跨日回到前台时自动检查更新。配对页和工作台的「更多操作」也可以手动检查。发现新版本后点「下载更新」，校验通过再点「安装更新」。首次更新可能需要在 Android 设置中允许 OEA 安装应用，然后按系统提示确认。电脑端仍需单独安装对应平台的 wheel。
 
-**实验性功能。电脑和手机均需使用 4.10.3。** 在电脑上[安装 OEA](getting-started.md#quick-install) 并启用 `web` 扩展。Android 10 及以上手机安装同版签名 APK。下载后对照同一发行版本的 `SHA256SUMS` 核对摘要。从 4.7.x 升级后，请重新配对。
+**实验性功能。电脑和手机均需使用 4.11.0。** 在电脑上[安装 OEA](getting-started.md#quick-install) 并启用 `web` 扩展。Android 10 及以上手机安装同版签名 APK。下载后对照同一发行版本的 `SHA256SUMS` 核对摘要。从 4.7.x 升级后，请重新配对。
 
 1. 在电脑工作台顶栏打开「手机直连」。可选「只允许选中的项目」，再勾选项目。默认临时配对，需要跨宿主重启保留时勾选「宿主重启后仍记住此设备」。选择连接方式并开启直连。
 2. 手机点「扫码配对」，扫描电脑显示的二维码。也可以在电脑点「复制配对信息」，私下将完整内容传到手机，再点「粘贴配对信息」。确认两端六位数字一致后，点「加密连接」。配对信息五分钟内有效，最多验证五次，成功后立即失效。单独输入六位数字无法配对。
@@ -505,7 +505,7 @@ oea install-integration --client antigravity
 
 ### 状态升级与迁移
 
-OEA 4.10.3 使用控制协议 8.0、Schema 17。升级链保留 Schema 14 的逐读者通知状态，通过 Schema 15 固定旧环境授权，再由 Schema 16 加入受管文件证据。旧状态需要停止宿主，先用 oea upgrade-state --data-dir STATE_DIRECTORY --in-place 检查，再指定新的 --backup-dir 和 --apply。实例身份、历史原文、旧配置归档、原回执、产物、图检查点、秘密和预算保留；旧 manager 业务回合保持待复核，不强行套用新图或重放。见[离线升级](migration/README.md#environment-permissions-in-460)。
+OEA 4.11.0 使用控制协议 8.0、Schema 17。升级链保留 Schema 14 的逐读者通知状态，通过 Schema 15 固定旧环境授权，再由 Schema 16 加入受管文件证据。旧状态需要停止宿主，先用 oea upgrade-state --data-dir STATE_DIRECTORY --in-place 检查，再指定新的 --backup-dir 和 --apply。实例身份、历史原文、旧配置归档、原回执、产物、图检查点、秘密和预算保留；旧 manager 业务回合保持待复核，不强行套用新图或重放。见[离线升级](migration/README.md#environment-permissions-in-460)。
 
 协议 2 状态先用 `oea upgrade-state --data-dir SOURCE` 离线检查，再以 `--target NEW_TARGET --apply` 转换；旧图与未知效果保留供核对，不重放。其他受支持旧格式使用 `oea migrate`，同样写入独立新目标。
 

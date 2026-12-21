@@ -2,6 +2,8 @@
 
 [中文开发指南与通用模板](agent-providers.zh-CN.md) · [Installable example](../../examples/provider-example-chat/)
 
+For complete client and provider sources, see the [DeepSeek Harness, Hermes Agent and Claude Code integrations](../../integrations/README.md).
+
 An Agent Provider connects a product’s native conversations to OEA group chat and Android. Install the package through **Plugins** on the computer or call `plugins.install` with its directory or ZIP and an idempotency key. OEA reads the manifest for discovery. The first conversation operation starts a separate Python worker for the provider and project directory. Install trusted packages only. The worker runs under the desktop user’s OS account, outside the execution Agent sandbox.
 
 The Host checks project access, group membership, the current login and plugin revision. It records the message before requesting work and rechecks the login after the plugin prepares a writer. The plugin speaks its product’s native protocol and owns its process, turns, approvals and event translation. Only the Agent decides whether to use OEA tools to reply to the group.
@@ -58,7 +60,7 @@ Reserve stdout for the JSONL protocol. The [transport](../../src/oea/plugins/pro
 | `history(thread_id, cursor=None)` | Return `id`, `state`, `items` and optional `cursor`. Each item includes `id`, `role` and public `text`. Use a stable cursor for older items. |
 | `close()` | Close owned client processes, pending approvals and transport resources on worker shutdown. |
 
-The [Codex](../../src/oea/plugins/providers/codex/provider.py) and [Antigravity](../../src/oea/plugins/providers/antigravity/provider.py) adapters share the [CLI implementation](../../src/oea/plugins/providers/cli.py) of this interface. The [standalone plugin test](../../tests/test_provider_plugins.py) demonstrates a minimal implementation with no vendor dependencies.
+The [Codex](../../integrations/codex/provider/provider.py) and [Antigravity](../../integrations/antigravity/provider/provider.py) adapters share the [CLI implementation](../../src/oea/plugins/providers/cli.py) of this interface. The [standalone plugin test](../../tests/test_provider_plugins.py) demonstrates a minimal implementation with no vendor dependencies.
 
 Declare optional capabilities only when implemented. `controls` exposes `controls(thread_id)` and `configure(thread_id, option, value)`. `context_window` adds a numeric window setting. `stop` exposes `stop(thread_id)`. `approve` exposes `approve(thread_id, request_id, allow, session, answers)`. Use the [mobile operation and event shapes](../mobile.md#provider-operations). Send a snapshot invalidation with `await self.emit({"kind": "provider", "thread_id": thread_id})`. Streaming events use `provider.delta`, `provider.activity` and `provider.controls`. OEA supplies the project, group and product identity.
 
@@ -70,7 +72,7 @@ Desktop and Android use the same provider catalog. Android performs dictation on
 
 ## Isolated launch modes
 
-For clients requiring an exclusive process on every new conversation, set `isolated: true` in `agent_provider`. This option conveys no command grant. The [Claude Code adapter](../../src/oea/plugins/providers/claude-code/provider.py) uses a dedicated [stream-json](https://code.claude.com/docs/en/cli-reference) session with a specific UUID and validates the native events. It does not import unrelated terminal sessions.
+For clients requiring an exclusive process on every new conversation, set `isolated: true` in `agent_provider`. This option conveys no command grant. The [Claude Code adapter](../../integrations/claude-code/provider/provider.py) uses a dedicated [stream-json](https://code.claude.com/docs/en/cli-reference) session with a specific UUID and validates the native events. It does not import unrelated terminal sessions.
 
 From 4.10.0, declare optional `launch_modes` under `agent_provider`. Each entry supplies a unique `id`, a `name` and a `description`. Accept the optional keyword `launch_mode` on `new`. Only an explicit new conversation can select an advertised mode, with Host command access enabled. The Host dedicates a worker to this login. The plugin owns the native startup arguments and the approval policy. Permission choices may include `description` and `elevated`. Keep implementation modules in the package’s `adapter/` directory and use relative imports. Only bundled declarations may specify client installation profiles.
 

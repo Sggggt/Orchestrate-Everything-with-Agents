@@ -109,5 +109,5 @@ if (-not $NoPath) {
     }
 }
 Write-Host 'OEA installed. Open Start-Workspace.cmd, or run oea start from a new terminal.'
-Write-Host 'For Codex MCP, use command: oea, args: mcp. Start the host first.'
+Write-Host 'For client MCP integrations, use command: oea, args: mcp. Start the host first.'
 if ($Editable) { Write-Host 'Development mode: this runtime imports the repository source directly.' }

@@ -2,7 +2,7 @@
 
 [Install and pair](../mobile/README.md) · [中文指南](user-guide.zh-CN.md#android-手机直连) · [Web management routes](web/README.md#management-interface-adapters)
 
-OEA 4.10.3 pairs one Android client with a running Host. Both devices must use protocol 4. Pair again after upgrading from 4.7.x. A pairing covers all ordinary projects by default. A limited pairing covers selected project identities and their sessions. Global Agent settings are then read-only. Archived sessions are read-only. Application data and private workflow execution remain outside this scope. Control protocol 8.0 and OAP 1.0 are unchanged. Upgrade existing state offline to schema 17.
+OEA 4.11.0 pairs one Android client with a running Host. Both devices must use protocol 4. Pair again after upgrading from 4.7.x. A pairing covers all ordinary projects by default. A limited pairing covers selected project identities and their sessions. Global Agent settings are then read-only. Archived sessions are read-only. Application data and private workflow execution remain outside this scope. Control protocol 8.0 and OAP 1.0 are unchanged. Upgrade existing state offline to schema 17.
 
 ## Pairing and transport
 
@@ -88,7 +88,7 @@ Use `members` to map each available target into the correct recipient array. Ord
 
 ## Provider operations
 
-Use matching app and Host versions. Protocol 4 retains the existing pairing and transport. In 4.10.3, signed-in conversations open directly with `provider.history`. Prompt for a registration only when creating or signing back in.
+Use matching app and Host versions. Protocol 4 retains the existing pairing and transport. Since 4.10.3, signed-in conversations open directly with `provider.history`. Prompt for a registration only when creating or signing back in.
 
 Every provider operation includes `project_id`. Except for `provider.list`, include the selected platform `session_id` and a `provider` ID from the current catalog. The Host supplies the project’s bound working directory. Each [provider plugin](plugins/agent-providers.md) owns its client calls. The device cannot set paths, process arguments or credentials.
 

@@ -1,0 +1,26 @@
+[
+  {
+    "insert": [
+      {
+        "id": "oea",
+        "name": "@deepseek-ai/dsh-mcp-manager/server",
+        "inject": [
+          "mcpManager"
+        ],
+        "config": {
+          "serverName": "oea",
+          "transport": "stdio",
+          "command": "oea",
+          "args": [
+            "mcp"
+          ],
+          "env": {
+            "PYTHONDONTWRITEBYTECODE": "1",
+            "PYTHONUTF8": "1",
+            "OEA_CLIENT_PRODUCT": "DeepSeek Harness"
+          }
+        }
+      }
+    ]
+  }
+]

@@ -1,0 +1,24 @@
+{
+  "name": "oea",
+  "version": "4.11.0",
+  "description": "Connect Claude Code to a local OEA host for Agent orchestration and group collaboration.",
+  "author": {
+    "name": "OEA contributors"
+  },
+  "homepage": "https://github.com/Sggggt/Orchestrate-Everything-with-Agents",
+  "repository": "https://github.com/Sggggt/Orchestrate-Everything-with-Agents",
+  "license": "MIT",
+  "keywords": ["oea", "agents", "mcp", "workflows"],
+  "mcpServers": {
+    "oea": {
+      "type": "stdio",
+      "command": "oea",
+      "args": ["mcp"],
+      "env": {
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "PYTHONUTF8": "1",
+        "OEA_CLIENT_PRODUCT": "Claude Code"
+      }
+    }
+  }
+}

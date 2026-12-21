@@ -5,7 +5,7 @@ import hashlib
 from oea.collaboration import chat_threads
 from oea.contracts.errors import require
 from oea.interfaces.registry import operation_context, provider_thread
-from oea.plugins.providers.catalog import BUNDLED
+from oea.plugins.providers.catalog import BUNDLED, CATALOG
 from oea.storage.persistence import encode, event, now_ms, one, rows
 
 
@@ -17,8 +17,9 @@ def product_identity(name, consumer_id=None):
         spec = manifest["extensions"]["org.oea"]["agent_provider"]
         if spec["id"] in folded:
             return spec["id"], spec["name"]
-    if "claude-code" in folded or "claude code" in folded:
-        return "claude code", "Claude Code"
+    for legacy in CATALOG["legacy_identities"]:
+        if legacy["match"] in folded:
+            return legacy["key"], legacy["name"]
     if folded in {"leader", "controller", "external", "external agent", "user"}:
         return ("legacy:" + consumer_id if consumer_id else "external agent"), "External Agent"
     return folded, name[:80]

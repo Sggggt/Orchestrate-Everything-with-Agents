@@ -111,7 +111,7 @@ def install_integration(client: str, *, data_dir: Path | None = None, replace: b
         client_staging = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix=".oea-plugin-", dir=profile)))
         package = stage_integration(staging / "bundle", client=client)
         plugin = Path(package["plugin_path"])
-        mcp = plugin / ("mcp.json" if integration.marketplace else "mcp_config.json")
+        mcp = plugin / integration.mcp_file
         declaration = json.loads(mcp.read_text(encoding="utf-8"))
         local_entry = dict(entry)
         if integration.marketplace:
@@ -124,10 +124,10 @@ def install_integration(client: str, *, data_dir: Path | None = None, replace: b
         if integration.marketplace:
             source = _target(application, "client-plugins/" + client, data)
             version = json.loads((plugin / "plugin.json").read_text(encoding="utf-8"))["version"]
-            target = _target(profile, "plugins/cache/oea/oea/" + version, data)
+            target = _target(profile, integration.destination.format(version=version), data)
             resources.append((source, staging / "bundle", source_backup / "distribution"))
-            legacy_cache = _target(profile, "plugins/cache/oea/oea/local", data)
-            if legacy_cache.exists():
+            legacy_cache = _target(profile, integration.legacy_cache, data) if integration.legacy_cache else None
+            if legacy_cache and legacy_cache.exists():
                 conflicts.append(legacy_cache)
                 resources.append((legacy_cache, None, client_backup / "legacy-cache"))
             marketplaces = _table(settings, "marketplaces")
@@ -146,7 +146,7 @@ def install_integration(client: str, *, data_dir: Path | None = None, replace: b
             content = tomlkit.dumps(settings).encode("utf-8")
         else:
             source = None
-            target = _target(profile, "plugins/oea", data)
+            target = _target(profile, integration.destination, data)
             manifest_path = target / "plugin.json"
             if manifest_path.is_file():
                 original = json.loads(manifest_path.read_text(encoding="utf-8-sig"))

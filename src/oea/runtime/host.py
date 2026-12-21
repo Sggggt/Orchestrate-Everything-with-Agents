@@ -39,6 +39,7 @@ from oea.collaboration.coordination import Coordination, CoordinationTool, COORD
 from oea.collaboration.dependencies import RunDependencies
 from oea.storage.events import Events
 from oea.storage.result_refs import ResultReferences
+from oea.mcp.clients import TOML
 from oea.mcp.upstream import UpstreamMCP, UpstreamTool
 from oea.stdio.agent import ProcessAgentTool, PROGRAM_TOOL
 from oea.skills.service import Skills
@@ -156,8 +157,8 @@ class Host:
         self.registry.register("contexts.revoke", self.contexts.revoke)
         self.registry.register("events.list", self.events_service.list, read_only=True)
         self.registry.register("results.read", self.results.read, read_only=True)
-        for name in ("save", "register_directory", "get", "inspect", "list", "schema", "discover", "tools", "calls", "call", "call_result", "cancel_call", "confirm_call", "disconnect", "set_credential", "remove", "codex_candidates", "import_codex"):
-            self.registry.register("mcp." + name, getattr(self.mcp, name), read_only=name in {"get", "inspect", "list", "schema", "tools", "calls", "call_result", "codex_candidates"})
+        for name in ("save", "register_directory", "get", "inspect", "list", "schema", "discover", "tools", "calls", "call", "call_result", "cancel_call", "confirm_call", "disconnect", "set_credential", "remove", TOML["preview"], TOML["import"]):
+            self.registry.register("mcp." + name, getattr(self.mcp, name), read_only=name in {"get", "inspect", "list", "schema", "tools", "calls", "call_result", TOML["preview"]})
         for name in ("summary", "list", "get", "conversation", "usage"):
             self.registry.register("history." + name, getattr(self.history, name), read_only=True)
         for name in ("register", "register_directory", "get", "describe", "list", "schema", "refresh", "set_enabled", "set_scope", "remove", "read", "files"):

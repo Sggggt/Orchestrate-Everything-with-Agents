@@ -192,6 +192,34 @@ def archive_issues(path):
                          "mobile/app/src/main/assets/ZXing-NOTICE.txt"):
             if required not in contents:
                 errors.append(f"{path.name}: missing source build input: {required}")
+    wheel = path.suffix == ".whl"
+    base = "oea-integrations" if wheel else "integrations"
+    if f"{base}/catalog.json" not in contents:
+        errors.append(f"{path.name}: missing integration catalog")
+    else:
+        catalog = json.loads(contents[f"{base}/catalog.json"])
+        declared = set(catalog["providers"])
+        for client in declared:
+            prefix = f"{base}/{client}"
+            for entry in ("provider/plugin.json", "provider/provider.py"):
+                if f"{prefix}/{entry}" not in contents:
+                    errors.append(f"{path.name}: missing {prefix}/{entry}")
+            manifest = contents.get(f"{prefix}/provider/plugin.json")
+            if manifest and "client_integration" in json.loads(manifest)["extensions"]["org.oea"]:
+                if f"{prefix}/oea/plugin.json" not in contents:
+                    errors.append(f"{path.name}: missing bundled client {client}")
+        if wheel:
+            for name in contents:
+                if name.startswith("oea/plugins/providers/") and name.count("/") > 3:
+                    errors.append(f"{path.name}: product code in provider framework: {name}")
+                if name.startswith(base + "/") and name != f"{base}/catalog.json" and name.split("/")[1] not in declared:
+                    errors.append(f"{path.name}: undeclared integration: {name}")
+        else:
+            for name in ("scripts/build_agent_plugins.py", "integrations/acp/acp.py",
+                         "integrations/claude-code/client/.claude-plugin/plugin.json",
+                         "integrations/deepseek-harness/provider/provider.py", "integrations/hermes/provider/provider.py"):
+                if name not in contents:
+                    errors.append(f"{path.name}: missing integration source: {name}")
     skill_roots = {str(Path(name).parent).replace("\\", "/") for name in contents if Path(name).name == "SKILL.md"}
     for name, data in contents.items():
         relative = Path(name)
@@ -231,11 +259,18 @@ def product_issues(version):
     locked = tomllib.loads((native / "Cargo.lock").read_text(encoding="utf-8"))["package"]
     if crate["version"] != version or [p["version"] for p in locked if p["name"] == crate["name"]] != [version]:
         errors.append("Native crate or lock file does not match the product version")
+    integrations = ROOT / "integrations"
+    catalog = json.loads((integrations / "catalog.json").read_text(encoding="utf-8"))
+    if any((ROOT / "src/oea/plugins/providers").glob("*/plugin.json")):
+        errors.append("Product providers belong under integrations, outside the Host framework")
     declared = set()
-    for path in (ROOT / "src/oea/plugins/providers").glob("*/plugin.json"):
+    for client in catalog["providers"]:
+        path = integrations / client / "provider/plugin.json"
+        if not path.is_file():
+            errors.append(f"{client}: missing bundled provider")
+            continue
         manifest = json.loads(path.read_text(encoding="utf-8"))
         extension = manifest["extensions"]["org.oea"]
-        client = path.parent.name
         if (manifest["version"] != version or extension["agent_provider"]["id"] != client
                 or manifest["name"] != "provider-" + client or not (path.parent / "provider.py").is_file()):
             errors.append(f"{client}: provider does not match its manifest or product version")
@@ -247,6 +282,9 @@ def product_issues(version):
         manifest = ROOT / "integrations" / client / "oea/plugin.json"
         if not manifest.is_file() or json.loads(manifest.read_text(encoding="utf-8"))["version"] != version:
             errors.append(f"{client}: integration does not match the product version")
+    for manifest in integrations.glob("*/client/**/plugin.json"):
+        if json.loads(manifest.read_text(encoding="utf-8"))["version"] != version:
+            errors.append(f"{manifest.relative_to(ROOT)}: client version differs from pyproject.toml")
     if not (ROOT / "docs/releases" / f"{version}.md").is_file():
         errors.append("Release notes for this version are missing")
     assets = ROOT / "mobile/app/src/main/assets"

@@ -68,14 +68,14 @@ class ExportZipRequest(Configuration):
 
 class ClientCandidatesRequest(Configuration):
     config_path: str = Field(min_length=1, max_length=2048)
-    format: str = Field(default="auto", pattern=r"^(auto|codex_toml|mcp_servers_json)$")
+    format: str = Field(default="auto", pattern=mcp_clients.IMPORT_FORMAT)
     cursor: int = Field(default=0, ge=0)
     limit: int = Field(default=50, ge=1, le=100)
 
 
 class ImportClientRequest(Configuration):
     config_path: str = Field(min_length=1, max_length=2048)
-    format: str = Field(default="auto", pattern=r"^(auto|codex_toml|mcp_servers_json)$")
+    format: str = Field(default="auto", pattern=mcp_clients.IMPORT_FORMAT)
     server_names: list[str] = Field(min_length=1, max_length=32)
 
 

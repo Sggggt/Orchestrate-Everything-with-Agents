@@ -11,10 +11,18 @@ from oea.contracts.errors import RuntimeFault, require
 from oea.workspace.paths import user_home
 
 
-ROOT = Path(__file__).parent
+ROOT = Path(__file__).resolve().parent
+# Client files are distribution data. Never search the project, user plugin folders or PATH for a catalog.
+INTEGRATIONS = ROOT.parents[2] / "oea-integrations"
+if ROOT.parents[2].name == "src" and (ROOT.parents[3] / "pyproject.toml").is_file():
+    INTEGRATIONS = ROOT.parents[3] / "integrations"
+CATALOG = json.loads((INTEGRATIONS / "catalog.json").read_text(encoding="utf-8"))
+BUNDLED_ROOTS = {product: INTEGRATIONS / product / "provider" for product in CATALOG["providers"]}
 BUNDLED = {}
-for path in sorted(ROOT.glob("*/plugin.json")):
-    manifest = json.loads(path.read_text(encoding="utf-8"))
+for product, directory in BUNDLED_ROOTS.items():
+    manifest = json.loads((directory / "plugin.json").read_text(encoding="utf-8"))
+    if manifest["name"] != "provider-" + product or manifest["extensions"]["org.oea"]["agent_provider"]["id"] != product:
+        raise ValueError(f"Invalid bundled provider identity: {product}")
     BUNDLED[manifest["name"]] = manifest
 
 
@@ -26,6 +34,11 @@ class ClientIntegration(BaseModel):
     layout: Literal["marketplace_toml", "directory_json"]
     profile: str
     profile_env: str | None = None
+    configuration: str
+    mcp_file: str
+    destination: str
+    legacy_cache: str | None = None
+    marketplace_file: str | None = None
 
     @property
     def marketplace(self):
@@ -35,10 +48,6 @@ class ClientIntegration(BaseModel):
     def folder(self):
         override = os.environ.get(self.profile_env) if self.profile_env else None
         return Path(override) if override else Path.home() / self.profile
-
-    @property
-    def configuration(self):
-        return "config.toml" if self.marketplace else "mcp_config.json"
 
 
 CLIENTS = {}

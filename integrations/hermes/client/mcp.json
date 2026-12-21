@@ -1,0 +1,17 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "oea": {
+      "type": "stdio",
+      "command": "oea",
+      "args": [
+        "mcp"
+      ],
+      "env": {
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "PYTHONUTF8": "1",
+        "OEA_CLIENT_PRODUCT": "Hermes Agent"
+      }
+    }
+  }
+}

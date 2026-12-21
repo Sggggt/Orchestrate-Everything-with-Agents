@@ -2220,27 +2220,6 @@ kbd {
   width: 15px;
   height: 15px;
 }
-.codex-guide {
-  background: var(--night-violet-soft, #f4eefb);
-  border: 1px solid var(--night-violet-line, #e7dcf1);
-  border-radius: 12px;
-  padding: 25px;
-  margin-top: 25px;
-}
-.codex-guide h3 {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  font-size: 13px;
-  font-weight: 550;
-  color: var(--night-violet, #7e6093);
-  margin: 0 0 12px;
-}
-.codex-guide p {
-  font-size: 12px;
-  line-height: 1.9;
-  color: var(--night-violet, #9379a5);
-}
 .modal code {
   font:
     11px/1.8 Consolas,
@@ -2739,11 +2718,6 @@ body { min-width: 1100px; }
 .quiet-state .icon { flex-shrink: 0; color: var(--green); }
 .storage-note, .resource-clear { width: fit-content; max-width: 76ch; border: 0; border-radius: 0; padding: 12px 0; background: transparent; font-size: 13px; color: var(--muted); }
 .storage-note > div { min-width: 0; }
-.codex-guide { width: fit-content; max-width: 70ch; padding: 0; margin: 28px 0 0; border: 0; border-radius: 0; background: transparent; }
-.codex-guide > summary { display: flex; align-items: center; gap: 8px; color: var(--muted); cursor: pointer; font-size: 14px; }
-.codex-guide > summary::after { content: "展开"; font-size: 12px; margin-left: 8px; color: var(--accent); }
-.codex-guide[open] > summary::after { content: "收起"; }
-.codex-guide p { font-size: 13px; line-height: 1.8; }
 .settings-form > .storage-note { margin: 18px 0 0; }
 .modal > footer { background: transparent; border: 0; }
 

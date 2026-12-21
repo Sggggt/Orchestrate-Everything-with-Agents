@@ -8,9 +8,15 @@ import os
 from pathlib import Path
 import re
 import sys
+import tomllib
 
 from oea.contracts.errors import RuntimeFault, require
+from oea.plugins.providers.catalog import CATALOG, CLIENTS
 from oea.storage.persistence import new_id
+
+
+TOML = CATALOG["toml_import"]
+IMPORT_FORMAT = rf"^(auto|{re.escape(TOML['format'])}|mcp_servers_json)$"
 
 
 def forbid_control_bridge(command: str | None, args: list[str] | tuple[str, ...]):
@@ -33,26 +39,18 @@ def validate_credential_entries(environment: dict[str, str], headers: dict[str, 
 
 def detect_clients() -> list[dict]:
     """Detect local configuration paths for supported AI clients."""
-    from oea.plugins.providers.catalog import CLIENTS
-
     home = Path.home()
     candidates = [
         (key, client.name, client.folder / client.configuration,
-         "codex_toml" if client.marketplace else "mcp_servers_json")
+         TOML["format"] if client.marketplace else "mcp_servers_json")
         for key, client in CLIENTS.items()
     ]
-    if sys.platform == "win32":
-        appdata = os.environ.get("APPDATA")
-        if appdata:
-            candidates.append(("claude", "Claude Desktop", Path(appdata) / "Claude" / "claude_desktop_config.json", "mcp_servers_json"))
-    elif sys.platform == "darwin":
-        candidates.append(("claude", "Claude Desktop", home / "Library" / "Application Support" / "Claude" / "claude_desktop_config.json", "mcp_servers_json"))
-    else:
-        candidates.append(("claude", "Claude Desktop", home / ".config" / "Claude" / "claude_desktop_config.json", "mcp_servers_json"))
-    candidates.extend([
-        ("cursor", "Cursor", home / ".cursor" / "mcp.json", "mcp_servers_json"),
-        ("claude_code", "Claude Code", home / ".claude.json", "mcp_servers_json"),
-    ])
+    for profile in CATALOG["mcp_sources"]:
+        paths = profile["paths"]
+        base, relative = paths.get(sys.platform, paths["default"])
+        root = home if base == "home" else os.environ.get(base)
+        if root:
+            candidates.append((profile["id"], profile["name"], Path(root) / relative, "mcp_servers_json"))
     return [
         {"id": key, "name": label, "config_path": str(path), "format": fmt, "exists": path.is_file()}
         for key, label, path, fmt in candidates
@@ -60,9 +58,62 @@ def detect_clients() -> list[dict]:
 
 
 def _detect_format(path: Path, requested: str) -> str:
+    require(re.fullmatch(IMPORT_FORMAT, requested), "INVALID_REQUEST", "Unsupported MCP configuration format")
     if requested != "auto":
         return requested
-    return "codex_toml" if path.suffix.lower() == ".toml" else "mcp_servers_json"
+    return TOML["format"] if path.suffix.lower() == ".toml" else "mcp_servers_json"
+
+
+def _read_toml_servers(config_path):
+    source = Path(config_path).expanduser()
+    require(source.is_absolute() and not str(source).startswith(("\\\\", "//")), "INVALID_REQUEST", "Choose an explicit local TOML file")
+    try:
+        require(source.is_file() and source.stat().st_size <= 2097152, "MCP_IMPORT_FAILED", "TOML configuration is unavailable or too large")
+        entries = tomllib.loads(source.read_text(encoding="utf-8-sig")).get(TOML["table"], {})
+    except (OSError, UnicodeError, ValueError):
+        raise RuntimeFault("MCP_IMPORT_FAILED", "Cannot read the selected local TOML MCP configuration") from None
+    require(isinstance(entries, dict), "MCP_IMPORT_FAILED", "TOML MCP registrations must be a table")
+    return entries
+
+
+def _toml_server_definition(host, name, source):
+    """Normalize one selected registration; never connect during import."""
+    from oea.mcp.upstream import MCPServer
+
+    require(isinstance(source, dict), "MCP_IMPORT_UNSUPPORTED", "MCP registration must be a table")
+    require(not any(source.get(key) for key in TOML["unsupported"]),
+            "MCP_IMPORT_UNSUPPORTED", "Dynamic authentication and remote executors require explicit platform configuration")
+    command, args = source.get("command"), source.get("args", [])
+    require(isinstance(args, list) and all(isinstance(value, str) for value in args), "MCP_IMPORT_UNSUPPORTED", "MCP command arguments must be text")
+    require(command is None or isinstance(command, str), "MCP_IMPORT_UNSUPPORTED", "MCP command must be text")
+    forbid_control_bridge(command, args)
+    allowed = source.get(TOML["allow"])
+    denied = source.get(TOML["deny"], [])
+    require((allowed is None or isinstance(allowed, list) and all(isinstance(value, str) for value in allowed)) and
+            isinstance(denied, list) and all(isinstance(value, str) for value in denied), "MCP_IMPORT_UNSUPPORTED", "MCP tool filters must be lists of names")
+    require(not denied or allowed is not None, "MCP_IMPORT_UNSUPPORTED", "A denylist-only service requires an explicit tool allowlist before import")
+    env, headers = source.get("env", {}), source.get(TOML["headers"], {})
+    inherited, header_env = source.get(TOML["inherit"], []), source.get(TOML["header_env"], {})
+    require(all(isinstance(value, dict) and all(isinstance(key, str) and isinstance(item, str) for key, item in value.items()) for value in (env, headers, header_env)),
+            "MCP_IMPORT_UNSUPPORTED", "Environment and header entries must be text mappings")
+    require(isinstance(inherited, list) and all(isinstance(value, str) for value in inherited), "MCP_IMPORT_UNSUPPORTED", "Only local environment variable names can be imported")
+    bearer = source.get(TOML["bearer_env"])
+    require(bearer is None or isinstance(bearer, str), "MCP_IMPORT_UNSUPPORTED", "Bearer token reference must be an environment variable name")
+    require(not (command and (headers or header_env or bearer)) and not (not command and (env or inherited)),
+            "MCP_IMPORT_UNSUPPORTED", "Choose credentials matching the MCP transport")
+    definition = MCPServer(id=host.mcp.client_identity(name), name=name[:80],
+        description="Imported from local TOML MCP configuration", command=(command, *args) if command else (),
+        transport="stdio" if command else "streamable_http", url=source.get("url", ""), cwd=source.get("cwd") or None,
+        enabled=source.get("enabled", True), allowed_tools=tuple(value for value in allowed if value not in denied) if allowed is not None else None,
+        timeout_seconds=source.get(TOML["timeout"], 120))
+    missing = [key for key in (*inherited, *header_env.values(), *((bearer,) if bearer else ())) if key not in os.environ]
+    require(not missing, "MCP_CREDENTIAL_REQUIRED", "A referenced environment variable is unavailable to this platform process")
+    environment = {**env, **{key: os.environ[key] for key in inherited}}
+    credentials = {**headers, **{key: os.environ[variable] for key, variable in header_env.items()}}
+    if bearer:
+        credentials["Authorization"] = "Bearer " + os.environ[bearer]
+    validate_credential_entries(environment, credentials)
+    return definition, environment, credentials
 
 
 def _read_json_mcp_servers(config_path: Path) -> dict:
@@ -113,22 +164,29 @@ def _json_server_definition(host, name: str, source: dict):
     return definition, env, headers
 
 
+def _reader(fmt):
+    if fmt == TOML["format"]:
+        return _read_toml_servers, _toml_server_definition
+    return _read_json_mcp_servers, _json_server_definition
+
+
 async def client_candidates(host, config_path: Path, *, format: str = "auto", cursor: int = 0, limit: int = 50) -> dict:
     fmt = _detect_format(config_path, format)
-    if fmt == "codex_toml":
-        page = await host.mcp.codex_candidates(config_path, cursor=cursor, limit=limit)
-        return {**page, "format": fmt}
-    entries = list((await asyncio.to_thread(_read_json_mcp_servers, config_path)).items())
+    require(type(cursor) is int and cursor >= 0 and type(limit) is int and 1 <= limit <= 100,
+            "INVALID_REQUEST", "Use a bounded page")
+    read, definition_for = _reader(fmt)
+    entries = list((await asyncio.to_thread(read, config_path)).items())
     items = []
     for name, source in entries[cursor:cursor + limit]:
         identity = host.mcp.client_identity(name)
         candidate = {"name": name, "id": identity, "registered": identity in host.mcp.configurations}
         try:
-            definition, env, headers = _json_server_definition(host, name, source)
+            definition, env, headers = definition_for(host, name, source)
             candidate.update(transport=definition.transport, enabled=definition.enabled, has_credentials=bool(env or headers), importable=True)
         except (RuntimeFault, ValueError, TypeError) as error:
-            msg = error.safe_message if isinstance(error, RuntimeFault) else "This registration requires explicit platform configuration"
-            candidate.update(importable=False, error={"code": getattr(error, "code", "MCP_IMPORT_UNSUPPORTED"), "message": msg})
+            public = isinstance(error, RuntimeFault) and fmt != TOML["format"]
+            msg = error.safe_message if public else "This registration requires explicit platform configuration"
+            candidate.update(importable=False, error={"code": error.code if public else "MCP_IMPORT_UNSUPPORTED", "message": msg})
         items.append(candidate)
     return {
         "items": items,
@@ -139,15 +197,16 @@ async def client_candidates(host, config_path: Path, *, format: str = "auto", cu
 
 async def import_client(host, config_path: Path, server_names: tuple[str, ...], *, format: str = "auto") -> dict:
     fmt = _detect_format(config_path, format)
-    if fmt == "codex_toml":
-        return await host.mcp.import_codex(config_path, server_names)
     host.assert_open()
-    entries = await asyncio.to_thread(_read_json_mcp_servers, config_path)
+    require(0 < len(server_names) <= 32 and all(isinstance(name, str) and name for name in server_names),
+            "INVALID_REQUEST", "Choose 1 to 32 exact registration names")
+    read, definition_for = _reader(fmt)
+    entries = await asyncio.to_thread(read, config_path)
     imported, skipped, errors = [], [], []
     for name in dict.fromkeys(server_names):
         try:
             require(name in entries, "NOT_FOUND", "The selected MCP registration no longer exists")
-            definition, env, headers = _json_server_definition(host, name, entries[name])
+            definition, env, headers = definition_for(host, name, entries[name])
             if definition.id in host.mcp.configurations:
                 skipped.append({"name": name, "id": definition.id})
                 continue

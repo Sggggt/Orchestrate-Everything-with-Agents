@@ -1,0 +1,23 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "provider-deepseek-harness",
+  "version": "1.0.0",
+  "description": "Private conversations and directed group mentions through DeepSeek Harness ACP.",
+  "license": "MIT",
+  "extensions": {
+    "org.oea": {
+      "agent_provider": {
+        "protocol": 1,
+        "id": "deepseek-harness",
+        "name": "DeepSeek Harness",
+        "isolated": true,
+        "capabilities": [
+          "controls",
+          "approve",
+          "stop",
+          "images"
+        ]
+      }
+    }
+  }
+}

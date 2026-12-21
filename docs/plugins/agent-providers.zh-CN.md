@@ -1,8 +1,10 @@
 # 第三方 Agent 对话插件开发指南
 
-适用于 OEA 4.10.3 的 **Agent Provider v1**。本文用一个可安装的本地回显示例，演示手机私聊、群聊 @ 和原生会话绑定。接入新产品时，沿用这套接口即可复用现有的群聊路由和 Android 页面。
+适用于 OEA 4.11.0 的 **Agent Provider v1**。本文用一个可安装的本地回显示例，演示手机私聊、群聊 @ 和原生会话绑定。接入新产品时，沿用这套接口即可复用现有的群聊路由和 Android 页面。
 
-[通用模板目录](../../examples/provider-example-chat/) · [Python 接口](../../src/oea/plugins/providers/api.py) · [Codex 实现](../../src/oea/plugins/providers/codex/provider.py) · [Antigravity 实现](../../src/oea/plugins/providers/antigravity/provider.py)
+完整实现与安装步骤见 [DeepSeek Harness、Hermes Agent 和 Claude Code 插件源码](../../integrations/README.zh-CN.md)。
+
+[通用模板目录](../../examples/provider-example-chat/) · [Python 接口](../../src/oea/plugins/providers/api.py) · [Codex 实现](../../integrations/codex/provider/provider.py) · [Antigravity 实现](../../integrations/antigravity/provider/provider.py)
 
 ## 1. 先跑通模板
 
@@ -216,9 +218,9 @@ OEA 为每个项目目录和产品按需启动独立 Python 进程，同一进�
 
 | 产品 | 从客户端读取 ID | 发送到已核验的原会话 |
 | --- | --- | --- |
-| [Codex 清单](../../src/oea/plugins/providers/codex/plugin.json) | 先读 `threadId`，再尝试 `x-codex-turn-metadata` 下的 `thread_id` | [App Server 适配器](../../src/oea/plugins/providers/codex/provider.py)用 `turn/start` 开始回合，忙碌时用 `turn/steer` 指定当前回合。 |
-| [Antigravity 清单](../../src/oea/plugins/providers/antigravity/plugin.json) | 读取单个键 `antigravity.google/conversation_id` | [ACP 适配器](../../src/oea/plugins/providers/antigravity/provider.py)用 `session/prompt` 指定 `sessionId`，从 `session/update` 接收事件。 |
-| [Claude Code 清单](../../src/oea/plugins/providers/claude-code/plugin.json) | 由插件新建独立进程，指定会话 UUID 并核对返回事件 | [stream-json 适配器](../../src/oea/plugins/providers/claude-code/provider.py)只向原进程发送输入，不接管外部终端。 |
+| [Codex 清单](../../integrations/codex/provider/plugin.json) | 先读 `threadId`，再尝试 `x-codex-turn-metadata` 下的 `thread_id` | [App Server 适配器](../../integrations/codex/provider/provider.py)用 `turn/start` 开始回合，忙碌时用 `turn/steer` 指定当前回合。 |
+| [Antigravity 清单](../../integrations/antigravity/provider/plugin.json) | 读取单个键 `antigravity.google/conversation_id` | [ACP 适配器](../../integrations/antigravity/provider/provider.py)用 `session/prompt` 指定 `sessionId`，从 `session/update` 接收事件。 |
+| [Claude Code 清单](../../integrations/claude-code/provider/plugin.json) | 由插件新建独立进程，指定会话 UUID 并核对返回事件 | [stream-json 适配器](../../integrations/claude-code/provider/provider.py)只向原进程发送输入，不接管外部终端。 |
 
 三个插件都通过[共用的 CLI 适配代码](../../src/oea/plugins/providers/cli.py)把群聊消息交给原会话。新产品可直接继承 `AgentProvider`，自行实现供应商协议。
 

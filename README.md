@@ -129,9 +129,13 @@ oea start --allow-commands
 3. Confirm the same six digits appear on both screens, then tap **加密连接**.
 4. Click **Stop link and revoke pairing** anytime to end access immediately.
 
-### 3. External AI Clients (Codex & Antigravity Plugins)
+### 3. External AI Clients
 
-Install OEA’s compact two-tool control MCP (`platform_guide` + `platform_call`) and bundled Skill with one click from **Build → Plugins → MCP → Install client plugin**, or via CLI:
+[Source changes in 4.11.0](docs/releases/4.11.0.md) · [Published packages](docs/getting-started.md#quick-install)
+
+[Build the DeepSeek Harness, Hermes Agent and Claude Code integrations](integrations/README.md) from this checkout. The build produces three client plugins and the two optional conversation providers. The Host already includes the Claude Code provider.
+
+For Codex and Antigravity, install the control MCP (`platform_guide` and `platform_call`) and Skill from **Build → Plugins → MCP → Install client plugin** or run the corresponding command.
 
 ```sh
 oea install-integration --client codex

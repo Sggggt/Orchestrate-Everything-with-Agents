@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "provider-codex",
-  "version": "4.10.3",
+  "version": "4.11.0",
   "description": "Group mentions and signed-in conversations through the Codex CLI.",
   "extensions": {
     "org.oea": {
@@ -31,7 +31,12 @@
       "client_integration": {
         "layout": "marketplace_toml",
         "profile": ".codex",
-        "profile_env": "CODEX_HOME"
+        "profile_env": "CODEX_HOME",
+        "configuration": "config.toml",
+        "mcp_file": "mcp.json",
+        "destination": "plugins/cache/oea/oea/{version}",
+        "legacy_cache": "plugins/cache/oea/oea/local",
+        "marketplace_file": ".agents/plugins/marketplace.json"
       }
     }
   }

@@ -37,16 +37,24 @@ class NativeBuildHook(BuildHookInterface):
             if not source.is_relative_to(root) or hashlib.sha256(source.read_bytes()).hexdigest() != entry["sha256"]:
                 raise ValueError("Native runtime asset failed its manifest check")
             include[str(source)] = "oea/_native/" + relative.as_posix()
-        # Ship only client bundles explicitly declared by a packaged provider.
-        source_root = Path(self.root)
-        for path in (source_root / "src/oea/plugins/providers").glob("*/plugin.json"):
-            extension = json.loads(path.read_text(encoding="utf-8"))["extensions"]["org.oea"]
+        # Only release-owned data can provide built-in registrations or install destinations.
+        integrations = Path(self.root) / "integrations"
+        catalog = integrations / "catalog.json"
+        include[str(catalog)] = "oea-integrations/catalog.json"
+        for client in json.loads(catalog.read_text(encoding="utf-8"))["providers"]:
+            bundle = integrations / client
+            provider = bundle / "provider"
+            extension = json.loads((provider / "plugin.json").read_text(encoding="utf-8"))["extensions"]["org.oea"]
+            if extension["agent_provider"]["id"] != client or not (provider / "provider.py").is_file():
+                raise ValueError(f"Missing or mismatched provider for {client}")
+            for asset in [provider / "plugin.json", provider / "provider.py", *(provider / "adapter").rglob("*.py")]:
+                include[str(asset)] = "oea-integrations/" + asset.relative_to(integrations).as_posix()
             if "client_integration" in extension:
-                client = path.parent.name
-                bundle = source_root / "integrations" / client
-                if not (bundle / "oea/plugin.json").is_file() or extension["agent_provider"]["id"] != client:
+                if not (bundle / "oea/plugin.json").is_file():
                     raise ValueError(f"Missing or mismatched client integration for {client}")
-                include[str(bundle)] = "oea/integrations/" + client
+                include[str(bundle / "oea")] = f"oea-integrations/{client}/oea"
+                if extension["client_integration"].get("marketplace_file"):
+                    include[str(bundle / "marketplace.json")] = f"oea-integrations/{client}/marketplace.json"
         build_data["force_include"].update(include)
         build_data["force_include_editable"] = {**self.build_config.get_force_include(), **include}
         build_data["pure_python"] = False

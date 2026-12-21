@@ -17,7 +17,7 @@ from oea.plugins.bindings import PluginBindings
 from oea.plugins.catalog import PluginCatalog
 from oea.plugins.contracts import MCP_SCHEMA, NAMESPACE, OFFICIAL, PLUGIN_SCHEMA, component_id
 from oea.plugins.packages import PluginPackages
-from oea.plugins.providers.catalog import BUNDLED, ROOT as BUNDLED_ROOT
+from oea.plugins.providers.catalog import BUNDLED, BUNDLED_ROOTS
 from oea.skills.service import SkillSource
 from oea.storage.persistence import encode, event, new_id, now_ms, one, rows
 
@@ -353,7 +353,7 @@ class Plugins:
         source = None
         if provider:
             row = self.need(plugin_id, available=False)
-            source = (BUNDLED_ROOT / provider["id"] if row["official"] else Path(row["package_path"]))
+            source = BUNDLED_ROOTS[provider["id"]] if row["official"] else Path(row["package_path"])
         return await self._build(plugin_id, servers, skills, "export:" + idempotency_key,
                                  portable=True, provider_root=source)
 

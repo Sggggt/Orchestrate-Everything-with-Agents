@@ -5,6 +5,8 @@ OEA uses the `oea` entry point and Python 3.12+. Native local execution is avail
 <a id="quick-install"></a>
 ## Install a platform wheel
 
+This checkout targets [4.11.0](releases/4.11.0.md). For source builds, use the matching [native component](native/README.md#build-and-package) and [client integrations](../integrations/README.md). The download examples below refer to the published 4.10.3 release.
+
 For [4.10.3](releases/4.10.3.md) use matching Host and Android builds. Signed-in conversations open directly. Upgrading from 4.10.2 keeps schema 17 and the existing direct-link pairing.
 
 Choose the wheel for your computer. For the experimental [Android workbench](../mobile/README.md#connect), use the matching signed APK on Android 10 or later. The package links below are for **4.10.3**. Use the same version on both devices and update the installed client integrations for [conversation controls](releases/4.10.3.md).

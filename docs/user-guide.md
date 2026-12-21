@@ -4,7 +4,7 @@ English · [简体中文](user-guide.zh-CN.md) · [Documentation](README.md)
 
 Use the [experimental Android workbench](#android) to follow tasks from your phone.
 
-This guide describes OEA 4.10.3 for local conversations, tools, collaboration and workflows. Control protocol is 8.0, OAP is 1.0 and state schema is revision 17. Browser labels appear alongside English descriptions. Use the matching source or installed-package version when following the SDK and MCP examples.
+This guide describes OEA 4.11.0 for local conversations, tools, collaboration and workflows. Control protocol is 8.0, OAP is 1.0 and state schema is revision 17. Browser labels appear alongside English descriptions. Use the matching source or installed-package version when following the SDK and MCP examples.
 
 
 The overview instance picker and instance management show only instances from the selected session, including when loading more entries. Workflow instances belong to their engine-owned sessions and remain available in the workflow interface.
@@ -14,7 +14,7 @@ The overview instance picker and instance management show only instances from th
 
 [Download the signed Android release](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/latest/download/oea-mobile.apk). Starting with 4.8.0, the app checks on launch and when you return on another day. To check manually, tap **检查更新** on the pairing screen or in the overflow menu. Tap **下载更新**, then **安装更新** and confirm in Android. Allow OEA as an installation source if prompted. Update the computer separately.
 
-[Install OEA 4.10.3](getting-started.md#quick-install) with the `web` extra on the computer. On Android 10 or later, install the matching signed APK. Check both downloads against the same release’s `SHA256SUMS`. Pair again after upgrading from 4.7.x. The phone controls are in Chinese.
+[Install OEA 4.11.0](getting-started.md#quick-install) with the `web` extra on the computer. On Android 10 or later, install the matching signed APK. Check both downloads against the same release’s `SHA256SUMS`. Pair again after upgrading from 4.7.x. The phone controls are in Chinese.
 
 1. On the computer, choose **Connect phone → Automatic → Start link** in the workbench toolbar.
 2. On the phone, tap **扫码配对** to scan the QR code. Alternatively, choose **Copy invitation** on the computer, transfer the complete invitation privately and tap **粘贴配对信息**. Check that both screens show the same six digits, then tap **加密连接**. The invitation works once and expires after five minutes or five failed attempts.
@@ -495,7 +495,7 @@ With the host stopped, activate its Python environment and install the new match
 
 ### State upgrades and migration
 
-OEA 4.10.3 uses schema revision 17 and control protocol 8.0. The chain retains schema-14 per-reader notification state, materializes legacy environment permissions through schema 15, then adds managed-file evidence in schema 16. Older state requires an offline upgrade. Stop the Host, inspect oea upgrade-state --data-dir STATE_DIRECTORY --in-place, then supply a new --backup-dir and --apply. Original identities, configuration archives, receipts, artifacts, credentials, budgets and checkpoints are retained. Retired manager business checkpoints remain held for review rather than running as the new management graph. See [offline migration](migration/README.md#environment-permissions-in-460).
+OEA 4.11.0 uses schema revision 17 and control protocol 8.0. The chain retains schema-14 per-reader notification state, materializes legacy environment permissions through schema 15, then adds managed-file evidence in schema 16. Older state requires an offline upgrade. Stop the Host, inspect oea upgrade-state --data-dir STATE_DIRECTORY --in-place, then supply a new --backup-dir and --apply. Original identities, configuration archives, receipts, artifacts, credentials, budgets and checkpoints are retained. Retired manager business checkpoints remain held for review rather than running as the new management graph. See [offline migration](migration/README.md#environment-permissions-in-460).
 
 Inspect protocol-2 state with `oea upgrade-state --data-dir SOURCE`, then convert with `--target NEW_TARGET --apply`. Old graphs and unknown effects remain for review and are not replayed. Other supported legacy formats use `oea migrate`, also into a separate new target.
 

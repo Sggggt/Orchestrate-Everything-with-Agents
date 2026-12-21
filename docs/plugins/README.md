@@ -14,6 +14,12 @@ The workbench imports a folder, ZIP upload or pinned Git source and previews con
 
 ## Conversation providers
 
+[Build and install the DeepSeek Harness, Hermes Agent and Claude Code integrations](../../integrations/README.md) · [中文安装说明](../../integrations/README.zh-CN.md)
+
+Product implementations live in [integrations](../../integrations/). The release-owned [catalog](../../integrations/catalog.json) selects the bundled providers, client discovery paths and configuration mappings. The wheel installs these resources under `oea-integrations/` beside the Python package. Adding a third-party provider through the workbench uses a managed copy and leaves the trusted catalog unchanged.
+
+The Host reads declarations and communicates with each provider worker over OEA Agent Provider v1 JSONL. Native protocol details stay in the adapter. ACP, app-server and stream-json serve different clients. MCP provides control operations and Skills provide instructions. A provider runs as the desktop user in a separate process. This separates process failures but provides no OS sandbox. A client connected to the local management MCP can exercise its granted control operations. Review executable plugins and local MCP commands before installing.
+
 [中文开发指南与通用模板](agent-providers.zh-CN.md) · [Installable example](../../examples/provider-example-chat/)
 
 [Agent Provider v1](agent-providers.md) connects group mentions, the desktop workbench and Android to native conversations. The bundled Codex, Antigravity and Claude Code plugins and installed third-party adapters share the plugin lifecycle. Disabling or replacing a provider closes its workers and invalidates existing routes. A provider can declare isolated launch modes for new conversations. The workbench lists client installers only for trusted bundles with a client integration declaration. A client-side OEA MCP integration supplies the native identity for an external login and the tools to reply.

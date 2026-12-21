@@ -1,0 +1,19 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "oea",
+  "version": "4.11.0",
+  "description": "Use the local OEA host from Hermes Agent for project work, tools, group conversations and agent orchestration.",
+  "author": {
+    "name": "OEA contributors",
+    "url": "https://github.com/Sggggt/Orchestrate-Everything-with-Agents"
+  },
+  "homepage": "https://github.com/Sggggt/Orchestrate-Everything-with-Agents",
+  "repository": "https://github.com/Sggggt/Orchestrate-Everything-with-Agents",
+  "license": "MIT",
+  "keywords": [
+    "oea",
+    "agents",
+    "mcp",
+    "workflows"
+  ]
+}

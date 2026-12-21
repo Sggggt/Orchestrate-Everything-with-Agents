@@ -131,7 +131,7 @@ class Providers:
             if row["enabled"] and not row["removed"]:
                 spec = catalog.parse(json.loads(row["manifest_json"]))
                 if spec:
-                    root = catalog.ROOT / key if row["official"] else Path(row["package_path"])
+                    root = catalog.BUNDLED_ROOTS[key] if row["official"] else Path(row["package_path"])
                     registration = Registration(spec, root, row["revision"])
             if registration == self.registry.get(key):
                 continue

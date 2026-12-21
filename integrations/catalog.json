@@ -1,0 +1,34 @@
+{
+  "providers": ["antigravity", "claude-code", "codex"],
+  "legacy_identities": [
+    {"match": "claude code", "key": "claude code", "name": "Claude Code"}
+  ],
+  "mcp_sources": [
+    {
+      "id": "claude",
+      "name": "Claude Desktop",
+      "paths": {
+        "win32": ["APPDATA", "Claude/claude_desktop_config.json"],
+        "darwin": ["home", "Library/Application Support/Claude/claude_desktop_config.json"],
+        "default": ["home", ".config/Claude/claude_desktop_config.json"]
+      }
+    },
+    {"id": "cursor", "name": "Cursor", "paths": {"default": ["home", ".cursor/mcp.json"]}},
+    {"id": "claude_code", "name": "Claude Code", "paths": {"default": ["home", ".claude.json"]}}
+  ],
+  "toml_import": {
+    "format": "codex_toml",
+    "preview": "codex_candidates",
+    "import": "import_codex",
+    "table": "mcp_servers",
+    "unsupported": ["http_headers_helper", "oauth", "executor"],
+    "allow": "enabled_tools",
+    "deny": "disabled_tools",
+    "headers": "http_headers",
+    "inherit": "env_vars",
+    "header_env": "env_http_headers",
+    "bearer_env": "bearer_token_env_var",
+    "timeout": "tool_timeout_sec"
+  },
+  "legacy_server_prefix": "codex-"
+}

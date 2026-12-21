@@ -7,6 +7,7 @@ from collections import OrderedDict
 from oea.contracts.measurement import content_view
 from oea.contracts.errors import require
 from oea.contracts.paging import ResultLimit, ResultOffset, ResultPointer
+from oea.mcp.clients import TOML
 from oea.storage.persistence import encode, now_ms, one
 from oea.interfaces.registry import operation_context
 
@@ -42,7 +43,7 @@ class ResultReferences:
     })
     versioned_operations = frozenset({
         "projects.get", "projects.list", "agents.get", "agents.list", "agents.schema",
-        "mcp.get", "mcp.list", "mcp.schema", "mcp.tools", "mcp.codex_candidates",
+        "mcp.get", "mcp.list", "mcp.schema", "mcp.tools", "mcp." + TOML["preview"],
         "skills.get", "skills.list", "skills.describe", "skills.schema", "skills.read", "skills.files",
         "workflows.get", "workflows.list", "workflows.schema", "workflows.node_types", "workflows.validate",
         "artifacts.read", "host.describe", "host.guide", "executions.graphs",
