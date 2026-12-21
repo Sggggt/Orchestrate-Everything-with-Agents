@@ -17,6 +17,11 @@
 .provider-chat { display:grid; gap:12px; min-width:0; }
 .provider-actions,.provider-row { display:flex; align-items:center; gap:12px; }
 .provider-row { text-align:left; padding:14px; background:var(--panel); color:var(--ink); border:1px solid var(--line); border-radius:12px; }
+.provider-actions { flex-wrap:wrap; }
+.provider-actions .provider-row,.provider-actions label { flex:1 1 190px; min-width:0; }
+.provider-row strong,.provider-row small { overflow-wrap:anywhere; min-width:0; }
+.provider-row:disabled { opacity:.55; cursor:default; }
+.provider-actions input { padding:8px; background:var(--panel); color:var(--ink); border:1px solid var(--line); border-radius:8px; }
 .provider-row:hover:enabled { border-color:var(--accent); background:var(--accent-soft); }
 .provider-actions strong { flex:1; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 .provider-row svg:last-child { margin-left:auto; }

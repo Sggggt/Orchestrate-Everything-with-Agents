@@ -77,6 +77,8 @@ class ProviderPluginsTest(unittest.IsolatedAsyncioTestCase):
         return await self.host.plugins.install(str(self.package), "install")
 
     async def call(self, action, **args):
+        if action == "new" and not args.get("thread_id"):
+            args.update(await self.call("account_create", name="Test", key=secrets.token_hex(16)))
         return await self.host.providers.call("provider." + action, {**self.group, "provider": "sample", **args})
 
     async def join(self, tid):
@@ -109,6 +111,14 @@ class ProviderPluginsTest(unittest.IsolatedAsyncioTestCase):
         created = await self.call("new", key=secrets.token_hex(16))
         await self.call("send", thread_id=created["id"], key=secrets.token_hex(16), text="hello")
         self.assertEqual((await self.call("history", thread_id=created["id"]))["items"][0]["text"], "private hello")
+        # A v1 adapter with only resolve() can reopen a saved conversation.
+        await self.call("leave", thread_id=created["id"])
+        choices = (await self.call("accounts", thread_id=created["id"]))["items"]
+        self.assertEqual([a["registration_no"] for a in choices if a["available"]], [created["registration_no"]])
+        reopened = await self.call("open", thread_id=created["id"], registration_no=created["registration_no"],
+                                   key=secrets.token_hex(16))
+        self.assertEqual(reopened["id"], created["id"])
+        self.assertEqual((await self.call("history", thread_id=reopened["id"]))["items"][0]["text"], "private hello")
         with self.assertRaisesRegex(RuntimeFault, "插件不支持"):
             await self.call("stop", thread_id=tid)
         disabled = await self.host.plugins.set_enabled(plugin["id"], False, plugin["revision"])
@@ -119,7 +129,7 @@ class ProviderPluginsTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue((await self.mention(member))["deliveries"])
         self.assertFalse(self.host.providers.clients)
         await self.host.plugins.set_enabled(plugin["id"], True, disabled["revision"])
-        self.assertFalse((await self.call("threads"))["items"])
+        self.assertFalse(any(row["logged_in"] for row in (await self.call("threads"))["items"]))
         self.assertEqual((await self.join(tid))["id"], member["id"])
 
     async def test_manifest_drives_optional_isolated_launch_without_product_branches(self):
@@ -188,7 +198,7 @@ class ProviderPluginsTest(unittest.IsolatedAsyncioTestCase):
         self.manifest["version"] = "1.0.1"
         (self.package / "plugin.json").write_text(json.dumps(self.manifest), encoding="utf-8")
         updated = await self.host.plugins.update(plugin["id"], str(self.package), plugin["revision"], "change")
-        self.assertFalse((await self.call("threads"))["items"])
+        self.assertFalse(any(row["logged_in"] for row in (await self.call("threads"))["items"]))
         await self.host.plugins.remove(plugin["id"], updated["revision"])
         self.assertNotIn("sample", self.host.providers.registry)
 

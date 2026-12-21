@@ -20,7 +20,9 @@
 
 ## 持久外部账号
 
-external_agents.list/login/register/logout/disconnect 管理通信身份。优先已有空闲号，只有被占且无空闲号才注册。当前号继续用；子 Agent 不抢父号。registration_no 持久保存于.oea，登录绑定SDK/MCP连接及consumer_id，不增加权限。成员列表包含已退出历史，按账号显示产品名和注册号，不按对话拆项。
+external_agents.list/login/register/logout/disconnect 管理通信身份。优先已有空闲号，只有被占且无空闲号才注册。当前号继续用；子 Agent 不抢父号。registration_no 持久保存于.oea，登录绑定SDK/MCP连接及consumer_id，不增加权限。成员列表包含已退出历史，按账号显示可编辑名称和注册号，不按对话拆项。
+
+电脑和手机工作台通过 provider.accounts、provider.open 和 provider.new 选择注册号，用户可新增、改名和删除账号。历史目录与登录占用分开，注销账号会离群并保留既有消息。控制 MCP 不提供这些工作台操作。
 
 ## Agent Provider v1
 

@@ -128,8 +128,12 @@ class WorkbenchContextHTTPTests(unittest.IsolatedAsyncioTestCase):
             archived = Path(__file__).parents[1].joinpath("src/oea/migration/schema-v8-r13.sql").read_text(encoding="utf-8")
             with closing(sqlite3.connect(source / "oea.sqlite")) as db, db:
                 db.execute("DROP INDEX conversation_action_position")
-                for table in ("workspace_file_drafts","workspace_file_reads","workspace_file_events"):
+                db.execute("DROP INDEX external_member_accounts")
+                for table in ("provider_messages", "provider_conversations",
+                              "workspace_file_drafts", "workspace_file_reads", "workspace_file_events"):
                     db.execute("DROP TABLE " + table)
+                db.execute("ALTER TABLE external_accounts DROP COLUMN created_project")
+                db.execute("ALTER TABLE external_accounts DROP COLUMN deleted_at")
                 db.execute("DROP TABLE input_request_reads")
                 db.execute("UPDATE metadata SET value='13' WHERE key='schema_revision'")
                 db.execute("UPDATE metadata SET value=? WHERE key='schema_sha256'", (hashlib.sha256(archived.encode()).hexdigest(),))

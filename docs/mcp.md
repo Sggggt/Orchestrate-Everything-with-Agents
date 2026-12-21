@@ -1,10 +1,10 @@
 # MCP and client Skills
 
-Install OEA 4.10.1 with the `mcp` extra. On the workbench MCP page choose **Install client plugin** and select your client, or use the corresponding CLI command below.
+Install OEA 4.10.2 with the `mcp` extra. On the workbench MCP page choose **Install client plugin** and select your client, or use the corresponding CLI command below.
 
 The plugin lets an external Agent operate OEA. **MCP** exposes operation discovery, calls and receipts. The bundled **Skill** guides the Agent to the relevant workflow and verification steps. The Host enforces access. A Skill cannot grant permissions.
 
-The experimental [Android workbench](../mobile/README.md) uses [direct-link protocol 4](mobile.md) over iroh. Install 4.10.1 on both devices and pair through the computer’s workbench. Android does not require a control MCP plugin. Android discovers enabled [Agent Provider plugins](plugins/agent-providers.md) on the computer. Use a matching client integration for desktop logins and replies. A directed group request can wake the signed-in conversation when the client supplies a native thread ID and the provider can write to that thread. Select **Notify only** to deliver without waking.
+The experimental [Android workbench](../mobile/README.md) uses [direct-link protocol 4](mobile.md) over iroh. Install 4.10.2 on both devices and pair through the computer’s workbench. Android does not require a control MCP plugin. Android discovers enabled [Agent Provider plugins](plugins/agent-providers.md) on the computer. Use a matching client integration for desktop logins and replies. A directed group request can wake the signed-in conversation when the client supplies a native thread ID and the provider can write to that thread. Select **Notify only** to deliver without waking.
 
 For ordinary conversations the `runs.submit` and `messages.send` operations accept optional `spec.image_ids`. Use [completed session uploads](contracts/README.md#conversation-images). Do not put image bytes into a prompt or an MCP argument. The Android upload and provider operations remain device-specific.
 
@@ -47,7 +47,7 @@ Use `mcp.remove` or `skills.remove` for those registrations. Existing configurat
 
 The wheel includes the complete native plugin resources for both clients. Local runtime paths and connection selections are written only into the installed copies, never the reusable package.
 
-`MCPServer.expose_to_controller` controls new external Agent calls for every client; Agent grants and caller-owned receipt reads retain their existing behavior. Earlier stored settings use a retired client-specific key. Its [settings transition](migration/README.md#controller-settings) is part of the current [offline upgrade to schema 16](migration/README.md#environment-permissions-in-460). Stop the Host and inspect older state before applying the upgrade.
+`MCPServer.expose_to_controller` controls new external Agent calls for every client; Agent grants and caller-owned receipt reads retain their existing behavior. Earlier stored settings use a retired client-specific key. Its [settings transition](migration/README.md#controller-settings) is part of the current [offline upgrade to schema 17](migration/README.md#environment-permissions-in-460). Stop the Host and inspect older state before applying the upgrade.
 
 Business MCP services are separate from platform control. Save a service with named secret references, discover its tools, then bind selected upstream names in `tools.mcp`. Discovery does not execute business work. Current project, service, Agent and Run grants are checked at invocation and replay. Consumer-scoped sessions are the default; explicit shared sessions share upstream conversational state.
 

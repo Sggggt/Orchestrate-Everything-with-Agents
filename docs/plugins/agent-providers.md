@@ -35,6 +35,8 @@ Ship a root `plugin.json` and `provider.py`. The plugin name is `provider-` foll
 
 For desktop logins the OEA control MCP client reads the advertised `thread_metadata` paths in order, using the first nonempty native ID in the client-supplied tool metadata. Paths consist of literal keys. The integration identifies itself with the provider ID or display name. Restart that MCP connection after installing or replacing a provider to refresh its catalog. Without a native ID, a delivery stays in the inbox. Never guess a conversation from a consumer name, title or recent activity.
 
+The workbench retains a per-group directory of exact native IDs across sign-outs. When reopening a conversation created by the adapter, the Host calls `resume(thread_id)`, which defaults to `resolve(thread_id)`. Return the same ID and check the project directory. An external client binding still requires `resolve`. Only active bindings can receive group mentions.
+
 ## Python interface
 
 Export a class named `Provider` derived from [AgentProvider](../../src/oea/plugins/providers/api.py). OEA passes `project`, `provider`, `directory`, `executable` and an async `emit` callback by keyword. The worker sets `self.commands` from the Host grant before each request. Respect this grant when offering modes and starting work.
@@ -47,6 +49,7 @@ Reserve stdout for the JSONL protocol. The [transport](../../src/oea/plugins/pro
 | --- | --- |
 | `new(context_window=None)` | Create one native conversation in `self.directory` and return a summary with `id` and `state`. |
 | `resolve(thread_id)` | Verify this ID belongs to the exact project directory. Return its summary. A true `empty` flag allows replacement of an empty mobile thread for window selection. |
+| `resume(thread_id)` | Optional. Reopen a conversation created by this adapter. Defaults to `resolve(thread_id)`. Report unavailable history without creating a replacement. |
 | `prepare(thread_id)` | Acquire the exact writer without receiving the message body. The default calls `resolve`. Reject busy or inaccessible conversations unless the current turn can be steered. |
 | `send(thread_id, text)` | Submit a private turn to the prepared conversation. Return its state. |
 | `wake(thread_id, message)` | Process a directed mention. The message includes `id`, `board_id`, `project_id`, `session_id`, `content`, `reply_to`, `sender`, `recipient_registration_no` and `consumer_id`. Return the actual turn state. Never create a replacement thread or publish a private response automatically. |

@@ -268,7 +268,7 @@ class Link:
                 if self.providers is None:
                     self.providers = self.host.providers
                     self.providers.output = self.emit
-                result = self.host.redact(await self.providers.call(request.op, request.args))
+                result = self.host.redact(await self.providers.call(request.op, request.args, limited=self.projects is not None))
             else:
                 result = await workspace.call(request.op, request.args)
             frame = {"type": "result", "id": request.id, "result": result}

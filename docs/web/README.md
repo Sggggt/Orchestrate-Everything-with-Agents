@@ -17,7 +17,7 @@ Cross-module calls use explicit Python objects and injected services. The shared
 
 ## Management interface adapters
 
-In **Group chat → Other agents**, choose an enabled provider and a current login. The authenticated workbench uses `POST /api/ui/conversation` with a provider operation and its arguments. `GET /api/ui/conversation/events` signals changes for a selected project, session, provider and thread. The browser reloads the scoped history. Phone disconnection leaves desktop-created logins intact.
+In **Group chat → Other agents**, choose an enabled provider, then choose an OEA account for a new or saved conversation. **Manage accounts** adds, renames or deletes registrations. Unavailable choices are disabled. The authenticated workbench uses `POST /api/ui/conversation` with a provider operation and its arguments. `GET /api/ui/conversation/events` signals changes for a selected project, session, provider and thread. The browser reloads the scoped history. Phone disconnection leaves desktop-created logins intact.
 
 Use the image button, paste or drop in an Agent conversation, a group or an image-capable provider chat. The browser uses the existing artifact upload endpoint. Click a sent thumbnail to view the image and click again to switch to actual size. Uploaded images remain session artifacts even if removed from a draft.
 

@@ -280,7 +280,8 @@ def peer(acp):
 
 if __name__ == "__main__" and sys.argv[1:2] == ["peer"]:
     if sys.argv[2] == "claude-code":
-        tid = sys.argv[sys.argv.index("--session-id") + 1]
+        flag = "--resume" if "--resume" in sys.argv else "--session-id"
+        tid = sys.argv[sys.argv.index(flag) + 1]
         for line in sys.stdin:
             packet = json.loads(line)
             if packet["type"] == "control_request":
@@ -289,8 +290,11 @@ if __name__ == "__main__" and sys.argv[1:2] == ["peer"]:
                           {"value": "default", "displayName": "Default"}]}}}), flush=True)
                 continue
             assert packet["type"] == "user" and packet["session_id"] == tid
-            source = packet["message"]["content"][0]["source"]
-            assert source["media_type"] == "image/png" and base64.b64decode(source["data"]).startswith(b"\x89PNG")
+            source = packet["message"]["content"][0].get("source")
+            if source:
+                assert source["media_type"] == "image/png" and base64.b64decode(source["data"]).startswith(b"\x89PNG")
+            else:
+                assert flag == "--resume"
             print(json.dumps({"type": "assistant", "session_id": tid, "message": {"content": [
                 {"type": "thinking", "thinking": "hidden"}, {"type": "text", "text": "image accepted"}]}}))
             print(json.dumps({"type": "result", "subtype": "success", "session_id": tid}), flush=True)
@@ -326,10 +330,15 @@ class MobileProvidersTest(unittest.IsolatedAsyncioTestCase):
         await self.events.put(event)
 
     async def call(self, op, **args):
-        if op in ("new", "send"):
+        if op in ("new", "open", "send", "account_create", "account_rename", "account_delete"):
             args.setdefault("key", secrets.token_hex(16))
         args.setdefault("session_id", self.sessions.get(args.get("project_id", "a"), "unknown"))
-        return await self.providers.call("provider." + op, {"project_id": "a", "provider": "codex", **args})
+        scope = {"project_id": args.get("project_id", "a"), "provider": args.get("provider", "codex"),
+                 "session_id": args["session_id"]}
+        if op == "new" and not args.get("thread_id") and "registration_no" not in args:
+            account = await self.call("account_create", **scope, name=scope["provider"], key=args["key"][::-1])
+            args.update(account)
+        return await self.providers.call("provider." + op, {**scope, **args})
 
     async def login(self, tid, provider="codex", project="a", consumer=None, connection=None):
         return await self.host.registry.call("members.join", {"session_id": self.sessions[project], "project_id": project},
@@ -341,6 +350,78 @@ class MobileProvidersTest(unittest.IsolatedAsyncioTestCase):
         return await self.host.messages.send_public(MessageSpec(board_id=board["id"], content="Please review",
             idempotency_key=key, external_mentions=[member, member], **values), lambda db: None)
 
+
+    async def test_account_management_switch_and_reopen(self):
+        scope = dict(provider="codex", project_id="a", session_id=self.sessions["a"])
+        async def desktop(action, **data):
+            return await self.providers.call("provider." + action, {**scope, **data}, desktop=True)
+
+        with self.assertRaises(RuntimeFault):
+            await desktop("new", key=secrets.token_hex(16))
+        key = secrets.token_hex(16)
+        first = await desktop("account_create", key=key, name="One")
+        self.assertEqual(first, await desktop("account_create", key=key, name="One"))
+        await self.call("account_rename", **first, name="Renamed")
+        second = await self.call("account_create", name="Two")
+        thread = await desktop("new", key=secrets.token_hex(16), **first)
+        target = dict(thread_id=thread["id"])
+        self.assertIn("Renamed", thread["title"])
+        self.assertTrue((await self.call("accounts", **target))["items"][0]["current"])
+        self.assertFalse((await self.call("accounts"))["items"][0]["available"])
+        for op in ("new", "account_delete"):
+            with self.assertRaises(RuntimeFault) as busy:
+                await self.call(op, **first)
+            self.assertEqual(busy.exception.code, "ACCOUNT_IN_USE")
+        self.assertEqual((await self.call("open", **target, **second))["registration_no"], second["registration_no"])
+        with self.assertRaises(RuntimeFault):
+            await desktop("send", **target, **first, text="stale", key=secrets.token_hex(16))
+        self.assertEqual((await desktop("history", **target, **second))["id"], thread["id"])
+        await self.call("leave", **target, **second)
+        await self.call("account_delete", **second)
+        self.assertEqual([a["name"] for a in (await desktop("accounts"))["items"]], ["Renamed"])
+        with self.assertRaises(RuntimeFault):
+            await self.host.registry.call("external_agents.login", second, consumer_id="old", agent_name="Codex")
+        with self.assertRaises(RuntimeFault):
+            await self.call("open", **target, **second)
+        with self.assertRaises(RuntimeFault):
+            await self.call("open", thread_id="unknown", **first)
+        other = (await self.host.sessions.create("a"))["id"]
+        with self.assertRaises(RuntimeFault):
+            await self.call("accounts", **target, session_id=other)
+        with self.assertRaises(RuntimeFault):
+            await self.call("open", **target, session_id=other, **first)
+        self.assertEqual((await desktop("open", key=secrets.token_hex(16), **target, **first))["id"], thread["id"])
+        self.assertEqual(len((await self.call("threads"))["items"]), 1)
+
+    async def test_history_survives_restart_without_restoring_logins(self):
+        original = await self.login("past")
+        number = dict(registration_no=original["registration_no"])
+        root = self.host.root
+        await self.host.aclose()
+        self.host = await self.enterAsyncContext(Host(root))
+        self.providers = self.host.providers
+        self.assertEqual([(r["id"], r["logged_in"]) for r in (await self.call("threads"))["items"]],
+                         [("past", False)])
+        with self.assertRaises(RuntimeFault):
+            await self.call("history", thread_id="past")
+        with self.assertRaises(RuntimeFault):
+            await self.call("open", thread_id="past", provider="antigravity", **number)
+        await self.call("open", thread_id="past", **number)
+        self.assertEqual((await self.call("history", thread_id="past"))["items"][0]["text"], "newer")
+
+    async def test_restricted_device_cannot_manage_unrelated_accounts(self):
+        foreign = await self.call("account_create", name="Private", project_id="b")
+        scope = dict(project_id="a", session_id=self.sessions["a"], provider="codex")
+        async def limited(op, **args):
+            return await self.providers.call("provider." + op, {**scope, **args}, limited=True)
+        self.assertFalse((await limited("accounts"))["items"])
+        for op in ("account_delete", "new"):
+            with self.assertRaises(RuntimeFault):
+                await limited(op, **foreign, key=secrets.token_hex(16))
+        local = await limited("account_create", key=secrets.token_hex(16), name="Local")
+        await limited("account_rename", **local, key=secrets.token_hex(16), name="Changed")
+        self.assertEqual((await limited("accounts"))["items"][0]["name"], "Changed")
+        await limited("account_delete", **local, key=secrets.token_hex(16))
 
     async def test_image_blocks_and_desktop_group_logins(self):
         from PIL import Image
@@ -355,7 +436,8 @@ class MobileProvidersTest(unittest.IsolatedAsyncioTestCase):
         for product in ("codex", "antigravity", "claude-code"):
             with self.subTest(product=product):
                 args = dict(scope, provider=product)
-                created = await self.providers.call("provider.new", dict(args, key=secrets.token_hex(16)), desktop=True)
+                account = await self.call("account_create", **args, name=product)
+                created = await self.providers.call("provider.new", dict(args, **account, key=secrets.token_hex(16)), desktop=True)
                 thread = dict(args, thread_id=created["id"])
                 await self.call("history", **thread)
                 await self.call("send", **thread, text="", image_ids=[uploaded["id"]])
@@ -375,6 +457,16 @@ class MobileProvidersTest(unittest.IsolatedAsyncioTestCase):
                 await self.providers.detach()
                 self.assertEqual((await self.call("history", **thread))["id"], created["id"])
                 self.providers.output = self.receive
+                if product == "claude-code":
+                    await self.call("leave", **thread)
+                    await self.call("open", **thread, **account)
+                    saved = await self.call("history", **thread)
+                    self.assertEqual(saved["items"], again["items"])
+                    self.assertFalse((await self.call("controls", **thread))["editable"])
+                    await self.call("send", **thread, text="continue")
+                    resumed = await self.state(thread, "idle")
+                    self.assertEqual(resumed["items"][:-2], saved["items"])
+                    self.assertEqual(resumed["items"][-2]["text"], "continue")
 
     async def state(self, thread, expected):
         async with asyncio.timeout(5):
@@ -391,7 +483,7 @@ class MobileProvidersTest(unittest.IsolatedAsyncioTestCase):
             first, second = [await self.call("new", provider=provider) for _ in range(2)]
             scope = {"provider": provider, "thread_id": first["id"]}
             rows = (await self.call("threads", provider=provider))["items"]
-            self.assertEqual([v["registration_no"] for v in rows], [first["registration_no"], second["registration_no"]])
+            self.assertEqual([v["registration_no"] for v in rows], [second["registration_no"], first["registration_no"]])
             self.assertEqual((await self.call("threads", provider=provider, session_id=other))["items"], [])
             with self.assertRaises(RuntimeFault):
                 await self.call("history", **scope, session_id=other)
@@ -417,11 +509,12 @@ class MobileProvidersTest(unittest.IsolatedAsyncioTestCase):
                 "reply_to": sent["id"], "content": "Shared answer", "idempotency_key": provider + "-reply"}}, **caller)
             self.assertEqual(reply["source"]["member_id"], member["id"])
             await self.host.registry.call("members.leave", group, **caller)
-            self.assertEqual([r["id"] for r in (await self.call("threads", provider=provider))["items"]], [second["id"]])
+            self.assertEqual([(r["id"], r["logged_in"]) for r in (await self.call("threads", provider=provider))["items"]],
+                             [(second["id"], True), (first["id"], False)])
             for op in ("history", "controls", "send", "stop"):
                 with self.assertRaises(RuntimeFault):
                     await self.call(op, **scope, **({"text": "late"} if op == "send" else {}))
-            replacement = await self.call("new", provider=provider)
+            replacement = await self.call("new", provider=provider, registration_no=first["registration_no"])
             self.assertEqual(replacement["registration_no"], first["registration_no"])
             self.assertNotEqual(replacement["id"], first["id"])
             await self.call("leave", provider=provider, thread_id=replacement["id"])
@@ -449,7 +542,7 @@ class MobileProvidersTest(unittest.IsolatedAsyncioTestCase):
         for provider in ("codex", "antigravity"):
             consumer = "sdk-" + provider
             member = await self.login("past", provider, consumer=consumer, connection="original")
-            await self.call("threads", provider=provider)
+            await self.call("history", provider=provider, thread_id="past")
             client = next(c for c in self.providers.clients.values() if c.provider == provider)
             async with client.lock("past"):
                 await self.mention(member["id"], provider + "-old")
@@ -459,7 +552,7 @@ class MobileProvidersTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await client.call("resolve", "past"))["state"], "idle")
             past = await client.call("history", "past")
             self.assertFalse(any("handled" in r["text"] for r in past["items"]))
-            self.assertEqual([r["id"] for r in (await self.call("threads", provider=provider))["items"]], ["review"])
+            self.assertEqual([r["id"] for r in (await self.call("threads", provider=provider))["items"]], ["review", "past"])
             replay = await self.mention(member["id"], provider + "-old")
             self.assertTrue(replay["reused"])
             self.assertEqual(replay["issues"][0]["reason"], "WAKE_UNCONFIRMED")
@@ -469,7 +562,7 @@ class MobileProvidersTest(unittest.IsolatedAsyncioTestCase):
                 await self.call("history", provider=provider, thread_id="past")
             await self.host.registry.call("external_agents.logout", consumer_id=consumer,
                                           connection_id="replacement", agent_name=provider)
-            self.assertEqual((await self.call("threads", provider=provider))["items"], [])
+            self.assertFalse(any(row["logged_in"] for row in (await self.call("threads", provider=provider))["items"]))
             offline = await self.mention(member["id"], provider + "-offline")
             self.assertEqual(len(offline["deliveries"]), 1)
             self.assertFalse(self.providers.wakes)
@@ -479,7 +572,7 @@ class MobileProvidersTest(unittest.IsolatedAsyncioTestCase):
         await self.call("threads", provider="antigravity")
         phone = await self.call("new")
         await self.providers.detach()
-        self.assertFalse((await self.call("threads"))["items"])
+        self.assertFalse((await self.call("threads"))["items"][0]["logged_in"])
         with self.assertRaises(RuntimeFault):
             await self.call("history", thread_id=phone["id"])
         await self.mention(desktop["id"], "after-revoke")
@@ -496,7 +589,7 @@ class MobileProvidersTest(unittest.IsolatedAsyncioTestCase):
         original = await self.call("new")
         replacement = await self.call("new", thread_id=original["id"], context_window=4096)
         self.assertEqual(original["registration_no"], replacement["registration_no"])
-        self.assertEqual((await self.call("threads"))["items"], [replacement])
+        self.assertEqual([r["id"] for r in (await self.call("threads"))["items"]], [replacement["id"]])
         with self.assertRaises(RuntimeFault):
             await self.call("history", thread_id=original["id"])
 
@@ -559,7 +652,7 @@ class MobileProvidersTest(unittest.IsolatedAsyncioTestCase):
             await self.call("send", **scope, text="revoked")
         await self.call("leave", **scope)
         await asyncio.wait_for(isolated.rpc.process.wait(), 5)
-        self.assertEqual(len((await self.call("threads", **args))["items"]), 1)
+        self.assertEqual(sum(r["logged_in"] for r in (await self.call("threads", **args))["items"]), 1)
 
     async def test_codex_activity_skill_and_elicitation(self):
         await self.login("review")
@@ -648,7 +741,7 @@ class MobileProvidersTest(unittest.IsolatedAsyncioTestCase):
         for tid in ("past", "moved", "busy", "external"):
             await self.login(tid)
         threads = await self.call("threads")
-        self.assertEqual({r["id"] for r in threads["items"]}, {"past", "busy", "external"})
+        self.assertEqual({r["id"] for r in threads["items"]}, {"past", "busy", "external", "moved"})
         self.assertNotIn("foreign", {t["id"] for t in threads["items"]})
         for tid in ("foreign", "moved", "busy", "external"):
             with self.assertRaises(RuntimeFault):

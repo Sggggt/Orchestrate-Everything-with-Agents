@@ -90,8 +90,8 @@ class ExternalAgents:
         other_connection = one(db, "SELECT 1 FROM external_account_logins WHERE consumer_id=?", (consumer,))
         require(other_connection is None, "ACCOUNT_IN_USE", "This conversation has another login connection; explicitly log in again to replace it")
         key, product = self.product(self.host.redact(name) if name else None)
-        previous = one(db, "SELECT a.* FROM external_account_aliases x JOIN external_accounts a USING(registration_no) LEFT JOIN external_account_logins l USING(registration_no) WHERE x.consumer_id=? AND l.registration_no IS NULL", (consumer,))
-        account = previous or one(db, "SELECT a.* FROM external_accounts a LEFT JOIN external_account_logins l USING(registration_no) WHERE a.product_key=? AND l.registration_no IS NULL ORDER BY a.registration_no LIMIT 1", (key,))
+        previous = one(db, "SELECT a.* FROM external_account_aliases x JOIN external_accounts a USING(registration_no) LEFT JOIN external_account_logins l USING(registration_no) WHERE x.consumer_id=? AND a.deleted_at IS NULL AND l.registration_no IS NULL", (consumer,))
+        account = previous or one(db, "SELECT a.* FROM external_accounts a LEFT JOIN external_account_logins l USING(registration_no) WHERE a.deleted_at IS NULL AND a.product_key=? AND l.registration_no IS NULL ORDER BY a.registration_no LIMIT 1", (key,))
         require(account is not None or allow_register, "EXTERNAL_LOGIN_REQUIRED", "No reusable account is available; register a new number only when existing numbers are occupied")
         if account is None:
             account = ExternalAgents.create(db, key, product)
@@ -124,7 +124,7 @@ class ExternalAgents:
         key = self.product(selected)[0] if selected else None
         consumer, connection = caller.get("consumer_id"), caller.get("connection_id") or "sdk:" + str(caller.get("consumer_id"))
         def read(db):
-            values = rows(db, "SELECT * FROM external_accounts WHERE registration_no>? AND (? IS NULL OR product_key=?) ORDER BY registration_no LIMIT ?", (cursor, key, key, limit + 1))
+            values = rows(db, "SELECT * FROM external_accounts WHERE deleted_at IS NULL AND registration_no>? AND (? IS NULL OR product_key=?) ORDER BY registration_no LIMIT ?", (cursor, key, key, limit + 1))
             return {"items": [self.view(db, row, consumer, connection) for row in values[:limit]], "cursor": values[limit - 1]["registration_no"] if len(values) > limit else None}
         return await self.host.store.call(read)
 
@@ -136,7 +136,7 @@ class ExternalAgents:
             if registration_no is None:
                 account = self.acquire(db, allow_register=False)
             else:
-                account = one(db, "SELECT * FROM external_accounts WHERE registration_no=?", (registration_no,))
+                account = one(db, "SELECT * FROM external_accounts WHERE registration_no=? AND deleted_at IS NULL", (registration_no,))
                 require(account is not None, "NOT_FOUND", "External account is not registered")
                 self.claim(db, account, consumer, connection)
             event(db, "external_agent.logged_in", data={"registration_no": account["registration_no"]})

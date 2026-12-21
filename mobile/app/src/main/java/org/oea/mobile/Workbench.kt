@@ -230,6 +230,10 @@ private fun DirectoryPage(state: Screen, model: ChatModel) {
             Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(if (page == Page.Dialogs) "对话" else route.title, Modifier.weight(1f),
                     fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (page == Page.Providers && !route.archived) {
+                    TextButton(onClick = { model.panel(Panel.Accounts(manage = true)) },
+                        enabled = state.online && !model.busy) { Text("账号管理") }
+                }
                 if (route.archived) Text("只读", color = palette.onSurfaceVariant, fontSize = 15.sp)
                 else if (page == Page.Sessions || page == Page.Dialogs ||
                     (page == Page.Providers && state.providerInfo?.available == true)) {
@@ -244,7 +248,7 @@ private fun DirectoryPage(state: Screen, model: ChatModel) {
                         else Icon(Icons.Rounded.Add, null, Modifier.size(18.dp))
                         Text(when (page) {
                             Page.Sessions -> " 新建会话"
-                            Page.Providers -> " 新建并登录群聊"
+                            Page.Providers -> " 新建对话"
                             else -> " 新建对话"
                         })
                     }
@@ -264,7 +268,7 @@ private fun DirectoryPage(state: Screen, model: ChatModel) {
             if (state.loaded && !ready) Text(detail ?: "当前电脑尚未接入 ${route.providerName}",
                 Modifier.padding(bottom = 6.dp), color = if (ready) palette.onSurfaceVariant else palette.error,
                 style = MaterialTheme.typography.bodyLarge)
-            if (ready) Text("仅显示「${titleForUi(route.session!!.name)}」中已登录的账号",
+            if (ready) Text("「${titleForUi(route.session!!.name)}」的对话 · 选择账号后进入",
                 color = palette.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
             if (ready && !route.archived) for (mode in state.providerInfo?.launchModes.orEmpty()) {
                 TextButton(onClick = { model.panel(Panel.Launch(mode)) }, enabled = state.online && !model.busy) {
@@ -284,6 +288,7 @@ private fun DirectoryPage(state: Screen, model: ChatModel) {
         }
         items(rows, key = { it.id }) { row ->
             val stateLabel = when {
+                page == Page.Providers -> if (row.loggedIn) "已登录" else "历史"
                 row.readOnly -> "全局 · 只读"
                 row.entry.archived -> "已归档"
                 row.globalAgent -> "全局"
@@ -297,10 +302,17 @@ private fun DirectoryPage(state: Screen, model: ChatModel) {
                 Page.Providers -> R.drawable.terminal
                 else -> R.drawable.agent
             }
-            Shortcut(icon, titleForUi(row.name), stateLabel, row.state, edit = page == Page.Settings,
+            val title = if (page == Page.Providers) {
+                val date = java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.getDefault())
+                "${row.name}\n${date.format(java.util.Date(row.updatedAt))} · ${row.id.takeLast(6)}"
+            } else titleForUi(row.name)
+            Shortcut(icon, title, stateLabel, row.state, edit = page == Page.Settings,
                 archive = if (page in setOf(Page.Settings, Page.Sessions) && !row.readOnly && state.online)
-                    ({ archive = row }) else null, archived = row.entry.archived, enabled = !row.readOnly) {
+                    ({ archive = row }) else null, archived = row.entry.archived, enabled = !row.readOnly &&
+                    (page != Page.Providers || (state.online && !model.busy && state.providerInfo?.available == true &&
+                        (!route.archived || row.loggedIn)))) {
                 when {
+                    page == Page.Providers -> model.panel(Panel.Accounts(thread = row.entry))
                     page != Page.Settings -> model.open(route.open(row.entry))
                     row.entry.archived -> archive = row
                     else -> model.panel(Panel.Settings(row))

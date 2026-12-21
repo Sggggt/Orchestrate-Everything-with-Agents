@@ -6,6 +6,7 @@ Product versions are independent of control protocol, OAP, state schema, graph f
 
 | Version | Notes |
 | --- | --- |
+| 4.10.2 | [Third-party conversation history and account selection](4.10.2.md) |
 | 4.10.1 | [Conversation images, local Android dictation and Claude Code](4.10.1.md) |
 | 4.10.0 | [Background connectivity, conversation controls and isolated launch modes](4.10.0.md) |
 | 4.9.0 | [Group mentions and signed-in conversations on Android](4.9.0.md) |

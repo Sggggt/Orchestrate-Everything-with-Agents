@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="README.md">English</a> · 简体中文 · <a href="docs/user-guide.zh-CN.md">中文用户指南</a> · <a href="docs/getting-started.md">安装与启动</a> · <a href="https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases">版本下载 (v4.10.1)</a> · <a href="docs/README.md">文档目录</a>
+  <a href="README.md">English</a> · 简体中文 · <a href="docs/user-guide.zh-CN.md">中文用户指南</a> · <a href="docs/getting-started.md">安装与启动</a> · <a href="https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases">版本下载 (v4.10.2)</a> · <a href="docs/README.md">文档目录</a>
 </p>
 
 <p align="center">
@@ -25,9 +25,9 @@
 从单个足够强的 Agent 起步，仅在职责与上下文真正需要隔离时并行拉起多个独立实例；打开双层白盒 **LangGraph** 画布，按需定制单个 Agent 的推理回路或跨 Agent 业务流水线；把本机已登录的 **Codex**、**Antigravity** 等第三方 AI 客户端拉进同一个持久群聊协同核验；离开电脑时，还能通过端到端加密的 **Android 移动工作台（iroh QUIC）** 随时跟进流式进度与工具确认。
 
 <p align="center">
-  <img src="docs/assets/workbench-overview-zh.png" alt="OEA 4.10.1 会话总览——全新精简导航、多前沿模型专业 Agent、清晰任务状态与可溯源工作产物" width="100%">
+  <img src="docs/assets/workbench-overview-zh.png" alt="OEA 4.10.2 会话总览——全新精简导航、多前沿模型专业 Agent、清晰任务状态与可溯源工作产物" width="100%">
 </p>
-<p align="center"><em>OEA 4.10.1 本机工作台（纯合成演示工作区）：精简的「主页 / 智能体 / 交付物 / 构建」导航、绑定不同前沿模型的专业 Agent、清晰任务记录、可溯源工作产物与顶栏一键手机直连——纯本机静态直出，零前端构建依赖。</em></p>
+<p align="center"><em>OEA 4.10.2 本机工作台（纯合成演示工作区）：精简的「主页 / 智能体 / 交付物 / 构建」导航、绑定不同前沿模型的专业 Agent、清晰任务记录、可溯源工作产物与顶栏一键手机直连——纯本机静态直出，零前端构建依赖。</em></p>
 
 ---
 
@@ -57,7 +57,7 @@ OEA 用克制而硬核的本地工程体系逐一破局：
 
 ---
 
-## 核心界面一览（OEA 4.10.1）
+## 核心界面一览（OEA 4.10.2）
 
 > 以下截图均采集自仓库外独立临时宿主生成的纯合成演示工作区，不含任何本机路径、凭据或真实业务数据；名称、对话与评测数值仅用于展示界面能力，不代表真实测试结论或模型表现。
 
@@ -66,7 +66,7 @@ OEA 用克制而硬核的本地工程体系逐一破局：
 把本地精细授权的沙箱 Agent 与你日常顺手的外部 AI 客户端放进同一个持久群聊。发送前，输入框顶部的**投递预览条**会直接明示本次消息将**请求处理**（可能启动本地任务或唤醒群聊账号当前登录的 Codex 或 Antigravity）还是**仅通知**（零模型调用）；`@` 选择器自动将离线外部成员置灰防误发，每条消息下方以精简单行回执呈现 `已保存 · 已送达 · 已读 · 关联任务`。
 
 <p align="center">
-  <img src="docs/assets/group-chat-zh.png" alt="OEA 4.10.1 协作群聊——本地沙箱实例、Codex 与 Antigravity 同房交叉核验，配有发送前影响预览条与请求处理/仅通知分段切换" width="100%">
+  <img src="docs/assets/group-chat-zh.png" alt="OEA 4.10.2 协作群聊——本地沙箱实例、Codex 与 Antigravity 同房交叉核验，配有发送前影响预览条与请求处理/仅通知分段切换" width="100%">
 </p>
 
 ### 2. 可编程 Agent 架构工作台 —— 白盒定制单个 Agent 的思考回路
@@ -74,7 +74,7 @@ OEA 用克制而硬核的本地工程体系逐一破局：
 走进单个 Agent 的内部控制流。从 **ReAct**、**Plan-and-Execute**、**Reflexion** 模板起步，或使用 13 种原生节点原语自由组合带类型的图状态、归约器、条件分支、循环、嵌套子图与独立**试运行面板**。候选草稿与正式生效版本严格分离，切换新版本绝不干扰在途运行。
 
 <p align="center">
-  <img src="docs/assets/agent-canvas-zh.png" alt="OEA 4.10.1 Agent 架构画布——全屏可视化编辑 15 节点核验与发布自检回路，配有统一缩放/适应/相邻节点聚焦控件与简洁属性面板" width="100%">
+  <img src="docs/assets/agent-canvas-zh.png" alt="OEA 4.10.2 Agent 架构画布——全屏可视化编辑 15 节点核验与发布自检回路，配有统一缩放/适应/相邻节点聚焦控件与简洁属性面板" width="100%">
 </p>
 
 ### 3. 可视化业务工作流画布 —— 把成熟经验固化为可复用流水线
@@ -82,7 +82,7 @@ OEA 用克制而硬核的本地工程体系逐一破局：
 把值得反复执行的多步任务——如多批次并行评测、多文献实验条件提取、质量门控筛查与结论汇总——编排成版本化的 **LangGraph** 工作流。两套画布共用宽敞全屏视口、小地图导航与相邻节点聚焦控件，并与 Python `WorkflowBuilder` 保持完全语义一致。
 
 <p align="center">
-  <img src="docs/assets/workflow-canvas-zh.png" alt="OEA 4.10.1 业务工作流画布——宽敞全屏编辑器编排并行评测、条件门控、结论汇总与回归拦截流水线" width="100%">
+  <img src="docs/assets/workflow-canvas-zh.png" alt="OEA 4.10.2 业务工作流画布——宽敞全屏编辑器编排并行评测、条件门控、结论汇总与回归拦截流水线" width="100%">
 </p>
 
 ---
@@ -92,14 +92,14 @@ OEA 用克制而硬核的本地工程体系逐一破局：
 在电脑上启动任务后，随时在 **Android 10+** 手机上通过单一端到端加密的 **iroh QUIC** 连接保持同步——无需开放公网端口，也无需把工作区上传云端。
 
 - **下载与校验更新：** [下载最新正式版签名 APK（`oea-mobile.apk`）](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/latest/download/oea-mobile.apk) 并核对同版本 [`SHA256SUMS`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases)。从 4.8.0 起应用启动时自动检查 GitHub 正式版，在校验 SHA-256 与签名身份后交由 Android 完成安装。*（4.7.x 用户需先手动安装一次正式版并重新配对。）*
-- **按项目授权与重启免重扫（两端均使用 OEA 4.10.1）：** 配对前可限定手机仅访问全部普通项目或指定项目，并按需开启重启后记住设备。应用私有会话与工作流内部执行保持严格隔离；电脑端随时可一键撤销配对。
+- **按项目授权与重启免重扫（两端均使用 OEA 4.10.2）：** 配对前可限定手机仅访问全部普通项目或指定项目，并按需开启重启后记住设备。应用私有会话与工作流内部执行保持严格隔离；电脑端随时可一键撤销配对。
 - **实时流式活动与表格阅读：** 实时查看流式回复、可展开的命令输出与工具活动、公开思考摘要，横向滚动阅读宽 Markdown 表格，并可直接在手机归档或恢复会话与 Agent。
 - **图片和听写** 电脑端和 Android 的群聊、Agent 对话及支持图片的第三方对话都可发送图片。Android 12 及以上设备可使用系统提供的本地识别服务听写草稿。
-- **其他 Agent** 在电脑群聊或手机底部打开统一入口，选择 Codex、Antigravity 或 Claude Code。各产品使用电脑端已登录的 CLI。
+- **其他 Agent** 在电脑群聊或手机底部打开统一入口，选择 Codex、Antigravity 或 Claude Code。各产品使用电脑端已登录的 CLI。可查看本群曾登录的对话，为新建或历史对话选择账号，也可新增、改名和删除 OEA 账号。
 - **移动端对话** 在项目会话中打开已启用的对话插件。切换应用时保持连接，连续的工具调用可折叠，执行中可立即追加或排队。Codex 完全访问时可自动确认普通 MCP 工具调用。Antigravity 可单独新建 Turbo 对话，原有对话沿用原权限。详情见[手机端操作](mobile/README.md#conversation-controls)。
 - **三种加密连接模式：** **自动**（优先点对点直连，不可达时自动经加密中继转发）、**自建中继**（填入最多 3 个自托管 HTTPS iroh 中继地址，跳过公共发现）或 **仅直连**（不经任何发现服务与中继）。
 
-[安装与配对指南](docs/user-guide.zh-CN.md#android-手机直连) · [连接模式说明](mobile/README.md#connection-modes) · [第三方对话支持范围](mobile/README.md#provider-setup) · [4.10.1 发行说明](docs/releases/4.10.1.md)
+[安装与配对指南](docs/user-guide.zh-CN.md#android-手机直连) · [连接模式说明](mobile/README.md#connection-modes) · [第三方对话支持范围](mobile/README.md#provider-setup) · [4.10.2 发行说明](docs/releases/4.10.2.md)
 
 ---
 
@@ -114,13 +114,13 @@ OEA 用克制而硬核的本地工程体系逐一破局：
 从 [GitHub Releases](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases) 下载系统对应的 wheel 与同版本 `SHA256SUMS`，核对摘要后执行（Linux 用户请将 `win_amd64` 替换为 `linux_x86_64`）：
 
 ```sh
-python -m pip install "./orchestrate_everything_with_agents-4.10.1-py3-none-win_amd64.whl[web,mcp,workbench]"
+python -m pip install "./orchestrate_everything_with_agents-4.10.2-py3-none-win_amd64.whl[web,mcp,workbench]"
 oea start --allow-commands
 ```
 
 `oea start` 会自动启动（或复用）本机宿主（默认 `http://127.0.0.1:8890`）并直接打开已认证的浏览器工作台。*（如需分终端运行，也可在一个终端执行 `oea serve --allow-commands`，在另一个终端执行 `oea open`；普通未认证访问不会授予管理权限。）*
 
-> **从旧版本升级到 4.10.1？** 请先停止宿主，更新平台 wheel 与已安装的客户端插件；使用 Android 工作台时同步更新 APK。控制协议 **8.0**、OAP **1.0** 与状态 Schema **16** 保持不变（已有 Schema 16 无需转换表结构）。如旧版本包含外置私有工作目录，请在重启前先完成[离线工作区迁移](docs/migration/README.md#private-workspaces)；更早版本请按[离线状态升级](docs/migration/README.md#environment-permissions-in-460)处理。详见[安装与升级](docs/getting-started.md)。
+> **从旧版本升级到 4.10.2？** 请先停止宿主，更新平台 wheel 与已安装的客户端插件；使用 Android 工作台时同步更新 APK。控制协议 **8.0**、OAP **1.0** 保持不变。含 Schema 16 在内的旧状态需离线升级至 **Schema 17**。如旧版本包含外置私有工作目录，请在重启前先完成[离线工作区迁移](docs/migration/README.md#private-workspaces)；更早版本请按[离线状态升级](docs/migration/README.md#environment-permissions-in-460)处理。详见[安装与升级](docs/getting-started.md)。
 
 ### 2. Android 移动工作台（实验性）
 

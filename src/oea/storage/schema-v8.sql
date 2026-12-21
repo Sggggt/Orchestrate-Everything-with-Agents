@@ -183,3 +183,18 @@ CREATE INDEX workspace_events_after_ref ON workspace_file_events(after_ref);
 CREATE INDEX workspace_drafts_base_ref ON workspace_file_drafts(base_ref);
 CREATE INDEX workspace_drafts_edit_ref ON workspace_file_drafts(edit_ref);
 CREATE INDEX conversation_action_position ON conversation(action_id,position);
+ALTER TABLE external_accounts ADD COLUMN deleted_at INTEGER;
+ALTER TABLE external_accounts ADD COLUMN created_project TEXT REFERENCES projects(id) ON DELETE SET NULL;
+CREATE INDEX external_member_accounts ON external_members(registration_no,session_id) WHERE is_alias=0;
+CREATE TABLE provider_conversations(
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    provider TEXT NOT NULL, folder TEXT NOT NULL, thread_id TEXT NOT NULL,
+    registration_no INTEGER NOT NULL REFERENCES external_accounts(registration_no),
+    managed INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+    UNIQUE(session_id,provider,folder,thread_id));
+CREATE TABLE provider_messages(
+    position INTEGER PRIMARY KEY AUTOINCREMENT,
+    conversation_id INTEGER NOT NULL REFERENCES provider_conversations(id) ON DELETE CASCADE,
+    item_json TEXT NOT NULL);
+CREATE INDEX provider_messages_page ON provider_messages(conversation_id,position);

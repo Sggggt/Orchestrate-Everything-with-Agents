@@ -43,6 +43,28 @@ class SharedFileMigrationTests(unittest.IsolatedAsyncioTestCase):
             db.execute("INSERT INTO retained_evidence VALUES('original checkpoint')")
         return root
 
+    async def test_schema_sixteen_retains_accounts_without_inventing_threads(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "source"
+            source.mkdir()
+            current = Path(__file__).parents[1].joinpath("src/oea/storage/schema-v8.sql").read_text(encoding="utf-8")
+            prior = current.split("ALTER TABLE external_accounts", 1)[0]
+            with closing(sqlite3.connect(source / "oea.sqlite")) as db, db:
+                db.executescript(prior)
+                db.executemany("INSERT INTO metadata VALUES(?,?)", [
+                    ("protocol_version", "8.0"), ("schema_revision", "16"),
+                    ("schema_sha256", hashlib.sha256(prior.encode()).hexdigest())])
+                db.execute("INSERT INTO external_accounts VALUES(1,'codex','Codex','Example',1)")
+            report = upgrade_state(source, in_place=True, apply=True, backup_dir=root / "backup")
+            self.assertEqual(report["schema_revision"], "17")
+            self.assertFalse(upgrade_state(source)["changed"])
+            async with Host(source) as host:
+                self.assertEqual((await host.external_agents.list())["items"][0]["name"], "Example")
+                count = await host.store.call(lambda db: db.execute(
+                    "SELECT COUNT(*) AS n FROM provider_conversations").fetchone())
+                self.assertEqual(count["n"], 0)
+
     async def test_old_fourteen_and_fifteen_copy_upgrade_preserves_unknown_facts(self):
         with tempfile.TemporaryDirectory(prefix="oea-shared-upgrade-") as temporary:
             root = Path(temporary)
@@ -56,7 +78,7 @@ class SharedFileMigrationTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual((source / "oea.sqlite").read_bytes(),original)
                 self.assertEqual((source / "graphs.sqlite").read_bytes(),(target / "graphs.sqlite").read_bytes())
                 with closing(sqlite3.connect(target / "oea.sqlite")) as db:
-                    self.assertEqual(dict(db.execute("SELECT key,value FROM metadata"))["schema_revision"],"16")
+                    self.assertEqual(dict(db.execute("SELECT key,value FROM metadata"))["schema_revision"],"17")
                     self.assertEqual(db.execute("SELECT state,input_hash FROM runs").fetchone(),("needs_review","original-input"))
                     self.assertEqual(db.execute("SELECT state,input_hash FROM actions").fetchone(),("needs_review","original-effect"))
                     self.assertEqual(db.execute("SELECT COUNT(*) FROM workspace_file_events").fetchone()[0],0)

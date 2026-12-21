@@ -51,6 +51,7 @@ internal fun Options(panel: Panel, model: ChatModel) {
         return
     }
     val title = when (panel) {
+        is Panel.Accounts -> if (panel.manage) "账号管理" else "选择账号"
         Panel.Members -> "@ 群聊成员"
         Panel.NewAgent -> "选择 Agent"
         Panel.Model -> "选择模型"
@@ -70,6 +71,7 @@ internal fun Options(panel: Panel, model: ChatModel) {
             }
             state.error?.let { Warning(it, model) }
             when (panel) {
+                is Panel.Accounts -> AccountPicker(panel, model, enabled && !state.picking)
                 is Panel.Settings -> EditAgent(panel.agent, model, enabled)
                 Panel.Members, Panel.NewAgent -> PickMembers(panel == Panel.Members, model, enabled)
                 else -> ConversationOptions(panel, model, enabled)

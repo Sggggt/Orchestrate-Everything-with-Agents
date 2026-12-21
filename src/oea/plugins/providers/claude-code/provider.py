@@ -59,10 +59,20 @@ class Provider(CLIProvider):
         require(not self.threads, "PROVIDER_BUSY", "该进程已有对话。")
         tid = str(uuid4())
         self.thread = self.threads[tid] = Thread(self, tid)
+        await self.start("--session-id")
+        return self.thread.summary()
+
+    async def resume(self, thread_id):
+        require(not self.threads, "PROVIDER_BUSY", "该进程已有对话。")
+        self.thread = self.threads[thread_id] = Thread(self, thread_id)
+        # Viewing the saved transcript must not start a new CLI turn.
+        return self.thread.summary()
+
+    async def start(self, flag):
         self.authorized = self.commands
         args = [*self.executable, "-p", "--verbose", "--input-format", "stream-json",
                 "--output-format", "stream-json", "--include-partial-messages",
-                "--session-id", tid, "--permission-mode", "dontAsk"]
+                flag, self.thread.id, "--permission-mode", "dontAsk"]
         if not self.commands:
             args.extend(["--restricted", "--strict-mcp-config", "--tools", "Read,Glob,Grep"])
         self.rpc = Stream(self.receive, self.disconnected, None)
@@ -71,7 +81,6 @@ class Provider(CLIProvider):
         self.catalog = {m["value"]: m["displayName"] for m in hello.get("models", [])}
         self.model = "default"
         self.thread.loaded = True
-        return self.thread.summary()
 
     async def disconnected(self):
         if not self.closed:
@@ -88,12 +97,16 @@ class Provider(CLIProvider):
 
     async def prepare(self, thread_id):
         thread = await self.native_thread(thread_id)
+        if not self.rpc:
+            await self.start("--resume")
         require(thread.loaded and not thread.running, "PROVIDER_BUSY", "请等待 Claude Code 回合结束。")
         require(not self.authorized or self.commands, "PERMISSION_DENIED", "电脑端权限已变化，请新建对话。")
         return thread.summary()
 
     async def controls(self, thread_id):
         thread = await self.native_thread(thread_id)
+        if not self.rpc:
+            return {"editable": False, "commands": [], "notice": "发送下一条消息时恢复原 Claude Code 会话。"}
         view = {"editable": thread.loaded and not thread.running, "commands": [],
                 "notice": "只运行已获许可的工具，需确认的操作自动拒绝。" if self.authorized else "仅开放只读工具。"}
         if self.catalog:
@@ -114,7 +127,7 @@ class Provider(CLIProvider):
         if text.strip():
             blocks.append({"type": "text", "text": text})
         thread.running, thread.state, thread.detail = True, "running", ""
-        thread.items.extend(messages("user", text or "[图片]", image_ids=[i["artifact_id"] for i in images]))
+        await self.record(messages("user", text or "[图片]", image_ids=[i["artifact_id"] for i in images]))
         thread.title = thread.title or text[:120] or "图片"
         try:
             await self.rpc.write({"type": "user", "session_id": thread.id, "parent_tool_use_id": None,
@@ -123,6 +136,11 @@ class Provider(CLIProvider):
             await thread.finish("unknown", "发送未确认，请核对原会话。")
             raise
         return {"state": thread.state}
+
+    async def record(self, messages):
+        items = list(messages)
+        self.thread.items.extend(items)
+        await self.emit({"kind": "provider.transcript", "thread_id": self.thread.id, "items": items})
 
     async def stop(self, thread_id):
         thread = await self.native_thread(thread_id)
@@ -157,7 +175,7 @@ class Provider(CLIProvider):
             thread.live.clear()
             for part in packet["message"]["content"]:
                 if part["type"] == "text":
-                    thread.items.extend(messages("assistant", part["text"]))
+                    await self.record(messages("assistant", part["text"]))
                 elif part["type"] == "tool_use":
                     await thread.progress(activity(part["id"], "tool", part["name"], state="requested"))
             await thread.changed()

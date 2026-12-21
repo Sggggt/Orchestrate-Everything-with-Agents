@@ -32,6 +32,7 @@ class Client:
         self.scope, self.worker, self.emit = scope, worker, emit
         self.project, _, self.directory = scope
         self.member = None
+        self.backlog = None
         self.provider = registration.spec.id
         self.authority = authority
         self.locks = {}
@@ -44,6 +45,11 @@ class Client:
 
     async def receive(self, packet):
         event = packet["params"]
+        if (not self.closed and self.worker and packet["method"] == "event" and isinstance(event, dict)
+                and event.get("kind") == "provider.transcript"):
+            await self.emit({"kind": "provider.transcript", "worker": self.worker, "thread_id": event["thread_id"],
+                             "items": event["items"]})
+            return
         if (not self.closed and packet["method"] == "event" and isinstance(event, dict)
                 and event.get("kind") in ("provider", "provider.controls", "provider.delta", "provider.activity")
                 and isinstance(event.get("thread_id"), str)):
@@ -93,7 +99,7 @@ class Client:
         # The grant is set by the Host, never by the paired request.
         result = await self.rpc.request(method, {**params, "_commands": self.authority.commands_enabled})
         require(isinstance(result, dict), "PROVIDER_ERROR", "插件响应格式无效。")
-        if method in ("resolve", "history", "prepare", "new"):
+        if method in ("resolve", "resume", "history", "prepare", "new"):
             identity = result.get("id")
             require(isinstance(identity, str) and 0 < len(identity) <= 256 and identity.isprintable()
                     and (tid is None or identity == tid), "PROVIDER_ERROR", "插件返回的会话身份不匹配。")

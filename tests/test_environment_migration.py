@@ -43,7 +43,7 @@ class EnvironmentMigrationTests(unittest.TestCase):
             asyncio.run(reject_old_state())
             original = (source / "oea.sqlite").read_bytes()
             report = upgrade_state(source)
-            self.assertEqual((report["schema_revision"], report["changed"]), ("16", True))
+            self.assertEqual((report["schema_revision"], report["changed"]), ("17", True))
             self.assertEqual((source / "oea.sqlite").read_bytes(), original)
             target = root / "target"
             upgrade_state(source, target=target, apply=True)

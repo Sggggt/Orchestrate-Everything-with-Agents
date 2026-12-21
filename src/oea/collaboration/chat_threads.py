@@ -1,8 +1,10 @@
 """Host-lifetime routes from an active group login to a native CLI conversation."""
 
+import json
+
 from oea.contracts.errors import require
 from oea.interfaces.registry import provider_thread
-from oea.storage.persistence import encode, event, new_id, one, rows
+from oea.storage.persistence import encode, event, new_id, now_ms, one, rows
 
 
 def initialize(db):
@@ -64,7 +66,44 @@ def bind(db, account, *, member_id=None, owner=None, tid=None, worker=None, laun
             continue
         db.execute("INSERT INTO chat_threads VALUES(?,?,?,?,?,?,?,?,?)",
                    (member["id"], number, product, tid, new_id("route"), owner, member["folder"], worker, launch_mode))
+        db.execute("""INSERT INTO provider_conversations
+            (session_id,provider,folder,thread_id,registration_no,managed,updated_at) VALUES(?,?,?,?,?,?,?)
+            ON CONFLICT(session_id,provider,folder,thread_id) DO UPDATE SET
+            registration_no=excluded.registration_no, updated_at=excluded.updated_at""",
+            (member["session_id"], product, member["folder"], tid, number, int(owner is not None), now_ms()))
         changed(db, member)
+
+
+def record(db, event):
+    """Only the joined worker can append private display messages. Never broadcast them."""
+    conversation = one(db, """SELECT c.id FROM chat_threads t JOIN external_members m ON t.member_id=m.id
+        JOIN provider_conversations c ON c.session_id=m.session_id AND c.provider=t.provider
+        AND c.folder=t.folder AND c.thread_id=t.thread_id
+        WHERE t.worker=? AND t.thread_id=?""", (event["worker"], event["thread_id"]))
+    if conversation:
+        db.executemany("INSERT INTO provider_messages(conversation_id,item_json) VALUES(?,?)",
+                       ((conversation["id"], encode(item)) for item in event["items"]
+                        if item["role"] in ("user", "assistant")))
+
+
+def older(db, result, backlog, cursor):
+    conversation, last = backlog
+    if cursor:
+        value = cursor.removeprefix("saved:")
+        require(value.isascii() and value.isdigit() and len(value) <= 19 and 0 < int(value) <= last,
+                "INVALID_REQUEST", "历史位置无效。")
+        last = int(value)
+        result["items"] = []
+    size = sum(len(item["text"]) for item in result["items"])
+    result["cursor"] = None
+    for row in db.execute("""SELECT position,item_json FROM provider_messages
+            WHERE conversation_id=? AND position<=? ORDER BY position DESC LIMIT 51""", (conversation, last)):
+        item = json.loads(row["item_json"])
+        size += len(item["text"])
+        if len(result["items"]) >= 50 or size > 32768:
+            result["cursor"] = "saved:" + str(row["position"])
+            break
+        result["items"].insert(0, item)
 
 
 def changed(db, member):
@@ -81,7 +120,7 @@ def release(db, clause, params):
 
 
 def routes(db, project, session, provider, thread_id=None):
-    return rows(db, """SELECT t.*,l.consumer_id FROM chat_threads t
+    return rows(db, """SELECT t.*,l.consumer_id,a.name FROM chat_threads t JOIN external_accounts a USING(registration_no)
         JOIN external_account_logins l USING(registration_no)
         JOIN external_members m ON m.id=t.member_id AND m.registration_no=t.registration_no
         JOIN projects p ON p.id=m.project_id AND p.folder=t.folder

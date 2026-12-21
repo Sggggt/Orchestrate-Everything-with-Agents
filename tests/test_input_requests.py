@@ -325,7 +325,8 @@ class InputRequestTests(unittest.IsolatedAsyncioTestCase):
         with closing(sqlite3.connect(state / "oea.sqlite")) as db, db:
             db.execute("PRAGMA foreign_keys=OFF")
             db.execute("DROP INDEX conversation_action_position")
-            for table in ("workspace_file_drafts","workspace_file_reads","workspace_file_events"):
+            for table in ("provider_messages", "provider_conversations",
+                          "workspace_file_drafts", "workspace_file_reads", "workspace_file_events"):
                 db.execute("DROP TABLE " + table)
             db.execute("DROP TABLE participant_deliveries")
             db.execute("DROP TABLE external_members")

@@ -9,10 +9,10 @@ from typing import Literal
 
 from pydantic import Field, ValidationError
 
-from oea.collaboration import chat_threads
+from oea.collaboration import chat_threads, provider_accounts
 from oea.contracts.configuration import Configuration
 from oea.contracts.errors import RuntimeFault, require
-from oea.storage.persistence import encode, new_id, one
+from oea.storage.persistence import encode, new_id, one, rows
 from oea.plugins.providers import catalog
 from oea.plugins.providers.client import Client, Registration
 
@@ -30,13 +30,35 @@ class Write(Scope):
     key: str = Field(pattern="^[0-9a-f]{32}$")
 
 
+class Accounts(Scope):
+    thread_id: str | None = Field(None, min_length=1)
+
+
+class CreateAccount(Write):
+    name: str = Field(min_length=1, max_length=80)
+
+
+class Account(Write):
+    registration_no: int = Field(gt=0, lt=2**63)
+
+
+class RenameAccount(Account, CreateAccount):
+    pass
+
+
+class Open(Account):
+    thread_id: str = Field(min_length=1)
+
+
 class New(Write):
+    registration_no: int | None = Field(None, gt=0, lt=2**63)
     launch_mode: str | None = Field(None, min_length=1, max_length=48)
     thread_id: str | None = Field(None, min_length=1)
     context_window: int | None = Field(None, gt=0, le=2**31 - 1)
 
 
 class Selection(Scope):
+    registration_no: int | None = Field(None, gt=0, lt=2**63)
     thread_id: str = Field(min_length=1)
 
 
@@ -62,6 +84,8 @@ class Approve(Selection):
 
 
 OPERATIONS = {"provider.list": Project, "provider.threads": Scope, "provider.leave": Selection, "provider.new": New,
+              "provider.accounts": Accounts, "provider.account_create": CreateAccount,
+              "provider.account_rename": RenameAccount, "provider.account_delete": Account, "provider.open": Open,
               "provider.history": History, "provider.send": Send, "provider.stop": Selection,
               "provider.controls": Selection, "provider.configure": Configure,
               "provider.approve": Approve}
@@ -117,6 +141,9 @@ class Providers:
         return {"items": [entry.available(folder, commands) for entry in list(self.registry.values())]}
 
     async def emit(self, event):
+        if event["kind"] == "provider.transcript":
+            await self.host.store.call(lambda db: chat_threads.record(db, self.host.redact(event)), transaction=True)
+            return
         key = event["project_id"], event["provider"], event["thread_id"]
         for signal in self.listeners.get(key, ()):
             signal.set()
@@ -128,8 +155,9 @@ class Providers:
             return
         if self.validated is not self.host.changed:
             signal = self.host.changed
-            if not await self.host.store.call(lambda db: chat_threads.routes(
-                    db, view.project_id, view.session_id, view.provider, view.thread_id)):
+            current = await self.host.store.call(lambda db: chat_threads.routes(
+                db, view.project_id, view.session_id, view.provider, view.thread_id))
+            if not current or view.registration_no and current[0]["registration_no"] != view.registration_no:
                 return
             self.validated = signal
         if view is self.selected and self.output:
@@ -173,37 +201,55 @@ class Providers:
             self.paired.discard(client)
             await client.close()
 
-    async def call(self, op, args, *, desktop=False):
+    async def call(self, op, args, *, desktop=False, limited=False):
         require(op in OPERATIONS, "INVALID_REQUEST", "不支持这项第三方操作。")
         try:
             spec = OPERATIONS[op].model_validate(args, strict=True)
         except ValidationError:
             raise RuntimeFault("INVALID_REQUEST", "请先选择群聊，并核对第三方对话参数。") from None
-        write = op in ("provider.send", "provider.new", "provider.configure", "provider.approve")
+        write = (isinstance(spec, Write) and not isinstance(spec, Open)) or op in ("provider.configure", "provider.approve", "provider.leave")
         binding = await self.host.store.call(lambda db: self.project(db, spec, write=write))
         if op == "provider.list":
             return await asyncio.to_thread(self.available, directory(binding["folder"]))
-        client = self.client(spec, binding)
+        registration = self.registry.get(spec.provider)
+        require(registration, "PLUGIN_DISABLED", "当前会话插件未安装或已停用。")
+        if op == "provider.accounts":
+            return await self.host.store.call(lambda db: provider_accounts.choices(db, spec, limited))
+        if op == "provider.threads":
+            return await self.host.store.call(lambda db: self.listing(db, spec, binding))
+        if op == "provider.new":
+            require(spec.thread_id or spec.registration_no, "INVALID_REQUEST", "请选择登录账号。")
         feature = {"provider.stop": "stop", "provider.approve": "approve", "provider.configure": "controls"}.get(op)
         if op == "provider.send" and spec.image_ids:
             feature = "images"
             require(len(set(spec.image_ids)) == len(spec.image_ids), "INVALID_REQUEST", "请勿重复添加同一张图片。")
         if op == "provider.new" and (spec.thread_id or spec.context_window):
             feature = "context_window"
-        capabilities = client.registration.spec.capabilities
+        capabilities = registration.spec.capabilities
         if op == "provider.new" and spec.launch_mode:
             require(not spec.thread_id and spec.context_window is None and
-                    any(mode.id == spec.launch_mode for mode in client.registration.spec.launch_modes),
+                    any(mode.id == spec.launch_mode for mode in registration.spec.launch_modes),
                     "PROVIDER_UNSUPPORTED", "请从当前插件的独立对话启动选项中选择。")
-            require(client.authority.commands_enabled, "PERMISSION_DENIED", "电脑未授权命令执行。")
+            require(self.host.tools.providers["exec_command"].commands_enabled, "PERMISSION_DENIED", "电脑未授权命令执行。")
         require(not feature or feature in capabilities, "PROVIDER_UNSUPPORTED", "当前插件不支持此操作。")
-        if op not in ("provider.new", "provider.send"):
-            return await self.perform(client, op, spec, desktop)
+        if not isinstance(spec, Write):
+            return await self.perform(self.client(spec, binding), op, spec, desktop, limited)
+
+        async def execute():
+            if op.startswith("provider.account_"):
+                def manage(db):
+                    self.project(db, spec, write=True)
+                    require(self.registry.get(spec.provider) is registration, "PLUGIN_DISABLED", "请刷新插件列表。")
+                    return provider_accounts.manage(self.host, db, op, spec, limited, registration.spec.name)
+                result = await self.host.store.call(manage, transaction=True)
+                self.host.notify()
+                return result
+            return await self.perform(self.client(spec, binding), op, spec, desktop, limited)
 
         digest = hashlib.sha256(encode([op, spec, binding["folder"], binding["created_at"]]).encode()).digest()
         intent = desktop, spec.project_id, spec.key
         if intent not in self.writes:
-            task = asyncio.create_task(self.perform(client, op, spec, desktop))
+            task = asyncio.create_task(execute())
             self.writes[intent] = digest, task
             task.add_done_callback(lambda done: None if done.cancelled() else done.exception())
         previous, task = self.writes[intent]
@@ -213,54 +259,84 @@ class Providers:
     def summary(self, thread, route):
         number = route["registration_no"]
         spec = self.registry[route["provider"]].spec
-        label = f"{spec.name} #{number}"
+        label = f"{route['name']} #{number}"
         if route["launch_mode"]:
             label += " · " + next(mode.name for mode in spec.launch_modes if mode.id == route["launch_mode"])
         return {"id": route["thread_id"], "state": thread.get("state", "idle"),
-                "title": label, "registration_no": number}
+                "title": label, "registration_no": number, "logged_in": True}
 
-    def join(self, db, spec, client, tid, owner):
+    def join(self, db, spec, client, tid, owner, limited, launch_mode=None):
         binding = self.project(db, spec, write=True)
-        require(not client.closed and binding["folder"] == str(client.directory),
+        require(not client.closed and self.registry.get(spec.provider) is client.registration
+                and owner in (self.owner, self.desktop) and binding["folder"] == str(client.directory)
+                and binding["created_at"] == client.scope[1],
                 "PROJECT_UNAVAILABLE", "项目目录已更换。")
-        # Never use a mobile login to take over active memberships in other chats.
-        account = one(db, """SELECT a.* FROM external_accounts a
-            LEFT JOIN external_account_logins l USING(registration_no)
-            LEFT JOIN external_members m ON m.registration_no=a.registration_no AND m.is_alias=0 AND m.session_id=?
-            WHERE a.product_key=? AND l.registration_no IS NULL AND NOT EXISTS (
-                SELECT 1 FROM external_members e WHERE e.registration_no=a.registration_no
-                AND e.is_alias=0 AND e.session_id<>? AND e.left_at IS NULL)
-            ORDER BY m.id IS NULL,a.registration_no LIMIT 1""", (spec.session_id, spec.provider, spec.session_id))
+        account = provider_accounts.free(db, spec, limited)
         accounts = self.host.external_agents
-        account = account or accounts.create(db, spec.provider, client.registration.spec.name)
         accounts.claim(db, account, new_id("conversation"), owner, mobile=True)
         member = self.host.members.join_account(db, account, spec.session_id, spec.project_id)
         chat_threads.bind(db, account, member_id=member["id"], owner=owner, tid=tid, worker=client.worker,
-                          launch_mode=spec.launch_mode)
+                          launch_mode=launch_mode)
         return self.lookup(db, spec, tid)
 
     @staticmethod
     def lookup(db, spec, tid, expected=None):
         values = chat_threads.routes(db, spec.project_id, spec.session_id, spec.provider, tid)
-        require(len(values) == 1 and (expected is None or values[0]["route"] == expected),
+        require(len(values) == 1 and (expected is None or values[0]["route"] == expected)
+                and (spec.registration_no is None or values[0]["registration_no"] == spec.registration_no),
                 "LOGIN_CHANGED", "这个群聊账号已退出或切换对话。")
         return values[0]
 
-    async def listing(self, client, spec):
-        entries = await self.host.store.call(lambda db: chat_threads.routes(
-            db, spec.project_id, spec.session_id, spec.provider))
-        items, unavailable = [], 0
-        for route in entries:
-            try:
-                thread = await self.routed(client, route).call("resolve", route["thread_id"])
-                await self.host.store.call(lambda db: self.lookup(db, spec, route["thread_id"], route["route"]))
-            except RuntimeFault as error:
-                if error.code not in {"PERMISSION_DENIED", "NOT_FOUND", "PROVIDER_ERROR", "LOGIN_CHANGED", "PROVIDER_DISCONNECTED"}:
-                    raise
-                unavailable += 1
-                continue
-            items.append(self.summary(thread, route))
-        return {"items": items, "cursor": None, "unavailable": unavailable}
+    def listing(self, db, spec, binding):
+        entries = rows(db, """SELECT c.thread_id,c.registration_no,c.provider,c.updated_at,a.name,t.launch_mode,
+                t.route IS NOT NULL AS logged_in
+            FROM provider_conversations c JOIN external_accounts a USING(registration_no)
+            LEFT JOIN external_members m ON m.session_id=c.session_id AND m.registration_no=c.registration_no AND m.is_alias=0
+            LEFT JOIN chat_threads t ON t.member_id=m.id AND t.thread_id=c.thread_id AND t.provider=c.provider
+            WHERE c.session_id=? AND c.provider=? AND c.folder=?
+            ORDER BY logged_in DESC,c.updated_at DESC,c.id DESC""", (spec.session_id, spec.provider, binding["folder"]))
+        return {"items": [{**self.summary({}, row), "logged_in": bool(row["logged_in"]),
+                           "updated_at": row["updated_at"]} for row in entries], "cursor": None}
+
+    def select(self, db, spec, client, limited):
+        if isinstance(spec, New):
+            provider_accounts.free(db, spec, limited)
+            return None
+        saved = one(db, """SELECT c.*, (SELECT MAX(position) FROM provider_messages WHERE conversation_id=c.id) AS last
+            FROM provider_conversations c WHERE session_id=? AND provider=? AND folder=? AND thread_id=?""",
+            (spec.session_id, spec.provider, str(client.directory), spec.thread_id))
+        require(saved, "NOT_FOUND", "当前群聊没有这条对话记录。")
+        active = chat_threads.routes(db, spec.project_id, spec.session_id, spec.provider, spec.thread_id)
+        if active:
+            account = provider_accounts.account(db, spec, limited)
+            if active[0]["registration_no"] != account["registration_no"]:
+                self.project(db, spec, write=True)
+                require(active[0]["owner"], "ACCOUNT_IN_USE", "请先在原客户端退出登录。")
+                provider_accounts.free(db, spec, limited)
+            return active[0]
+        self.project(db, spec, write=True)
+        require(not one(db, "SELECT 1 FROM chat_threads WHERE provider=? AND thread_id=?",
+                        (spec.provider, spec.thread_id)), "ACCOUNT_IN_USE", "此对话正在其他群聊中使用。")
+        provider_accounts.free(db, spec, limited)
+        return saved
+
+    async def reenter(self, client, spec, old, limited):
+        async with client.lock(spec.thread_id):
+            thread = await client.call("resolve", spec.thread_id)
+            if old["registration_no"] == spec.registration_no:
+                route = await self.host.store.call(lambda db: self.lookup(db, spec, spec.thread_id, old["route"]))
+            else:
+                require(thread.get("state") not in ("running", "waiting"), "PROVIDER_BUSY", "请先结束当前回合。")
+                def switch(db):
+                    require(one(db, "SELECT 1 FROM chat_threads WHERE route=?", (old["route"],)),
+                            "LOGIN_CHANGED", "对话已退出或切换账号。")
+                    member = one(db, "SELECT * FROM external_members WHERE id=?", (old["member_id"],))
+                    self.host.members.leave_account(db, member)
+                    return self.join(db, spec, client, spec.thread_id, old["owner"], limited, old["launch_mode"])
+                route = await self.host.store.call(switch, transaction=True)
+                client.member = route["member_id"] if client.worker else None
+                self.host.notify()
+            return self.summary(thread, route)
 
     async def replace_empty(self, client, spec):
         old = await self.host.store.call(lambda db: self.lookup(db, spec, spec.thread_id))
@@ -274,6 +350,9 @@ class Providers:
             def switch(db):
                 self.project(db, spec, write=True)
                 self.lookup(db, spec, spec.thread_id, old["route"])
+                db.execute("""UPDATE provider_conversations SET thread_id=?
+                    WHERE session_id=? AND provider=? AND folder=? AND thread_id=?""",
+                    (created["id"], spec.session_id, spec.provider, old["folder"], spec.thread_id))
                 db.execute("UPDATE chat_threads SET thread_id=?,route=? WHERE route=?",
                            (created["id"], new_id("route"), old["route"]))
                 return self.lookup(db, spec, created["id"])
@@ -281,22 +360,30 @@ class Providers:
             self.host.notify()
             return self.summary(created, route)
 
-    async def perform(self, client, op, spec, desktop):
-        if op == "provider.threads":
-            return await self.listing(client, spec)
-        if op == "provider.new":
-            if spec.thread_id:
+    async def perform(self, client, op, spec, desktop, limited):
+        if op in ("provider.open", "provider.new"):
+            if op == "provider.new" and spec.thread_id:
                 return await self.replace_empty(client, spec)
             owner = self.desktop if desktop else self.owner
-            if spec.launch_mode or desktop or client.registration.spec.isolated:
+            saved = await self.host.store.call(lambda db: self.select(db, spec, client, limited))
+            if saved and saved.get("route"):
+                return await self.reenter(self.routed(client, saved), spec, saved, limited)
+            mode = None if saved else spec.launch_mode
+            if mode or desktop or client.registration.spec.isolated:
                 client = Client(client.registration, client.scope, self.emit, client.authority, new_id("worker"))
                 self.clients[client.scope, client.provider, client.worker] = client
             if not desktop:
                 self.paired.add(client)
             try:
-                created = await client.call("new", context_window=spec.context_window,
-                                            **({"launch_mode": spec.launch_mode} if spec.launch_mode else {}))
-                route = await self.host.store.call(lambda db: self.join(db, spec, client, created["id"], owner), transaction=True)
+                if saved:
+                    created = await client.call("resume" if saved["managed"] else "resolve", spec.thread_id)
+                    if saved["last"] and client.worker:
+                        client.backlog = saved["id"], saved["last"]
+                else:
+                    created = await client.call("new", context_window=spec.context_window,
+                                                **({"launch_mode": mode} if mode else {}))
+                route = await self.host.store.call(lambda db: self.join(
+                    db, spec, client, created["id"], owner, limited, mode), transaction=True)
                 client.member = route["member_id"] if client.worker else None
                 self.host.notify()
                 return self.summary(created, route)
@@ -327,10 +414,17 @@ class Providers:
                 return await self.send(client, spec, route, "send", image_ids=spec.image_ids, text=spec.text)
             if op == "provider.controls" and "controls" not in client.registration.spec.capabilities:
                 return {"editable": False, "commands": []}
-            params = spec.model_dump(exclude={"project_id", "session_id", "provider", "thread_id"})
+            params = spec.model_dump(exclude={"project_id", "session_id", "provider", "thread_id", "registration_no"})
             await client.connect()
             await self.check(client, spec, route, write=op in ("provider.configure", "provider.approve"))
-            result = await client.call(op.removeprefix("provider."), tid, **params)
+            if op == "provider.history" and client.backlog:
+                earlier = spec.cursor and spec.cursor.startswith("saved:")
+                result = await client.call("history", tid, cursor=None if earlier else spec.cursor)
+                if earlier or not result.get("cursor"):
+                    await self.host.store.call(lambda db: chat_threads.older(
+                        db, result, client.backlog, spec.cursor if earlier else None))
+            else:
+                result = await client.call(op.removeprefix("provider."), tid, **params)
             if op in ("provider.history", "provider.controls"):
                 await self.check(client, spec, route, write=False)
             if op == "provider.history":
@@ -403,7 +497,7 @@ class Providers:
                     for client in list(self.clients.values()):
                         if client.worker and member and client.member == member and client.scope == scope:
                             if not await self.host.store.call(lambda db: one(db,
-                                    "SELECT 1 FROM chat_threads WHERE member_id=? AND worker=?", (member, client.worker))):
+                                    "SELECT 1 FROM chat_threads WHERE worker=?", (client.worker,))):
                                 await self.retire(client)
                 if event["kind"] == "project.updated":
                     current = await self.host.projects.get(project)

@@ -100,7 +100,7 @@ class Inputs:
         else:
             require(recipient_consumer_id is None or isinstance(recipient_consumer_id, str) and 0 < len(recipient_consumer_id) <= 128, "INVALID_REQUEST", "Use the external Agent's bounded consumer ID")
             require(sum((bool(recipient_instance_id), bool(recipient_consumer_id), recipient_registration_no is not None)) == 1, "INVALID_REQUEST", "Choose one instance, external account, or conversation")
-            require(recipient_registration_no is None or recipient_registration_no > 0 and one(db, "SELECT 1 FROM external_accounts WHERE registration_no=?", (recipient_registration_no,)), "INVALID_REQUEST", "Use a registered external account number")
+            require(recipient_registration_no is None or recipient_registration_no > 0 and one(db, "SELECT 1 FROM external_accounts WHERE registration_no=? AND deleted_at IS NULL", (recipient_registration_no,)), "INVALID_REQUEST", "Use a registered external account number")
             if recipient_instance_id:
                 require(instance is not None, "PERMISSION_DENIED", "A standalone workflow wait addresses an external Agent")
                 target = need(db, "instances", recipient_instance_id)

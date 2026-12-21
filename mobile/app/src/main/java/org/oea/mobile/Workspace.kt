@@ -22,10 +22,10 @@ internal fun titleForUi(raw: String, fallback: String = "对话"): String =
     raw.replace(generatedSuffix, "").replace(workId, fallback).replace(opaqueId, "")
         .replace(memberNumber, " ").trim(' ', '·', '-').ifBlank { fallback }
 
-internal data class Entry(val id: String, val name: String, val archived: Boolean = false) {
+internal data class Entry(val id: String, val name: String, val archived: Boolean = false, val registration: Long? = null) {
     constructor(row: JSONObject) : this(row.getString("id"), row.string("name").ifBlank {
         row.string("title").ifBlank { "新对话" }
-    }, row.optBoolean("archived"))
+    }, row.optBoolean("archived"), row.optLong("registration_no").takeIf { it > 0 })
 
     fun json(): JSONObject = JSONObject().put("id", id).put("name", name).put("archived", archived)
 }
@@ -34,6 +34,7 @@ internal data class Item(
     val entry: Entry, val detail: String, val kind: String, val available: Boolean,
     val state: String, val agentId: String, val modelRef: String, val modelName: String, val revision: Long,
     val globalAgent: Boolean = false, val readOnly: Boolean = false,
+    val loggedIn: Boolean = false, val updatedAt: Long = 0,
     val capabilities: Set<String> = emptySet(), val launchModes: List<Choice> = emptyList()
 ) {
     constructor(row: JSONObject) : this(
@@ -43,6 +44,7 @@ internal data class Item(
         if (row.string("active_run_id").isNotBlank()) "running" else row.string("state"),
         row.string("agent_id"), row.string("model_ref"), row.string("model_name"), row.optLong("revision"),
         row.optBoolean("global_agent"), row.optBoolean("read_only"),
+        row.optBoolean("logged_in"), row.optLong("updated_at"),
         row.optJSONArray("capabilities")?.let { list -> (0 until list.length()).map { list.getString(it) }.toSet() }
             ?: emptySet(), row.choices("launch_modes")
     )
@@ -54,7 +56,7 @@ internal data class Item(
 internal data class Route(
     val page: Page = Page.Projects, val project: Entry? = null, val session: Entry? = null,
     val provider: String? = null, val target: Entry? = null, val archivedAgents: Boolean = false,
-    val directThread: Boolean = false, val providerName: String = provider.orEmpty()
+    val providerName: String = provider.orEmpty()
 ) {
     val isChat get() = page == Page.Group || page == Page.Agent || page == Page.Thread
     val archived get() = session?.archived == true
@@ -81,8 +83,7 @@ internal data class Route(
     }
     fun back() = when (page) {
         Page.Group, Page.Agent -> copy(page = Page.Dialogs, target = null)
-        Page.Thread -> if (directThread) Route(Page.Dialogs, project, session)
-            else copy(page = Page.Providers, target = null)
+        Page.Thread -> copy(page = Page.Providers, target = null)
         Page.Providers -> Route(Page.Dialogs, project, session)
         Page.Dialogs, Page.Settings -> Route(Page.Sessions, project)
         Page.Sessions, Page.Projects -> Route()
@@ -95,6 +96,7 @@ internal data class Route(
         else -> error("Not a directory")
     }
     fun args() = JSONObject().put("project_id", project?.id).put("session_id", session?.id)
+        .put("registration_no", target?.registration)
         .put("provider", provider).put(if (provider == null) "instance_id" else "thread_id", target?.id)
     fun matches(event: JSONObject): Boolean {
         if (event.string("project_id") != project?.id) return false
@@ -105,7 +107,7 @@ internal data class Route(
     }
 
     // Labels and availability may change while a draft or a receipt is outstanding.
-    fun identity() = listOf(page.name, project?.id, session?.id, provider, target?.id, archivedAgents.toString())
+    fun identity() = listOf(page.name, project?.id, session?.id, provider, target?.id, target?.registration?.toString(), archivedAgents.toString())
 }
 
 internal data class Message(
@@ -246,7 +248,14 @@ internal data class Draft(
     val images: List<Photo> = emptyList(), val reply: Message? = null
 )
 
+internal data class ProviderAccount(val number: Long, val name: String, val available: Boolean,
+    val current: Boolean, val occupied: Boolean, val reason: String) {
+    constructor(row: JSONObject) : this(row.getLong("registration_no"), row.getString("name"),
+        row.getBoolean("available"), row.getBoolean("current"), row.getBoolean("occupied"), row.string("reason"))
+}
+
 internal sealed interface Panel {
+    data class Accounts(val thread: Entry? = null, val mode: Choice? = null, val manage: Boolean = false) : Panel
     data object NewSession : Panel
     data object NewAgent : Panel
     data class Launch(val mode: Choice) : Panel
@@ -264,6 +273,7 @@ internal data class Screen(
     val phase: Phase = Phase.Restoring, val host: String = "", val address: String = "",
     val route: Route = Route(), val recent: List<Route> = emptyList(),
     val directory: Directory = Directory(), val providers: List<Item> = emptyList(),
+    val accounts: List<ProviderAccount> = emptyList(),
     val panel: Panel? = null, val choices: Directory = Directory(),
     val feed: Feed = Feed(), val controls: Controls = Controls(), val loaded: Boolean = false, val loading: Boolean = false,
     val picking: Boolean = false, val error: String? = null, val notice: String? = null

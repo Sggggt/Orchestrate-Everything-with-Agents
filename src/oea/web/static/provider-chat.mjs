@@ -23,64 +23,146 @@ export function openProviderChat(project_id,session_id,archived){
     if(!root.isConnected){generation++;stream?.close();observer.disconnect();}
   });
   observer.observe($("#modal-root"),{childList:true,subtree:true});
-  const error=err=>notify(err.message,true);
+  function error(err){
+    notify(err.message,true);
+    if(root.querySelector("[data-loading]")){
+      root.innerHTML=`<button class="btn">${uiText("返回产品列表","Back to providers")}</button>`;
+      $("button",root).onclick=()=>list().catch(error);
+    }
+  }
   function reset(){
     stream?.close();
-    root.innerHTML=`<p>${uiText("正在连接…","Connecting…")}</p>`;
+    root.innerHTML=`<p data-loading>${uiText("正在连接…","Connecting…")}</p>`;
     return ++generation;
   }
   async function list(){
     const ticket=reset();
     const {items}=await call("list",{project_id});
     if(ticket!==generation)return;
-    root.innerHTML=`<p>${uiText("选择产品，查看当前群聊已登录的对话。","Choose a product to see conversations signed in to this chat.")}</p>`;
+    root.innerHTML=`<p>${uiText("选择产品，查看当前群聊的对话记录。","Choose a product to see conversations in this chat.")}</p>`;
     for(const product of items){
-      const row=element(`<button class="provider-row" ${product.available?"":"disabled"}>${icon("terminal")}<strong>${escape(product.name)}</strong>
+      const row=element(`<button class="provider-row">${icon("terminal")}<strong>${escape(product.name)}</strong>
         <small>${escape(product.detail)}</small>${icon("chevron")}</button>`);
-      row.onclick=()=>threads(product,true).catch(error);
+      row.onclick=()=>threads(product).catch(error);
       root.append(row);
     }
     if(!items.length)root.innerHTML=uiText("请先启用对话插件。","Enable a conversation plugin first.");
   }
-  async function threads(product,direct){
+  const key=()=>crypto.randomUUID().replaceAll("-","");
+  async function threads(product){
     const ticket=reset();
     const scope={project_id,session_id,provider:product.id};
     const {items}=await call("threads",scope);
     if(ticket!==generation)return;
-    if(direct&&items.length===1)return open(product,items[0]);
     root.innerHTML=`<div class="provider-actions"><button class="btn" data-products>${uiText("返回","Back")}</button>
-      <strong>${escape(product.name)}</strong><button class="btn primary" data-new ${archived?"disabled":""}>${uiText("新建并加入群聊","New and join chat")}</button></div>`;
+      <strong>${escape(product.name)}</strong><button class="btn" data-manage>${uiText("账号管理","Manage accounts")}</button>
+      <button class="btn primary" data-new ${archived||!product.available?"disabled":""}>${uiText("新建对话","New conversation")}</button></div>`;
     $("[data-products]",root).onclick=()=>list().catch(error);
-    $("[data-new]",root).onclick=async event=>{
-      const button=event.currentTarget;
-      button.disabled=true;
-      try{
-        const created=await call("new",{...scope,key:crypto.randomUUID().replaceAll("-","")});
-        if(generation===ticket)open(product,created);
-      }catch(err){error(err);button.disabled=false;}
-    };
+    $("[data-manage]",root).onclick=()=>accounts(product,null,true).catch(error);
+    $("[data-new]",root).onclick=()=>accounts(product).catch(error);
+    if(!product.available)root.append(element(`<p>${escape(product.detail)}</p>`));
     for(const thread of items){
-      const row=element(`<button class="provider-row">${escape(thread.title)}${icon("chevron")}</button>`);
-      row.onclick=()=>open(product,thread);
+      const status=thread.logged_in?uiText("已登录","Signed in"):uiText("历史","History");
+      const stamp=new Date(thread.updated_at).toLocaleString();
+      const row=element(`<button class="provider-row" ${!product.available||archived&&!thread.logged_in?"disabled":""}>
+        <strong>${escape(thread.title)}</strong><small>${status} · ${escape(stamp)} · ${escape(thread.id.slice(-6))}</small>
+        ${icon("chevron")}</button>`);
+      row.onclick=()=>accounts(product,thread).catch(error);
       root.append(row);
     }
-    if(!items.length)root.insertAdjacentHTML("beforeend",`<p>${uiText("本群暂时没有可打开的对话。","No available conversations in this chat.")}</p>`);
+    if(!items.length)root.append(element(`<p>${uiText("本群还没有对话记录。","No conversations in this chat yet.")}</p>`));
+  }
+  async function accounts(product,thread=null,manage=false){
+    const ticket=reset();
+    const scope={project_id,session_id,provider:product.id};
+    const target=thread?{...scope,thread_id:thread.id}:scope;
+    const reload=()=>accounts(product,thread,manage).catch(error);
+    const {items}=await call("accounts",target);
+    if(ticket!==generation)return;
+    const heading=manage?uiText("账号管理","Manage accounts"):uiText("选择账号","Choose account");
+    root.innerHTML=`<div class="provider-actions"><button class="btn" data-back>${uiText("对话列表","Conversations")}</button>
+      <strong>${escape(product.name)} · ${heading}</strong>
+      <button class="btn" data-refresh>${uiText("刷新","Refresh")}</button>
+      <button class="btn primary" data-add ${archived?"disabled":""}>${uiText("新增账号","Add account")}</button></div>
+      <small>${manage?uiText("管理 OEA 群聊注册号。","Manage OEA group chat identities."):
+        thread?uiText("选择账号打开对话 · {0}","Choose an account to open conversation · {0}",thread.id.slice(-6)):
+        uiText("选择账号，新建对话并加入当前群聊。","Choose an account to start a conversation and join this chat.")}</small>
+      <div data-editor hidden></div>`;
+    $("[data-back]",root).onclick=()=>threads(product).catch(error);
+    $("[data-refresh]",root).onclick=reload;
+    $("[data-add]",root).onclick=()=>edit();
+    const editor=$("[data-editor]",root);
+    async function submit(action,args){
+      const buttons=root.querySelectorAll("button:enabled");
+      buttons.forEach(btn=>btn.disabled=true);
+      try{
+        const result=await call(action,{...args,key:key()});
+        if(ticket!==generation)return;
+        if(action==="open"||action==="new")open(product,result);
+        else await reload();
+      }catch(err){
+        if(ticket!==generation)return;
+        error(err);
+        buttons.forEach(btn=>btn.disabled=false);
+        if(action==="open"||action==="new")await reload();
+      }
+    }
+    function edit(account,remove=false){
+      editor.hidden=false;
+      editor.innerHTML=`<form class="provider-actions">
+        ${remove?`<p>${uiText("删除 {0} #{1}？该账号将退出所有群聊，历史对话和消息会保留。","Delete {0} #{1}? The account will leave all chats. Conversations and messages will be kept.",account.name,account.registration_no)}</p>`:
+          `<label>${uiText("账号名称","Account name")} <input name="name" maxlength="80" required></label>`}
+        <button type="button" class="btn">${uiText("取消","Cancel")}</button>
+        <button class="btn primary" type="submit">${remove?uiText("确认删除","Delete account"):uiText("保存","Save")}</button></form>`;
+      const form=$("form",editor),input=$("input",editor);
+      if(input){input.value=account?.name||"";input.focus();}
+      $("[type=button]",editor).onclick=()=>{editor.hidden=true;editor.replaceChildren();};
+      form.onsubmit=ev=>{
+        ev.preventDefault();
+        if(input&&!input.value.trim()){input.focus();return;}
+        submit(remove?"account_delete":account?"account_rename":"account_create",
+          {...scope,registration_no:account?.registration_no,name:input?.value.trim()});
+      };
+      editor.scrollIntoView({block:"nearest"});
+    }
+    if(!items.length)root.append(element(`<p>${uiText("暂无账号。请先新增账号。","Add an account to get started.")}</p>`));
+    for(const entry of items){
+      const number=entry.registration_no;
+      const available=entry.available&&(!archived||entry.current);
+      const status=entry.current?uiText("当前账号","Current account"):entry.occupied?uiText("使用中","In use"):
+        entry.reason==="other_chat"?uiText("已加入其他群聊","In another chat"):
+        entry.reason==="bound"?uiText("请先在原客户端退出","Sign out in the original client first"):
+        archived?uiText("已归档","Archived"):uiText("可用","Available");
+      const name=`<strong>${escape(entry.name)} #${number}</strong><small>${status}</small>`;
+      const row=element(`<div class="provider-actions">
+        ${manage?`<div class="provider-row">${name}</div>`:
+          `<button class="provider-row" data-choose ${available?"":"disabled"}>${name}${available?icon("chevron"):""}</button>`}
+        <button class="btn" data-edit ${archived?"disabled":""}>${uiText("编辑","Edit")}</button>
+        <button class="btn" data-remove ${archived||entry.occupied?"disabled":""}>${uiText("删除","Delete")}</button></div>`);
+      if(!manage)$("[data-choose]",row).onclick=()=>submit(thread?"open":"new",{...target,registration_no:number});
+      $("[data-edit]",row).onclick=()=>edit(entry);
+      $("[data-remove]",row).onclick=()=>edit(entry,true);
+      root.append(row);
+    }
   }
   function open(product,thread){
     const ticket=reset();
-    const scope={project_id,session_id,provider:product.id,thread_id:thread.id};
+    const scope={project_id,session_id,provider:product.id,thread_id:thread.id,registration_no:thread.registration_no};
     const id=JSON.stringify(scope);
     if(!drafts.has(id))drafts.set(id,{text:"",images:[],key:crypto.randomUUID()});
     const draft=drafts.get(id);
     root.innerHTML=`<div class="provider-actions"><button class="btn" data-back>${uiText("对话列表","Conversations")}</button>
       <strong>${escape(thread.title)}</strong><button class="btn" data-leave>${uiText("退出群聊","Leave chat")}</button></div>
+      <button class="btn" data-earlier hidden>${uiText("加载更早的消息","Load earlier messages")}</button>
       <div class="provider-log" role="log"></div><small role="status"></small>
       <form class="composer"><textarea rows="3" maxlength="65536" disabled ${uiAttr("placeholder","输入私聊消息…","Write a private message…")}></textarea>
       <div class="composer-footer"><button type="button" class="btn" data-stop hidden>${uiText("停止","Stop")}</button>
       <button type="submit" class="btn primary" disabled>${uiText("发送","Send")}</button></div></form>`;
     const form=$("form",root),editor=$("textarea",form),send=$("[type=submit]",form),stop=$("[data-stop]",form);
     const feed=$(".provider-log",root),status=$("[role=status]",root),leave=$("[data-leave]",root);
-    let busy=false,locked=true,loading=false,again=false;
+    let busy=false,locked=true,loading=false,again=false,cursor=null,items=[];
+    const earlier=$("[data-earlier]",root);
+    earlier.onclick=()=>refresh(true);
     editor.value=draft.text;
     const photos=product.capabilities.includes("images")?attachImages(form,editor,stop,draft,project_id,session_id,paint):null;
     function paint(){
@@ -90,26 +172,38 @@ export function openProviderChat(project_id,session_id,archived){
     }
     editor.oninput=()=>{draft.text=editor.value;draft.key=crypto.randomUUID();paint();};
     editor.onkeydown=e=>{if(!e.isComposing&&e.key==="Enter"&&(e.metaKey||e.ctrlKey)){e.preventDefault();form.requestSubmit();}};
-    $("[data-back]",root).onclick=()=>threads(product,false).catch(error);
-    async function refresh(){
+    $("[data-back]",root).onclick=()=>threads(product).catch(error);
+    async function refresh(more=false){
       if(ticket!==generation)return;
       if(loading){again=true;return;}
       loading=true;
+      earlier.disabled=true;
       try{
-        const page=await call("history",scope);
+        const page=await call("history",more?{...scope,cursor}:scope);
         if(generation!==ticket)return;
-        const bottom=feed.scrollHeight-feed.scrollTop-feed.clientHeight<70;
+        const height=feed.scrollHeight;
+        const bottom=height-feed.scrollTop-feed.clientHeight<70;
+        const start=page.items.length?items.findIndex(row=>row.id===page.items[0].id):-1;
+        if(more){
+          items=[...page.items,...items];
+          cursor=page.cursor;
+        }else{
+          items=start>0?[...items.slice(0,start),...page.items]:page.items;
+          if(start<=0)cursor=page.cursor;
+        }
+        earlier.hidden=cursor==null;
         const running=["running","waiting"].includes(page.state);
         locked=archived||page.read_only;
         leave.disabled=running||archived;
         stop.hidden=!running||!product.capabilities.includes("stop")||locked;
         status.textContent=page.detail||(page.pending?label("请在手机或原客户端处理确认请求。","Resolve the prompt on your phone or in the original client."):running?label("正在处理…","Working…"):"");
-        feed.innerHTML=page.items.map(row=>`<div class="message-text ${row.role==="user"?"provider-user":""}">${imageLinks(row.image_ids,project_id)}${row.role==="activity"?escape(row.title):markdown(row.text)}</div>`).join("")+
+        feed.innerHTML=items.map(row=>`<div class="message-text ${row.role==="user"?"provider-user":""}">${imageLinks(row.image_ids,project_id)}${row.role==="activity"?escape(row.title):markdown(row.text)}</div>`).join("")+
           (page.live?`<div class="message-text">${markdown(page.live)}</div>`:"");
-        if(bottom)feed.scrollTop=feed.scrollHeight;
+        if(more)feed.scrollTop+=feed.scrollHeight-height;
+        else if(bottom)feed.scrollTop=feed.scrollHeight;
         paint();
       }catch(err){if(generation===ticket){locked=true;paint();status.textContent=err.message;stream?.close();}}
-      finally{loading=false;if(again){again=false;refresh();}}
+      finally{loading=false;earlier.disabled=false;if(again){again=false;refresh();}}
     }
     form.onsubmit=async event=>{
       event.preventDefault();
@@ -121,10 +215,10 @@ export function openProviderChat(project_id,session_id,archived){
       }catch(err){error(err);}
       finally{busy=false;paint();}
     };
-    stop.onclick=()=>call("stop",scope).then(refresh).catch(error);
-    leave.onclick=()=>call("leave",scope).then(()=>{drafts.delete(id);if(ticket===generation)return threads(product,false);}).catch(error);
+    stop.onclick=()=>call("stop",scope).then(()=>refresh()).catch(error);
+    leave.onclick=()=>call("leave",scope).then(()=>{drafts.delete(id);if(ticket===generation)return threads(product);}).catch(error);
     stream=new EventSource("/api/ui/conversation/events?"+new URLSearchParams(scope));
-    stream.onmessage=refresh;
+    stream.onmessage=()=>refresh();
     stream.onerror=()=>{status.textContent=label("对话连接中断，请从列表重新打开。","Connection lost. Reopen the conversation.");};
   }
   list().catch(error);

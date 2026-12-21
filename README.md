@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  English · <a href="README.zh-CN.md">简体中文</a> · <a href="docs/user-guide.md">User Guide</a> · <a href="docs/getting-started.md">Quick Start</a> · <a href="https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases">Releases (v4.10.1)</a> · <a href="docs/README.md">Docs</a>
+  English · <a href="README.zh-CN.md">简体中文</a> · <a href="docs/user-guide.md">User Guide</a> · <a href="docs/getting-started.md">Quick Start</a> · <a href="https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases">Releases (v4.10.2)</a> · <a href="docs/README.md">Docs</a>
 </p>
 
 <p align="center">
@@ -25,9 +25,9 @@
 Start from a single capable Agent, spin up isolated parallel instances only when separate contexts earn their keep, open two white-box **LangGraph** canvases to program how an Agent thinks or how a repeatable pipeline runs, invite your already-signed-in **Codex** and **Antigravity** sessions into the same persistent group chat as peers, and stay connected from **Android** over end-to-end encrypted **iroh QUIC**.
 
 <p align="center">
-  <img src="docs/assets/workbench-overview-en.png" alt="OEA 4.10.1 Session Overview — unified Home navigation, multi-model specialized Agents, verified task history, and provenance-tracked artifacts" width="100%">
+  <img src="docs/assets/workbench-overview-en.png" alt="OEA 4.10.2 Session Overview — unified Home navigation, multi-model specialized Agents, verified task history, and provenance-tracked artifacts" width="100%">
 </p>
-<p align="center"><em>OEA 4.10.1 local workbench (synthetic demonstration workspace): specialized Agents backed by different frontier models, independent instances, clear task status, provenance-tracked artifacts, and one-click phone pairing — served locally with zero frontend build step.</em></p>
+<p align="center"><em>OEA 4.10.2 local workbench (synthetic demonstration workspace): specialized Agents backed by different frontier models, independent instances, clear task status, provenance-tracked artifacts, and one-click phone pairing — served locally with zero frontend build step.</em></p>
 
 ---
 
@@ -57,7 +57,7 @@ OEA takes a stricter, local-first engineering path:
 
 ---
 
-## Visual Tour (OEA 4.10.1)
+## Visual Tour (OEA 4.10.2)
 
 > All screenshots below capture an isolated synthetic demonstration workspace (no real project data, credentials, or local filesystem paths). Names, messages, and benchmark numbers illustrate the interface and are not claims of model performance.
 
@@ -66,7 +66,7 @@ OEA takes a stricter, local-first engineering path:
 Bring your local sandboxed OEA instances together with external AI peers. Before sending, the composer’s **delivery preview bar** tells you whether a message will **Request work** (waking local instances or the signed-in Codex or Antigravity conversation) or **Notify only** (zero model calls). Offline external members appear greyed out in the `@` picker, and every message carries a clean single-line receipt (`Saved · Delivered · Read · Linked runs`).
 
 <p align="center">
-  <img src="docs/assets/group-chat-en.png" alt="OEA 4.10.1 Group Chat — local OEA instance, Codex, and Antigravity collaborating with pre-send delivery preview and explicit Request work vs Notify only toggle" width="100%">
+  <img src="docs/assets/group-chat-en.png" alt="OEA 4.10.2 Group Chat — local OEA instance, Codex, and Antigravity collaborating with pre-send delivery preview and explicit Request work vs Notify only toggle" width="100%">
 </p>
 
 ### 2. Programmable Agent Architecture Studio — Rewire How One Agent Thinks
@@ -74,7 +74,7 @@ Bring your local sandboxed OEA instances together with external AI peers. Before
 Go inside the black box. Start from **ReAct**, **Plan-and-Execute**, or **Reflexion** templates — or compose from 13 native primitives with typed state, reducers, branches, loops, nested subgraphs, and an isolated **Trial run panel**. Draft freely, validate, test on a trial instance, and switch immutable versions without disrupting work already in flight.
 
 <p align="center">
-  <img src="docs/assets/agent-canvas-en.png" alt="OEA 4.10.1 Agent Architecture Studio — full-screen visual canvas editing a 15-node verification loop with unified zoom/fit/neighbors controls and clean inspector" width="100%">
+  <img src="docs/assets/agent-canvas-en.png" alt="OEA 4.10.2 Agent Architecture Studio — full-screen visual canvas editing a 15-node verification loop with unified zoom/fit/neighbors controls and clean inspector" width="100%">
 </p>
 
 ### 3. Visual Business Workflow Canvas — Capture Repeatable SOPs as a Graph
@@ -82,7 +82,7 @@ Go inside the black box. Start from **ReAct**, **Plan-and-Execute**, or **Reflex
 Turn repeatable multi-step processes — such as parallel benchmark suites, multi-paper parameter extraction, quality gates, and structured report synthesis — into versioned **LangGraph** workflows. Both editors share the same spacious full-screen canvas controls, minimap navigation, and neighbors focus view with full parity in Python `WorkflowBuilder`.
 
 <p align="center">
-  <img src="docs/assets/workflow-canvas-en.png" alt="OEA 4.10.1 Business Workflow Canvas — spacious full-screen editor orchestrating parallel evaluation, conditional quality gate, synthesis, and fallback branches" width="100%">
+  <img src="docs/assets/workflow-canvas-en.png" alt="OEA 4.10.2 Business Workflow Canvas — spacious full-screen editor orchestrating parallel evaluation, conditional quality gate, synthesis, and fallback branches" width="100%">
 </p>
 
 ---
@@ -92,14 +92,14 @@ Turn repeatable multi-step processes — such as parallel benchmark suites, mult
 Start Agent work on your computer, step away, and keep full visibility and control from **Android 10+** over a single end-to-end encrypted **iroh QUIC** connection — no open inbound ports and no cloud workspace upload required.
 
 - **Download & verified updates:** [Download the latest signed APK (`oea-mobile.apk`)](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/latest/download/oea-mobile.apk) and verify against the release [`SHA256SUMS`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases). Starting with 4.8.0, the app checks GitHub Releases automatically, verifies SHA-256 and signer identity, and hands the update to Android. *(Users on 4.7.x need one manual update and a fresh pairing.)*
-- **Scoped pairing & restart persistence (OEA 4.10.1 on both devices):** Choose whether a phone can access all ordinary projects or only selected projects, and optionally enable **Remember this device across Host restarts**. Application conversations and private workflow runs remain strictly isolated. Revoke access anytime with one click on the computer.
+- **Scoped pairing & restart persistence (OEA 4.10.2 on both devices):** Choose whether a phone can access all ordinary projects or only selected projects, and optionally enable **Remember this device across Host restarts**. Application conversations and private workflow runs remain strictly isolated. Revoke access anytime with one click on the computer.
 - **Full live activity & Markdown:** Follow streaming replies, expandable command output and tool calls, available public reasoning summaries, horizontally scrollable Markdown tables, and session/Agent archiving & restoration.
 - **Images and dictation.** Attach images in desktop and Android group chats, Agent conversations and supported third-party conversations. Android 12+ can dictate into drafts with a compatible on-device speech service.
-- **Other agents.** Open the provider list in group chat or on Android. Codex, Antigravity and Claude Code use the CLI on the computer. [Setup and scope](mobile/README.md#conversation-controls)
+- **Other agents.** Choose an OEA account for a saved or new conversation in group chat or on Android. Both devices can add, rename and delete accounts. Codex, Antigravity and Claude Code use the CLI on the computer. [Setup and scope](mobile/README.md#conversation-controls)
 - **Mobile conversations.** Open an enabled provider from a project session. Keep the connection across app switches, expand grouped activity and steer or queue follow-ups. Codex full access can approve plain MCP tool calls automatically. Start a separate Antigravity Turbo conversation to keep existing permissions intact. See [conversation controls](mobile/README.md#conversation-controls).
 - **Three encrypted transport modes:** **Automatic** (direct P2P with encrypted relay fallback), **Custom relay** (bring up to three self-hosted HTTPS iroh relays), or **Direct only** (zero discovery servers or relays).
 
-[Pair a phone](mobile/README.md#connect) · [Connection modes](mobile/README.md#connection-modes) · [Provider setup](mobile/README.md#provider-setup) · [4.10.1 release notes](docs/releases/4.10.1.md)
+[Pair a phone](mobile/README.md#connect) · [Connection modes](mobile/README.md#connection-modes) · [Provider setup](mobile/README.md#provider-setup) · [4.10.2 release notes](docs/releases/4.10.2.md)
 
 ---
 
@@ -114,13 +114,13 @@ Requires **Python 3.12+** on **Windows x64** or **Linux x64**. Prebuilt platform
 Download the matching wheel and `SHA256SUMS` from [GitHub Releases](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases), verify the digest, and run (replace `win_amd64` with `linux_x86_64` on Linux):
 
 ```sh
-python -m pip install "./orchestrate_everything_with_agents-4.10.1-py3-none-win_amd64.whl[web,mcp,workbench]"
+python -m pip install "./orchestrate_everything_with_agents-4.10.2-py3-none-win_amd64.whl[web,mcp,workbench]"
 oea start --allow-commands
 ```
 
 `oea start` starts (or reuses) the local Host at `http://127.0.0.1:8890` and opens an authenticated browser workbench automatically. *(Prefer separate terminals? Run `oea serve --allow-commands` in one terminal and `oea open` in another; plain unauthenticated visits never grant management access.)*
 
-> **Upgrading an existing Host to 4.10.1?** Stop the Host, install the new platform wheel, refresh client plugins, and install the matching Android app. Control protocol **8.0**, OAP **1.0**, and state schema **16** are unchanged (schema 16 needs no table conversion). If your earlier installation stored external private workspaces, run [offline workspace migration](docs/migration/README.md#private-workspaces) before restarting. Earlier schemas require an [offline upgrade](docs/migration/README.md#environment-permissions-in-460). See [Installation & Upgrades](docs/getting-started.md).
+> **Upgrading an existing Host to 4.10.2?** Stop the Host, install the new platform wheel, refresh client plugins, and install the matching Android app. Control protocol **8.0** and OAP **1.0** are unchanged. Upgrade existing state offline to schema **17**, including installations on schema 16. If your earlier installation stored external private workspaces, run [offline workspace migration](docs/migration/README.md#private-workspaces) before restarting. Earlier schemas require an [offline upgrade](docs/migration/README.md#environment-permissions-in-460). See [Installation & Upgrades](docs/getting-started.md).
 
 ### 2. Android Mobile Workbench (Experimental)
 

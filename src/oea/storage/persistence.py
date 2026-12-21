@@ -96,7 +96,7 @@ class Store:
             if version is None or version["value"] != PROTOCOL_VERSION:
                 raise RuntimeFault("SCHEMA_MISMATCH", "State version differs from this application; use offline migration")
             revision = one(self.db, "SELECT value FROM metadata WHERE key='schema_revision'")
-            if revision is None or revision["value"] != "16":
+            if revision is None or revision["value"] != "17":
                 raise RuntimeFault("SCHEMA_MISMATCH", "State revision differs; stop the host and use offline upgrade-state")
             installed = one(self.db, "SELECT value FROM metadata WHERE key='schema_sha256'")
             if installed is None or installed["value"] != checksum:
@@ -107,7 +107,7 @@ class Store:
             self.db.execute(script)
             self.db.execute("INSERT INTO metadata VALUES('protocol_version',?)", (PROTOCOL_VERSION,))
             self.db.execute("INSERT INTO metadata VALUES('schema_sha256',?)", (checksum,))
-            self.db.execute("INSERT INTO metadata VALUES('schema_revision','16')")
+            self.db.execute("INSERT INTO metadata VALUES('schema_revision','17')")
             self.db.execute("COMMIT")
         except BaseException:
             self.db.execute("ROLLBACK")

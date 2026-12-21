@@ -34,7 +34,6 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
     private var streamVersion = 0L
     private var controlsVersion = 0L
     private var providerEpoch = ""
-    private var autoOpenProvider = true
     private val drafts = mutableStateMapOf<List<String?>, Draft>()
     private val followUps = mutableStateMapOf<List<String?>, List<String>>()
     val queued get() = followUps[route.identity()].orEmpty()
@@ -251,7 +250,7 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
                 }
                 if (route.page == Page.Thread && (code == "LOGIN_CHANGED" ||
                         op == "provider.history" && code == "NOT_FOUND")) {
-                    open(route.copy(page = Page.Providers, target = null, directThread = false), autoOpen = false)
+                    open(route.copy(page = Page.Providers, target = null))
                     return notice(message)
                 }
             }
@@ -265,6 +264,7 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
                 screen = screen.copy(loading = false)
                 refreshAgain = false
             }
+            if (screen.panel is Panel.Accounts && call.route.identity() == route.identity() && call.write) loadChoices()
             if (op == choicesSource()) screen = screen.copy(picking = false)
             errorMessage(if (route == call.route) message else "「${call.route.title}」$message")
         } else call.receive(frame.getJSONObject("result"))
@@ -280,10 +280,9 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
         pending.entries.removeAll { !it.value.write }
     }
 
-    fun open(next: Route, autoOpen: Boolean = true) {
+    fun open(next: Route) {
         if (screen.phase == Phase.Closing || next == route) return
         runQueue = false
-        autoOpenProvider = autoOpen
         val unwatch = route.session != null && next.session == null
         stopReads()
         val recent = if (next.isChat && next.page != Page.Thread)
@@ -312,8 +311,7 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
                 return@request notice("会话插件已停用")
             }
             if (route.page == Page.Providers) {
-                if (screen.providerInfo?.available == true) readPage(null)
-                else screen = screen.copy(loading = false, loaded = true, directory = Directory())
+                readPage(null)
             }
         }
     }
@@ -372,12 +370,7 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
             } else {
                 val initial = if (cursor == null) emptyList() else screen.directory.items
                 val directory = Directory((initial + result.rows(::Item)).distinctBy { it.id }, result.cursor())
-                if (route.page == Page.Providers && autoOpenProvider && directory.items.size == 1 && !busy) {
-                    return@request open(route.open(directory.items.single().entry).copy(directThread = true))
-                }
-                val info = if (route.page == Page.Providers && result.optInt("unavailable") > 0)
-                    "有登录会话暂时无法通过电脑端 CLI 打开，请核对原客户端和项目目录" else null
-                screen.copy(directory = directory, loading = false, loaded = true, notice = info ?: screen.notice)
+                screen.copy(directory = directory, loading = false, loaded = true)
             }
             if (route.page == Page.Thread && cursor == null && runQueue) {
                 when (screen.feed.task.state) {
@@ -472,11 +465,12 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
     fun panel(next: Panel?) {
         val source = choicesSource()
         pending.entries.removeAll { it.value.frame.string("op") == source }
-        screen = screen.copy(panel = next, choices = Directory(), picking = false, error = null)
+        screen = screen.copy(panel = next, choices = Directory(), accounts = emptyList(), picking = false, error = null)
         if (next != null) loadChoices()
     }
 
     private fun choicesSource() = when (screen.panel) {
+        is Panel.Accounts -> "provider.accounts"
         Panel.Members -> "members"
         Panel.NewAgent -> "agents"
         Panel.Model -> if (route.page == Page.Agent) "models" else null
@@ -488,6 +482,8 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
         val op = choicesSource() ?: return
         if (!screen.online || screen.picking) return
         val args = when (op) {
+            "provider.accounts" -> route.copy(target = null).args()
+                .put("thread_id", (screen.panel as Panel.Accounts).thread?.id)
             "members" -> route.args()
             "agents" -> JSONObject().put("project_id", route.project!!.id)
             else -> JSONObject()
@@ -495,6 +491,10 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
         if (more) args.put("cursor", screen.choices.cursor ?: return)
         screen = screen.copy(picking = true)
         request(op, args) { result ->
+            if (op == "provider.accounts") {
+                screen = screen.copy(accounts = result.rows(::ProviderAccount), picking = false)
+                return@request
+            }
             val items = if (more) screen.choices.items else emptyList()
             val directory = Directory((items + result.rows(::Item)).distinctBy { it.kind to it.id }, result.cursor())
             screen = screen.copy(choices = directory, picking = false)
@@ -505,7 +505,8 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
         op: String, args: JSONObject, keyed: Boolean = true,
         complete: (JSONObject, Boolean) -> Unit
     ) {
-        if (busy || !screen.online || route.archived || screen.feed.task.readOnly && op !in setOf("provider.leave", "provider.new")) return
+        if (busy || !screen.online || (route.archived && op != "provider.open") || screen.feed.task.readOnly &&
+            op !in setOf("provider.leave", "provider.new") && !op.startsWith("provider.account_")) return
         val origin = route
         errorMessage(null)
         request(op, args, write = true, keyed = keyed) { result ->
@@ -518,13 +519,32 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
     fun createProvider(mode: Choice? = null) {
         if (route.provider == null || (mode != null && (screen.panel != Panel.Launch(mode) ||
                 screen.providerInfo?.launchModes?.contains(mode) != true))) return
-        val list = route.copy(page = Page.Providers, target = null, directThread = false)
-        val direct = route.page == Page.Providers && screen.directory.items.isEmpty()
-        val args = list.args()
-        if (mode != null) args.put("launch_mode", mode.id)
-        write("provider.new", args) { result, same ->
-            val next = list.open(Entry(result)).copy(directThread = direct)
-            if (same) open(next) else notice("已创建「${next.title}」")
+        panel(Panel.Accounts(mode = mode))
+    }
+
+    fun chooseAccount(account: ProviderAccount) {
+        val picker = screen.panel as? Panel.Accounts ?: return
+        if (!account.available || picker.manage) return
+        val list = route.copy(page = Page.Providers, target = null)
+        val args = list.args().put("registration_no", account.number)
+            .put("launch_mode", picker.mode?.id).put("thread_id", picker.thread?.id)
+        write(if (picker.thread == null) "provider.new" else "provider.open", args) { result, same ->
+            val next = list.open(Entry(result))
+            if (same) open(next) else notice("已打开「${next.title}」")
+        }
+    }
+
+    fun saveAccount(number: Long?, name: String?) {
+        val picker = screen.panel as? Panel.Accounts ?: return
+        val action = when {
+            number == null -> "create"
+            name == null -> "delete"
+            else -> "rename"
+        }
+        val args = route.copy(target = null).args().put("registration_no", number).put("name", name?.trim())
+        write("provider.account_$action", args) { _, same ->
+            if (same && screen.panel == picker) panel(picker)
+            if (same) refresh()
         }
     }
 
@@ -612,7 +632,7 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
         val key = route.identity()
         write("provider.leave", route.args(), keyed = false) { _, same ->
             followUps.remove(key)
-            if (same) open(route.copy(page = Page.Providers, target = null, directThread = false))
+            if (same) open(route.copy(page = Page.Providers, target = null))
             notice("已退出群聊")
         }
     }

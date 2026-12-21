@@ -4,7 +4,7 @@
 
 Starting with 4.8.1, OEA assigns private workspaces under the active Host data directory. Remove `workspace.work` from new declarations and TOML files. Keep business directories in the existing project, reference and write-grant settings.
 
-For existing state, stop the Host and finish any required schema upgrade to revision 16. Inspect private bindings before starting the new Host. Choose an absent backup directory outside the data directory and outside any migrated workspace.
+For existing state, stop the Host and finish any required schema upgrade to revision 17. Inspect private bindings before starting the new Host. Choose an absent backup directory outside the data directory and outside any migrated workspace.
 
 ```sh
 oea migrate-workspaces --data-dir STATE_DIRECTORY
@@ -15,7 +15,7 @@ The first command inspects only. The second verifies the backup, copies and hash
 
 ## Schema upgrades
 
-Offline conversion reads a stopped source. OEA 4.10.1 uses control protocol 8.0 and state schema 16. Protocol-four and newer state can use a separate target or the backed-up [in-place upgrade to schema 16](#environment-permissions-in-460). Earlier formats use a separate target. Normal startup accepts only the current protocol and schema; it never migrates a database or selects an old execution path.
+Offline conversion reads a stopped source. OEA 4.10.2 uses control protocol 8.0 and state schema 17. Protocol-four and newer state can use a separate target or the backed-up [in-place upgrade to schema 17](#environment-permissions-in-460). Earlier formats use a separate target. Normal startup accepts only the current protocol and schema; it never migrates a database or selects an old execution path.
 
 ```console
 oea migrate --source /path/to/old-state
@@ -73,7 +73,7 @@ OEA 3.4.7 uses state schema revision 5 to record instance removal while retainin
 
 ## OEA 4.0 API Box upgrade
 
-OEA 4.0 introduced control protocol 4.0 and schema revision 6. The current conversion chain first imports the API Box, then produces protocol 8.0 and schema 16, including the later environment-permission and managed-file transitions. Main, summary and manager model settings and credentials remain distinct. Definitions retain model references; original Run configurations and receipts are archived. Compatible ordinary graph positions require explicit continuation. Retired manager and older unsupported execution versions remain readable, without replay.
+OEA 4.0 introduced control protocol 4.0 and schema revision 6. The current conversion chain first imports the API Box, then produces protocol 8.0 and schema 17, including the later environment-permission and managed-file transitions. Main, summary and manager model settings and credentials remain distinct. Definitions retain model references; original Run configurations and receipts are archived. Compatible ordinary graph positions require explicit continuation. Retired manager and older unsupported execution versions remain readable, without replay.
 
 Conversion verifies record counts, references, artifact hashes, credentials and source stability before marking the new target usable. Only credentials without retained references are removed from the new vault; MCP credentials, pending actions and source backups remain. Budgets and usage are unchanged. After verifying the target, update the matching runtime, switch the data entry explicitly and reconnect control MCP clients. A source checkout is not a published installation package.
 
@@ -136,11 +136,13 @@ Stop the Host, inspect `oea upgrade-state --data-dir STATE_DIRECTORY --in-place`
 
 ## Environment permissions in 4.6.0
 
-OEA 4.10.1 uses control protocol 8.0 and state schema 16. Its schema-15 environment transition remains part of the offline chain. The offline upgrade fills missing legacy workspace fields with `read_scope="configured"` and `environment_mode="isolated"`, preserving explicit network settings and Agent network inheritance. Old configurations and accepted Run snapshots do not gain host filesystem or development-environment access. Project defaults, Agent/instance/Run configuration, configuration archives and application grants are normalized; directory bindings, business inputs, immutable graphs, plugin packages, identities, budgets and original action receipts remain intact.
+OEA 4.10.2 uses control protocol 8.0 and state schema 17. Its schema-15 environment transition remains part of the offline chain. The offline upgrade fills missing legacy workspace fields with `read_scope="configured"` and `environment_mode="isolated"`, preserving explicit network settings and Agent network inheritance. Old configurations and accepted Run snapshots do not gain host filesystem or development-environment access. Project defaults, Agent/instance/Run configuration, configuration archives and application grants are normalized; directory bindings, business inputs, immutable graphs, plugin packages, identities, budgets and original action receipts remain intact.
 
 Stop the Host, inspect `oea upgrade-state --data-dir STATE_DIRECTORY --in-place`, then supply a new `--backup-dir` and `--apply`. Alternatively choose a new `--target`. Normal startup never performs this migration. New ordinary platform configurations use host defaults; legacy configurations require an explicit edit to opt in. Application grants remain isolated.
 
 ## Managed file evidence in 4.6.0
+
+Schema 17 adds a directory of third-party conversations, account retirement and saved display messages for Claude Code. Existing registrations and group membership survive conversion. Earlier versions kept native thread bindings in temporary tables. Reconnect the original client and sign in to the group again to record its exact thread ID. Conversion cannot reconstruct lost IDs from account names.
 
 State schema 16 adds scoped managed-file events, active read baselines and private draft references. The offline chain recognizes the original schema-14/15 SQL fingerprint, materializes legacy environment permissions first when required, then adds these tables. Existing tool lists, identities, unknown actions, budgets and graph checkpoints are preserved; no business execution is replayed.
 

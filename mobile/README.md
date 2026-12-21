@@ -1,4 +1,4 @@
-# OEA for Android 4.10.1 (experimental)
+# OEA for Android 4.10.2 (experimental)
 
 Start Agent work on the computer, follow the response from your phone and answer a question without reopening the desktop workbench. The native app uses Chinese controls. [中文使用指南](../docs/user-guide.zh-CN.md#android-手机直连)
 
@@ -6,7 +6,7 @@ Start Agent work on the computer, follow the response from your phone and answer
 
 ## Install
 
-Use **4.10.1 on both devices**. Choose a platform wheel and the signed Android APK from the same [published release](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases). Verify both files against its `SHA256SUMS`. For a source build, use the same revision for the [Host](../docs/native/README.md#build-and-package) and the [app](#build).
+Use **4.10.2 on both devices**. Choose a platform wheel and the signed Android APK from the same [published release](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases). Verify both files against its `SHA256SUMS`. For a source build, use the same revision for the [Host](../docs/native/README.md#build-and-package) and the [app](#build).
 
 [Install the Host](../docs/getting-started.md#quick-install) with the `web` extra and install [oea-mobile.apk](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/latest/download/oea-mobile.apk) on Android 10 or later. Run `oea start` to launch (or reuse) the Host and open the workbench, or start the Host with `oea serve` and open the workbench with `oea open` in another terminal.
 
@@ -43,7 +43,7 @@ OEA, Codex and Antigravity show live replies with expandable tool activity, comm
 - **Group chat.** Open **协作群聊** and select recipients with the **@** button. A directed message can ask an OEA instance or manager to handle work. Choose **仅通知** for a notice. Replies link to an earlier message. Use the recipient picker for delivery and check the counts. A plain broadcast starts no model. Requests can wake the exact Codex or Antigravity conversation signed in to the addressed account. The Agent can use the OEA plugin to reply. Its private output is never forwarded automatically.
 - **Agent conversations.** Create an instance with an optional first message, follow live responses, answer requests for input and request cancellation. Previously accepted OEA runs have their own lifecycle when a phone disconnects.
 - **Agent settings.** Edit the name, description, availability and default model. The Host checks the revision and preserves the rest of the definition. Changes apply to future work.
-- **Third-party conversations.** Bind the project folder on the computer and sign in to the appropriate CLI. Open a session, tap **其他 Agent** and choose an enabled product such as Codex, Antigravity or Claude Code. A single accessible login opens directly. Multiple current logins appear by registration number. **新建并登录群聊** creates a conversation and joins the group. Choose **退出当前群聊** in its menu to leave. Support for steering, confirmations and interruption depends on the CLI. Switching views leaves other work running. Ending the pairing closes the provider processes managed for this link.
+- **Third-party conversations.** Bind the project folder on the computer and sign in to the appropriate CLI. Open a session, tap **其他 Agent** and choose an enabled product such as Codex, Antigravity or Claude Code. Saved conversations remain listed after logout and Host restarts. Choose an available OEA registration to open a conversation or tap **新建对话** and select one to join the group. **账号管理** lets you create, rename or delete registrations. Deleting a signed-out registration preserves history. Choose **退出当前群聊** in its menu to leave. Support for steering, confirmations and interruption depends on the CLI. Switching views leaves other work running. Ending the pairing closes the provider processes managed for this link.
 
 ### Provider setup
 
@@ -84,7 +84,7 @@ Antigravity reports the standard session modes through ACP. With command access 
 
 ## Build
 
-The Android package is `org.oea.mobile` with `versionName` 4.10.1 and `versionCode` 41101. Use JDK 21, Gradle 8.14.3 and Android SDK Platform 36. Set `ANDROID_HOME`. Copy the mobile source directory to an empty external build directory and set `GRADLE_USER_HOME` outside the checkout. Run these commands in the copy.
+The Android package is `org.oea.mobile` with `versionName` 4.10.2 and `versionCode` 41102. Use JDK 21, Gradle 8.14.3 and Android SDK Platform 36. Set `ANDROID_HOME`. Copy the mobile source directory to an empty external build directory and set `GRADLE_USER_HOME` outside the checkout. Run these commands in the copy.
 
 ```sh
 gradle :app:assembleDebug
@@ -97,7 +97,7 @@ The app uses Kotlin, Jetpack Compose Material 3, CameraX and [ZXing Core](https:
 
 ## Direct link v4
 
-The experimental [direct-link protocol 4](../docs/mobile.md) runs independently of control protocol 8.0, OAP 1.0 and state schema 16. The Host verifies project ownership and permissions. The phone can neither set arbitrary working directories nor forward control RPC calls.
+The experimental [direct-link protocol 4](../docs/mobile.md) runs independently of control protocol 8.0, OAP 1.0 and state schema 17. The Host verifies project ownership and permissions. The phone can neither set arbitrary working directories nor forward control RPC calls.
 
 ## Updates
 

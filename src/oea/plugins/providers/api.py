@@ -20,6 +20,10 @@ class AgentProvider(ABC):
     async def resolve(self, thread_id):
         """Verify the requested identity and project directory, then return its summary."""
 
+    async def resume(self, thread_id):
+        """Reopen an exact conversation previously created through this provider."""
+        return await self.resolve(thread_id)
+
     async def prepare(self, thread_id):
         """Acquire an exact writer if needed. The Host checks the login again afterwards."""
         return await self.resolve(thread_id)
@@ -40,7 +44,7 @@ class AgentProvider(ABC):
         """Release provider-owned resources on EOF."""
 
     async def handle(self, method, params):
-        if method in {"new", "resolve", "prepare", "history", "send", "wake", "controls",
+        if method in {"new", "resolve", "resume", "prepare", "history", "send", "wake", "controls",
                       "configure", "approve", "stop"}:
             operation = getattr(self, method, None)
             if operation:
