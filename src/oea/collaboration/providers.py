@@ -108,6 +108,7 @@ class Providers:
         self.listeners = {}
         self.clients, self.watchers, self.writes = {}, {}, {}
         self.wakes, self.paired = set(), set()
+        self.retiring = set()
         self.closed = False
 
     async def refresh(self, plugins, changed=None):
@@ -130,7 +131,7 @@ class Providers:
                 self.registry.pop(key, None)
             expired = [self.clients.pop(k) for k in list(self.clients) if k[1] == key]
             self.paired.difference_update(expired)
-            await asyncio.gather(*(client.close() for client in expired))
+            await self.close_clients(expired)
 
     def metadata(self):
         return [{"id": entry.spec.id, "name": entry.spec.name, "thread_metadata": entry.spec.thread_metadata}
@@ -195,11 +196,20 @@ class Providers:
         require(client and not client.closed, "LOGIN_CHANGED", "独立会话已退出。")
         return client
 
+    async def close_clients(self, clients):
+        if not clients:
+            return
+        # A cancelled watcher must not orphan workers already removed from clients.
+        closing = asyncio.gather(*(client.close() for client in clients))
+        self.retiring.add(closing)
+        closing.add_done_callback(self.retiring.discard)
+        await asyncio.shield(closing)
+
     async def retire(self, client):
         key = client.scope, client.provider, client.worker
         if self.clients.pop(key, None) is client:
             self.paired.discard(client)
-            await client.close()
+            await self.close_clients([client])
 
     async def call(self, op, args, *, desktop=False, limited=False):
         require(op in OPERATIONS, "INVALID_REQUEST", "不支持这项第三方操作。")
@@ -512,7 +522,7 @@ class Providers:
                 clients = [self.clients.pop(key) for key in list(self.clients) if key[0] == scope]
                 self.paired.difference_update(clients)
                 self.watchers.pop(scope, None)
-                await asyncio.gather(*(client.close() for client in clients))
+                await self.close_clients(clients)
 
     async def detach(self):
         """Revoke the phone without stopping independent group-only CLI clients."""
@@ -525,7 +535,7 @@ class Providers:
         clients = [self.clients.pop(k) for k in list(self.clients) if self.clients[k] in self.paired]
         self.paired.clear()
         self.writes = {k: v for k, v in self.writes.items() if k[0]}
-        await asyncio.gather(*(client.close() for client in clients))
+        await self.close_clients(clients)
 
     async def close(self):
         if self.closed:
@@ -543,7 +553,7 @@ class Providers:
             watcher.cancel()
         await asyncio.gather(*watchers, return_exceptions=True)
         self.watchers.clear()
-        await asyncio.gather(*(client.close() for client in self.clients.values()))
+        await asyncio.gather(*self.retiring, *(client.close() for client in self.clients.values()))
         await asyncio.gather(*(task for _, task in self.writes.values()), return_exceptions=True)
         await asyncio.gather(*self.wakes, return_exceptions=True)
         self.clients.clear()

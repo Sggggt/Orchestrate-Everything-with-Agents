@@ -189,6 +189,33 @@ class ProviderPluginsTest(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(rpc.transport.is_closing())
             self.assertIsNotNone(rpc.process.returncode)
 
+    async def test_shutdown_joins_worker_already_retiring_on_member_leave(self):
+        self.manifest["extensions"]["org.oea"]["agent_provider"]["isolated"] = True
+        await self.install()
+        created = await self.call("new", key=secrets.token_hex(16))
+        worker = next(client for client in self.host.providers.clients.values() if client.worker)
+        watcher = self.host.providers.watchers[worker.scope]
+        closing, release = asyncio.Event(), asyncio.Event()
+        close = worker.close
+
+        async def delayed_close():
+            closing.set()
+            await release.wait()
+            await close()
+
+        worker.close = delayed_close
+        await self.host.registry.call("members.leave", self.group, consumer_id="leaving",
+                                      agent_name="Sample CLI", provider_thread_id=created["id"])
+        try:
+            await asyncio.wait_for(closing.wait(), 5)
+            shutdown = asyncio.create_task(self.host.aclose())
+            await asyncio.wait_for(asyncio.gather(watcher, return_exceptions=True), 5)
+        finally:
+            release.set()
+        await shutdown
+        self.assertTrue(worker.rpc.reader.done())
+        self.assertIsNotNone(worker.rpc.process.returncode)
+
     async def test_wrong_thread_never_receives_body_and_update_invalidates_login(self):
         plugin = await self.install()
         member = await self.join("bad")
