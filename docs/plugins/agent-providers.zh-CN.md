@@ -1,6 +1,6 @@
 # 第三方 Agent 对话插件开发指南
 
-适用于 OEA 4.10.2 的 **Agent Provider v1**。本文用一个可安装的本地回显示例，演示手机私聊、群聊 @ 和原生会话绑定。接入新产品时，沿用这套接口即可复用现有的群聊路由和 Android 页面。
+适用于 OEA 4.10.3 的 **Agent Provider v1**。本文用一个可安装的本地回显示例，演示手机私聊、群聊 @ 和原生会话绑定。接入新产品时，沿用这套接口即可复用现有的群聊路由和 Android 页面。
 
 [通用模板目录](../../examples/provider-example-chat/) · [Python 接口](../../src/oea/plugins/providers/api.py) · [Codex 实现](../../src/oea/plugins/providers/codex/provider.py) · [Antigravity 实现](../../src/oea/plugins/providers/antigravity/provider.py)
 
@@ -20,7 +20,9 @@
 | 再 @ 一次，选择“仅通知” | 群聊回执和原私聊 | 群里记录投递，私聊没有新增回显 |
 | 打开私聊菜单，选择“退出当前群聊” | 手机插件入口 | 旧绑定释放，历史条目保留。示例只在进程中保存消息 |
 
-打开历史对话和新建对话都需选择可用账号。插件可实现 `resume(thread_id)` 恢复由它创建的对话，默认调用 `resolve(thread_id)`。示例不会把回显发回群聊。
+已登录的对话直接打开。新建或重新登录时才选群聊注册号。登出保留历史条目和群聊成员。插件可实现 `resume(thread_id)` 恢复由它创建的对话，默认调用 `resolve(thread_id)`。示例不会把回显发回群聊。
+
+选用注册号与登出由宿主处理。对话执行中登出时，插件通过 `resolve` 如实报告回合状态，结束时发送 `provider` 事件，以便宿主回收独立进程。现有 v1 插件无需新增登出方法。
 
 ## 2. 可直接复制的通用模板
 

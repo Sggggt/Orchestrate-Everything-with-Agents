@@ -12,8 +12,8 @@ OFFICIAL = {
     **{key: {"name": manifest["extensions"][NAMESPACE]["agent_provider"]["name"],
              "version": manifest["version"], "description": manifest["description"], "operations": []}
        for key, manifest in BUNDLED.items()},
-    "plugin-creator": {"name": "Plugin Creator", "version": "1.3.4", "description": "Package MCP connections and Skills for reuse.", "operations": ["plugins.build"]},
-    "agent-factory": {"name": "Agent Factory", "version": "1.3.4", "description": "Create project Agents within an explicit creation grant.", "operations": ["agents.create"]},
+    "plugin-creator": {"name": "Plugin Creator", "version": "1.3.5", "description": "Package MCP connections and Skills for reuse.", "operations": ["plugins.build"]},
+    "agent-factory": {"name": "Agent Factory", "version": "1.3.5", "description": "Create project Agents within an explicit creation grant.", "operations": ["agents.create"]},
 }
 
 

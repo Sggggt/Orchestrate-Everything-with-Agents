@@ -44,6 +44,20 @@ class MCPTests(unittest.IsolatedAsyncioTestCase):
                 self.assertNotIn("thread_id", member)
                 route, = await self.host.store.call(active)
                 self.assertEqual((route["member_id"], route["thread_id"]), (member["id"], "native-" + provider))
+                logout = await self.client.call_tool("platform_call", {"consumer_id": "conversation-" + provider,
+                    "operation": "external_agents.logout", "params": {}}, meta={field: "native-" + provider})
+                self.assertTrue(value(logout)["logged_out"])
+                self.assertEqual(await self.host.store.call(active), [])
+                history = await self.host.providers.call("provider.threads", {**scope, "provider": provider})
+                self.assertEqual([(row["id"], row["logged_in"]) for row in history["items"]],
+                                 [("native-" + provider, False)])
+                login = await self.client.call_tool("platform_call", {"consumer_id": "conversation-" + provider,
+                    "operation": "external_agents.login", "params": {"registration_no": member["registration_no"]}},
+                    meta={field: "native-" + provider})
+                self.assertTrue(value(login)["is_current"])
+                resumed, = await self.host.store.call(active)
+                self.assertEqual(resumed["member_id"], member["id"])
+                self.assertNotEqual(resumed["route"], route["route"])
             self.assertEqual(await self.host.store.call(active), [])
 
     async def test_external_chat_delivery_uses_shared_operations_and_original_consumer(self):

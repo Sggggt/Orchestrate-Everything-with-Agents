@@ -11,7 +11,8 @@ async function call(action,args) {
     body:JSON.stringify({op:"provider."+action,args})
   });
   const body=await response.json();
-  if(!response.ok||body.error)throw new Error(body.error?.safe_message||label("无法打开对话","Conversation unavailable"));
+  if(!response.ok||body.error)throw Object.assign(
+    new Error(body.error?.safe_message||label("无法打开对话","Conversation unavailable")),{code:body.error?.code});
   return body.result;
 }
 
@@ -49,6 +50,19 @@ export function openProviderChat(project_id,session_id,archived){
     if(!items.length)root.innerHTML=uiText("请先启用对话插件。","Enable a conversation plugin first.");
   }
   const key=()=>crypto.randomUUID().replaceAll("-","");
+  async function logout(product,thread,button){
+    const ticket=generation;
+    button.disabled=true;
+    try{
+      await call("logout",{project_id,session_id,provider:product.id,thread_id:thread.id,
+        registration_no:thread.registration_no,login_id:thread.login_id});
+      notify(label("已登出，群聊成员和历史对话已保留。","Signed out. Group membership and history are preserved."));
+    }catch(err){
+      error(err);
+      if(err.code!=="LOGIN_CHANGED"){button.disabled=false;return;}
+    }
+    if(ticket===generation)await threads(product);
+  }
   async function threads(product){
     const ticket=reset();
     const scope={project_id,session_id,provider:product.id};
@@ -67,8 +81,14 @@ export function openProviderChat(project_id,session_id,archived){
       const row=element(`<button class="provider-row" ${!product.available||archived&&!thread.logged_in?"disabled":""}>
         <strong>${escape(thread.title)}</strong><small>${status} · ${escape(stamp)} · ${escape(thread.id.slice(-6))}</small>
         ${icon("chevron")}</button>`);
-      row.onclick=()=>accounts(product,thread).catch(error);
-      root.append(row);
+      row.onclick=()=>thread.logged_in?open(product,thread):accounts(product,thread).catch(error);
+      if(thread.logged_in&&!archived){
+        const actions=element(`<div class="provider-actions"><button class="btn" data-logout>${uiText("登出","Sign out")}</button></div>`);
+        const button=$("[data-logout]",actions);
+        button.onclick=()=>logout(product,thread,button).catch(error);
+        actions.prepend(row);
+        root.append(actions);
+      }else root.append(row);
     }
     if(!items.length)root.append(element(`<p>${uiText("本群还没有对话记录。","No conversations in this chat yet.")}</p>`));
   }
@@ -84,8 +104,8 @@ export function openProviderChat(project_id,session_id,archived){
       <strong>${escape(product.name)} · ${heading}</strong>
       <button class="btn" data-refresh>${uiText("刷新","Refresh")}</button>
       <button class="btn primary" data-add ${archived?"disabled":""}>${uiText("新增账号","Add account")}</button></div>
-      <small>${manage?uiText("管理 OEA 群聊注册号。","Manage OEA group chat identities."):
-        thread?uiText("选择账号打开对话 · {0}","Choose an account to open conversation · {0}",thread.id.slice(-6)):
+      <small>${manage?uiText("注册号用于让第三方对话加入 OEA 群聊。","A registration lets a conversation join an OEA group chat."):
+        thread?uiText("为历史对话选择群聊注册号 · {0}","Choose a group registration for conversation · {0}",thread.id.slice(-6)):
         uiText("选择账号，新建对话并加入当前群聊。","Choose an account to start a conversation and join this chat.")}</small>
       <div data-editor hidden></div>`;
     $("[data-back]",root).onclick=()=>threads(product).catch(error);
@@ -129,30 +149,38 @@ export function openProviderChat(project_id,session_id,archived){
     for(const entry of items){
       const number=entry.registration_no;
       const available=entry.available&&(!archived||entry.current);
-      const status=entry.current?uiText("当前账号","Current account"):entry.occupied?uiText("使用中","In use"):
-        entry.reason==="other_chat"?uiText("已加入其他群聊","In another chat"):
-        entry.reason==="bound"?uiText("请先在原客户端退出","Sign out in the original client first"):
+      const status=entry.current?uiText("当前注册号","Current registration"):
+        entry.reason==="this_chat"?uiText("本群已有对话登录","Signed in to this chat"):
+        entry.reason==="other_login"?uiText("已登录 · {0} / {1}","Signed in · {0} / {1}",entry.location.project,entry.location.chat):
+        entry.reason==="external"?uiText("外部连接已登录，未绑定本群对话","External login without a conversation in this chat"):
+        entry.reason==="other_chat"?uiText("已加入其他群聊，当前离线","Offline member of another chat"):
+        entry.reason==="bound"?uiText("此对话已登录，请先登出","Sign out of this conversation first"):
+        entry.occupied?uiText("使用中","In use"):
         archived?uiText("已归档","Archived"):uiText("可用","Available");
       const name=`<strong>${escape(entry.name)} #${number}</strong><small>${status}</small>`;
       const row=element(`<div class="provider-actions">
         ${manage?`<div class="provider-row">${name}</div>`:
           `<button class="provider-row" data-choose ${available?"":"disabled"}>${name}${available?icon("chevron"):""}</button>`}
-        <button class="btn" data-edit ${archived?"disabled":""}>${uiText("编辑","Edit")}</button>
-        <button class="btn" data-remove ${archived||entry.occupied?"disabled":""}>${uiText("删除","Delete")}</button></div>`);
+        ${manage?`<button class="btn" data-edit ${archived?"disabled":""}>${uiText("编辑","Edit")}</button>
+        <button class="btn" data-remove ${archived||entry.occupied?"disabled":""}>${uiText("删除","Delete")}</button>`:""}</div>`);
       if(!manage)$("[data-choose]",row).onclick=()=>submit(thread?"open":"new",{...target,registration_no:number});
-      $("[data-edit]",row).onclick=()=>edit(entry);
-      $("[data-remove]",row).onclick=()=>edit(entry,true);
+      else{
+        $("[data-edit]",row).onclick=()=>edit(entry);
+        $("[data-remove]",row).onclick=()=>edit(entry,true);
+      }
       root.append(row);
     }
   }
   function open(product,thread){
     const ticket=reset();
-    const scope={project_id,session_id,provider:product.id,thread_id:thread.id,registration_no:thread.registration_no};
+    const scope={project_id,session_id,provider:product.id,thread_id:thread.id,registration_no:thread.registration_no,login_id:thread.login_id};
     const id=JSON.stringify(scope);
     if(!drafts.has(id))drafts.set(id,{text:"",images:[],key:crypto.randomUUID()});
     const draft=drafts.get(id);
     root.innerHTML=`<div class="provider-actions"><button class="btn" data-back>${uiText("对话列表","Conversations")}</button>
-      <strong>${escape(thread.title)}</strong><button class="btn" data-leave>${uiText("退出群聊","Leave chat")}</button></div>
+      <strong>${escape(thread.title)}</strong>
+      <button class="btn" data-logout ${archived?"disabled":""}>${uiText("登出","Sign out")}</button>
+      <button class="btn" data-leave ${archived?"disabled":""}>${uiText("退出群聊","Leave chat")}</button></div>
       <button class="btn" data-earlier hidden>${uiText("加载更早的消息","Load earlier messages")}</button>
       <div class="provider-log" role="log"></div><small role="status"></small>
       <form class="composer"><textarea rows="3" maxlength="65536" disabled ${uiAttr("placeholder","输入私聊消息…","Write a private message…")}></textarea>
@@ -173,6 +201,8 @@ export function openProviderChat(project_id,session_id,archived){
     editor.oninput=()=>{draft.text=editor.value;draft.key=crypto.randomUUID();paint();};
     editor.onkeydown=e=>{if(!e.isComposing&&e.key==="Enter"&&(e.metaKey||e.ctrlKey)){e.preventDefault();form.requestSubmit();}};
     $("[data-back]",root).onclick=()=>threads(product).catch(error);
+    const signOut=$("[data-logout]",root);
+    signOut.onclick=()=>logout(product,thread,signOut).catch(error);
     async function refresh(more=false){
       if(ticket!==generation)return;
       if(loading){again=true;return;}
@@ -202,7 +232,11 @@ export function openProviderChat(project_id,session_id,archived){
         if(more)feed.scrollTop+=feed.scrollHeight-height;
         else if(bottom)feed.scrollTop=feed.scrollHeight;
         paint();
-      }catch(err){if(generation===ticket){locked=true;paint();status.textContent=err.message;stream?.close();}}
+      }catch(err){
+        if(generation!==ticket)return;
+        locked=true;paint();status.textContent=err.message;stream?.close();
+        if(err.code==="LOGIN_CHANGED")threads(product).catch(error);
+      }
       finally{loading=false;earlier.disabled=false;if(again){again=false;refresh();}}
     }
     form.onsubmit=async event=>{
@@ -219,7 +253,7 @@ export function openProviderChat(project_id,session_id,archived){
     leave.onclick=()=>call("leave",scope).then(()=>{drafts.delete(id);if(ticket===generation)return threads(product);}).catch(error);
     stream=new EventSource("/api/ui/conversation/events?"+new URLSearchParams(scope));
     stream.onmessage=()=>refresh();
-    stream.onerror=()=>{status.textContent=label("对话连接中断，请从列表重新打开。","Connection lost. Reopen the conversation.");};
+    stream.onerror=()=>{if(ticket===generation)refresh();};
   }
   list().catch(error);
 }

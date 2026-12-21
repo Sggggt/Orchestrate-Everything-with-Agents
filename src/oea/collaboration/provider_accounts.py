@@ -42,23 +42,41 @@ def choices(db, spec, limited):
                 WHERE c.session_id=? AND c.provider=? AND c.thread_id=? AND p.id=?""",
                 (spec.session_id, spec.provider, spec.thread_id, spec.project_id)),
                 "NOT_FOUND", "当前群聊没有这条对话记录。")
-        current = one(db, """SELECT t.registration_no,t.owner,m.session_id FROM chat_threads t
+        current = one(db, """SELECT t.registration_no,m.session_id FROM chat_threads t
             JOIN external_members m ON m.id=t.member_id WHERE t.provider=? AND t.thread_id=?
             ORDER BY m.session_id=? DESC LIMIT 1""", (spec.provider, spec.thread_id, spec.session_id))
+    # Registrations are Host-wide. A conversation list is scoped to one group.
+    bindings = {}
+    for binding in rows(db, """SELECT t.registration_no,m.session_id,p.name AS project,s.name AS chat
+            FROM chat_threads t JOIN external_members m ON m.id=t.member_id
+            JOIN projects p ON p.id=m.project_id JOIN sessions s ON s.id=m.session_id
+            WHERE t.provider=? AND s.source='platform' AND s.archived<>2
+            AND (NOT ? OR m.project_id=?) ORDER BY m.session_id=? DESC,m.position""",
+            (spec.provider, limited, spec.project_id, spec.session_id)):
+        bindings.setdefault(binding["registration_no"], binding)
     result = []
     for entry in accounts(db, spec, limited):
         number = entry["registration_no"]
         same = bool(current and current["session_id"] == spec.session_id and current["registration_no"] == number)
+        binding = bindings.get(number)
+        location = None
         reason = ""
         if not same:
             if entry["occupied"]:
-                reason = "occupied"
+                if not binding:
+                    reason = "external"
+                elif binding["session_id"] == spec.session_id:
+                    reason = "this_chat"
+                else:
+                    reason = "other_login"
+                    location = {"project": binding["project"], "chat": binding["chat"]}
             elif entry["elsewhere"]:
                 reason = "other_chat"
-            elif current and (not current["owner"] or current["session_id"] != spec.session_id):
+            elif current:
                 reason = "bound"
         result.append({"registration_no": number, "name": entry["name"], "current": same,
-                       "available": not reason, "reason": reason, "occupied": bool(entry["occupied"])})
+                       "available": not reason, "reason": reason, "occupied": bool(entry["occupied"]),
+                       "location": location})
     return {"items": result}
 
 

@@ -351,7 +351,7 @@ class MobileProvidersTest(unittest.IsolatedAsyncioTestCase):
             idempotency_key=key, external_mentions=[member, member], **values), lambda db: None)
 
 
-    async def test_account_management_switch_and_reopen(self):
+    async def test_account_management_sign_out_and_reopen(self):
         scope = dict(provider="codex", project_id="a", session_id=self.sessions["a"])
         async def desktop(action, **data):
             return await self.providers.call("provider." + action, {**scope, **data}, desktop=True)
@@ -372,6 +372,20 @@ class MobileProvidersTest(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(RuntimeFault) as busy:
                 await self.call(op, **first)
             self.assertEqual(busy.exception.code, "ACCOUNT_IN_USE")
+        choices = (await self.call("accounts", **target))["items"]
+        self.assertEqual(choices[1]["reason"], "bound")
+        with self.assertRaises(RuntimeFault) as changed:
+            await self.call("open", **target, **second)
+        self.assertEqual(changed.exception.code, "LOGIN_CHANGED")
+        self.assertEqual((await desktop("history", **target, **first))["login_id"], thread["login_id"])
+        self.assertTrue((await self.call("logout", **target, **first, login_id=thread["login_id"]))["logged_out"])
+        self.assertEqual([(t["id"], t["logged_in"]) for t in (await self.call("threads"))["items"]],
+                         [(thread["id"], False)])
+        members = (await self.host.members.list(self.sessions["a"], "a"))["items"]
+        self.assertTrue(members[0]["can_notify"])
+        self.assertFalse(members[0]["logged_in"])
+        await self.mention(members[0]["id"], "offline-after-logout")
+        self.assertFalse(self.providers.wakes)
         self.assertEqual((await self.call("open", **target, **second))["registration_no"], second["registration_no"])
         with self.assertRaises(RuntimeFault):
             await desktop("send", **target, **first, text="stale", key=secrets.token_hex(16))
@@ -392,6 +406,81 @@ class MobileProvidersTest(unittest.IsolatedAsyncioTestCase):
             await self.call("open", **target, session_id=other, **first)
         self.assertEqual((await desktop("open", key=secrets.token_hex(16), **target, **first))["id"], thread["id"])
         self.assertEqual(len((await self.call("threads"))["items"]), 1)
+
+    async def test_occupancy_distinguishes_other_projects_and_unmapped_logins(self):
+        other = await self.login("elsewhere", project="b")
+        local = await self.login("past")
+        external = await self.login(None, consumer="standalone")
+        choices = {a["registration_no"]: a for a in (await self.call("accounts"))["items"]}
+        foreign = choices[other["registration_no"]]
+        self.assertEqual(foreign["reason"], "other_login")
+        self.assertEqual(foreign["location"]["project"], "b")
+        self.assertNotIn("elsewhere", json.dumps(foreign))
+        self.assertEqual(choices[local["registration_no"]]["reason"], "this_chat")
+        self.assertEqual(choices[external["registration_no"]]["reason"], "external")
+        self.assertFalse(any(a["available"] for a in choices.values()))
+        self.assertEqual([t["id"] for t in (await self.call("threads"))["items"]], ["past"])
+        scope = dict(project_id="a", session_id=self.sessions["a"], provider="codex")
+        limited = await self.providers.call("provider.accounts", scope, limited=True)
+        self.assertNotIn(other["registration_no"], [a["registration_no"] for a in limited["items"]])
+
+    async def test_logout_requires_the_observed_login_even_after_same_number_reconnects(self):
+        member = await self.login("past", consumer="same", connection="original")
+        first = (await self.call("threads"))["items"][0]
+        registration = member["registration_no"]
+        await self.host.registry.call("external_agents.login", {"registration_no": registration},
+            consumer_id="same", connection_id="replacement", agent_name="codex", provider_thread_id="past")
+        old = dict(thread_id="past", registration_no=registration, login_id=first["login_id"])
+        for op in ("logout", "history", "leave"):
+            with self.assertRaises(RuntimeFault) as denied:
+                await self.call(op, **old)
+            self.assertEqual(denied.exception.code, "LOGIN_CHANGED")
+        stale = await self.host.registry.call("external_agents.logout", consumer_id="same", connection_id="original",
+                                              agent_name="codex", provider_thread_id="past")
+        self.assertFalse(stale["logged_out"])
+        current = (await self.call("threads"))["items"][0]
+        self.assertNotEqual(current["login_id"], first["login_id"])
+        args = dict(**old, project_id="a", session_id=self.sessions["a"], provider="codex")
+        args["login_id"] = current["login_id"]
+        with self.assertRaises(RuntimeFault):
+            await self.providers.call("provider.logout", dict(args, project_id="b", session_id=self.sessions["b"]), desktop=True)
+        self.assertTrue((await self.providers.call("provider.logout", args, desktop=True))["logged_out"])
+        self.assertFalse((await self.call("threads"))["items"][0]["logged_in"])
+        self.assertFalse(any(client.rpc for client in self.providers.clients.values()))
+
+    async def test_managed_agent_can_sign_out_its_own_thread_without_leaving(self):
+        created = await self.call("new")
+        caller = dict(consumer_id="plugin", connection_id="plugin-client", agent_name="codex",
+                      provider_thread_id=created["id"])
+        self.assertTrue((await self.host.registry.call("external_agents.logout", **caller))["logged_out"])
+        history = (await self.call("threads"))["items"]
+        self.assertEqual([(r["id"], r["logged_in"]) for r in history], [(created["id"], False)])
+        self.assertTrue((await self.call("accounts"))["items"][0]["available"])
+        self.assertTrue((await self.host.members.list(self.sessions["a"], "a"))["items"][0]["can_notify"])
+
+    async def test_agent_sign_out_releases_number_before_its_turn_finishes(self):
+        scope = dict(provider="codex", project_id="a", session_id=self.sessions["a"])
+        number = await self.call("account_create", name="Review")
+        created = await self.providers.call("provider.new", dict(scope, **number, key=secrets.token_hex(16)), desktop=True)
+        worker = next(client for client in self.providers.clients.values() if client.worker)
+        call = worker.call
+        observed = asyncio.Event()
+
+        async def active(method, tid, **params):
+            result = await call(method, tid, **params)
+            observed.set()
+            return dict(result, state="running")
+
+        with patch.object(worker, "call", active):
+            result = await self.host.registry.call("external_agents.logout", consumer_id="native",
+                connection_id="native", agent_name="codex", provider_thread_id=created["id"])
+            self.assertTrue(result["logged_out"])
+            await asyncio.wait_for(observed.wait(), 5)
+            self.assertFalse(worker.closed)
+            self.assertTrue((await self.call("accounts"))["items"][0]["available"])
+        await worker.receive({"method": "event", "params": {"kind": "provider", "thread_id": created["id"]}})
+        await asyncio.wait_for(worker.rpc.process.wait(), 5)
+        self.assertFalse((await self.call("threads"))["items"][0]["logged_in"])
 
     async def test_history_survives_restart_without_restoring_logins(self):
         original = await self.login("past")

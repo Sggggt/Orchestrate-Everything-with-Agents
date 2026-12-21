@@ -1,11 +1,12 @@
 # Release notes
 
-Build and sign `oea-mobile.apk` outside the repository from the tagged source, using the existing release key. Increase Android `versionCode` for every new public APK. Pass its SHA-256 as `android_sha256` when dispatching **Release packages** on the tag. The workflow builds `oea-android.json` and includes both files in `SHA256SUMS`. Attach the signed APK to the draft. Verify its identity, version code, signer and digest against the preceding public release and the new manifest before publishing as latest. Check the [stable download](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/latest/download/oea-mobile.apk) and [update manifest](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/latest/download/oea-android.json) anonymously after publishing.
+For a version tag, the Android **Contracts** job retains its unsigned release APK for one day. Check the run, tag commit and artifact digest before using it. Alternatively, build the same tagged source in a clean external directory. Align and sign `oea-mobile.apk` locally with the existing release key. Increase Android `versionCode` for every new public APK. Pass its SHA-256 as `android_sha256` when dispatching **Release packages** on the tag. The workflow builds `oea-android.json` and includes both files in `SHA256SUMS`. Attach the signed APK to the draft. Verify its identity, version code, signer and digest against the preceding public release and the new manifest before publishing as latest. Check the [stable download](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/latest/download/oea-mobile.apk) and [update manifest](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/latest/download/oea-android.json) anonymously after publishing.
 
 Product versions are independent of control protocol, OAP, state schema, graph format and native SDK versions. Each note records the contracts affected by that version. See [GitHub Releases](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases) for published packages and checksums. The 4.6.0 source milestone is first packaged in 4.6.1. The 4.1.1 changes were first packaged in 4.1.2.
 
 | Version | Notes |
 | --- | --- |
+| 4.10.3 | [Conversation sign-out and group registrations](4.10.3.md) |
 | 4.10.2 | [Third-party conversation history and account selection](4.10.2.md) |
 | 4.10.1 | [Conversation images, local Android dictation and Claude Code](4.10.1.md) |
 | 4.10.0 | [Background connectivity, conversation controls and isolated launch modes](4.10.0.md) |

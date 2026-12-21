@@ -133,6 +133,9 @@ private fun Header(state: Screen, model: ChatModel, recent: () -> Unit, leave: (
                             enabled = state.online && !model.busy && !route.archived,
                             onClick = { menu = false; model.panel(Panel.Launch(mode)) })
                     }
+                    if (route.target?.loginId != null) DropdownMenuItem(text = { Text("登出群聊账号") },
+                        enabled = state.online && !model.busy && !route.archived,
+                        onClick = { menu = false; model.logoutProvider(route.target) })
                     DropdownMenuItem(text = { Text("退出当前群聊") },
                         enabled = state.online && !model.busy && !state.feed.task.running && !route.archived,
                         onClick = { menu = false; model.leaveGroup() })
@@ -268,7 +271,7 @@ private fun DirectoryPage(state: Screen, model: ChatModel) {
             if (state.loaded && !ready) Text(detail ?: "当前电脑尚未接入 ${route.providerName}",
                 Modifier.padding(bottom = 6.dp), color = if (ready) palette.onSurfaceVariant else palette.error,
                 style = MaterialTheme.typography.bodyLarge)
-            if (ready) Text("「${titleForUi(route.session!!.name)}」的对话 · 选择账号后进入",
+            if (ready) Text("「${titleForUi(route.session!!.name)}」的对话 · 已登录可直接进入",
                 color = palette.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
             if (ready && !route.archived) for (mode in state.providerInfo?.launchModes.orEmpty()) {
                 TextButton(onClick = { model.panel(Panel.Launch(mode)) }, enabled = state.online && !model.busy) {
@@ -302,17 +305,20 @@ private fun DirectoryPage(state: Screen, model: ChatModel) {
                 Page.Providers -> R.drawable.terminal
                 else -> R.drawable.agent
             }
-            val title = if (page == Page.Providers) {
+            val subtitle = if (page == Page.Providers) {
                 val date = java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.getDefault())
-                "${row.name}\n${date.format(java.util.Date(row.updatedAt))} · ${row.id.takeLast(6)}"
-            } else titleForUi(row.name)
-            Shortcut(icon, title, stateLabel, row.state, edit = page == Page.Settings,
+                "${date.format(java.util.Date(row.updatedAt))} · ${row.id.takeLast(6)}"
+            } else null
+            Shortcut(icon, if (page == Page.Providers) row.name else titleForUi(row.name), stateLabel, row.state,
+                subtitle = subtitle, edit = page == Page.Settings,
+                logout = if (page == Page.Providers && row.loggedIn && row.entry.loginId != null &&
+                    !route.archived && state.online && !model.busy) ({ model.logoutProvider(row.entry) }) else null,
                 archive = if (page in setOf(Page.Settings, Page.Sessions) && !row.readOnly && state.online)
                     ({ archive = row }) else null, archived = row.entry.archived, enabled = !row.readOnly &&
                     (page != Page.Providers || (state.online && !model.busy && state.providerInfo?.available == true &&
                         (!route.archived || row.loggedIn)))) {
                 when {
-                    page == Page.Providers -> model.panel(Panel.Accounts(thread = row.entry))
+                    page == Page.Providers && !row.loggedIn -> model.panel(Panel.Accounts(thread = row.entry))
                     page != Page.Settings -> model.open(route.open(row.entry))
                     row.entry.archived -> archive = row
                     else -> model.panel(Panel.Settings(row))
@@ -346,7 +352,8 @@ internal fun SearchField(text: String, change: (String) -> Unit) {
 @Composable
 internal fun Shortcut(
     icon: Int, title: String, detail: String = "", state: String = "", accent: Boolean = false,
-    edit: Boolean = false, archive: (() -> Unit)? = null, archived: Boolean = false, enabled: Boolean = true,
+    subtitle: String? = null, edit: Boolean = false, logout: (() -> Unit)? = null,
+    archive: (() -> Unit)? = null, archived: Boolean = false, enabled: Boolean = true,
     onClick: () -> Unit
 ) {
     Surface(onClick = onClick, enabled = enabled, shape = cardShape, color = if (accent) palette.primaryContainer else palette.surface) {
@@ -356,14 +363,17 @@ internal fun Shortcut(
                 contentAlignment = Alignment.Center) {
                 Icon(painterResource(icon), null, Modifier.size(23.dp), if (accent) palette.onPrimary else palette.primary)
             }
-            Text(title, Modifier.weight(1f), fontWeight = titleWeight, fontSize = 16.sp,
-                maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Column(Modifier.weight(1f)) {
+                Text(title, fontWeight = titleWeight, fontSize = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (subtitle != null) Text(subtitle, fontSize = 13.sp, color = palette.onSurfaceVariant)
+            }
             if (detail.isNotBlank()) Text(detail, fontSize = 15.sp, color = palette.onSurfaceVariant)
             if (state.isNotBlank() && state != "idle") TaskState(state)
             if (archive != null) TextButton(onClick = archive, contentPadding = PaddingValues(4.dp)) {
                 Text(if (archived) "恢复" else "归档")
             }
-            if (!enabled || (edit && archived)) Unit
+            if (logout != null) TextButton(onClick = logout, contentPadding = PaddingValues(4.dp)) { Text("登出") }
+            else if (!enabled || (edit && archived)) Unit
             else if (edit) Icon(Icons.Rounded.Settings, "设置", Modifier.size(19.dp), palette.onSurfaceVariant)
             else Icon(painterResource(R.drawable.chevron), null, Modifier.size(16.dp), palette.onSurfaceVariant)
         }

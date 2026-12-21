@@ -248,6 +248,11 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
                     open(Route(Page.Sessions, route.project))
                     return notice(message)
                 }
+                if (route.page == Page.Providers && code == "LOGIN_CHANGED") {
+                    panel(null)
+                    refresh()
+                    return notice(message)
+                }
                 if (route.page == Page.Thread && (code == "LOGIN_CHANGED" ||
                         op == "provider.history" && code == "NOT_FOUND")) {
                     open(route.copy(page = Page.Providers, target = null))
@@ -506,7 +511,7 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
         complete: (JSONObject, Boolean) -> Unit
     ) {
         if (busy || !screen.online || (route.archived && op != "provider.open") || screen.feed.task.readOnly &&
-            op !in setOf("provider.leave", "provider.new") && !op.startsWith("provider.account_")) return
+            op !in setOf("provider.leave", "provider.logout", "provider.new") && !op.startsWith("provider.account_")) return
         val origin = route
         errorMessage(null)
         request(op, args, write = true, keyed = keyed) { result ->
@@ -624,6 +629,18 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
                 screen = screen.copy(controls = Controls.provider(result))
                 panel(null)
                 refresh()
+            }
+        }
+    }
+
+    fun logoutProvider(entry: Entry) {
+        if (route.provider == null || entry.loginId == null) return
+        val thread = route.copy(page = Page.Thread, target = entry)
+        write("provider.logout", thread.args(), keyed = false) { _, same ->
+            followUps.remove(thread.identity())
+            if (same) {
+                if (route.page == Page.Thread) open(route.back()) else refresh()
+                notice("已登出，群聊成员和历史对话已保留")
             }
         }
     }

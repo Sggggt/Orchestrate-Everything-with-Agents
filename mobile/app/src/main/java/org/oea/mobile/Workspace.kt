@@ -22,10 +22,12 @@ internal fun titleForUi(raw: String, fallback: String = "对话"): String =
     raw.replace(generatedSuffix, "").replace(workId, fallback).replace(opaqueId, "")
         .replace(memberNumber, " ").trim(' ', '·', '-').ifBlank { fallback }
 
-internal data class Entry(val id: String, val name: String, val archived: Boolean = false, val registration: Long? = null) {
+internal data class Entry(val id: String, val name: String, val archived: Boolean = false,
+                          val registration: Long? = null, val loginId: String? = null) {
     constructor(row: JSONObject) : this(row.getString("id"), row.string("name").ifBlank {
         row.string("title").ifBlank { "新对话" }
-    }, row.optBoolean("archived"), row.optLong("registration_no").takeIf { it > 0 })
+    }, row.optBoolean("archived"), row.optLong("registration_no").takeIf { it > 0 },
+        row.string("login_id").ifBlank { null })
 
     fun json(): JSONObject = JSONObject().put("id", id).put("name", name).put("archived", archived)
 }
@@ -96,7 +98,7 @@ internal data class Route(
         else -> error("Not a directory")
     }
     fun args() = JSONObject().put("project_id", project?.id).put("session_id", session?.id)
-        .put("registration_no", target?.registration)
+        .put("registration_no", target?.registration).put("login_id", target?.loginId)
         .put("provider", provider).put(if (provider == null) "instance_id" else "thread_id", target?.id)
     fun matches(event: JSONObject): Boolean {
         if (event.string("project_id") != project?.id) return false
@@ -107,7 +109,7 @@ internal data class Route(
     }
 
     // Labels and availability may change while a draft or a receipt is outstanding.
-    fun identity() = listOf(page.name, project?.id, session?.id, provider, target?.id, target?.registration?.toString(), archivedAgents.toString())
+    fun identity() = listOf(page.name, project?.id, session?.id, provider, target?.id, target?.registration?.toString(), target?.loginId, archivedAgents.toString())
 }
 
 internal data class Message(
@@ -249,9 +251,10 @@ internal data class Draft(
 )
 
 internal data class ProviderAccount(val number: Long, val name: String, val available: Boolean,
-    val current: Boolean, val occupied: Boolean, val reason: String) {
+    val current: Boolean, val occupied: Boolean, val reason: String, val location: String) {
     constructor(row: JSONObject) : this(row.getLong("registration_no"), row.getString("name"),
-        row.getBoolean("available"), row.getBoolean("current"), row.getBoolean("occupied"), row.string("reason"))
+        row.getBoolean("available"), row.getBoolean("current"), row.getBoolean("occupied"), row.string("reason"),
+        row.optJSONObject("location")?.let { it.string("project") + " / " + it.string("chat") }.orEmpty())
 }
 
 internal sealed interface Panel {

@@ -169,9 +169,18 @@ class ExternalAgents:
         return result
 
     async def logout(self):
-        """Release this login without leaving any chat or cancelling external work."""
-        consumer, connection, _ = self.actor()
+        """On the user's request, sign this conversation out of OEA. Keep membership and history."""
+        consumer, connection, name = self.actor()
+        tid = provider_thread.get()
         def write(db):
+            account = self.logged_in(db)
+            if not account:
+                return {"logged_out": False}
+            if tid:
+                bound = one(db, "SELECT provider,thread_id FROM chat_threads WHERE registration_no=? LIMIT 1",
+                            (account["registration_no"],))
+                require(not bound or (bound["provider"] == self.product(name)[0] and bound["thread_id"] == tid),
+                        "LOGIN_CHANGED", "This login belongs to another conversation")
             chat_threads.release(db, "l.consumer_id=? AND l.connection_id=?", (consumer, connection))
             return {"logged_out": True}
         result = await self.host.store.call(write, transaction=True)

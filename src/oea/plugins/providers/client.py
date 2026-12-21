@@ -32,6 +32,8 @@ class Client:
         self.scope, self.worker, self.emit = scope, worker, emit
         self.project, _, self.directory = scope
         self.member = None
+        self.thread_id = None
+        self.signed_out = None
         self.backlog = None
         self.provider = registration.spec.id
         self.authority = authority
@@ -45,6 +47,11 @@ class Client:
 
     async def receive(self, packet):
         event = packet["params"]
+        if self.signed_out is not None:
+            # A retiring worker's events do not belong to a subsequent login.
+            if event.get("kind") == "provider":
+                self.signed_out.set()
+            return
         if (not self.closed and self.worker and packet["method"] == "event" and isinstance(event, dict)
                 and event.get("kind") == "provider.transcript"):
             await self.emit({"kind": "provider.transcript", "worker": self.worker, "thread_id": event["thread_id"],
@@ -57,6 +64,9 @@ class Client:
 
     async def disconnected(self):
         # Do not infer a cancelled turn from the worker disappearing.
+        if self.signed_out is not None:
+            self.signed_out.set()
+            return
         for tid in list(self.locks):
             await self.receive({"method": "event", "params": {"kind": "provider", "thread_id": tid}})
 
@@ -107,6 +117,8 @@ class Client:
 
     async def close(self):
         self.closed = True
+        if self.signed_out is not None:
+            self.signed_out.set()
         async with self.opening:
             if self.rpc:
                 await self.rpc.close(timeout=5)

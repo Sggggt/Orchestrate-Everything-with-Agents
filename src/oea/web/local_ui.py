@@ -111,13 +111,15 @@ def router():
         from oea.collaboration.providers import Selection
         providers = request.app.state.host.providers
         spec = Selection(project_id=project_id, session_id=session_id, provider=provider, thread_id=thread_id)
-        await providers.host.store.call(lambda db: providers.lookup(db, spec, thread_id))
+        route = await providers.host.store.call(lambda db: providers.lookup(db, spec, thread_id))
         key = project_id, provider, thread_id
 
         async def changes():
             signal = asyncio.Event()
             listeners = providers.listeners.setdefault(key, set())
             listeners.add(signal)
+            login = providers.login_listeners.setdefault(route["member_id"], set())
+            login.add(signal)
             try:
                 signal.set()
                 while not providers.closed:
@@ -126,6 +128,9 @@ def router():
                     yield "data: changed\n\n"
                     await asyncio.sleep(0.25)
             finally:
+                login.remove(signal)
+                if not login:
+                    providers.login_listeners.pop(route["member_id"], None)
                 listeners.remove(signal)
                 if not listeners:
                     providers.listeners.pop(key, None)

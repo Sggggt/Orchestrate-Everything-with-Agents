@@ -21,6 +21,15 @@ jobs:
         run: |
           gradle -p mobile --no-daemon --max-workers=3 :app:assembleRelease :app:lintRelease
           test -s mobile/app/build/outputs/apk/release/app-release-unsigned.apk
+      - name: Retain the checked APK for local release signing
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-unsigned-${{ github.sha }}
+          path: mobile/app/build/outputs/apk/release/app-release-unsigned.apk
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
 
   test:
     strategy:

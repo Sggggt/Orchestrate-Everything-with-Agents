@@ -43,7 +43,7 @@ internal fun ColumnScope.AccountPicker(panel: Panel.Accounts, model: ChatModel, 
             }, dismissButton = { TextButton(onClick = { remove = null }) { Text("取消") } })
     }
     val action = when {
-        panel.manage -> "管理 OEA 群聊账号"
+        panel.manage -> "注册号用于让对话加入 OEA 群聊"
         panel.thread != null -> "打开对话 · ${panel.thread.id.takeLast(6)}"
         else -> "新建${panel.mode?.name.orEmpty()}对话并加入群聊"
     }
@@ -59,9 +59,12 @@ internal fun ColumnScope.AccountPicker(panel: Panel.Accounts, model: ChatModel, 
             val selectable = account.available && (!archived || account.current)
             val status = when {
                 account.current -> "当前账号"
+                account.reason == "this_chat" -> "本群已有对话登录"
+                account.reason == "other_login" -> "已登录 · ${account.location}"
+                account.reason == "external" -> "外部连接已登录，未绑定本群对话"
+                account.reason == "other_chat" -> "已加入其他群聊，当前离线"
+                account.reason == "bound" -> "此对话已登录，请先登出"
                 account.occupied -> "使用中"
-                account.reason == "other_chat" -> "已加入其他群聊"
-                account.reason == "bound" -> "请先在原客户端退出"
                 archived -> "已归档"
                 else -> "可用"
             }
@@ -72,7 +75,7 @@ internal fun ColumnScope.AccountPicker(panel: Panel.Accounts, model: ChatModel, 
                     Text("${account.name} #${account.number}", fontWeight = titleWeight)
                     Text(status, color = palette.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                 }
-                if (!archived) {
+                if (!archived && panel.manage) {
                     TextButton(enabled = enabled, onClick = { edit = account }) { Text("编辑") }
                     TextButton(enabled = enabled && !account.occupied, onClick = { remove = account },
                         colors = ButtonDefaults.textButtonColors(contentColor = palette.error)) { Text("删除") }
