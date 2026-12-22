@@ -4,7 +4,7 @@ import { markdown } from "./markdown.mjs";
 import { mentionTargets,externalJoinInstruction,conversationLabel,deliveryPlan } from "./chat-targets.mjs";
 
 import { attachImages, imageLinks } from "./composer-images.mjs";
-import { openProviderChat } from "./provider-chat.mjs";
+import { showProviders } from "./provider-tabs.mjs";
 
 const drafts=new Map();let active=null;
 function draft(session){if(!drafts.has(session))drafts.set(session,{content:"",board_id:null,recipients:[],notifyOnly:false,reply:null,key:crypto.randomUUID()});return drafts.get(session);}
@@ -114,7 +114,7 @@ export async function renderChat(app,root){
     }finally{menu.removeAttribute("aria-busy");}
   }
   picker.onclick=()=>{if(menu.hidden){token=null;openPicker();}else closePicker();};
-  $("#other-agents",root).onclick=()=>openProviderChat(projectId,sessionId,Boolean(s.session.archived));
+  $("#other-agents",root).onclick=()=>showProviders(app);
   const photos=attachImages(composer,input,picker,d,projectId,sessionId);
   composer.addEventListener("focusout",event=>{if(!composer.contains(event.relatedTarget))closePicker();});
   composer.addEventListener("keydown",event=>{

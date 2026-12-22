@@ -5,22 +5,21 @@ OEA uses the `oea` entry point and Python 3.12+. Native local execution is avail
 <a id="quick-install"></a>
 ## Install a platform wheel
 
-For [4.11.0](releases/4.11.0.md) use matching Host and Android builds. Upgrading from 4.10.2 or 4.10.3 retains schema 17 and existing pairings. [Build the optional client plugins](../integrations/README.md) from this release’s source distribution.
-
-Choose the wheel for your computer. For the experimental [Android workbench](../mobile/README.md#connect), use the matching signed APK on Android 10 or later. The package links below are for **4.11.0**. Use the same version on both devices and update the installed client integrations for [conversation controls](releases/4.11.0.md).
+Choose the wheel for your computer. For the experimental [Android workbench](../mobile/README.md#connect), use the matching signed APK on Android 10 or later. The package links below are for **4.12.0**. Use the same version on both devices and update the installed client integrations for [conversation controls](releases/4.12.0.md).
 
 Find published files and their `SHA256SUMS` on [GitHub Releases](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases). Check the version before downloading. If you are working from source, follow the [native packaging procedure](native/README.md#build-and-package) and the [Android build instructions](../mobile/README.md#build) at the same revision.
 
-OEA 4.11.0 uses control protocol 8.0, OAP 1.0, state schema 17 and [Android direct-link protocol 4](mobile.md). For an existing installation, follow the [update instructions](#update-tool) before restarting the Host. [Release notes](releases/4.11.0.md)
+OEA 4.12.0 uses control protocol 8.0, OAP 1.0, state schema 17 and [Android direct-link protocol 4](mobile.md). For an existing installation, follow the [update instructions](#update-tool) before restarting the Host. [Release notes](releases/4.12.0.md)
 
-| System | File for 4.11.0 |
+| System | File for 4.12.0 |
 | --- | --- |
-| Windows x64 | [`orchestrate_everything_with_agents-4.11.0-py3-none-win_amd64.whl`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.11.0/orchestrate_everything_with_agents-4.11.0-py3-none-win_amd64.whl) |
-| Linux x64 | [`orchestrate_everything_with_agents-4.11.0-py3-none-linux_x86_64.whl`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.11.0/orchestrate_everything_with_agents-4.11.0-py3-none-linux_x86_64.whl) |
-| Android 10+ (experimental) | [oea-mobile.apk for 4.11.0](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.11.0/oea-mobile.apk) |
-| Android update metadata | [`oea-android.json`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.11.0/oea-android.json) |
-| Source distribution | [`orchestrate_everything_with_agents-4.11.0.tar.gz`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.11.0/orchestrate_everything_with_agents-4.11.0.tar.gz) |
-| Integrity check | [`SHA256SUMS`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.11.0/SHA256SUMS) |
+| Windows x64 | [`orchestrate_everything_with_agents-4.12.0-py3-none-win_amd64.whl`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.12.0/orchestrate_everything_with_agents-4.12.0-py3-none-win_amd64.whl) |
+| Linux x64 | [`orchestrate_everything_with_agents-4.12.0-py3-none-linux_x86_64.whl`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.12.0/orchestrate_everything_with_agents-4.12.0-py3-none-linux_x86_64.whl) |
+| Android 10+ (experimental) | [oea-mobile.apk for 4.12.0](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.12.0/oea-mobile.apk) |
+| Android update metadata | [`oea-android.json`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.12.0/oea-android.json) |
+| Source distribution | [`orchestrate_everything_with_agents-4.12.0.tar.gz`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.12.0/orchestrate_everything_with_agents-4.12.0.tar.gz) |
+| Optional client plugins and Agent Provider v2 adapters | [`OEA-client-plugins-4.12.0.zip`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.12.0/OEA-client-plugins-4.12.0.zip) |
+| Integrity check | [`SHA256SUMS`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.12.0/SHA256SUMS) |
 
 Run the installation command from the directory containing the downloaded file. Windows uses `win_amd64`; Linux uses `linux_x86_64`. The Linux wheel is built on Ubuntu 22.04, requires a compatible C runtime, and is not a manylinux wheel. Native Linux tools also require host policy to permit unprivileged user and network namespaces.
 
@@ -29,7 +28,7 @@ Windows users should complete the [Visual C++ runtime prerequisite](#windows-run
 Before installing, compare the SHA-256 digest of each downloaded file with its entry in `SHA256SUMS`. Use `Get-FileHash -Algorithm SHA256 FILE` in PowerShell or `sha256sum FILE` on Linux. Replace `FILE` with the downloaded filename.
 
 ```sh
-python -m pip install "./orchestrate_everything_with_agents-4.11.0-py3-none-win_amd64.whl[web,mcp,workbench]"
+python -m pip install "./orchestrate_everything_with_agents-4.12.0-py3-none-win_amd64.whl[web,mcp,workbench]"
 oea --version
 oea start --allow-commands
 ```
@@ -91,7 +90,7 @@ Keep the environment outside the checkout, and use its Python for SDK scripts.
 
 ```powershell
 python -m venv "$env:USERPROFILE\.venvs\oea"
-& "$env:USERPROFILE\.venvs\oea\Scripts\python.exe" -m pip install "./orchestrate_everything_with_agents-4.11.0-py3-none-win_amd64.whl[web,mcp,workbench]"
+& "$env:USERPROFILE\.venvs\oea\Scripts\python.exe" -m pip install "./orchestrate_everything_with_agents-4.12.0-py3-none-win_amd64.whl[web,mcp,workbench]"
 & "$env:USERPROFILE\.venvs\oea\Scripts\oea.exe" start --allow-commands
 ```
 
@@ -100,7 +99,7 @@ python -m venv "$env:USERPROFILE\.venvs\oea"
 
 ```bat
 python -m venv "%USERPROFILE%\.venvs\oea"
-"%USERPROFILE%\.venvs\oea\Scripts\python.exe" -m pip install "./orchestrate_everything_with_agents-4.11.0-py3-none-win_amd64.whl[web,mcp,workbench]"
+"%USERPROFILE%\.venvs\oea\Scripts\python.exe" -m pip install "./orchestrate_everything_with_agents-4.12.0-py3-none-win_amd64.whl[web,mcp,workbench]"
 "%USERPROFILE%\.venvs\oea\Scripts\oea.exe" start --allow-commands
 ```
 
@@ -109,7 +108,7 @@ python -m venv "%USERPROFILE%\.venvs\oea"
 
 ```sh
 python3 -m venv "$HOME/.venvs/oea"
-"$HOME/.venvs/oea/bin/python" -m pip install "./orchestrate_everything_with_agents-4.11.0-py3-none-linux_x86_64.whl[web,mcp,workbench]"
+"$HOME/.venvs/oea/bin/python" -m pip install "./orchestrate_everything_with_agents-4.12.0-py3-none-linux_x86_64.whl[web,mcp,workbench]"
 "$HOME/.venvs/oea/bin/oea" start --allow-commands
 ```
 
@@ -144,7 +143,7 @@ Refresh the browser after static frontend changes and restart an idle host after
 ## Windows convenience scripts
 
 ```powershell
-.\Install-OEA.ps1 -Wheel .\orchestrate_everything_with_agents-4.11.0-py3-none-win_amd64.whl
+.\Install-OEA.ps1 -Wheel .\orchestrate_everything_with_agents-4.12.0-py3-none-win_amd64.whl
 .\Start-Workspace.ps1
 ```
 
@@ -155,16 +154,18 @@ The launcher starts or reuses the host and opens the browser. New hosts enable c
 <a id="update-tool"></a>
 ## Update existing data and installations
 
-For 4.11.0, inspect older private workspace bindings with [oea migrate-workspaces](migration/README.md#private-workspaces) after any required schema upgrades and before restarting the Host.
+For 4.12.0, inspect older private workspace bindings with [oea migrate-workspaces](migration/README.md#private-workspaces) after any required schema upgrades and before restarting the Host.
 
-**Upgrading to 4.11.0** keeps control protocol 8.0 and OAP 1.0 and requires state schema 17. Stop the Host and client MCP processes before replacing the wheel. Keep the same data directory. Install the matching 4.11.0 Android app. Existing protocol 4 pairings follow their saved retention settings. Upgrades from older protocols require a fresh invitation. Android removes saved pairings from protocols 2 and 3.
+**Upgrading to 4.12.0** keeps control protocol 8.0 and OAP 1.0 and requires state schema 17. Stop the Host and client MCP processes before replacing the wheel. Keep the same data directory. Install the matching 4.12.0 Android app. Existing protocol 4 pairings follow their saved retention settings. Upgrades from older protocols require a fresh invitation. Android removes saved pairings from protocols 2 and 3.
 
 1. Verify the new wheel against the release `SHA256SUMS`. In the stopped runtime, run `python -m pip install --upgrade "PLATFORM_WHEEL.whl[web,mcp,workbench]"`, substituting the actual wheel path.
 2. Before restarting, inspect the data with `oea upgrade-state --data-dir STATE_DIRECTORY --in-place`. Older schemas, including 14, 15 and 16, require an [offline upgrade](migration/README.md#environment-permissions-in-460). Protocol-four and newer state supports a backed-up in-place upgrade or a separate target. Earlier formats require a separate target. If an in-place migration or [repair](migration/README.md#controller-settings) is needed, supply a new `--backup-dir` and `--apply`.
 3. Inspect private files with `oea migrate-workspaces --data-dir STATE_DIRECTORY`. If `changed` is true, repeat the command with `--backup-dir NEW_BACKUP_DIRECTORY --apply`. Choose a separate, unused path for this backup. Check that a subsequent inspection reports zero pending instances.
 4. Refresh installed client plugins with `oea install-integration --client codex --replace` or `oea install-integration --client antigravity --replace`. The installer backs up the previous integration. Reload the client and [start the Host](#start) with the original data directory. Run `oea request host.status` to check the running service.
 
-Verify the 4.11.0 wheel and Android build **41200** against the same release’s `SHA256SUMS`.
+5. If you use DeepSeek Harness or Hermes Agent, extract [the optional bundle](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.12.0/OEA-client-plugins-4.12.0.zip). Use **Update plugin** on the existing registration with the matching ZIP in `packages/`. Refresh the [client files](../integrations/README.md) separately. Current logins end on update. Sign back in to an existing conversation to continue. Existing v1 registrations remain usable without updating.
+
+Verify the 4.12.0 wheel and Android build **41300** against the same release’s `SHA256SUMS`.
 
 To reapply a wheel with the same installed version, stop the Host and client MCP processes, verify the current release checksums, then run `python -m pip install --force-reinstall --no-deps PLATFORM_WHEEL.whl`. The Windows installer also reapplies the selected wheel after resolving dependencies. Use matching Host and SDK package contents; the version string alone does not identify an exact archive. Refresh client plugins and official Skill revisions afterward.
 

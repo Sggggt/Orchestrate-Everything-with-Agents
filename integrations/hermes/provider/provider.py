@@ -9,6 +9,7 @@ from .adapter.acp import ACP
 
 
 class Provider(ACP):
+    native_id_field = "session_id"
     restore_method = "session/load"
 
     def empty_session(self, tid):

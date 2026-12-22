@@ -41,7 +41,7 @@ class Thread:
         self.inspected = False
 
     def summary(self):
-        return {"id": self.id, "title": (self.title or "新对话")[:120], "state": self.state}
+        return {self.client.native_id_field: self.id, "title": (self.title or "新对话")[:120], "state": self.state}
 
     async def changed(self, delta=""):
         if self.client.closed:
@@ -143,6 +143,7 @@ class Thread:
 
 
 class CLIProvider(AgentProvider):
+    native_id_field = "id"  # Installed v1 adapters use the original wire key.
     controls_type = BaseControls
     chunked_messages = False
     startup_arguments = ()

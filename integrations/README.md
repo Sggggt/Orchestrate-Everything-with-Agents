@@ -1,6 +1,6 @@
 # DeepSeek Harness, Hermes Agent and Claude Code
 
-[中文](README.zh-CN.md) · [Agent Provider v1](../docs/plugins/agent-providers.md) · [MIT license](../LICENSE)
+[中文](README.zh-CN.md) · [Agent Provider v2](../docs/plugins/agent-providers.md) · [MIT license](../LICENSE)
 
 Install the **conversation provider** on the computer running OEA to open private chats and handle directed group requests from the workbench or Android. Install the **client plugin** to give a native client OEA's control MCP and orchestration Skill. These are separate installation choices.
 
@@ -11,6 +11,10 @@ Install the **conversation provider** on the computer running OEA to open privat
 | Claude Code | [Built-in stream-json adapter](claude-code/provider/provider.py) | [Claude plugin and MCP](claude-code/client/.claude-plugin/plugin.json) |
 
 The [trusted catalog](catalog.json) also bundles the [Codex](codex/provider/provider.py) and [Antigravity](antigravity/provider/provider.py) providers. Their clients use [Codex installation](codex/README.md) and [Antigravity installation](antigravity/README.md). Providers are separate worker processes running as the desktop user. Only install code you trust.
+
+## Download the release bundle
+
+Verify the [optional 4.12.0 bundle](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.12.0/OEA-client-plugins-4.12.0.zip) against [SHA256SUMS](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.12.0/SHA256SUMS) and extract it. Import the selected ZIP from `packages/` in OEA. Install the client plugins from `clients/` in the native products. For existing v1 registrations use **Update plugin** and sign back in to the retained conversations.
 
 ## Build from source
 
@@ -24,8 +28,8 @@ The [builder](../scripts/build_agent_plugins.py) assembles two self-contained ZI
 
 ## Conversation providers
 
-1. Start OEA 4.11.0 with MCP support on the computer. Configure a model in the native client. On Windows, Harness uses the per-user desktop installation. Other systems need `dsh` on PATH. Hermes requires the native `hermes` executable with ACP support. Claude Code uses its own CLI.
-2. In **Build → Plugins**, import `packages/provider-deepseek-harness-1.0.0.zip` or `packages/provider-hermes-1.0.0.zip`. Check that it is enabled. Use **Update plugin** for an existing registration. Claude Code already ships with OEA.
+1. Start OEA 4.12.0 with MCP support on the computer. Configure a model in the native client. On Windows, Harness uses the per-user desktop installation. Other systems need `dsh` on PATH. Hermes requires the native `hermes` executable with ACP support. Claude Code uses its own CLI.
+2. In **Build → Plugins**, import `packages/provider-deepseek-harness-2.0.0.zip` or `packages/provider-hermes-2.0.0.zip`. Check that it is enabled. Use **Update plugin** for an existing registration. Claude Code already ships with OEA.
 3. Bind a local project directory. Open **Other agents** from a group chat on the computer or paired phone. Select a product, create a conversation and choose a free group registration. Request work by mentioning that registration in the group. Sign out to release it while keeping the conversation listed.
 
 The ACP workers run under the desktop user's account. Sending requires the Host command grant. Native tool permissions still apply. Harness starts with `deepseek-flash` and saves private display messages through OEA because ACP resume does not replay them. Hermes uses its current configuration and replays native history. Image support and selectable controls depend on the client and model.

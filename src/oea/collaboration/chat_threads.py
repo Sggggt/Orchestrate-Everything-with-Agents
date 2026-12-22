@@ -129,11 +129,13 @@ def release(db, clause, params):
 
 
 def routes(db, project, session, provider, thread_id=None):
-    return rows(db, """SELECT t.*,l.consumer_id,a.name FROM chat_threads t JOIN external_accounts a USING(registration_no)
+    return rows(db, """SELECT t.*,l.consumer_id,a.name,c.managed FROM chat_threads t JOIN external_accounts a USING(registration_no)
         JOIN external_account_logins l USING(registration_no)
         JOIN external_members m ON m.id=t.member_id AND m.registration_no=t.registration_no
         JOIN projects p ON p.id=m.project_id AND p.folder=t.folder
         JOIN sessions s ON s.id=m.session_id AND s.source='platform' AND s.archived<>2
+        JOIN provider_conversations c ON c.session_id=m.session_id AND c.provider=t.provider
+            AND c.folder=t.folder AND c.thread_id=t.thread_id
         WHERE m.project_id=? AND m.session_id=? AND m.left_at IS NULL AND t.provider=?
         AND (? IS NULL OR t.thread_id=?) ORDER BY t.registration_no""",
         (project, session, provider, thread_id, thread_id))

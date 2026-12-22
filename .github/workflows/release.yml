@@ -114,6 +114,7 @@ jobs:
           import hashlib, os, pathlib, subprocess, sys, tomllib
           sys.path.insert(0, str(pathlib.Path('scripts').resolve()))
           from android_update import android_manifest
+          from build_agent_plugins import build_archive
           dist = pathlib.Path(os.environ['RELEASE_DIST'])
           version = tomllib.loads(pathlib.Path('pyproject.toml').read_text())['project']['version']
           expected = {f'orchestrate_everything_with_agents-{version}-py3-none-{platform}.whl' for platform in ('win_amd64', 'linux_x86_64')}
@@ -121,6 +122,9 @@ jobs:
           files = sorted(dist.iterdir())
           if {path.name for path in files} != expected:
               raise SystemExit('Release files do not match the expected platform packages')
+          plugins = dist / f'OEA-client-plugins-{version}.zip'
+          build_archive(plugins)
+          files.append(plugins)
           checksums = dist / 'SHA256SUMS'
           digests = {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in files}
           android = os.environ['ANDROID_SHA256'].strip().lower()

@@ -1,3 +1,6 @@
+import { resetProviderTabs } from "./provider-tabs.mjs";
+import { renderProviderDirectory } from "./provider-chat.mjs";
+import { renderProviderThread } from "./provider-thread.mjs";
 import { openImage } from "./composer-images.mjs";
 import { $, iconButton, rpc, element, modal, notify, empty } from "./ui.mjs";
 import { connectionLabels, shell, overview, workspacePages } from "./workbench-shell.mjs";
@@ -57,7 +60,7 @@ async function loadInstances(){
   if(s.selectedInstance&&!s.selectedInstance.draft)s.selectedInstance=s.instances.find(value=>value.id===s.selectedInstance.id)||s.selectedInstance;
 }
 async function loadProject(identity){
-  disposeConversation();disposeChat();stream?.close();const s=app.state;s.project=s.projects.find(value=>value.id===identity)||null;const epoch=++s.epoch;s.inputRequests=[];s.selectedInput=null;
+  resetProviderTabs(app);disposeConversation();disposeChat();stream?.close();const s=app.state;s.project=s.projects.find(value=>value.id===identity)||null;const epoch=++s.epoch;s.inputRequests=[];s.selectedInput=null;
   if(s.project){const [agents,sessions,mcp,skills]=await Promise.all([rpc("agents.list",{project_id:identity,limit:100}),rpc("sessions.list",{project_id:identity,archived:false,limit:100}),rpc("mcp.list",{limit:100}),rpc("skills.list",{project_id:identity,limit:100})]);if(s.epoch!==epoch)return;s.agents=agents.items;s.sessions=sessions.items.filter(value=>!value.archived);s.sessionCursor=sessions.cursor;s.mcp=mcp.items;s.skills=skills.items;s.openTabs=[];s.selectedInstance=null;s.session=s.sessions.find(value=>value.id===localStorage.getItem("oea-session:"+identity))||s.sessions[0]||null;localStorage.setItem("oea-project",identity);rememberSession();await Promise.all([loadInstances(),loadInputRequests(app)]);}
   else{const [mcp,skills]=await Promise.all([rpc("mcp.list",{limit:100}),rpc("skills.list",{project_id:null,limit:100})]);if(s.epoch!==epoch)return;Object.assign(s,{agents:[],sessions:[],session:null,sessionCursor:null,instances:[],runs:[],attentionRuns:[],artifacts:[],artifactCursor:null,summary:{},unread:null,mcp:mcp.items,skills:skills.items,openTabs:[],selectedInstance:null});localStorage.removeItem("oea-project");}
   await transitionView(async()=>{frame();await app.render();});connect();
@@ -83,7 +86,7 @@ app.selectProject=async id=>{
   await loadProject(id);
 };
 function rememberSession(){const s=app.state,key="oea-session:"+s.project.id;if(s.session)localStorage.setItem(key,s.session.id);else localStorage.removeItem(key);}
-app.selectSession=async identity=>{disposeConversation();disposeChat();const s=app.state;s.session=s.sessions.find(value=>value.id===identity&&!value.archived)||null;s.openTabs=[];s.selectedInstance=null;rememberSession();await loadInstances();await app.navigate("overview");};
+app.selectSession=async identity=>{resetProviderTabs(app);disposeConversation();disposeChat();const s=app.state;s.session=s.sessions.find(value=>value.id===identity&&!value.archived)||null;s.openTabs=[];s.selectedInstance=null;rememberSession();await loadInstances();await app.navigate("overview");};
 app.reloadSessions=async({restored=null}={})=>{
   const s=app.state,projectId=s.project?.id;if(!projectId)return;
   const page=await rpc("sessions.list",{project_id:projectId,archived:false,limit:100});
@@ -91,7 +94,7 @@ app.reloadSessions=async({restored=null}={})=>{
   const previous=s.session,items=page.items.filter(value=>!value.archived);
   for(const session of [previous,restored])if(session&&!session.archived&&!items.some(value=>value.id===session.id))items.push(session);
   s.sessions=items;s.sessionCursor=page.cursor;s.session=items.find(value=>value.id===previous?.id)||items.find(value=>value.id===restored?.id)||items[0]||null;
-  if(previous?.id!==s.session?.id){s.openTabs=[];s.selectedInstance=null;}
+  if(previous?.id!==s.session?.id){resetProviderTabs(app);s.openTabs=[];s.selectedInstance=null;}
   rememberSession();await loadInstances();
 };
 app.loadMoreProjects=async()=>{const s=app.state;if(s.projectCursor==null)return;const page=await rpc("projects.list",{cursor:s.projectCursor,limit:100});s.projects.push(...page.items);s.projectCursor=page.cursor;app.refreshFrame();};
@@ -126,7 +129,7 @@ app.navigate = async (page, { fromHistory = false, canvasRoute: nextCanvas = nul
     if (request !== navigation) return;
     if (nextCanvas) app.state.canvasRoute = nextCanvas;
     if (push) history.pushState(null, "", "#agent-canvas");
-    disposeConversation(); disposeChat();
+    app.disposeProvider?.(); disposeConversation(); disposeChat();
     app.state.mobileNavigationOpen = false;
     app.state.page = page;
     app.state.pluginId = nextPluginId;
@@ -167,6 +170,7 @@ app.refreshInputs=async()=>{
 app.openSettings=async(id,create=false)=>{selectSettingsAgent(id,create);await app.navigate("agent-settings");};
 
 app.render=async()=>{
+  app.disposeProvider?.();
   const s=app.state,root=$("#page");root.className="";root.dataset.view=s.page;
   if(s.page!=="conversation")disposeConversation();
   if(s.page==="api-box")return renderBox(app,root);
@@ -183,6 +187,8 @@ app.render=async()=>{
     root.innerHTML='<section class="workflow-input-page"><div data-input-panel></div></section>';
     await renderInputPanel(app,root.querySelector("[data-input-panel]"),request);
   }
+  else if(s.page==="providers"&&s.session)renderProviderDirectory(app,root);
+  else if(s.page==="provider"&&s.providerTab)renderProviderThread(app,root);
   else if(s.page==="conversation")await renderConversation(app,root);
   else if(s.page==="chat")await renderChat(app,root);
   else{root.innerHTML=overview(s);bindWorkbench(app,root);}
@@ -207,6 +213,7 @@ function connectGlobal(){
       }
       if(["plugin.saved","plugin.removed"].includes(kind)){
         if(s.page==="plugins")await app.onPluginEvent?.(value.event);
+        if(s.page==="provider"||s.page==="providers")app.onProviderChange?.();
         if(s.page==="agent-settings")await app.onAgentEvent?.(value.event);
       }
       if(kind==="mcp.saved"||kind==="mcp.disconnected"||kind.startsWith("skill.")){
@@ -276,6 +283,7 @@ async function scheduleRefresh(fact){
   if(fact.kind.startsWith("workflow.")){app.onWorkflowEvent?.(fact);app.onWorkflowRunEvent?.(fact);return;}
   if(!["message.","member.","run.","instance.","session.","artifact."].some(prefix=>fact.kind.startsWith(prefix)))return;
   if(fact.kind.startsWith("session."))sessionsChanged=true;
+  if(fact.kind==="member.login_changed"||fact.kind==="member.left")app.onProviderChange?.();
   const s=app.state;
   if(fact.session_id===s.session?.id){
     if(fact.kind==="instance.created"||fact.kind==="instance.removed")instancesChanged=true;
@@ -291,7 +299,7 @@ async function scheduleRefresh(fact){
 function createProject(){const form=element(`<form><div class="field"><label for="project-name">${uiText("项目名称", "Project name")}</label><input id="project-name" required maxlength="80"></div><div class="field"><label for="project-folder">${uiText("项目原件目录（可选）", "Project source directory (optional)")}</label><div class="path-picker"><input id="project-folder" ${uiAttr("title", "原件默认只读", "Source files are read-only by default")} ${uiAttr("placeholder", "点击右侧图标选择文件夹，或留空", "Choose a folder or leave blank")}>${iconButton("folder",uiMessage("选择项目原件目录", "Choose project source directory"),{id:"pick-project-folder"})}</div></div><footer class="dialog-footer">${iconButton("plus",uiMessage("创建项目", "Create project"),{type:"submit",className:"primary"})}</footer></form>`);const close=modal(uiMessage("新建项目", "New project"),form);$("#pick-project-folder",form).onclick=async()=>{try{const picked=await pickPath({mode:"folder",category:"workspace_dir",title:languageLabel("选择项目原件目录", "Choose project source directory"),currentValue:$("#project-folder",form).value});if(!picked.cancelled)$("#project-folder",form).value=picked.path;}catch(error){notify(error.message,true);}};form.onsubmit=async event=>{event.preventDefault();try{const project=await rpc("projects.create",{name:$("#project-name",form).value,folder:$("#project-folder",form).value||null});app.state.projects.push(project);close();await loadProject(project.id);}catch(error){notify(error.message,true);}};}
 function createSession(){if(!app.state.project)return;const form=element(`<form><div class="field"><label for="session-name">${uiText("会话名称", "Session name")}</label><input id="session-name" required maxlength="80" ${uiAttr("placeholder", "例如：本轮开发协作", "e.g. Development session")}></div><p>${iconButton("plus",uiMessage("创建会话", "Create session"),{type:"submit",className:"primary"})}</p></form>`);const close=modal(uiMessage("新建会话", "New session"),form);form.onsubmit=async event=>{event.preventDefault();try{const session=await rpc("sessions.create",{project_id:app.state.project.id,name:$("#session-name",form).value});localStorage.setItem("oea-session:"+app.state.project.id,session.id);close();await loadProject(app.state.project.id);}catch(error){notify(error.message,true);}};}
 async function boot(){try{if(browserTicket){const ticket=browserTicket;browserTicket=null;const response=await fetch("/api/browser-login/redeem",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({ticket})}),value=await response.json();if(!response.ok||value.error){const error=new Error(value.error?.safe_message||"Browser login failed");error.code=value.error?.code||"PERMISSION_DENIED";throw error;}}const [schema,status,projects]=await Promise.all([rpc("agents.schema"),rpc("host.status"),rpc("projects.list",{limit:100})]);Object.assign(app.state,{schema,status,projects:projects.items,projectCursor:projects.cursor});await loadProject(projects.items.find(value=>value.id===(initialCanvas?.project_id||localStorage.getItem("oea-project")))?.id||projects.items[0]?.id);}catch(error){$("#app").innerHTML=error.code==="PERMISSION_DENIED"?empty(uiMessage("请从本机启动器打开工作区", "Open the workspace from the local launcher"),languageLabel("运行 oea open，或使用 Start-Workspace 启动器获取新的登录链接。", "Run oea open or use Start-Workspace to get a new sign-in link.")) : empty(uiMessage("暂时无法连接工作区", "Workspace unavailable"),error.message);}}
-window.addEventListener("pagehide",()=>{stream?.close();disposeConversation();disposeChat();});
+window.addEventListener("pagehide",()=>{stream?.close();app.disposeProvider?.();disposeConversation();disposeChat();});
 window.addEventListener("hashchange",()=>{if(new URLSearchParams(location.hash.slice(1)).has("oea-login")){location.reload();return;}const route=canvasRoute();if(route){app.navigate("agent-canvas",{fromHistory:true,canvasRoute:route}).catch(error=>notify(error.message,true));}else{const next=locationPage();app.navigate(next.page,{fromHistory:true,pluginTab:next.pluginTab,pluginId:next.pluginId}).catch(error=>notify(error.message,true));}});
 window.addEventListener("keydown",event=>{if(event.key==="Escape"&&app.state.mobileNavigationOpen)$(".nav-scrim")?.click();if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==="k"){event.preventDefault();if(!$(".v2-dialog-backdrop"))$('[data-action="search"]')?.click();}});boot();
 

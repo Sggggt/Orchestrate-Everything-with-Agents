@@ -1,6 +1,6 @@
 # DeepSeek Harness、Hermes Agent 和 Claude Code 插件
 
-[English](README.md) · [Agent Provider v1 开发指南](../docs/plugins/agent-providers.zh-CN.md) · [MIT 许可证](../LICENSE)
+[English](README.md) · [Agent Provider v2 开发指南](../docs/plugins/agent-providers.zh-CN.md) · [MIT 许可证](../LICENSE)
 
 要在 OEA 电脑端和手机端打开私聊、通过群聊定向唤醒会话，请在宿主电脑安装**对话插件**。要从原生客户端查询或操作 OEA，请安装包含控制 MCP 和完整 Skill 的**客户端插件**。两者可分别安装。
 
@@ -11,6 +11,10 @@
 | Claude Code | [内置 stream-json 适配器](claude-code/provider/provider.py) | [Claude 插件清单和 MCP 配置](claude-code/client/.claude-plugin/plugin.json) |
 
 [发行清单](catalog.json)还包含 [Codex](codex/provider/provider.py) 和 [Antigravity](antigravity/provider/provider.py) 的对话插件。对应客户端分别按 [Codex 安装说明](codex/README.zh-CN.md)和 [Antigravity 安装说明](antigravity/README.zh-CN.md)配置。插件进程以当前桌面用户的权限执行代码，请只安装可信来源的插件。
+
+## 下载发行包
+
+下载 [4.12.0 可选插件包](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.12.0/OEA-client-plugins-4.12.0.zip)，按 [SHA256SUMS](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.12.0/SHA256SUMS) 核验后解压。将 `packages/` 下对应的 ZIP 导入 OEA，将 `clients/` 下的插件安装到原生客户端。已有 v1 登记请通过「更新插件」升级，原会话历史保留，升级后需重新登录。
 
 ## 从源码构建
 
@@ -24,8 +28,8 @@ python -B scripts/build_agent_plugins.py --output ../oea-plugins
 
 ## 安装对话插件
 
-1. 在电脑上启动带 MCP 支持的 OEA 4.11.0，在原生客户端配置好模型。Harness 在 Windows 上使用当前用户的默认桌面安装位置，其他系统需要能从 PATH 找到 `dsh`。Hermes 需要支持 ACP 的 `hermes` 可执行文件。Claude Code 需要本机 CLI。
-2. 在工作台「构建 → 插件」中按需导入 `packages/provider-deepseek-harness-1.0.0.zip` 或 `packages/provider-hermes-1.0.0.zip` 并确认启用。已有同名登记时使用「更新插件」。Claude Code 对话插件已随宿主提供。
+1. 在电脑上启动带 MCP 支持的 OEA 4.12.0，在原生客户端配置好模型。Harness 在 Windows 上使用当前用户的默认桌面安装位置，其他系统需要能从 PATH 找到 `dsh`。Hermes 需要支持 ACP 的 `hermes` 可执行文件。Claude Code 需要本机 CLI。
+2. 在工作台「构建 → 插件」中按需导入 `packages/provider-deepseek-harness-2.0.0.zip` 或 `packages/provider-hermes-2.0.0.zip` 并确认启用。已有同名登记时使用「更新插件」。Claude Code 对话插件已随宿主提供。
 3. 为项目绑定本地目录。在电脑端群聊或已配对手机中打开「其他 Agent」，选择产品，新建对话并选择空闲注册号。在群聊中定向提及该注册号并选择「请求处理」即可唤醒会话。登出会释放注册号，历史会话继续留在列表中。
 
 ACP 插件以电脑当前用户身份运行，发送消息需要宿主允许命令执行。原生工具权限仍然生效。Harness 默认选择 `deepseek-flash`，其 ACP 恢复接口不回放旧消息，私聊展示记录由 OEA 保存。Hermes 沿用当前模型设置并从原生会话回放历史。图片支持和可选设置取决于客户端及模型。

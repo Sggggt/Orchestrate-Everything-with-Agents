@@ -1,13 +1,13 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "provider-hermes",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "description": "Private conversations and directed group mentions through Hermes Agent ACP.",
   "license": "MIT",
   "extensions": {
     "org.oea": {
       "agent_provider": {
-        "protocol": 1,
+        "protocol": 2,
         "id": "hermes",
         "name": "Hermes Agent",
         "isolated": true,
@@ -17,7 +17,10 @@
           "stop",
           "images"
         ],
-        "executable": "hermes"
+        "executable": "hermes",
+        "native_id": "session_id",
+        "logo": "logo.png",
+        "presentation": "classic"
       }
     }
   }

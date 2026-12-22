@@ -214,16 +214,21 @@ class PluginPackages:
             manifest["extensions"] = {NAMESPACE: {"configuration_required": required}}
         require(not self.contains_secret(encode([manifest, servers])), "PLUGIN_SECRET", "Export metadata contains credentials")
         code = {}
+        logo = None
         if provider_root:
             source = self.manifest(provider_root)
             manifest["version"] = source.get("version", "0.0.0")
             manifest["extensions"][NAMESPACE]["agent_provider"] = source["extensions"][NAMESPACE]["agent_provider"]
+            logo = (provider_root / "logo.png").read_bytes()
+            notice = provider_root / "LOGO-LICENSE.txt"
+            if notice.is_file():
+                code[notice.name] = notice.read_text(encoding="utf-8")
             for file in [provider_root / "provider.py", *(provider_root / "adapter").rglob("*.py")]:
                 text = file.read_text(encoding="utf-8")
                 require(not self.contains_secret(text), "PLUGIN_SECRET", "Adapter code contains credentials")
                 code[file.relative_to(provider_root).as_posix()] = text
             require(not self.contains_secret(encode(manifest)), "PLUGIN_SECRET", "Adapter metadata contains credentials")
-        fingerprint = hashlib.sha256(encode([manifest, servers, skill_ids] + ([code] if code else [])).encode()).hexdigest()
+        fingerprint = hashlib.sha256(encode([manifest, servers, skill_ids] + ([code] if code else [])).encode() + (logo or b"")).hexdigest()
         receipt = export / "receipt.json"
         if receipt.exists():
             prior = json.loads(receipt.read_text(encoding="utf-8"))
@@ -232,6 +237,8 @@ class PluginPackages:
         target.mkdir(parents=True, exist_ok=False)
         (target / "plugin.json").write_text(encode(manifest), encoding="utf-8")
         (target / "mcp.json").write_text(encode({"$schema": MCP_SCHEMA, "mcpServers": servers}), encoding="utf-8")
+        if logo:
+            (target / "logo.png").write_bytes(logo)
         for relative, text in code.items():
             (target / relative).parent.mkdir(parents=True, exist_ok=True)
             (target / relative).write_text(text, encoding="utf-8")

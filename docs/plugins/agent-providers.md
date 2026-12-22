@@ -1,4 +1,4 @@
-# Agent Provider v1
+# Agent Provider v2
 
 [中文开发指南与通用模板](agent-providers.zh-CN.md) · [Installable example](../../examples/provider-example-chat/)
 
@@ -10,7 +10,7 @@ The Host checks project access, group membership, the current login and plugin r
 
 ## Package layout
 
-Ship a root `plugin.json` and `provider.py`. The plugin name is `provider-` followed by the stable product ID. Place optional Python helpers in `adapter/` and use relative imports. Portable export includes these Python files and the provider declaration.
+Ship a root logo.png, `plugin.json` and `provider.py`. The plugin name is `provider-` followed by the stable product ID. Place optional Python helpers in `adapter/` and use relative imports. Portable export includes these Python files and the provider declaration.
 
 ```json
 {
@@ -21,7 +21,10 @@ Ship a root `plugin.json` and `provider.py`. The plugin name is `provider-` foll
   "extensions": {
     "org.oea": {
       "agent_provider": {
-        "protocol": 1,
+        "protocol": 2,
+        "native_id": "thread_id",
+        "logo": "logo.png",
+        "presentation": "workspace",
         "id": "example",
         "name": "Example",
         "executable": "example",
@@ -41,6 +44,12 @@ The workbench retains a per-group directory of exact native IDs across sign-outs
 
 Account selection and sign-out are Host operations. An active thread opens with its existing login. Only a new or signed-out thread prompts for a registration. On sign-out during a running turn, keep reporting the current state in `resolve` and emit a `provider` change when the turn ends so the Host can close an isolated worker. No new adapter method is required.
 
+## Native identity and presentation
+
+New installs and upgrades require v2. Previously registered v1 providers can still run. Choose thread_id, conversation_id or session_id as the native_id field. Return the genuine native ID under that field for new, resolve, resume, prepare and history. Use 1–256 printable characters without surrounding whitespace. The Host rejects a mismatched ID and exposes the verified value as id to the workbench. Set native_id_field on CLIProvider subclasses. A registration number or a user-supplied tool argument cannot identify a native session.
+
+Include logo.png at the package root, up to 256 KiB and 1024 pixels per dimension. Include LOGO-LICENSE.txt for attribution. The workbench serves only the enabled revision's local image. Optional presentation values are workspace, editor, terminal, canvas and classic. Each selects a Host-owned layout. No plugin script or stylesheet runs in the browser.
+
 ## Python interface
 
 Export a class named `Provider` derived from [AgentProvider](../../src/oea/plugins/providers/api.py). OEA passes `project`, `provider`, `directory`, `executable` and an async `emit` callback by keyword. The worker sets `self.commands` from the Host grant before each request. Respect this grant when offering modes and starting work.
@@ -51,13 +60,13 @@ Reserve stdout for the JSONL protocol. The [transport](../../src/oea/plugins/pro
 
 | Async method | Contract |
 | --- | --- |
-| `new(context_window=None)` | Create one native conversation in `self.directory` and return a summary with `id` and `state`. |
+| `new(context_window=None)` | Create one native conversation in `self.directory` and return a summary with the declared native ID and `state`. |
 | `resolve(thread_id)` | Verify this ID belongs to the exact project directory. Return its summary. A true `empty` flag allows replacement of an empty mobile thread for window selection. |
 | `resume(thread_id)` | Optional. Reopen a conversation created by this adapter. Defaults to `resolve(thread_id)`. Report unavailable history without creating a replacement. |
 | `prepare(thread_id)` | Acquire the exact writer without receiving the message body. The default calls `resolve`. Reject busy or inaccessible conversations unless the current turn can be steered. |
 | `send(thread_id, text)` | Submit a private turn to the prepared conversation. Return its state. |
 | `wake(thread_id, message)` | Process a directed mention. The message includes `id`, `board_id`, `project_id`, `session_id`, `content`, `reply_to`, `sender`, `recipient_registration_no` and `consumer_id`. Return the actual turn state. Never create a replacement thread or publish a private response automatically. |
-| `history(thread_id, cursor=None)` | Return `id`, `state`, `items` and optional `cursor`. Each item includes `id`, `role` and public `text`. Use a stable cursor for older items. |
+| `history(thread_id, cursor=None)` | Return the declared native ID, `state`, `items` and optional `cursor`. Each item includes `id`, `role` and public `text`. Use a stable cursor for older items. |
 | `close()` | Close owned client processes, pending approvals and transport resources on worker shutdown. |
 
 The [Codex](../../integrations/codex/provider/provider.py) and [Antigravity](../../integrations/antigravity/provider/provider.py) adapters share the [CLI implementation](../../src/oea/plugins/providers/cli.py) of this interface. The [standalone plugin test](../../tests/test_provider_plugins.py) demonstrates a minimal implementation with no vendor dependencies.

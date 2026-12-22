@@ -1,4 +1,4 @@
-"""Private Agent Provider v1 worker. Only this process imports the installed adapter."""
+"""Private Agent Provider v2 worker. Only this process imports the installed adapter."""
 
 import asyncio
 import importlib.util
@@ -40,12 +40,13 @@ async def serve():
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
     first = json.loads(sys.stdin.buffer.readline())
-    if first["method"] != "initialize" or first["params"].pop("protocol") != 1:
+    protocol = first["params"].pop("protocol")
+    if first["method"] != "initialize" or protocol not in (1, 2):
         return
     settings = first["params"]
     settings["directory"] = Path(settings["directory"])
     plugin = module.Provider(**settings, emit=emit)
-    write({"id": first["id"], "result": {"protocol": 1}})
+    write({"id": first["id"], "result": {"protocol": protocol}})
     pending = set()
     try:
         while line := await asyncio.to_thread(sys.stdin.buffer.readline):

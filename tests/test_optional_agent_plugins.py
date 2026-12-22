@@ -12,7 +12,7 @@ from zipfile import ZipFile
 
 from oea import RuntimeFault, __version__
 from oea.runtime.host import Host
-from scripts.build_agent_plugins import build
+from scripts.build_agent_plugins import build, build_archive
 
 
 def load_entry(path, name):
@@ -28,6 +28,16 @@ class OptionalAgentPlugins(unittest.IsolatedAsyncioTestCase):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.output = self.root / "plugins"
         build(self.output)
+
+    def test_release_archive_contains_exact_installable_outputs(self):
+        path = self.root / "plugins.zip"
+        build_archive(path)
+        with ZipFile(path) as archive:
+            expected = {p.relative_to(self.output).as_posix(): p.read_bytes()
+                        for p in self.output.rglob("*") if p.is_file()}
+            self.assertEqual(set(archive.namelist()), set(expected))
+            for name, content in expected.items():
+                self.assertEqual(archive.read(name), content)
 
     async def test_zip_installation_and_isolated_provider_imports(self):
         host = await self.enterAsyncContext(Host(self.root / "state"))

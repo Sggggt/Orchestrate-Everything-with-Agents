@@ -22,8 +22,11 @@ class Project(Configuration):
     project_id: str = Field(min_length=1)
 
 
-class Scope(Project):
+class ChatScope(Project):
     session_id: str = Field(min_length=1)
+
+
+class Scope(ChatScope):
     provider: str = Field(min_length=1, max_length=54)
 
 
@@ -91,7 +94,7 @@ class Approve(Selection):
     answers: dict[str, list[str]] = Field(default_factory=dict)
 
 
-OPERATIONS = {"provider.list": Project, "provider.threads": Scope, "provider.leave": Selection, "provider.new": New,
+OPERATIONS = {"provider.list": Project, "provider.home": ChatScope, "provider.threads": Scope, "provider.leave": Selection, "provider.new": New,
               "provider.logout": Logout,
               "provider.accounts": Accounts, "provider.account_create": CreateAccount,
               "provider.account_rename": RenameAccount, "provider.account_delete": Account, "provider.open": Open,
@@ -178,7 +181,7 @@ class Providers:
     def project(self, db, spec, *, write=False):
         require(not self.closed, "PERMISSION_DENIED", "连接已撤销。")
         self.host.assert_project_available(spec.project_id)
-        if isinstance(spec, Scope):
+        if isinstance(spec, ChatScope):
             session = self.host.members.scope(db, spec.session_id, spec.project_id)
             require(session["archived"] != 2, "SESSION_DELETED", "会话已删除。")
             require(not write or not session["archived"], "SESSION_ARCHIVED", "归档会话仅供查看。")
@@ -250,6 +253,11 @@ class Providers:
         binding = await self.host.store.call(lambda db: self.project(db, spec, write=write))
         if op == "provider.list":
             return await asyncio.to_thread(self.available, directory(binding["folder"]))
+        if op == "provider.home":
+            require(desktop, "PERMISSION_DENIED", "Use the desktop conversation directory.")
+            products = await asyncio.to_thread(self.available, directory(binding["folder"]))
+            threads = await self.host.store.call(lambda db: self.conversations(db, spec, binding))
+            return {**products, "threads": threads}
         registration = self.registry.get(spec.provider)
         require(registration, "PLUGIN_DISABLED", "当前会话插件未安装或已停用。")
         if op == "provider.logout":
@@ -304,6 +312,7 @@ class Providers:
         if route["launch_mode"]:
             label += " · " + next(mode.name for mode in spec.launch_modes if mode.id == route["launch_mode"])
         return {"id": route["thread_id"], "state": thread.get("state", "idle"),
+                "provider": route["provider"], "managed": bool(route["managed"]),
                 "title": label, "registration_no": number, "logged_in": bool(route["route"]),
                 "login_id": route["route"]}
 
@@ -331,13 +340,18 @@ class Providers:
                 "LOGIN_CHANGED", "这个群聊账号已退出或切换对话。")
         return values[0]
 
-    def listing(self, db, spec, binding, limited):
-        entries = rows(db, """SELECT c.thread_id,c.registration_no,c.provider,c.updated_at,a.name,t.launch_mode,t.route
+    def conversations(self, db, spec, binding, provider=None):
+        entries = rows(db, """SELECT c.thread_id,c.registration_no,c.provider,c.managed,c.updated_at,a.name,t.launch_mode,t.route
             FROM provider_conversations c JOIN external_accounts a USING(registration_no)
             LEFT JOIN external_members m ON m.session_id=c.session_id AND m.registration_no=c.registration_no AND m.is_alias=0
             LEFT JOIN chat_threads t ON t.member_id=m.id AND t.thread_id=c.thread_id AND t.provider=c.provider
-            WHERE c.session_id=? AND c.provider=? AND c.folder=?
-            ORDER BY t.route IS NOT NULL DESC,c.updated_at DESC,c.id DESC""", (spec.session_id, spec.provider, binding["folder"]))
+            WHERE c.session_id=? AND c.folder=? AND (? IS NULL OR c.provider=?)
+            ORDER BY t.route IS NOT NULL DESC,c.updated_at DESC,c.id DESC""",
+            (spec.session_id, binding["folder"], provider, provider))
+        return [{**self.summary({}, row), "updated_at": row["updated_at"]} for row in entries
+                if row["provider"] in self.registry]
+
+    def listing(self, db, spec, binding, limited):
         # Navigation only. Thread IDs, login handles and messages stay in their original chat.
         groups = rows(db, """SELECT p.id AS project_id,p.name AS project,s.id AS session_id,s.name AS chat,
                 COUNT(*) AS total, json_group_array(DISTINCT c.registration_no) AS numbers
@@ -347,7 +361,7 @@ class Providers:
                 AND (NOT ? OR p.id=?)
             GROUP BY s.id ORDER BY max(c.updated_at) DESC,s.id""",
             (spec.provider, spec.session_id, limited, spec.project_id))
-        return {"items": [{**self.summary({}, row), "updated_at": row["updated_at"]} for row in entries],
+        return {"items": self.conversations(db, spec, binding, spec.provider),
                 "other_chats": [{**group, "numbers": json.loads(group["numbers"])} for group in groups
                                 if group["project_id"] not in self.host.project_deletion_scopes],
                 "cursor": None}

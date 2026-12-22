@@ -1,3 +1,4 @@
+import { bindProviderTabs } from "./provider-tabs.mjs";
 import { conversationLabel } from "./chat-targets.mjs";
 import { $, escape, icon, rpc, element, modal, notify, badge, date, confirmRemoval } from "./ui.mjs";
 import { message as uiMessage, uiText, label as languageLabel, uiAttr } from "./preferences.mjs";
@@ -16,6 +17,7 @@ import { mobileDialog } from "./mobile.mjs";
 
 export { renderConversation,disposeConversation } from "./conversation.mjs";
 export function bindWorkbench(app,root){
+  bindProviderTabs(app,root);
   const menu=$(".build-menu",root);
   if(menu)menu.ontoggle=()=>{app.state.buildOpen=menu.open;};
   const quick=$("[data-draft-for]",root);

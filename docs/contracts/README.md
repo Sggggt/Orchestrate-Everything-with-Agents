@@ -77,4 +77,4 @@ Control protocol 8.0 configuration, MCP and Web share these types. Total input, 
 
 Control protocol 8.0 accepts optional `image_ids` on `runs.submit` and `messages.send` inside `spec`. Supply up to four distinct completed upload IDs from the same ordinary session. The combined limit with `artifact_ids` is 32 distinct references. Direct input is limited to PNG, JPEG and WebP, 5 MiB and 20 megapixels per image. The Host verifies scope and content before forwarding images. A compatible model is required. This field does not grant filesystem access or change OAP 1.0.
 
-History can include upload IDs in the source metadata. The [Android protocol](../mobile.md) and [Agent Provider v1](../plugins/agent-providers.md) project them onto message items. Only the outgoing model or plugin request carries encoded pixels.
+History can include upload IDs in the source metadata. The [Android protocol](../mobile.md) and [Agent Provider v2](../plugins/agent-providers.md) project them onto message items. Only the outgoing model or plugin request carries encoded pixels.

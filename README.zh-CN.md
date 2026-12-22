@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="README.md">English</a> · 简体中文 · <a href="docs/user-guide.zh-CN.md">中文用户指南</a> · <a href="docs/getting-started.md">安装与启动</a> · <a href="https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases">版本下载 (v4.11.0)</a> · <a href="docs/README.md">文档目录</a>
+  <a href="README.md">English</a> · 简体中文 · <a href="docs/user-guide.zh-CN.md">中文用户指南</a> · <a href="docs/getting-started.md">安装与启动</a> · <a href="https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases">版本下载 (v4.12.0)</a> · <a href="docs/README.md">文档目录</a>
 </p>
 
 <p align="center">
@@ -92,14 +92,14 @@ OEA 用克制而硬核的本地工程体系逐一破局：
 在电脑上启动任务后，随时在 **Android 10+** 手机上通过单一端到端加密的 **iroh QUIC** 连接保持同步——无需开放公网端口，也无需把工作区上传云端。
 
 - **下载与校验更新：** [下载最新正式版签名 APK（`oea-mobile.apk`）](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/latest/download/oea-mobile.apk) 并核对同版本 [`SHA256SUMS`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases)。从 4.8.0 起应用启动时自动检查 GitHub 正式版，在校验 SHA-256 与签名身份后交由 Android 完成安装。*（4.7.x 用户需先手动安装一次正式版并重新配对。）*
-- **按项目授权与重启免重扫（两端均使用 OEA 4.11.0）：** 配对前可限定手机仅访问全部普通项目或指定项目，并按需开启重启后记住设备。应用私有会话与工作流内部执行保持严格隔离；电脑端随时可一键撤销配对。
+- **按项目授权与重启免重扫（两端均使用 OEA 4.12.0）：** 配对前可限定手机仅访问全部普通项目或指定项目，并按需开启重启后记住设备。应用私有会话与工作流内部执行保持严格隔离；电脑端随时可一键撤销配对。
 - **实时流式活动与表格阅读：** 实时查看流式回复、可展开的命令输出与工具活动、公开思考摘要，横向滚动阅读宽 Markdown 表格，并可直接在手机归档或恢复会话与 Agent。
 - **图片和听写** 电脑端和 Android 的群聊、Agent 对话及支持图片的第三方对话都可发送图片。Android 12 及以上设备可使用系统提供的本地识别服务听写草稿。
-- **其他 Agent** 在电脑群聊或手机底部打开统一入口，选择 Codex、Antigravity 或 Claude Code。各产品使用电脑端已登录的 CLI。已登录的对话直接打开，新建或重新登录时选择群聊注册号。登出保留对话和群成员资格。
+- **其他 Agent** 在电脑群聊或手机底部打开统一入口，选择 Codex、Antigravity、Claude Code 或已安装的可选产品。各产品使用电脑端已登录的 CLI。已登录的对话直接打开，新建或重新登录时选择群聊注册号。登出保留对话和群成员资格。
 - **移动端对话** 在项目会话中打开已启用的对话插件。切换应用时保持连接，连续的工具调用可折叠，执行中可立即追加或排队。Codex 完全访问时可自动确认普通 MCP 工具调用。Antigravity 可单独新建 Turbo 对话，原有对话沿用原权限。详情见[手机端操作](mobile/README.md#conversation-controls)。
 - **三种加密连接模式：** **自动**（优先点对点直连，不可达时自动经加密中继转发）、**自建中继**（填入最多 3 个自托管 HTTPS iroh 中继地址，跳过公共发现）或 **仅直连**（不经任何发现服务与中继）。
 
-[安装与配对指南](docs/user-guide.zh-CN.md#android-手机直连) · [连接模式说明](mobile/README.md#connection-modes) · [第三方对话支持范围](mobile/README.md#provider-setup) · [4.11.0 发行说明](docs/releases/4.11.0.md)
+[安装与配对指南](docs/user-guide.zh-CN.md#android-手机直连) · [连接模式说明](mobile/README.md#connection-modes) · [第三方对话支持范围](mobile/README.md#provider-setup) · [4.12.0 发行说明](docs/releases/4.12.0.md)
 
 ---
 
@@ -114,13 +114,13 @@ OEA 用克制而硬核的本地工程体系逐一破局：
 从 [GitHub Releases](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases) 下载系统对应的 wheel 与同版本 `SHA256SUMS`，核对摘要后执行（Linux 用户请将 `win_amd64` 替换为 `linux_x86_64`）：
 
 ```sh
-python -m pip install "./orchestrate_everything_with_agents-4.11.0-py3-none-win_amd64.whl[web,mcp,workbench]"
+python -m pip install "./orchestrate_everything_with_agents-4.12.0-py3-none-win_amd64.whl[web,mcp,workbench]"
 oea start --allow-commands
 ```
 
 `oea start` 会自动启动（或复用）本机宿主（默认 `http://127.0.0.1:8890`）并直接打开已认证的浏览器工作台。*（如需分终端运行，也可在一个终端执行 `oea serve --allow-commands`，在另一个终端执行 `oea open`；普通未认证访问不会授予管理权限。）*
 
-> **从旧版本升级到 4.11.0？** 请先停止宿主，更新平台 wheel 与已安装的客户端插件；使用 Android 工作台时同步更新 APK。控制协议 **8.0**、OAP **1.0** 保持不变。从 4.10.2 升级沿用 **Schema 17**，更早的状态需先离线升级。如旧版本包含外置私有工作目录，请在重启前先完成[离线工作区迁移](docs/migration/README.md#private-workspaces)；更早版本请按[离线状态升级](docs/migration/README.md#environment-permissions-in-460)处理。详见[安装与升级](docs/getting-started.md)。
+> **从旧版本升级到 4.12.0？** 请先停止宿主，更新平台 wheel 与已安装的客户端插件；使用 Android 工作台时同步更新 APK。控制协议 **8.0**、OAP **1.0** 保持不变。从 4.10.2 升级沿用 **Schema 17**，更早的状态需先离线升级。如旧版本包含外置私有工作目录，请在重启前先完成[离线工作区迁移](docs/migration/README.md#private-workspaces)；更早版本请按[离线状态升级](docs/migration/README.md#environment-permissions-in-460)处理。详见[安装与升级](docs/getting-started.md)。
 
 ### 2. Android 移动工作台（实验性）
 
@@ -131,7 +131,9 @@ oea start --allow-commands
 
 ### 3. 外部 AI 客户端
 
-[4.11.0 发行说明](docs/releases/4.11.0.md) · [已发布的安装包](docs/getting-started.md#quick-install)
+[下载可选插件包](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.12.0/OEA-client-plugins-4.12.0.zip) · 在「主页 → 其他 Agent」打开独立会话标签，在输入框下方选择客户端支持的权限和模型。
+
+[4.12.0 发行说明](docs/releases/4.12.0.md) · [已发布的安装包](docs/getting-started.md#quick-install)
 
 [从源码构建 DeepSeek Harness、Hermes Agent 和 Claude Code 插件](integrations/README.zh-CN.md)。一次构建生成三套客户端插件，以及 Harness 和 Hermes 的两个可选对话插件。Claude Code 的对话插件已随 OEA 宿主提供。
 

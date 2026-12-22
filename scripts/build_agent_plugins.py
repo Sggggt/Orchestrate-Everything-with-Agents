@@ -5,6 +5,7 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import shutil
+from tempfile import TemporaryDirectory
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 
@@ -36,8 +37,8 @@ def build_provider(product, out):
         raise ValueError(f"Mismatched provider identity for {product}")
     # These ACP event and permission adapters are also used by the bundled client.
     shared = INTEGRATIONS / "antigravity/provider/adapter"
-    files = {"plugin.json": source / "plugin.json", "provider.py": source / "provider.py",
-             "LICENSE": ROOT / "LICENSE"}
+    files = {name: source / name for name in ("plugin.json", "provider.py", "logo.png", "LOGO-LICENSE.txt")}
+    files["LICENSE"] = ROOT / "LICENSE"
     for folder, names in ((shared, ("__init__.py", "activity.py", "prompts.py")),
                           (INTEGRATIONS / "acp", ("acp.py", "bridge.py", "options.py"))):
         for name in names:
@@ -90,6 +91,21 @@ def build(output):
     shutil.copyfile(INTEGRATIONS / "deepseek-harness/install_harness.py", dest / "install_harness.py")
     sums = [f"{sha256(p.read_bytes()).hexdigest()}  {p.name}\n" for p in sorted(packages.glob("*.zip"))]
     (packages / "SHA256SUMS").write_text("".join(sums), encoding="ascii", newline="\n")
+
+
+def build_archive(output):
+    """Package the same allowlisted client and provider files as the local builder."""
+    target = output.resolve()
+    if target.is_relative_to(ROOT):
+        raise ValueError("Choose an archive outside the source tree.")
+    with TemporaryDirectory(dir=target.parent) as temporary:
+        bundle = Path(temporary) / "bundle"
+        build(bundle)
+        with ZipFile(target, "x") as archive:
+            for file in sorted(bundle.rglob("*")):
+                if file.is_file():
+                    entry = ZipInfo(file.relative_to(bundle).as_posix())
+                    archive.writestr(entry, file.read_bytes(), compress_type=ZIP_DEFLATED)
 
 
 if __name__ == "__main__":

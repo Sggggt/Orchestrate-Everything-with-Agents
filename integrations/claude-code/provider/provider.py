@@ -53,6 +53,8 @@ class Stream(Connection):
 
 
 class Provider(CLIProvider):
+    native_id_field = "session_id"
+    permission = "dontAsk"
     chunked_messages = True
 
     async def new(self, context_window=None, *, launch_mode=None):
@@ -70,9 +72,11 @@ class Provider(CLIProvider):
 
     async def start(self, flag):
         self.authorized = self.commands
+        if not self.authorized:
+            self.permission = "dontAsk"
         args = [*self.executable, "-p", "--verbose", "--input-format", "stream-json",
                 "--output-format", "stream-json", "--include-partial-messages",
-                flag, self.thread.id, "--permission-mode", "dontAsk"]
+                flag, self.thread.id, "--permission-mode", self.permission]
         if not self.commands:
             args.extend(["--restricted", "--strict-mcp-config", "--tools", "Read,Glob,Grep"])
         self.rpc = Stream(self.receive, self.disconnected, None)
@@ -105,15 +109,27 @@ class Provider(CLIProvider):
 
     async def controls(self, thread_id):
         thread = await self.native_thread(thread_id)
-        if not self.rpc:
-            return {"editable": False, "commands": [], "notice": "发送下一条消息时恢复原 Claude Code 会话。"}
-        view = {"editable": thread.loaded and not thread.running, "commands": [],
-                "notice": "只运行已获许可的工具，需确认的操作自动拒绝。" if self.authorized else "仅开放只读工具。"}
+        allowed = self.commands and (not self.rpc or self.authorized)
+        editable = allowed if not self.rpc else thread.loaded and (not self.authorized or self.commands)
+        view = {"editable": editable and not thread.running, "commands": [],
+                "notice": "未获许可的工具请求会被拒绝。" if allowed else "仅开放只读工具。"}
+        if allowed:
+            view["permission"] = selection(self.permission,
+                {"dontAsk": "仅已授权工具", "plan": "计划模式", "acceptEdits": "允许编辑"},
+                {"acceptEdits": "允许 Claude Code 自动接受文件编辑。"}, ("acceptEdits",))
         if self.catalog:
             view["model"] = selection(self.model, self.catalog)
         return view
 
     async def configure(self, thread_id, option, value):
+        if option == "permission":
+            view = await self.controls(thread_id)
+            require(view["editable"] and any(v["id"] == value for v in view.get("permission", {}).get("choices", [])),
+                    "PERMISSION_DENIED", "当前会话不可切换到此权限。")
+            if self.rpc:
+                await self.rpc.control("set_permission_mode", mode=value)
+            self.permission = value
+            return await self.controls(thread_id)
         await self.prepare(thread_id)
         require(option == "model" and value in self.catalog, "INVALID_REQUEST", "请选择可用模型。")
         await self.rpc.control("set_model", model=value)

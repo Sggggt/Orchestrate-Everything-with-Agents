@@ -47,7 +47,8 @@ class NativeBuildHook(BuildHookInterface):
             extension = json.loads((provider / "plugin.json").read_text(encoding="utf-8"))["extensions"]["org.oea"]
             if extension["agent_provider"]["id"] != client or not (provider / "provider.py").is_file():
                 raise ValueError(f"Missing or mismatched provider for {client}")
-            for asset in [provider / "plugin.json", provider / "provider.py", *(provider / "adapter").rglob("*.py")]:
+            assets = [provider / name for name in ("plugin.json", "provider.py", "logo.png", "LOGO-LICENSE.txt")]
+            for asset in [*assets, *(provider / "adapter").rglob("*.py")]:
                 include[str(asset)] = "oea-integrations/" + asset.relative_to(integrations).as_posix()
             if "client_integration" in extension:
                 if not (bundle / "oea/plugin.json").is_file():

@@ -5,12 +5,15 @@ from pathlib import Path
 import shutil
 
 from oea.contracts.errors import require
+from oea.plugins.providers.options import selection
 from .adapter.acp import ACP
 
 
 class Provider(ACP):
+    native_id_field = "session_id"
     archive = True
     restore_method = "session/resume"
+    permission = "workspace-write"
 
     def __init__(self, **context):
         super().__init__(**context)
@@ -35,8 +38,35 @@ class Provider(ACP):
         # Environment is local to the isolated worker, never the OEA host.
         if os.name == "nt":
             os.environ["ELECTRON_RUN_AS_NODE"] = "1"
-        os.environ["DSH_PERMISSION_MODE"] = "workspace-write" if self.commands else "read-only"
+        if not self.commands:
+            self.permission = "read-only"
+        os.environ["DSH_PERMISSION_MODE"] = self.permission
         await super().connect()
+
+    async def options(self, thread):
+        view = await super().options(thread)
+        modes = {"read-only": "只读"}
+        if self.commands:
+            modes["workspace-write"] = "工作区写入"
+        view["permission"] = selection(self.permission, modes,
+            {"workspace-write": "允许修改工作区。切换权限会在新的原生进程中恢复同一会话。"}, ("workspace-write",))
+        return view
+
+    async def select(self, thread, option, value):
+        if option != "permission":
+            return await super().select(thread, option, value)
+        require(self.commands and value in ("read-only", "workspace-write"),
+                "PERMISSION_DENIED", "当前会话不可切换到此权限。")
+        require(thread.loaded and not thread.running, "PROVIDER_BUSY", "请等待当前回合结束。")
+        if value != self.permission:
+            # The sandbox preset is evaluated at process startup. Never fall back to session/new.
+            await self.rpc.close()
+            self.rpc = None
+            thread.loaded = thread.inspected = False
+            self.permission = value
+            await self.connect()
+            await self.load(thread, False)
+        return await self.options(thread)
 
     async def check_session(self, tid):
         # Harness verifies the persisted header and sameDirectory before adopting the exact ID.

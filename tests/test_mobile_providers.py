@@ -580,6 +580,25 @@ class MobileProvidersTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await limited("accounts"))["items"][0]["name"], "Changed")
         await limited("account_delete", **local, key=secrets.token_hex(16))
 
+    async def test_desktop_permission_change_stays_with_the_native_session(self):
+        authority = self.host.tools.providers["exec_command"]
+        with patch.object(authority, "commands_enabled", True):
+            created = await self.call("new", provider="claude-code", key=secrets.token_hex(16))
+            thread = dict(provider="claude-code", thread_id=created["id"])
+            controls = await self.call("configure", **thread, option="permission", value="plan")
+            self.assertEqual(controls["permission"]["value"], "plan")
+            self.assertEqual((await self.call("history", **thread))["id"], created["id"])
+            await self.call("leave", **thread)
+            await self.call("open", **thread, registration_no=created["registration_no"])
+            controls = await self.call("configure", **thread, option="permission", value="plan")
+            self.assertEqual(controls["permission"]["value"], "plan")
+        controls = await self.call("controls", **thread)
+        self.assertFalse(controls["editable"])
+        self.assertNotIn("permission", controls)
+        with self.assertRaises(RuntimeFault) as denied:
+            await self.call("configure", **thread, option="permission", value="acceptEdits")
+        self.assertEqual(denied.exception.code, "PERMISSION_DENIED")
+
     async def test_image_blocks_and_desktop_group_logins(self):
         from PIL import Image
         from oea.web.mobile_workspace import Workspace

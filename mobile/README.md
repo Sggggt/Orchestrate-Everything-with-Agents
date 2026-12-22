@@ -1,4 +1,4 @@
-# OEA for Android 4.11.0 (experimental)
+# OEA for Android 4.12.0 (experimental)
 
 Start Agent work on the computer, follow the response from your phone and answer a question without reopening the desktop workbench. The native app uses Chinese controls. [中文使用指南](../docs/user-guide.zh-CN.md#android-手机直连)
 
@@ -6,7 +6,7 @@ Start Agent work on the computer, follow the response from your phone and answer
 
 ## Install
 
-Use matching Host and Android versions. The current source targets 4.11.0. Choose a platform wheel and the signed Android APK from the same [published release](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases). Verify both files against its `SHA256SUMS`. For a source build, use the same revision for the [Host](../docs/native/README.md#build-and-package) and the [app](#build).
+Use matching Host and Android versions. The current source targets 4.12.0. Choose a platform wheel and the signed Android APK from the same [published release](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases). Verify both files against its `SHA256SUMS`. For a source build, use the same revision for the [Host](../docs/native/README.md#build-and-package) and the [app](#build).
 
 [Install the Host](../docs/getting-started.md#quick-install) with the `web` extra and install [oea-mobile.apk](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/latest/download/oea-mobile.apk) on Android 10 or later. Run `oea start` to launch (or reuse) the Host and open the workbench, or start the Host with `oea serve` and open the workbench with `oea open` in another terminal.
 
@@ -84,7 +84,7 @@ Antigravity reports the standard session modes through ACP. With command access 
 
 ## Build
 
-The Android package is `org.oea.mobile` with `versionName` 4.11.0 and `versionCode` 41200. Use JDK 21, Gradle 8.14.3 and Android SDK Platform 36. Set `ANDROID_HOME`. Copy the mobile source directory to an empty external build directory and set `GRADLE_USER_HOME` outside the checkout. Run these commands in the copy.
+The Android package is `org.oea.mobile` with `versionName` 4.12.0 and `versionCode` 41300. Use JDK 21, Gradle 8.14.3 and Android SDK Platform 36. Set `ANDROID_HOME`. Copy the mobile source directory to an empty external build directory and set `GRADLE_USER_HOME` outside the checkout. Run these commands in the copy.
 
 ```sh
 gradle :app:assembleDebug

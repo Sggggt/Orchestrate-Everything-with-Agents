@@ -14,7 +14,7 @@ from oea.contracts.errors import RuntimeFault, require
 
 
 PROTOCOL = 1
-VERSION = "4.11.0"
+VERSION = "4.12.0"
 PACKAGE_DIRECTORY = Path(__file__).resolve().parents[1]
 
 

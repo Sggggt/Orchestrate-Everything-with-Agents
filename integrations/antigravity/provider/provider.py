@@ -14,6 +14,7 @@ from .adapter.options import Controls, acp_options
 
 
 class Provider(CLIProvider):
+    native_id_field = "conversation_id"
     controls_type = Controls
     action = "acp"
     jsonrpc = True

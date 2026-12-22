@@ -201,7 +201,7 @@ def archive_issues(path):
         declared = set(catalog["providers"])
         for client in declared:
             prefix = f"{base}/{client}"
-            for entry in ("provider/plugin.json", "provider/provider.py"):
+            for entry in ("provider/plugin.json", "provider/provider.py", "provider/logo.png", "provider/LOGO-LICENSE.txt"):
                 if f"{prefix}/{entry}" not in contents:
                     errors.append(f"{path.name}: missing {prefix}/{entry}")
             manifest = contents.get(f"{prefix}/provider/plugin.json")
@@ -271,6 +271,10 @@ def product_issues(version):
             continue
         manifest = json.loads(path.read_text(encoding="utf-8"))
         extension = manifest["extensions"]["org.oea"]
+        provider = extension["agent_provider"]
+        if (provider.get("protocol") != 2 or not provider.get("native_id") or provider.get("logo") != "logo.png"
+                or not (path.parent / "logo.png").is_file() or not (path.parent / "LOGO-LICENSE.txt").is_file()):
+            errors.append(f"{client}: missing native identity, logo or attribution")
         if (manifest["version"] != version or extension["agent_provider"]["id"] != client
                 or manifest["name"] != "provider-" + client or not (path.parent / "provider.py").is_file()):
             errors.append(f"{client}: provider does not match its manifest or product version")

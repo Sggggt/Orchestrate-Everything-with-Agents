@@ -1,6 +1,6 @@
 # 第三方 Agent 对话插件开发指南
 
-适用于 OEA 4.11.0 的 **Agent Provider v1**。本文用一个可安装的本地回显示例，演示手机私聊、群聊 @ 和原生会话绑定。接入新产品时，沿用这套接口即可复用现有的群聊路由和 Android 页面。
+适用于 OEA 4.12.0 的 **Agent Provider v2**。本文用一个可安装的本地回显示例，演示手机私聊、群聊 @ 和原生会话绑定。接入新产品时，沿用这套接口即可复用现有的群聊路由和 Android 页面。
 
 完整实现与安装步骤见 [DeepSeek Harness、Hermes Agent 和 Claude Code 插件源码](../../integrations/README.zh-CN.md)。
 
@@ -10,7 +10,7 @@
 
 模板名为 **Example Chat**。它只在当前插件进程中保存消息，不调用模型、不需要 API 密钥。进程关闭后，示例对话随之清空。用它可以先验证 OEA 把消息交给了哪个会话，再接入真实客户端。
 
-1. 在电脑上启动支持 Agent Provider v1 的 OEA 宿主，给一个普通项目绑定可用的本地目录。用配套 Android 客户端[连接并授权该项目](../user-guide.zh-CN.md#android-手机直连)。
+1. 在电脑上启动支持 Agent Provider v2 的 OEA 宿主，给一个普通项目绑定可用的本地目录。用配套 Android 客户端[连接并授权该项目](../user-guide.zh-CN.md#android-手机直连)。
 2. 打开电脑工作台的 **构建 → 插件 → 已安装 → 添加插件**。选择 [`provider-example-chat` 文件夹](../../examples/provider-example-chat/)或打包后的 ZIP，核对预览并安装。确认插件已启用。
 3. 在手机上打开该项目的一个未归档会话，点 **Example Chat → 新建对话**，新增或选择可用账号。记下标题中的注册号。
 4. 依次完成下表中的操作。群聊里要从 `@` 菜单选中对应注册号，单独输入文字 `@Example Chat` 不会定向投递。
@@ -24,11 +24,11 @@
 
 已登录的对话直接打开。新建或重新登录时才选群聊注册号。登出保留历史条目和群聊成员。插件可实现 `resume(thread_id)` 恢复由它创建的对话，默认调用 `resolve(thread_id)`。示例不会把回显发回群聊。
 
-选用注册号与登出由宿主处理。对话执行中登出时，插件通过 `resolve` 如实报告回合状态，结束时发送 `provider` 事件，以便宿主回收独立进程。现有 v1 插件无需新增登出方法。
+选用注册号与登出由宿主处理。对话执行中登出时，插件通过 `resolve` 如实报告回合状态，结束时发送 `provider` 事件，以便宿主回收独立进程。已有 v1 登记可继续运行。新安装和更新时需要升级到 v2。
 
 ## 2. 可直接复制的通用模板
 
-把以下两个 UTF-8 文件放在同一目录中。使用 ZIP 时，打开压缩包第一层就应看到这两个文件。
+将以下两个 UTF-8 文件与产品图标 logo.png 放在同一目录。示例可直接使用[回显插件](../../examples/provider-example-chat/)中的图标和授权文件。使用 ZIP 时，这些文件应位于压缩包根目录。
 
 ### `plugin.json`
 
@@ -36,16 +36,19 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "provider-example-chat",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "description": "Local echo example for OEA group mentions and private conversations.",
   "extensions": {
     "org.oea": {
       "agent_provider": {
-        "protocol": 1,
+        "protocol": 2,
         "id": "example-chat",
         "name": "Example Chat",
         "thread_metadata": [],
-        "capabilities": []
+        "capabilities": [],
+        "native_id": "thread_id",
+        "logo": "logo.png",
+        "presentation": "workspace"
       }
     }
   }
@@ -81,7 +84,7 @@ class Provider(AgentProvider):
 
     async def resolve(self, thread_id):
         self._items(thread_id)
-        return {"id": thread_id, "state": "idle"}
+        return {"thread_id": thread_id, "state": "idle"}
 
     async def prepare(self, thread_id):
         # Acquire the exact native writer here before the Host sends any text.
@@ -96,7 +99,7 @@ class Provider(AgentProvider):
                 raise RuntimeFault("INVALID_REQUEST", "Invalid history cursor.")
             end = int(cursor)
         start = max(0, end - 20)
-        return {"id": thread_id, "state": "idle", "items": items[start:end],
+        return {"thread_id": thread_id, "state": "idle", "items": items[start:end],
                 "cursor": str(start) if start else None}
 
     async def _record(self, thread_id, source, text):
@@ -120,7 +123,7 @@ class Provider(AgentProvider):
 在模板副本所在的目录中运行以下命令。生成的 ZIP 可直接从工作台导入。
 
 ```shell
-python -B -m zipfile -c ../provider-example-chat.zip plugin.json provider.py
+python -B -m zipfile -c ../provider-example-chat.zip plugin.json provider.py logo.png LOGO-LICENSE.txt
 python -B -m zipfile -l ../provider-example-chat.zip
 ```
 
@@ -137,7 +140,7 @@ async def install():
     async with PlatformClient.from_data_dir(consumer_id="example-chat-installer") as client:
         result = await client.call("plugins.install", {
             "source": str(Path.cwd().resolve()),
-            "idempotency_key": "install-provider-example-chat-1.0.0",
+            "idempotency_key": "install-provider-example-chat-2.0.0",
         })
         print(result["id"], result["enabled"], result["revision"])
 
@@ -151,12 +154,18 @@ asyncio.run(install())
 
 先确认供应商接口能创建会话、按原生 ID 精确读取会话、核对工作目录，还能向同一会话提交输入。若客户端只允许读取历史，保留只读展示，并在提交前明确拒绝写入。
 
+### 原生会话与图标
+
+在 agent_provider 中声明 native_id，值可为 thread_id、conversation_id 或 session_id。new、resolve、resume、prepare 和 history必须在声明字段中提供真实原生标识。继承 CLIProvider 时设置同名的 native_id_field。宿主向工作台统一返回 id，消息和注册号各有自己的标识。第三方自主登录只有在调用上下文实际提供 thread_metadata 时才能自动关联会话。
+
+logo 固定为 logo.png，最大 256 KiB，宽高均不超过 1024 像素。随包保存授权说明 LOGO-LICENSE.txt。工作台从当前启用的插件修订读取图标，拒绝远程 URL。presentation 可选 workspace、editor、terminal、canvas 或 classic，只选择工作台样式。插件不得注入脚本或 CSS。
+
 ### 修改清单
 
 | 字段 | 接入时怎么填 |
 | --- | --- |
 | 顶层 `name` 和 `version` | 包名固定为 `provider-<id>`。版本由插件独立维护，更新时保留包名。 |
-| `agent_provider.protocol` | 使用整数 `1`。与 OEA 产品版本、控制协议及移动协议分别管理。 |
+| `agent_provider.protocol` | 使用整数 `2`。与 OEA 产品版本、控制协议及移动协议分别管理。 |
 | `id` 和 `name` | `id` 是稳定产品标识，建议使用小写字母、数字和单连字符。`name` 用于界面显示。两者都要避开已登记产品的名称和标识。 |
 | `thread_metadata` | 桌面客户端在 MCP 工具调用中提供的原生会话 ID 路径。模板从手机创建会话，故留空。 |
 | `executable` | 需要本机 CLI 时填程序名，例如 `example`，不带路径、子命令或 `.exe`。纯 API 插件可省略。 |
@@ -179,7 +188,7 @@ OEA 为每个项目目录和产品按需启动独立 Python 进程，同一进�
 
 | 方法 | 需要替换的实现和返回值 |
 | --- | --- |
-| `new(context_window=None)` | 调用供应商创建接口，返回原生会话摘要，例如 `{"id": "native-thread-42", "state": "idle"}`。模板中的 UUID 仅用于本地回显。 |
+| `new(context_window=None)` | 调用供应商创建接口，返回原生会话摘要，例如 `{"thread_id": "native-thread-42", "state": "idle"}`。模板中的 UUID 仅用于本地回显。 |
 | `resolve(thread_id)` | 按 ID 找到唯一会话，核对原生 ID 和真实工作目录。返回原 ID 与当前状态。找不到时抛出 `NOT_FOUND`。 |
 | `resume(thread_id)` | 可选。按原 ID 和当前项目目录恢复插件创建的会话，默认调用 `resolve`。无法恢复时报告真实错误，不新建替代会话。 |
 | `prepare(thread_id)` | 准备向该会话写入。可以恢复原会话或核对当前回合能否追加。此时没有消息正文。无法接管时返回 `PROVIDER_BUSY` 错误。 |
@@ -188,7 +197,7 @@ OEA 为每个项目目录和产品按需启动独立 Python 进程，同一进�
 | `history(thread_id, cursor=None)` | 返回原 ID、状态和 `items`。当前页从旧到新排列，每项包含稳定的 `id`、`role`、`text`。`cursor` 指向更早的一页，无更多内容时返回 `None`。 |
 | `close()` | 释放本插件创建的进程、连接和待处理请求。模板只使用内存，沿用基类的空实现。 |
 
-`new`、`resolve`、`resume`、`prepare`、`history` 返回的 `id` 必须是 1 至 256 个可打印字符。除新建外，返回值必须与传入的 `thread_id` 完全相同。不同会话可以并发执行，按 ID 保存回合、审批和历史，避免使用全局的“当前会话”。
+`new`、`resolve`、`resume`、`prepare`、`history` 返回的原生标识字段必须是 1 至 256 个可打印字符。除新建外，返回值必须与传入的 `thread_id` 完全相同。不同会话可以并发执行，按 ID 保存回合、审批和历史，避免使用全局的“当前会话”。
 
 ## 4. 让群聊 @ 唤醒正确的会话
 

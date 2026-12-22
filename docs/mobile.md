@@ -2,7 +2,7 @@
 
 [Install and pair](../mobile/README.md) · [中文指南](user-guide.zh-CN.md#android-手机直连) · [Web management routes](web/README.md#management-interface-adapters)
 
-OEA 4.11.0 pairs one Android client with a running Host. Both devices must use protocol 4. Pair again after upgrading from 4.7.x. A pairing covers all ordinary projects by default. A limited pairing covers selected project identities and their sessions. Global Agent settings are then read-only. Archived sessions are read-only. Application data and private workflow execution remain outside this scope. Control protocol 8.0 and OAP 1.0 are unchanged. Upgrade existing state offline to schema 17.
+OEA 4.12.0 pairs one Android client with a running Host. Both devices must use protocol 4. Pair again after upgrading from 4.7.x. A pairing covers all ordinary projects by default. A limited pairing covers selected project identities and their sessions. Global Agent settings are then read-only. Archived sessions are read-only. Application data and private workflow execution remain outside this scope. Control protocol 8.0 and OAP 1.0 are unchanged. Upgrade existing state offline to schema 17.
 
 ## Pairing and transport
 

@@ -3,7 +3,9 @@
 import json
 import os
 from pathlib import Path
+import struct
 from typing import Literal
+import zlib
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -67,7 +69,10 @@ class LaunchMode(BaseModel):
 
 class ProviderSpec(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
-    protocol: Literal[1]
+    protocol: Literal[1, 2]
+    native_id: Literal["thread_id", "conversation_id", "session_id"] | None = None
+    logo: Literal["logo.png"] | None = None
+    presentation: Literal["workspace", "editor", "terminal", "canvas", "classic"] = "workspace"
     id: str = Field(pattern=r"^[a-z0-9][a-z0-9.-]{0,53}$")
     name: str = Field(min_length=1, max_length=60, pattern=r"^[\w .+-]+$")
     thread_metadata: list[list[str]] = Field(default_factory=list, max_length=8)
@@ -82,6 +87,29 @@ class ProviderSpec(BaseModel):
         return name.casefold() in (self.id, self.name.casefold())
 
 
+def read_logo(root):
+    """Only a bounded self-contained PNG can cross the web asset boundary."""
+    path = root / "logo.png"
+    require(path.is_file() and path.resolve() == path and path.stat().st_size <= 256 * 1024,
+            "INVALID_PLUGIN_PATH", "Provide a local logo.png up to 256 KiB")
+    data = path.read_bytes()
+    require(data.startswith(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR") and
+            data.endswith(b"\x00\x00\x00\x00IEND\xaeB`\x82") and len(data) > 45,
+            "INVALID_PLUGIN", "Invalid provider logo")
+    width, height = struct.unpack_from(">II", data, 16)
+    require(0 < width <= 1024 and 0 < height <= 1024, "INVALID_PLUGIN", "Logo dimensions exceed 1024 pixels")
+    cursor, pixels = 8, False
+    while cursor < len(data):
+        require(cursor + 12 <= len(data), "INVALID_PLUGIN", "Invalid PNG chunk")
+        end = cursor + 8 + int.from_bytes(data[cursor:cursor+4], "big")
+        require(end + 4 <= len(data) and zlib.crc32(data[cursor+4:end]) == int.from_bytes(data[end:end+4], "big"),
+                "INVALID_PLUGIN", "Invalid PNG checksum")
+        pixels |= data[cursor+4:cursor+8] == b"IDAT" and end > cursor + 8
+        cursor = end + 4
+    require(pixels, "INVALID_PLUGIN", "Missing PNG image")
+    return data
+
+
 def parse(manifest, root=None):
     value = manifest.get("extensions", {}).get("org.oea", {}).get("agent_provider")
     if value is None:
@@ -90,6 +118,12 @@ def parse(manifest, root=None):
         spec = ProviderSpec.model_validate(value)
     except ValidationError:
         raise RuntimeFault("INVALID_PLUGIN", "Invalid Agent Provider declaration") from None
+    if spec.protocol == 2:
+        require(spec.native_id and spec.logo, "INVALID_PLUGIN", "Agent Provider v2 requires native_id and logo.png")
+    else:
+        # Existing v1 registrations remain readable after an upgrade. New packages must identify their sessions.
+        require(root is None and not spec.native_id and not spec.logo,
+                "INVALID_PLUGIN", "Install an Agent Provider v2 package with a native ID and product logo")
     require(manifest["name"] == "provider-" + spec.id and spec.name.strip() == spec.name and
             all(1 <= len(path) <= 4 and all(0 < len(key) <= 128 for key in path)
                 for path in spec.thread_metadata), "INVALID_PLUGIN", "Invalid provider identity or metadata path")
@@ -99,6 +133,7 @@ def parse(manifest, root=None):
         require(all(part not in ("", ".", "..") and "**" not in part for part in spec.windows_npm.split("/")),
                 "INVALID_PLUGIN_PATH", "Use a relative npm binary directory")
     if root is not None:
+        read_logo(root)
         entry = root / "provider.py"
         require(entry.is_file() and entry.resolve() == entry, "INVALID_PLUGIN_PATH", "Missing local provider.py")
     return spec

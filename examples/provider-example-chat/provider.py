@@ -24,7 +24,7 @@ class Provider(AgentProvider):
 
     async def resolve(self, thread_id):
         self._items(thread_id)
-        return {"id": thread_id, "state": "idle"}
+        return {"thread_id": thread_id, "state": "idle"}
 
     async def prepare(self, thread_id):
         # Acquire the exact native writer here before the Host sends any text.
@@ -39,7 +39,7 @@ class Provider(AgentProvider):
                 raise RuntimeFault("INVALID_REQUEST", "Invalid history cursor.")
             end = int(cursor)
         start = max(0, end - 20)
-        return {"id": thread_id, "state": "idle", "items": items[start:end],
+        return {"thread_id": thread_id, "state": "idle", "items": items[start:end],
                 "cursor": str(start) if start else None}
 
     async def _record(self, thread_id, source, text):

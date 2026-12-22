@@ -24,6 +24,7 @@ def codex_message(item):
 
 
 class Provider(CLIProvider):
+    native_id_field = "thread_id"
     controls_type = Controls
     action = "app-server"
     jsonrpc = False

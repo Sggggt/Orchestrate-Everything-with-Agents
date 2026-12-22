@@ -1,4 +1,4 @@
-"""Python interface for a separately installed Agent Provider v1 process."""
+"""Python interface for a separately installed Agent Provider v2 process."""
 
 from abc import ABC, abstractmethod
 
@@ -6,7 +6,11 @@ from oea.contracts.errors import RuntimeFault
 
 
 class AgentProvider(ABC):
-    """Implement the core methods and any optional operations declared in plugin.json."""
+    """Implement the core methods and any optional operations declared in plugin.json.
+
+    Return the exact native ID under the field named by agent_provider.native_id on
+    new, resolve, resume, prepare and history. Input arguments use thread_id.
+    """
 
     def __init__(self, *, project, provider, directory, emit, executable):
         self.project, self.provider, self.directory = project, provider, directory

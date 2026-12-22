@@ -22,6 +22,8 @@ class Registration:
         if not folder:
             detail = "请先在电脑的项目设置中绑定可用的原件目录。"
         return {"id": self.spec.id, "name": self.spec.name, "available": installed,
+                "presentation": self.spec.presentation, "native_id": self.spec.native_id,
+                "logo": f"/api/ui/conversation/logo/{self.spec.id}?revision={self.revision}" if self.spec.logo else None,
                 "detail": detail, "capabilities": self.spec.capabilities,
                 "launch_modes": [m.model_dump() for m in self.spec.launch_modes] if commands else []}
 
@@ -90,10 +92,10 @@ class Client:
             rpc = Connection(self.receive, self.disconnected, self.error)
             await rpc.open(path.parent, [sys.executable, "-I", "-B", str(catalog.ROOT / "worker.py"), str(path)])
             try:
-                reply = await rpc.request("initialize", {"protocol": 1, "provider": spec.id,
+                reply = await rpc.request("initialize", {"protocol": spec.protocol, "provider": spec.id,
                     "directory": str(self.directory), "project": self.project,
                     "executable": executable})
-                require(reply == {"protocol": 1}, "PROVIDER_UNSUPPORTED", "会话插件协议不匹配。")
+                require(reply == {"protocol": spec.protocol}, "PROVIDER_UNSUPPORTED", "会话插件协议不匹配。")
             except (RuntimeFault, asyncio.CancelledError):
                 await rpc.close()
                 raise
@@ -110,9 +112,12 @@ class Client:
         result = await self.rpc.request(method, {**params, "_commands": self.authority.commands_enabled})
         require(isinstance(result, dict), "PROVIDER_ERROR", "插件响应格式无效。")
         if method in ("resolve", "resume", "history", "prepare", "new"):
-            identity = result.get("id")
+            field = self.registration.spec.native_id or "id"
+            identity = result.pop(field, None)
             require(isinstance(identity, str) and 0 < len(identity) <= 256 and identity.isprintable()
+                    and identity.strip() == identity and result.get("id", identity) == identity
                     and (tid is None or identity == tid), "PROVIDER_ERROR", "插件返回的会话身份不匹配。")
+            result["id"] = identity
         return result
 
     async def close(self):

@@ -32,7 +32,7 @@ class Provider(AgentProvider):
         return await self.resolve(tid)
 
     async def resolve(self, thread_id):
-        return {"id": thread_id, "state": "idle", "empty": thread_id in self.created and not self.calls.get(thread_id)}
+        return {"thread_id": thread_id, "state": "idle", "empty": thread_id in self.created and not self.calls.get(thread_id)}
 
     async def prepare(self, thread_id):
         return await self.resolve("foreign" if thread_id == "bad" else thread_id)
@@ -47,7 +47,7 @@ class Provider(AgentProvider):
         return {"state": "idle"}
 
     async def history(self, thread_id, cursor=None):
-        return {"id": thread_id, "state": "idle", "pid": os.getpid(),
+        return {"thread_id": thread_id, "state": "idle", "pid": os.getpid(),
                 "items": [{"id": str(i), "role": "assistant", "text": v}
                           for i, v in enumerate(self.calls.get(thread_id, []))]}
 """
@@ -68,9 +68,11 @@ class ProviderPluginsTest(unittest.IsolatedAsyncioTestCase):
         self.package.mkdir()
         self.manifest = {"$schema": PLUGIN_SCHEMA, "name": "provider-sample", "version": "1.0.0",
                          "extensions": {"org.oea": {"agent_provider": {
-                             "protocol": 1, "id": "sample", "name": "Sample CLI",
+                             "protocol": 2, "native_id": "thread_id", "logo": "logo.png", "id": "sample", "name": "Sample CLI",
                              "thread_metadata": [["sample", "thread"]]}}}}
         (self.package / "provider.py").write_text(ADAPTER, encoding="utf-8")
+        logo = Path(__file__).parents[1] / "examples/provider-example-chat/logo.png"
+        (self.package / "logo.png").write_bytes(logo.read_bytes())
 
     async def install(self):
         (self.package / "plugin.json").write_text(json.dumps(self.manifest), encoding="utf-8")
@@ -111,7 +113,7 @@ class ProviderPluginsTest(unittest.IsolatedAsyncioTestCase):
         created = await self.call("new", key=secrets.token_hex(16))
         await self.call("send", thread_id=created["id"], key=secrets.token_hex(16), text="hello")
         self.assertEqual((await self.call("history", thread_id=created["id"]))["items"][0]["text"], "private hello")
-        # A v1 adapter with only resolve() can reopen a saved conversation.
+        # An adapter with only resolve() can reopen a saved conversation.
         await self.call("leave", thread_id=created["id"])
         choices = (await self.call("accounts", thread_id=created["id"]))["items"]
         self.assertEqual([a["registration_no"] for a in choices if a["available"]], [created["registration_no"]])
@@ -237,7 +239,55 @@ class ProviderPluginsTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("sample", self.host.providers.registry)
 
     async def test_unsupported_protocol_is_rejected_at_install(self):
-        self.manifest["extensions"]["org.oea"]["agent_provider"]["protocol"] = 2
+        self.manifest["extensions"]["org.oea"]["agent_provider"]["protocol"] = 3
         with self.assertRaises(RuntimeFault):
             await self.install()
         self.assertNotIn("sample", self.host.providers.registry)
+
+    async def test_desktop_home_keeps_initial_origin_across_logins(self):
+        await self.install()
+        await self.join("native")
+        created = await self.call("new", key=secrets.token_hex(16))
+
+        async def directory():
+            page = await self.host.providers.call("provider.home", self.group, desktop=True)
+            return {t["id"]: t for t in page["threads"] if t["provider"] == "sample"}
+
+        items = await directory()
+        self.assertFalse(items["native"]["managed"])
+        self.assertTrue(items[created["id"]]["managed"])
+        self.assertNotIn("items", items[created["id"]])
+        await self.call("logout", thread_id="native", registration_no=items["native"]["registration_no"],
+                        login_id=items["native"]["login_id"])
+        self.assertFalse((await directory())["native"]["logged_in"])
+        opened = await self.call("open", thread_id="native", registration_no=items["native"]["registration_no"],
+                                 key=secrets.token_hex(16))
+        self.assertFalse(opened["managed"])
+        self.assertFalse((await directory())["native"]["managed"])
+        other = await self.host.sessions.create("p")
+        page = await self.host.providers.call("provider.home", dict(self.group, session_id=other["id"]), desktop=True)
+        self.assertEqual(page["threads"], [])
+
+    async def test_missing_native_id_or_untrusted_logo_cannot_be_installed(self):
+        spec = self.manifest["extensions"]["org.oea"]["agent_provider"]
+        for field in ("native_id", "logo"):
+            value = spec.pop(field)
+            with self.assertRaises(RuntimeFault):
+                await self.install()
+            spec[field] = value
+        spec["logo"] = "../logo.png"
+        with self.assertRaises(RuntimeFault):
+            await self.install()
+        spec["logo"] = "logo.png"
+        (self.package / "logo.png").write_bytes(b"not an image")
+        with self.assertRaises(RuntimeFault):
+            await self.install()
+        self.assertNotIn("sample", self.host.providers.registry)
+
+    async def test_wrong_native_field_rejected_before_group_binding(self):
+        self.manifest["extensions"]["org.oea"]["agent_provider"]["native_id"] = "conversation_id"
+        await self.install()
+        with self.assertRaises(RuntimeFault) as fault:
+            await self.call("new", key=secrets.token_hex(16))
+        self.assertEqual(fault.exception.code, "PROVIDER_ERROR")
+        self.assertEqual((await self.call("threads"))["items"], [])

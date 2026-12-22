@@ -166,6 +166,21 @@ class LocalUIHelperTests(unittest.IsolatedAsyncioTestCase):
         found = (await self.client.get("/api/ui/mcp/detect-clients")).json()["result"]["items"]
         self.assertTrue(set(clients) <= {row["id"] for row in found})
 
+    async def test_provider_logos_require_an_enabled_revision_and_local_login(self):
+        providers = (await self.client.post("/api/ui/conversation", json={
+            "op": "provider.list", "args": {"project_id": "p"}})).json()["result"]["items"]
+        for product in providers:
+            asset = await self.client.get(product["logo"])
+            self.assertEqual(asset.status_code, 200)
+            self.assertEqual(asset.headers["content-type"], "image/png")
+            self.assertTrue(asset.content.startswith(b"\x89PNG"))
+        url = providers[0]["logo"]
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=self.app), base_url=self.client.base_url) as guest:
+            self.assertEqual((await guest.get(url)).status_code, 401)
+        row = await self.host.plugins.get("provider-" + providers[0]["id"])
+        await self.host.plugins.set_enabled(row["id"], False, row["revision"])
+        self.assertEqual((await self.client.get(url)).status_code, 404)
+
     async def test_client_install_requires_management_auth_and_rejects_arbitrary_paths(self):
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=self.app), base_url="http://127.0.0.1:8890") as raw:
             denied = await raw.post("/api/ui/clients/install", json={"client": "codex"})

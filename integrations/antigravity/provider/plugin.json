@@ -1,12 +1,12 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "provider-antigravity",
-  "version": "4.11.0",
+  "version": "4.12.0",
   "description": "Group mentions and signed-in conversations through the Antigravity CLI.",
   "extensions": {
     "org.oea": {
       "agent_provider": {
-        "protocol": 1,
+        "protocol": 2,
         "id": "antigravity",
         "name": "Antigravity",
         "thread_metadata": [
@@ -28,7 +28,10 @@
             "name": "Turbo",
             "description": "此对话会跳过大部分工具审批，包括被群聊 @ 唤醒时的调用。普通对话的权限不变。"
           }
-        ]
+        ],
+        "native_id": "conversation_id",
+        "logo": "logo.png",
+        "presentation": "editor"
       },
       "client_integration": {
         "layout": "directory_json",
