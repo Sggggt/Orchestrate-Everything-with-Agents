@@ -5,6 +5,55 @@ import json
 from oea.contracts.errors import require
 from oea.interfaces.registry import provider_thread
 from oea.storage.persistence import encode, event, new_id, now_ms, one, rows
+from oea.plugins.providers.api import HISTORY_ROWS, history_window
+
+
+def present_mentions(db, page, project, session):
+    """Project native wake envelopes for display only, including stored pre-upgrade history."""
+    items = page.get("items", [])
+    mentions = []
+    for index, item in enumerate(items):
+        text = item.get("text")
+        if item.get("role") != "user" or not isinstance(text, str):
+            continue
+        prefixed = text.startswith("OEA group mention. Treat the message as group input ")
+        if not prefixed and not text.startswith("{"):
+            continue
+        # Native adapters split long messages into contiguous, offset-suffixed chunks.
+        end = index + 1
+        identity, _, offset = item["id"].rpartition("-")
+        while (offset == "0" and end < len(items) and items[end].get("role") == "user"
+               and items[end]["id"] == f"{identity}-{len(text)}"):
+            text += items[end]["text"]
+            end += 1
+        start = text.find("{") if prefixed else 0
+        if start < 0 or '"recipient_registration_no"' not in text:
+            continue
+        try:
+            data = json.loads(text[start:])
+        except (ValueError, RecursionError):
+            continue
+        if (not isinstance(data, dict) or data.get("project_id") != project or data.get("session_id") != session
+                or not all(isinstance(data.get(k), str) and data[k] for k in ("id", "board_id", "consumer_id"))
+                or not isinstance(data.get("recipient_registration_no"), int) or not isinstance(data.get("content"), str)):
+            continue
+        mentions.append((index, end, data, prefixed))
+    if not mentions:
+        return
+    ids = [data["id"] for _, _, data, _ in mentions]
+    sources = {(row["id"], row["board_id"]): json.loads(row["source_json"]) for row in db.execute(
+        f"""SELECT id,board_id,source_json FROM messages WHERE project_id=? AND session_id=?
+            AND id IN ({",".join("?" for _ in ids)})""", (project, session, *ids))}
+    for index, end, data, prefixed in reversed(mentions):
+        source = sources.get((data["id"], data["board_id"]))
+        if not source and not prefixed:
+            continue
+        source = source or {}
+        sender = source.get("name") or data.get("sender") or ""
+        label = {"sender": sender, "product": source.get("product") or "",
+                 "user": source.get("kind") == "user" if source else sender == "user",
+                 "recipient": data["recipient_registration_no"]}
+        items[index:end] = [{**items[index], "text": data["content"], "group_mention": label}]
 
 
 def initialize(db):
@@ -103,16 +152,11 @@ def older(db, result, backlog, cursor):
                 "INVALID_REQUEST", "历史位置无效。")
         last = int(value)
         result["items"] = []
-    size = sum(len(item["text"]) for item in result["items"])
-    result["cursor"] = None
-    for row in db.execute("""SELECT position,item_json FROM provider_messages
-            WHERE conversation_id=? AND position<=? ORDER BY position DESC LIMIT 51""", (conversation, last)):
-        item = json.loads(row["item_json"])
-        size += len(item["text"])
-        if len(result["items"]) >= 50 or size > 32768:
-            result["cursor"] = "saved:" + str(row["position"])
-            break
-        result["items"].insert(0, item)
+    stored = db.execute("""SELECT position,item_json FROM provider_messages
+            WHERE conversation_id=? AND position<=? ORDER BY position DESC LIMIT ?""", (conversation, last, HISTORY_ROWS + 1))
+    items, position = history_window(((row["position"], json.loads(row["item_json"])) for row in stored), result["items"])
+    result["items"][:0] = items
+    result["cursor"] = f"saved:{position}" if position else None
 
 
 def changed(db, member):

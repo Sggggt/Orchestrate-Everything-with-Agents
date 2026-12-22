@@ -108,10 +108,7 @@ def router():
 
     @api.get("/conversation/logo/{provider}")
     async def conversation_logo(request: Request, provider: str, revision: int):
-        from oea.plugins.providers.catalog import read_logo
-        entry = request.app.state.host.providers.registry.get(provider)
-        require(entry and entry.revision == revision and entry.spec.logo, "NOT_FOUND", "Provider icon unavailable")
-        data = await asyncio.to_thread(read_logo, entry.root)
+        data = await request.app.state.host.providers.logo(provider, revision)
         return Response(data, media_type="image/png")
 
     @api.get("/conversation/events")

@@ -15,7 +15,7 @@ The first command inspects only. The second verifies the backup, copies and hash
 
 ## Schema upgrades
 
-Offline conversion reads a stopped source. OEA 4.12.0 uses control protocol 8.0 and state schema 17. Protocol-four and newer state can use a separate target or the backed-up [in-place upgrade to schema 17](#environment-permissions-in-460). Earlier formats use a separate target. Normal startup accepts only the current protocol and schema; it never migrates a database or selects an old execution path.
+Offline conversion reads a stopped source. OEA 4.12.1 uses control protocol 8.0 and state schema 17. Protocol-four and newer state can use a separate target or the backed-up [in-place upgrade to schema 17](#environment-permissions-in-460). Earlier formats use a separate target. Normal startup accepts only the current protocol and schema; it never migrates a database or selects an old execution path.
 
 ```console
 oea migrate --source /path/to/old-state
@@ -136,14 +136,16 @@ Stop the Host, inspect `oea upgrade-state --data-dir STATE_DIRECTORY --in-place`
 
 ## Environment permissions in 4.6.0
 
-OEA 4.12.0 uses control protocol 8.0 and state schema 17. Its schema-15 environment transition remains part of the offline chain. The offline upgrade fills missing legacy workspace fields with `read_scope="configured"` and `environment_mode="isolated"`, preserving explicit network settings and Agent network inheritance. Old configurations and accepted Run snapshots do not gain host filesystem or development-environment access. Project defaults, Agent/instance/Run configuration, configuration archives and application grants are normalized; directory bindings, business inputs, immutable graphs, plugin packages, identities, budgets and original action receipts remain intact.
+OEA 4.12.1 uses control protocol 8.0 and state schema 17. Its schema-15 environment transition remains part of the offline chain. The offline upgrade fills missing legacy workspace fields with `read_scope="configured"` and `environment_mode="isolated"`, preserving explicit network settings and Agent network inheritance. Old configurations and accepted Run snapshots do not gain host filesystem or development-environment access. Project defaults, Agent/instance/Run configuration, configuration archives and application grants are normalized; directory bindings, business inputs, immutable graphs, plugin packages, identities, budgets and original action receipts remain intact.
 
 Stop the Host, inspect `oea upgrade-state --data-dir STATE_DIRECTORY --in-place`, then supply a new `--backup-dir` and `--apply`. Alternatively choose a new `--target`. Normal startup never performs this migration. New ordinary platform configurations use host defaults; legacy configurations require an explicit edit to opt in. Application grants remain isolated.
 
 ## Managed file evidence in 4.6.0
 
-Schema 17 adds a directory of third-party conversations, account retirement and saved display messages for Claude Code. Existing registrations and group membership survive conversion. Earlier versions kept native thread bindings in temporary tables. Reconnect the original client and sign in to the group again to record its exact thread ID. Conversion cannot reconstruct lost IDs from account names.
-
 State schema 16 adds scoped managed-file events, active read baselines and private draft references. The offline chain recognizes the original schema-14/15 SQL fingerprint, materializes legacy environment permissions first when required, then adds these tables. Existing tool lists, identities, unknown actions, budgets and graph checkpoints are preserved; no business execution is replayed.
 
 An explicitly created in-place backup is registered as protected external storage. A new-target copy registers the original state and preserves only pre-existing instance directory bindings as narrow exceptions. These internal roots do not enter normal model facts. The Host loads this protection once and applies it to both file tools and native commands. Dry-run and new-target modes do not modify the original source. Backups and user business files are not deleted by this upgrade.
+
+## Third-party conversations in 4.10.2
+
+Schema 17 adds a directory of third-party conversations, account retirement and saved display messages for Claude Code. Existing registrations and group membership survive conversion. Earlier versions kept native thread bindings in temporary tables. Reconnect the original client and sign in to the group again to record its exact thread ID. Conversion cannot reconstruct lost IDs from account names.

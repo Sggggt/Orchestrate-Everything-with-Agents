@@ -2,7 +2,7 @@
 
 This is a personal, local-first platform. The default host binds to loopback. Anyone holding its client token can manage its workspace. Keep the token, local encryption key, provider credentials, MCP secrets and backups private.
 
-The experimental [Android workbench](mobile/README.md) authorizes one phone to access all ordinary projects and sessions, initiate work, change basic Agent settings and control supported third-party conversations. Keep the QR code and copied invitation private. They contain the Host’s connection details and a six-digit secret. Each invitation allows up to five proof attempts, expires after five minutes and is consumed on successful pairing.
+The experimental [Android workbench](mobile/README.md) lets you authorize one phone for all ordinary projects or only selected projects. Within those projects the phone can read sessions, initiate work, change basic Agent settings and control supported third-party conversations. Keep the QR code and copied invitation private. They contain the Host’s connection details and a six-digit secret. Each invitation allows up to five proof attempts, expires after five minutes and is consumed on successful pairing.
 
 [Direct-link protocol 4](docs/mobile.md) uses end-to-end encrypted iroh QUIC. SRP-6a verifies the invitation secret without sending it over the link. Reconnection requires the paired phone’s endpoint key and device credential. The Host keeps its control token local. If you select **记住此电脑**, Android encrypts the pairing with an Android Keystore key.
 

@@ -4,7 +4,16 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.TextUnit
+import com.hrm.latex.renderer.Latex
+import com.hrm.latex.renderer.measure.rememberLatexMeasurer
+import com.hrm.latex.renderer.model.LatexConfig
+import com.hrm.latex.renderer.model.LatexTheme
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -31,10 +40,23 @@ import org.commonmark.parser.Parser
 private val markdown = Parser.builder().extensions(listOf(TablesExtension.create(), StrikethroughExtension.create())).build()
 private fun Node.children() = generateSequence(firstChild) { it.next }
 
-private fun AnnotatedString.Builder.inline(node: Node, code: Color, accent: Color) {
-    fun contents() = node.children().forEach { inline(it, code, accent) }
+private val LocalFormulas = staticCompositionLocalOf<List<Formula>> { emptyList() }
+
+private fun AnnotatedString.Builder.inline(node: Node, code: Color, accent: Color, formulas: List<Formula>) {
+    fun contents() = node.children().forEach { inline(it, code, accent, formulas) }
     when (node) {
-        is MarkdownText -> append(node.literal)
+        is MarkdownText -> {
+            val text = node.literal
+            var cursor = 0
+            if (formulas.isNotEmpty()) for (marker in mathMarker.findAll(text)) {
+                val id = marker.groupValues[1]
+                val formula = id.toIntOrNull()?.let { formulas.getOrNull(it) } ?: continue
+                append(text.substring(cursor, marker.range.first))
+                appendInlineContent(id, formula.source)
+                cursor = marker.range.last + 1
+            }
+            append(text.substring(cursor))
+        }
         is HtmlInline -> append(node.literal)
         is SoftLineBreak, is HardLineBreak -> append('\n')
         is StrongEmphasis -> withStyle(SpanStyle(fontWeight = titleWeight)) { contents() }
@@ -57,10 +79,49 @@ private fun AnnotatedString.Builder.inline(node: Node, code: Color, accent: Colo
 }
 
 @Composable
-private fun rich(node: Node): AnnotatedString {
+private fun RichText(
+    node: Node, modifier: Modifier = Modifier,
+    fontWeight: FontWeight? = null, color: Color = LocalContentColor.current,
+    fontSize: TextUnit = 16.sp, lineHeight: TextUnit = 25.sp, textAlign: TextAlign? = null
+) {
     val background = palette.surfaceVariant
     val accent = palette.primary
-    return remember(node, background, accent) { buildAnnotatedString { inline(node, background, accent) } }
+    val formulas = LocalFormulas.current
+    val text = remember(node, background, accent, formulas) {
+        buildAnnotatedString { inline(node, background, accent, formulas) }
+    }
+    val spans = text.getStringAnnotations(0, text.length)
+    val content = if (spans.isEmpty()) emptyMap() else {
+        val config = remember(fontSize, color) { LatexConfig(fontSize = fontSize, theme = LatexTheme.light(color)) }
+        val measurer = rememberLatexMeasurer(config)
+        remember(text, formulas, measurer) {
+            buildMap<String, InlineTextContent> {
+                for (span in spans) {
+                    val formula = span.item.toIntOrNull()?.let { formulas.getOrNull(it) } ?: continue
+                    measurer.inlineContent(formula.tex)?.let { put(span.item, it) }
+                }
+            }
+        }
+    }
+    Text(text, modifier, fontWeight = fontWeight, color = color, fontSize = fontSize, lineHeight = lineHeight,
+        textAlign = textAlign, inlineContent = content)
+}
+
+@Composable
+private fun ParagraphText(node: Node) {
+    val token = (node.firstChild as? MarkdownText)?.literal?.takeIf { node.firstChild == node.lastChild }
+    val index = token?.let { mathMarker.matchEntire(it) }?.groupValues?.get(1)?.toIntOrNull()
+    val formula = index?.let { LocalFormulas.current.getOrNull(it) }
+    if (formula?.display == true) {
+        val ink = LocalContentColor.current
+        val config = remember(ink) {
+            LatexConfig(fontSize = 18.sp, theme = LatexTheme.light(ink), accessibilityEnabled = true)
+        }
+        Box(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 8.dp),
+            contentAlignment = Alignment.Center) {
+            Latex(latex = formula.tex, config = config)
+        }
+    } else RichText(node)
 }
 
 @Composable
@@ -91,7 +152,7 @@ private fun MarkdownTable(table: TableBlock) {
                         index % 2 == 0 -> palette.surfaceVariant
                         else -> palette.surface
                     }
-                    Text(rich(cell), Modifier.width(widths[i]).fillMaxHeight().background(fill).padding(9.dp),
+                    RichText(cell, Modifier.width(widths[i]).fillMaxHeight().background(fill).padding(9.dp),
                         fontWeight = if (cell.isHeader) titleWeight else null,
                         color = if (cell.isHeader) palette.onPrimaryContainer else palette.onSurface,
                         fontSize = 14.sp, lineHeight = 21.sp, textAlign = when (cell.alignment) {
@@ -124,7 +185,7 @@ private fun Blocks(parent: Node) {
         for (node in parent.children()) {
             when (node) {
                 is TableBlock -> MarkdownTable(node)
-                is Heading -> Text(rich(node), fontWeight = titleWeight, fontSize = if (node.level < 3) 20.sp else 17.sp, lineHeight = 27.sp)
+                is Heading -> RichText(node, fontWeight = titleWeight, fontSize = if (node.level < 3) 20.sp else 17.sp, lineHeight = 27.sp)
                 is FencedCodeBlock -> CodeBlock(node.literal.removeSuffix("\n"), node.info.orEmpty())
                 is IndentedCodeBlock -> CodeBlock(node.literal.removeSuffix("\n"), "")
                 is HtmlBlock -> Text(node.literal)
@@ -143,7 +204,7 @@ private fun Blocks(parent: Node) {
                         }
                     }
                 }
-                else -> Text(rich(node), lineHeight = 25.sp)
+                else -> ParagraphText(node)
             }
         }
     }
@@ -152,11 +213,18 @@ private fun Blocks(parent: Node) {
 @Composable
 internal fun Answer(text: String) {
     val latest = rememberUpdatedState(text)
-    val document by produceState<Node?>(null) {
+    val document by produceState<Pair<Node, List<Formula>>?>(null) {
         // Parse off the UI thread. Superseded frames can be skipped, but each parse sees the whole message.
         snapshotFlow { latest.value }.conflate().collect { body ->
-            value = withContext(Dispatchers.Default) { markdown.parse(body) }
+            value = withContext(Dispatchers.Default) {
+                val parsed = protectFormulas(body)
+                markdown.parse(parsed.text) to parsed.formulas
+            }
         }
     }
-    SelectionContainer { document?.let { Blocks(it) } }
+    document?.let { (node, formulas) ->
+        CompositionLocalProvider(LocalFormulas provides formulas) {
+            SelectionContainer { Blocks(node) }
+        }
+    }
 }

@@ -1,4 +1,4 @@
-# OEA for Android 4.12.0 (experimental)
+# OEA for Android 4.12.1 (experimental)
 
 Start Agent work on the computer, follow the response from your phone and answer a question without reopening the desktop workbench. The native app uses Chinese controls. [中文使用指南](../docs/user-guide.zh-CN.md#android-手机直连)
 
@@ -6,9 +6,9 @@ Start Agent work on the computer, follow the response from your phone and answer
 
 ## Install
 
-Use matching Host and Android versions. The current source targets 4.12.0. Choose a platform wheel and the signed Android APK from the same [published release](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases). Verify both files against its `SHA256SUMS`. For a source build, use the same revision for the [Host](../docs/native/README.md#build-and-package) and the [app](#build).
+Choose the wheel and signed APK from [OEA 4.12.1](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v4.12.1). Verify both files against [`SHA256SUMS`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.12.1/SHA256SUMS). For a source build, use the same revision for the [Host](../docs/native/README.md#build-and-package) and the [app](#build).
 
-[Install the Host](../docs/getting-started.md#quick-install) with the `web` extra and install [oea-mobile.apk](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/latest/download/oea-mobile.apk) on Android 10 or later. Run `oea start` to launch (or reuse) the Host and open the workbench, or start the Host with `oea serve` and open the workbench with `oea open` in another terminal.
+[Install the Host](../docs/getting-started.md#quick-install) with the `web` extra and install [oea-mobile.apk](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.12.1/oea-mobile.apk) on Android 10 or later. Run `oea start` to launch (or reuse) the Host and open the workbench, or start the Host with `oea serve` and open the workbench with `oea open` in another terminal.
 
 After upgrading from 4.7.x, pair again. Android checks the app’s signing identity and version code. The app removes saved pairings from protocols 2 and 3 and prompts for a fresh invitation.
 
@@ -35,19 +35,23 @@ All three modes use end-to-end encrypted iroh QUIC. The computer displays **Dire
 
 ## Work from a phone
 
+The conversation directory, native thread header, group messages and @ picker use icons from the Host's enabled plugins. Group, instance and native timelines load earlier pages as you scroll up. Use the wide history control for a manual fetch. A group wake appears as a labeled message in the native conversation.
+
+The app typesets common inline and display LaTeX locally with [Compose LaTeX](https://github.com/huarangmeng/latex) 1.6.3-kt2.1.0 and bundled KaTeX fonts. See the [renderer license](app/src/main/assets/ComposeLatex-LICENSE.txt) and [font notices](app/src/main/assets/KaTeX-LICENSE.txt). No WebView or network formula service is needed.
+
 Tap **归档** beside a session or an Agent to archive it. To restore it, choose **恢复** in the sessions list or under **Agent 设置 → 已归档**. Finish active or unresolved Agent work before archiving.
 
 OEA, Codex and Antigravity show live replies with expandable tool activity, command output and public summaries when available. Only user messages have a bubble in these conversations. Markdown supports tables, lists, quotations, code blocks, emphasis and HTTP links. Swipe sideways to read wide tables or code.
 
 - **Sessions.** Switch ordinary workbench projects at the top of the screen. Open or create sessions, browse earlier messages and jump between recent conversations. Archived sessions are read-only. Application conversations and private workflow executions remain isolated.
-- **Group chat.** Open **协作群聊** and select recipients with the **@** button. A directed message can ask an OEA instance or manager to handle work. Choose **仅通知** for a notice. Replies link to an earlier message. Use the recipient picker for delivery and check the counts. A plain broadcast starts no model. Requests can wake the exact Codex or Antigravity conversation signed in to the addressed account. The Agent can use the OEA plugin to reply. Its private output is never forwarded automatically.
+- **Group chat.** Open **协作群聊** and select recipients with the **@** button. A directed message can ask an OEA instance or manager to handle work. Choose **仅通知** for a notice. Replies link to an earlier message. Use the recipient picker for delivery and check the counts. A plain broadcast starts no model. Requests can wake the exact conversation signed in to the addressed account through an enabled provider. The Agent can use the OEA plugin to reply. Its private output is never forwarded automatically.
 - **Agent conversations.** Create an instance with an optional first message, follow live responses, answer requests for input and request cancellation. Previously accepted OEA runs have their own lifecycle when a phone disconnects.
 - **Agent settings.** Edit the name, description, availability and default model. The Host checks the revision and preserves the rest of the definition. Changes apply to future work.
 - **Third-party conversations.** Bind the project folder on the computer and sign in to the appropriate CLI. Open a session, tap **其他 Agent** and choose an enabled product such as Codex, Antigravity or Claude Code. Saved conversations remain listed after logout and Host restarts. Open a signed-in conversation directly. Select a group registration only when creating a conversation or signing back in. A signed-out number can be reused even if it remains a member elsewhere. Under **其他群聊中的对话**, select an authorized group to open its own history. **登出** releases the current login and keeps the conversation, membership and offline inbox. On the user's request the Agent can call `external_agents.logout` for its own login. **账号管理** lets you create, rename or delete registrations. Deleting a signed-out registration preserves history. Choose **退出当前群聊** in its menu to leave. Support for steering, confirmations and interruption depends on the CLI. Switching views leaves other work running. Ending the pairing closes the provider processes managed for this link.
 
 ### Provider setup
 
-The Host supplies the tabs and supported controls from its enabled [conversation plugins](../docs/plugins/agent-providers.md). Install an adapter in the computer workbench under **Plugins**. Disable it there to remove the tab and invalidate its group routes. After an update, reconnect the client integration and join again.
+The Host supplies tabs and controls from its enabled [conversation plugins](../docs/plugins/agent-providers.md). Codex, Antigravity and Claude Code ship with the Host. The [optional bundle](../integrations/README.md) adds DeepSeek Harness and Hermes Agent. Install an adapter in the computer workbench under **Plugins**. Disable it there to remove the tab and invalidate its group routes. After an update, reconnect the client integration and join again.
 
 These tabs use native CLI processes on the computer. The provider controls its own tools, account, execution permissions and approvals. The [MCP and Skill plugins](../docs/mcp.md) let external Agents use OEA and join group chats. They are optional for Android. Installing a plugin does not sign in to the provider or transfer control of a desktop window.
 
@@ -65,7 +69,7 @@ Use the photo icon to attach up to four images to an ordinary task, a group mess
 
 Use the microphone in group chat and any conversation to dictate locally. Android 12+ with an on-device recognition service and the selected language pack is required. Only the phone's recognizer receives the sound. Review and edit the draft before sending. Tap a reasoning label or drag the slider to a supported level and apply.
 
-[Claude Code](https://code.claude.com/docs/en/cli-reference) uses a dedicated stream-json process with a new session ID per login. Install the latest native CLI and log in first. OEA reads the model list at initialization. With Host commands disabled, the provider starts in restricted mode with Read, Glob and Grep. With commands enabled, the client's permission policy applies. Tools requiring approval are denied in this noninteractive mode. Configure the OEA control MCP in the client separately for explicit public replies. No private responses are reposted automatically.
+[Claude Code](https://code.claude.com/docs/en/cli-reference) uses a dedicated stream-json process. A new conversation gets a fresh session ID. Reopening a saved conversation retains its original ID. Install the latest native CLI and log in first. OEA reads the model list at initialization. With Host commands disabled, the provider starts in restricted mode with Read, Glob and Grep. With commands enabled, the client's permission policy applies. Tools requiring approval are denied in this noninteractive mode. Configure the OEA control MCP in the client separately for explicit public replies. No private responses are reposted automatically.
 
 Consecutive activity entries collapse into a work log. During a turn, use the send arrow to steer or tap **排队** to send after the turn finishes. The queue lives in phone memory and pauses on a thread switch, stopping a turn or losing the connection. Returning from the background with a live connection keeps the queue active.
 
@@ -84,7 +88,7 @@ Antigravity reports the standard session modes through ACP. With command access 
 
 ## Build
 
-The Android package is `org.oea.mobile` with `versionName` 4.12.0 and `versionCode` 41300. Use JDK 21, Gradle 8.14.3 and Android SDK Platform 36. Set `ANDROID_HOME`. Copy the mobile source directory to an empty external build directory and set `GRADLE_USER_HOME` outside the checkout. Run these commands in the copy.
+The Android package is `org.oea.mobile` with `versionName` 4.12.1 and `versionCode` 41301. Use JDK 21, Gradle 8.14.3 and Android SDK Platform 36. Set `ANDROID_HOME`. Copy the mobile source directory to an empty external build directory and set `GRADLE_USER_HOME` outside the checkout. Run these commands in the copy.
 
 ```sh
 gradle :app:assembleDebug

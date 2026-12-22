@@ -22,6 +22,11 @@ class Project(Configuration):
     project_id: str = Field(min_length=1)
 
 
+class ProductLogo(Project):
+    provider: str = Field(min_length=1, max_length=54)
+    revision: int = Field(gt=0)
+
+
 class ChatScope(Project):
     session_id: str = Field(min_length=1)
 
@@ -94,7 +99,7 @@ class Approve(Selection):
     answers: dict[str, list[str]] = Field(default_factory=dict)
 
 
-OPERATIONS = {"provider.list": Project, "provider.home": ChatScope, "provider.threads": Scope, "provider.leave": Selection, "provider.new": New,
+OPERATIONS = {"provider.list": Project, "provider.logo": ProductLogo, "provider.home": ChatScope, "provider.threads": Scope, "provider.leave": Selection, "provider.new": New,
               "provider.logout": Logout,
               "provider.accounts": Accounts, "provider.account_create": CreateAccount,
               "provider.account_rename": RenameAccount, "provider.account_delete": Account, "provider.open": Open,
@@ -153,6 +158,13 @@ class Providers:
     def available(self, folder):
         commands = self.host.tools.providers["exec_command"].commands_enabled
         return {"items": [entry.available(folder, commands) for entry in list(self.registry.values())]}
+
+    async def logo(self, provider, revision):
+        entry = self.registry.get(provider)
+        require(entry and entry.revision == revision and entry.spec.logo, "NOT_FOUND", "Provider icon unavailable")
+        data = await asyncio.to_thread(catalog.read_logo, entry.root)
+        require(self.registry.get(provider) is entry, "NOT_FOUND", "Provider icon changed")
+        return data
 
     async def emit(self, event):
         if event["kind"] == "provider.transcript":
@@ -253,6 +265,9 @@ class Providers:
         binding = await self.host.store.call(lambda db: self.project(db, spec, write=write))
         if op == "provider.list":
             return await asyncio.to_thread(self.available, directory(binding["folder"]))
+        if op == "provider.logo":
+            data = await self.logo(spec.provider, spec.revision)
+            return {"png": base64.b64encode(data).decode("ascii")}
         if op == "provider.home":
             require(desktop, "PERMISSION_DENIED", "Use the desktop conversation directory.")
             products = await asyncio.to_thread(self.available, directory(binding["folder"]))
@@ -490,17 +505,19 @@ class Providers:
             else:
                 result = await client.call(op.removeprefix("provider."), tid, **params)
             if op in ("provider.history", "provider.controls"):
-                await self.check(client, spec, route, write=False)
+                await self.check(client, spec, route, write=False, history=result if op == "provider.history" else None)
             if op == "provider.history":
                 if not desktop:
                     self.selected, self.validated = spec, self.host.changed
                 return {**result, **self.summary(result, route)}
             return result
 
-    async def check(self, client, spec, route, *, write):
+    async def check(self, client, spec, route, *, write, history=None):
         def current(db):
             self.project(db, spec, write=write)
             self.lookup(db, spec, spec.thread_id, route["route"])
+            if history is not None:
+                chat_threads.present_mentions(db, history, spec.project_id, spec.session_id)
         await self.host.store.call(current)
         require(not client.closed and not self.closed and self.registry.get(spec.provider) is client.registration,
                 "LOGIN_CHANGED", "会话登录或插件已更换。")

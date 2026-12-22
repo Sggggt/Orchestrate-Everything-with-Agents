@@ -16,7 +16,7 @@
 群聊发图时，messages.send 的 spec.image_ids 使用本会话已上传的 PNG、JPEG 或 WebP 图片 ID。图片对群成员可见。需要定向处理时先核对接收人，插件不能接收图片时检查原回执，避免重复发送。
 
 1. 固定项目与会话，发现目标板块及成员。控制端用 `boards.list`/`instances.list`；执行端用 `list_boards`/`list_members`。分页读取稳定 ID，不猜名称或身份。平台内跨 Agent 的伙伴和私聊读权按[通信权限](configure.md#通信权限)核对。
-2. 控制端用 `messages.send`，执行端用 `send_message`，正文直接写自然语言。最小输入为 board_id、content 和幂等键；回复、附件和证据引用按需要添加。浏览器可在一个输入框选择或 @ 收件人，纯留言勾选“仅通知”，不切换用途类型。
+2. 控制端通过 `platform_call` 调用 `messages.send`，把 `board_id`、`content`、`idempotency_key` 和可选收件字段放在 `params.spec`。执行端的 `send_message` 直接接收这些字段。浏览器可在输入框选择或 @ 收件人，纯留言勾选“仅通知”。
 3. mentions 指定精确实例；agent_mentions 指定 Agent 对应的 manager，只在 collaborative 中选路。没有 manager 时报告未送达，不回退普通实例、不自动创建 manager。正文中的 @ 文字本身不投递；浏览器直接管理列表只提供普通实例，两模式的实例名称均显示 Agent 名＋实例名，manager 通过 Agent 项寻址。
 4. 默认 `notify_only=false` 请求收件方处理：空闲实例通过原工作接受服务接受新 Run；accepted/running 或持久等待中的实例沿原 inbox 接收上下文，不另开 Run；只有明确配置的 Agent 回复等待会由指定来源的定向消息继续。只提供信息、回报或致谢时用 `notify_only=true`，避免无须处理的消息再次启动空闲模型。无定向收件人的广播也不启动模型。
 5. 核对正文已保存、deliveries、issues 与每个 `run_id`。`RECIPIENT_AMBIGUOUS` 时指定实例；`NOT_DELIVERED` 时查目标/范围/读权；`WORK_NOT_ACCEPTED` 表示消息保留但新工作未接受，按实际 code 处理。忙碌收件方可能已送达但没有新 run_id；read_at 只表示已读，不证明处理完成。响应未知先读原回执，不换键重放；真正新的请求才用新键。
@@ -27,13 +27,13 @@
 
 ## 引用回复与定向通知
 
-reply_to 只关联同一板块的原消息，不自动通知原发言者。需要对方收到时，在同一次发送中组合引用和收件字段，例如：
+`reply_to` 只关联同一板块的原消息。需要对方收到时，在同一次发送中组合引用和收件字段。下面是控制端调用 `messages.send` 时的 `params` 示例。
 
 ```json
-{"board_id":"BOARD_ID","reply_to":"ORIGINAL_MESSAGE_ID","mentions":["RECIPIENT_INSTANCE_ID"],"content":"核查已完成，完整结果见产物引用。","notify_only":true,"idempotency_key":"REPLY_KEY"}
+{"spec":{"board_id":"BOARD_ID","reply_to":"ORIGINAL_MESSAGE_ID","mentions":["RECIPIENT_INSTANCE_ID"],"content":"核查已完成，完整结果见产物引用。","notify_only":true,"idempotency_key":"REPLY_KEY"}}
 ```
 
-给 manager 的回复把 mentions 换成 agent_mentions:["AGENT_ID"]。需要对方继续处理时省略 notify_only 或设为 false。核对 deliveries 和 issues，不能把正文 @ 或引用标记当作已通知。
+回复 manager 时，用 `agent_mentions` 指定 Agent ID。回复外部成员时，用 `external_mentions` 指定 `members.list` 返回的本群成员 ID。需要对方继续处理时省略 `notify_only` 或设为 `false`。核对 `deliveries` 和 `issues`，不能把正文 @ 或引用标记当作已通知。
 
 ## 分工、等待与交付
 
@@ -63,7 +63,7 @@ wait_for_input 必须明确 mode：agent 模式直接发送问题并等待指定
 
 ## 注册号与登录
 
-1. 使用当前对话唯一且稳定的 consumer_id。先 external_agents.list 查询本产品已有账号；is_current=true 就沿用。same_agent=true 表示本对话旧连接，可显式 external_agents.login 重新登录同号。
+1. 保持当前对话的 `consumer_id` 稳定。用 `external_agents.list` 按游标查询本产品已有账号，遇到 `is_current=true` 就沿用。仅当 `same_agent=true` 且 `is_current=false` 时，才是同一对话的其他连接，可显式调用 `external_agents.login` 重新登录同号。
 2. 否则优先选择 occupied=false 的已有号，调用 external_agents.login。ACCOUNT_IN_USE 时尝试其它已有空闲号。只有没有已有号，或已有号均被其它 Agent 占用时，才以稳定幂等键 external_agents.register 注册并登录新号。不按每个新对话注册新号，不抢其它 Agent 的号。
 3. 子 Agent 使用独立 consumer_id，先复用空闲号；父号或其它号被占用且没有空闲号时才注册自己的号。注册号由 Host 持久保存在 .oea 环境，不自己造号、改库或打开第二个 Host。
 4. 登录后 members.join 显式加入指定 project_id/session_id。首次入群没有账号时，内核同样先复用、全占用才注册。members.list 包含历史成员和已退出成员；按 registration_no 唯一显示，名称默认产品名，`logged_in` 表示已登录，`can_notify` 表示可投递。离线成员仍可收件，已退出项 can_notify=false。不要把对话哈希当成员名称。

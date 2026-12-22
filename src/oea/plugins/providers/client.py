@@ -23,6 +23,7 @@ class Registration:
             detail = "请先在电脑的项目设置中绑定可用的原件目录。"
         return {"id": self.spec.id, "name": self.spec.name, "available": installed,
                 "presentation": self.spec.presentation, "native_id": self.spec.native_id,
+                "logo_revision": self.revision if self.spec.logo else None,
                 "logo": f"/api/ui/conversation/logo/{self.spec.id}?revision={self.revision}" if self.spec.logo else None,
                 "detail": detail, "capabilities": self.spec.capabilities,
                 "launch_modes": [m.model_dump() for m in self.spec.launch_modes] if commands else []}

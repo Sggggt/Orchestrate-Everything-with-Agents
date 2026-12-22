@@ -1,6 +1,9 @@
 package org.oea.mobile
 
 import android.app.Application
+import android.graphics.BitmapFactory
+import android.util.Base64
+import androidx.compose.ui.graphics.asImageBitmap
 import android.content.Intent
 import android.net.ConnectivityManager
 import androidx.compose.runtime.*
@@ -232,6 +235,7 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
         val call = pending.remove(frame.getString("id")) ?: return
         if (frame.getString("type") == "error") {
             val op = call.frame.getString("op")
+            if (op == "provider.logo") return // A changed revision falls back to the generic avatar.
             if (op == "provider.send" && call.route.identity() == route.identity()) runQueue = false
             val message = when (frame.string("code")) {
                 "INTERNAL_ERROR" -> "电脑端无法完成操作，请检查服务状态"
@@ -303,20 +307,49 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
 
     private fun loadPage() {
         if (route.session != null) watch()
-        if (route.page == Page.Dialogs) readProviders()
+        if (route.page in setOf(Page.Dialogs, Page.Group, Page.Thread)) readProviders()
         refresh()
         if (route.page == Page.Thread && peer?.chatControls == true) readControls()
     }
 
     private fun readProviders() {
-        request("provider.list", JSONObject().put("project_id", route.project!!.id)) { result ->
-            screen = screen.copy(providers = result.rows(::Item))
+        val project = route.project!!.id
+        request("provider.list", JSONObject().put("project_id", project)) { result ->
+            val previous = screen.providers.associateBy { it.id }
+            val products = result.rows(::Item).map { item ->
+                val cached = previous[item.id]?.takeIf { it.logoRevision == item.logoRevision }
+                item.copy(logo = cached?.logo)
+            }
+            screen = screen.copy(providers = products)
             if (route.provider != null && screen.providerInfo == null) {
                 open(Route(Page.Dialogs, route.project, route.session))
                 return@request notice("会话插件已停用")
             }
             if (route.page == Page.Providers) {
                 readPage(null)
+            }
+            for (item in products) if (item.logoRevision > 0 && item.logo == null) readLogo(project, item)
+        }
+    }
+
+    private fun readLogo(project: String, product: Item) {
+        val args = JSONObject().put("project_id", project).put("provider", product.id).put("revision", product.logoRevision)
+        request("provider.logo", args) { result ->
+            val encoded = result.string("png")
+            if (encoded.length !in 1..349528) return@request
+            viewModelScope.launch {
+                val image = withContext(Dispatchers.Default) {
+                    val bytes = try { Base64.decode(encoded, Base64.DEFAULT) } catch (_: IllegalArgumentException) { return@withContext null }
+                    val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+                    if (opts.outMimeType != "image/png" || opts.outWidth !in 1..1024 || opts.outHeight !in 1..1024) return@withContext null
+                    opts.inJustDecodeBounds = false
+                    opts.inSampleSize = Integer.highestOneBit((maxOf(opts.outWidth, opts.outHeight) / 96).coerceAtLeast(1))
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)?.asImageBitmap()
+                } ?: return@launch
+                if (project == route.project?.id) screen = screen.copy(providers = screen.providers.map {
+                    if (it.id == product.id && it.logoRevision == product.logoRevision) it.copy(logo = image) else it
+                })
             }
         }
     }
@@ -407,7 +440,7 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
             "changed" -> if (route.project?.id == frame.string("project_id") &&
                 route.session?.id == frame.string("session_id")) {
                 val area = frame.string("area")
-                if (area == "provider.list" && (route.page == Page.Dialogs || route.provider != null)) readProviders()
+                if (area == "provider.list" && (route.page in setOf(Page.Dialogs, Page.Group) || route.provider != null)) readProviders()
                 if (area == route.source || area == "provider.threads" && route.page == Page.Thread) invalidate()
                 if (area == "sessions" && route.session != null) watch()
             }

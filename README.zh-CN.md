@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="README.md">English</a> · 简体中文 · <a href="docs/user-guide.zh-CN.md">中文用户指南</a> · <a href="docs/getting-started.md">安装与启动</a> · <a href="https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases">版本下载 (v4.12.0)</a> · <a href="docs/README.md">文档目录</a>
+  <a href="README.md">English</a> · 简体中文 · <a href="docs/user-guide.zh-CN.md">中文用户指南</a> · <a href="docs/getting-started.md">安装与启动</a> · <a href="https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v4.12.1">版本下载 (v4.12.1)</a> · <a href="docs/README.md">文档目录</a>
 </p>
 
 <p align="center">
@@ -31,6 +31,8 @@
 
 ---
 
+**[4.12.1 新功能](docs/releases/4.12.1.md)** · 电脑和 Android 均可离线显示 LaTeX 公式，群聊中可看到产品头像，向上翻阅历史时会保留阅读位置。第三方私聊也会显示群聊提及的发送者和原文。
+
 ## 直击当下 AI Agent 工具的六大痛点
 
 市面上的 AI 工具常常让人陷入两难：**封闭客户端孤岛**彼此割裂、**形式主义多智能体群聊**一发消息就全员唤醒空烧 Token、**云端流程图平台**把文件与密钥锁在远程服务器、**本地封装脚本**又往往直接以宿主权限裸奔且毫无回执可查。
@@ -41,7 +43,7 @@ OEA 用克制而硬核的本地工程体系逐一破局：
 | --- | --- |
 | **1. 客户端孤岛，人肉充当“复制粘贴路由器”**<br>同时付费使用 Codex、Antigravity、Claude 与 GPT，却只能在四五个窗口间来回搬运代码差异、日志和评审意见。 | **跨产品本机协作群聊。** 直接邀请本机已登录的 **Codex** 与 **Antigravity** 以持久注册身份加入 OEA 群聊，与本地沙箱 Agent 同房协作；用 `@` 精确投递并围绕带溯源引用的产物交叉核验，不再让同一个 AI 自己验收自己。 |
 | **2. “角色扮演剧场”式伪多智能体，一发消息就失控烧钱**<br>为了跑通一件事先强行搭一套虚拟组织架构，礼貌寒暄之间模型互相触发、预算悄然耗尽。 | **能力优先于形式 + 发送前影响预览。** 默认单兵强 Agent 起步，只有真正需要上下文隔离时才增加并行实例或可选 `manager`。发送前输入框明确预览本次将**请求处理**（唤醒本地实例并消耗预算）还是**仅通知**（静默送达、零模型调用），配以透明的缓存折算与成本预算账本。 |
-| **3. 云端锁死数据，本地工具又裸奔无隔离**<br>云端编排器迫使你把代码与密钥上传远程；许多所谓本地工具要么直接用当前用户全权裸跑，要么在沙箱不可用时静默降级。 | **100% 本地优先 + 真正的操作系统级原生沙箱。** 单一轻量本机宿主（`127.0.0.1`）、只写加密 **API Box**、位于 Git 与云同步目录之外的 SQLite 状态库。所有文件、补丁与终端命令均运行在 **Windows ProcessContainer/PSEC** 或 **Linux Bubblewrap** 边界内——后端不可用时明确报错，绝不静默降级裸跑。 |
+| **3. 云端锁死数据，本地工具又裸奔无隔离**<br>云端编排器迫使你把代码与密钥上传远程；许多所谓本地工具要么直接用当前用户全权裸跑，要么在沙箱不可用时静默降级。 | **100% 本地优先 + 真正的操作系统级原生沙箱。** 单一轻量本机宿主（`127.0.0.1`）、只写加密 **API Box**、位于 Git 与云同步目录之外的 SQLite 状态库。OEA 在 **Windows ProcessContainer/PSEC** 或 **Linux Bubblewrap** 内运行 Agent 原生命令，后端不可用时停止执行。[对话插件进程与外部 MCP 服务](docs/plugins/README.md)使用各自的权限。 |
 | **4. 黑盒提示词循环 + 超时断线只能盲猜重跑**<br>长任务中途超时或失败后只剩一堵聊天文字墙，既改不了 Agent 的思考逻辑，也分不清副作用到底有没有执行。 | **双层白盒 LangGraph 画布 + 诚实的工程回执。** 向内用 **Agent 架构画布**定制单体推理与自检回路，向外用 **工作流画布**编排并行流水线（统一 LangGraph 内核）。每条消息、任务、命令与产物均带幂等键与分离状态（`已保存 ≠ 已送达 ≠ 已读 ≠ 关联任务`），结果未知如实标为待核对，绝不盲目重放副作用。 |
 | **5. 离开电脑就失联，远程控制又要暴露端口或上云**<br>电脑正在跑回归测试、文献提取或代码审计，出门后要么彻底失联，要么被迫开公网端口或把工作区托管给第三方云。 | **端到端加密 Android 移动工作台（iroh QUIC）。** 扫码加六位核对码加密直连，支持按项目精确授权与可选重启后免重扫；在 Android 10+ 实时查看流式回复、命令输出与工具确认，并直接操作电脑端已登录的 **Codex / Antigravity** CLI 会话。 |
 | **6. 给自己的本地应用接 Agent，还要重写全套隔离与恢复**<br>想在自己的本地软件里嵌入可控 Agent，却不得不重复造一遍沙箱、权限校验、中断恢复与状态持久化轮子。 | **OAP 1.0 应用协议（`ApplicationClient`）+ Python SDK。** 通过 `/api/oap/v1` 直接复用 OEA 内核、原生沙箱、能力交集授权、未决副作用确认与断点流式恢复；应用会话与文件与个人工作台严格隔离。 |
@@ -91,15 +93,15 @@ OEA 用克制而硬核的本地工程体系逐一破局：
 
 在电脑上启动任务后，随时在 **Android 10+** 手机上通过单一端到端加密的 **iroh QUIC** 连接保持同步——无需开放公网端口，也无需把工作区上传云端。
 
-- **下载与校验更新：** [下载最新正式版签名 APK（`oea-mobile.apk`）](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/latest/download/oea-mobile.apk) 并核对同版本 [`SHA256SUMS`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases)。从 4.8.0 起应用启动时自动检查 GitHub 正式版，在校验 SHA-256 与签名身份后交由 Android 完成安装。*（4.7.x 用户需先手动安装一次正式版并重新配对。）*
-- **按项目授权与重启免重扫（两端均使用 OEA 4.12.0）：** 配对前可限定手机仅访问全部普通项目或指定项目，并按需开启重启后记住设备。应用私有会话与工作流内部执行保持严格隔离；电脑端随时可一键撤销配对。
+- **下载与校验更新：** [下载 4.12.1 签名 APK（`oea-mobile.apk`）](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.12.1/oea-mobile.apk) 并核对同版本 [`SHA256SUMS`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.12.1/SHA256SUMS)。从 4.8.0 起应用启动时自动检查 GitHub 正式版，在校验 SHA-256 与签名身份后交由 Android 完成安装。*（4.7.x 用户需先手动安装一次正式版并重新配对。）*
+- **按项目授权与重启免重扫（两端均使用 OEA 4.12.1）：** 配对前可限定手机仅访问全部普通项目或指定项目，并按需开启重启后记住设备。应用私有会话与工作流内部执行保持严格隔离；电脑端随时可一键撤销配对。
 - **实时流式活动与表格阅读：** 实时查看流式回复、可展开的命令输出与工具活动、公开思考摘要，横向滚动阅读宽 Markdown 表格，并可直接在手机归档或恢复会话与 Agent。
 - **图片和听写** 电脑端和 Android 的群聊、Agent 对话及支持图片的第三方对话都可发送图片。Android 12 及以上设备可使用系统提供的本地识别服务听写草稿。
 - **其他 Agent** 在电脑群聊或手机底部打开统一入口，选择 Codex、Antigravity、Claude Code 或已安装的可选产品。各产品使用电脑端已登录的 CLI。已登录的对话直接打开，新建或重新登录时选择群聊注册号。登出保留对话和群成员资格。
 - **移动端对话** 在项目会话中打开已启用的对话插件。切换应用时保持连接，连续的工具调用可折叠，执行中可立即追加或排队。Codex 完全访问时可自动确认普通 MCP 工具调用。Antigravity 可单独新建 Turbo 对话，原有对话沿用原权限。详情见[手机端操作](mobile/README.md#conversation-controls)。
 - **三种加密连接模式：** **自动**（优先点对点直连，不可达时自动经加密中继转发）、**自建中继**（填入最多 3 个自托管 HTTPS iroh 中继地址，跳过公共发现）或 **仅直连**（不经任何发现服务与中继）。
 
-[安装与配对指南](docs/user-guide.zh-CN.md#android-手机直连) · [连接模式说明](mobile/README.md#connection-modes) · [第三方对话支持范围](mobile/README.md#provider-setup) · [4.12.0 发行说明](docs/releases/4.12.0.md)
+[安装与配对指南](docs/user-guide.zh-CN.md#android-手机直连) · [连接模式说明](mobile/README.md#connection-modes) · [第三方对话支持范围](mobile/README.md#provider-setup) · [4.12.1 发行说明](docs/releases/4.12.1.md)
 
 ---
 
@@ -111,16 +113,16 @@ OEA 用克制而硬核的本地工程体系逐一破局：
 
 支持 **Windows x64** 与 **Linux x64**，需 **Python 3.12+**。官方平台安装包（Wheel）已内置预编译原生沙箱组件，普通安装无需配置 Rust 工具链（Windows 环境需确保已安装微软官方 [Visual C++ v14 x64 运行库](docs/getting-started.md#windows-runtime)）。
 
-从 [GitHub Releases](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases) 下载系统对应的 wheel 与同版本 `SHA256SUMS`，核对摘要后执行（Linux 用户请将 `win_amd64` 替换为 `linux_x86_64`）：
+从 [OEA 4.12.1](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v4.12.1) 下载系统对应的 wheel 与同版本 `SHA256SUMS`，核对摘要后执行（Linux 用户请将 `win_amd64` 替换为 `linux_x86_64`）：
 
 ```sh
-python -m pip install "./orchestrate_everything_with_agents-4.12.0-py3-none-win_amd64.whl[web,mcp,workbench]"
+python -m pip install "./orchestrate_everything_with_agents-4.12.1-py3-none-win_amd64.whl[web,mcp,workbench]"
 oea start --allow-commands
 ```
 
 `oea start` 会自动启动（或复用）本机宿主（默认 `http://127.0.0.1:8890`）并直接打开已认证的浏览器工作台。*（如需分终端运行，也可在一个终端执行 `oea serve --allow-commands`，在另一个终端执行 `oea open`；普通未认证访问不会授予管理权限。）*
 
-> **从旧版本升级到 4.12.0？** 请先停止宿主，更新平台 wheel 与已安装的客户端插件；使用 Android 工作台时同步更新 APK。控制协议 **8.0**、OAP **1.0** 保持不变。从 4.10.2 升级沿用 **Schema 17**，更早的状态需先离线升级。如旧版本包含外置私有工作目录，请在重启前先完成[离线工作区迁移](docs/migration/README.md#private-workspaces)；更早版本请按[离线状态升级](docs/migration/README.md#environment-permissions-in-460)处理。详见[安装与升级](docs/getting-started.md)。
+> **升级到 4.12.1** 时，先停止宿主与客户端 MCP 进程，安装新 wheel 并刷新客户端插件。使用 Android 时同步更新 APK。控制协议 **8.0**、OAP **1.0** 和状态 **Schema 17** 保持不变。从 4.12.0 升级无需转换数据库。使用更早版本时，请在重启前核对[离线升级与工作区迁移步骤](docs/getting-started.md#update-tool)。
 
 ### 2. Android 移动工作台（实验性）
 
@@ -131,11 +133,9 @@ oea start --allow-commands
 
 ### 3. 外部 AI 客户端
 
-[下载可选插件包](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.12.0/OEA-client-plugins-4.12.0.zip) · 在「主页 → 其他 Agent」打开独立会话标签，在输入框下方选择客户端支持的权限和模型。
+在「主页 → 其他 Agent」打开独立会话标签，在输入框下方选择客户端支持的权限和模型。
 
-[4.12.0 发行说明](docs/releases/4.12.0.md) · [已发布的安装包](docs/getting-started.md#quick-install)
-
-[从源码构建 DeepSeek Harness、Hermes Agent 和 Claude Code 插件](integrations/README.zh-CN.md)。一次构建生成三套客户端插件，以及 Harness 和 Hermes 的两个可选对话插件。Claude Code 的对话插件已随 OEA 宿主提供。
+[下载 4.12.1 可选插件包](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.12.1/OEA-client-plugins-4.12.1.zip)，或[从源码构建并安装](integrations/README.zh-CN.md)。包内包含 DeepSeek Harness、Hermes Agent 和 Claude Code 的客户端插件，以及 Harness 和 Hermes 的可选对话插件。Claude Code 的对话插件已随宿主提供。
 
 Codex 和 Antigravity 可在工作台 **构建 → 插件 → MCP → 安装客户端插件** 安装控制 MCP（`platform_guide` 和 `platform_call`）与完整 Skill，也可运行对应的命令。
 

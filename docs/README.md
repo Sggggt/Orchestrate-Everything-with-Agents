@@ -1,6 +1,6 @@
 # Documentation
 
-These guides cover OEA 4.12.0, control protocol 8.0, OAP 1.0, state schema 17 and MXC SDK 1.0.1. The experimental [Android workbench](../mobile/README.md) uses [direct-link protocol 4](mobile.md). Upgrade both devices. Earlier mobile protocols require a fresh invitation. See the [release notes](releases/4.12.0.md), [downloads](getting-started.md#quick-install) and [update instructions](getting-started.md#update-tool).
+These guides cover OEA 4.12.1, control protocol 8.0, OAP 1.0, state schema 17 and MXC SDK 1.0.1. The experimental [Android workbench](../mobile/README.md) uses [direct-link protocol 4](mobile.md). Upgrade both devices. Earlier mobile protocols require a fresh invitation. See the [release notes](releases/4.12.1.md), [downloads](getting-started.md#quick-install) and [update instructions](getting-started.md#update-tool).
 
 Start with the **[User Guide](user-guide.md)** or **[中文用户指南](user-guide.zh-CN.md)** for a complete path from installation and a first task to tools, collaboration, workflows and troubleshooting. Use the focused guides below for more detail.
 

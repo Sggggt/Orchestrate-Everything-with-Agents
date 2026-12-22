@@ -580,6 +580,17 @@ class MobileProvidersTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await limited("accounts"))["items"][0]["name"], "Changed")
         await limited("account_delete", **local, key=secrets.token_hex(16))
 
+    async def test_paired_logo_reads_are_revision_scoped(self):
+        products = (await self.providers.call("provider.list", {"project_id": "a"}))["items"]
+        product = next(p for p in products if p["id"] == "codex")
+        args = dict(project_id="a", provider=product["id"], revision=product["logo_revision"])
+        logo = await self.providers.call("provider.logo", args, limited=True)
+        self.assertTrue(base64.b64decode(logo["png"], validate=True).startswith(b"\x89PNG"))
+        with self.assertRaises(RuntimeFault):
+            await self.providers.call("provider.logo", dict(args, revision=args["revision"] + 1), limited=True)
+        with self.assertRaises(RuntimeFault):
+            await self.providers.call("provider.logo", dict(args, path="other.png"), limited=True)
+
     async def test_desktop_permission_change_stays_with_the_native_session(self):
         authority = self.host.tools.providers["exec_command"]
         with patch.object(authority, "commands_enabled", True):

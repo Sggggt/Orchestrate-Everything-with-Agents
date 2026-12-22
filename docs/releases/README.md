@@ -6,6 +6,9 @@ Product versions are independent of control protocol, OAP, state schema, graph f
 
 | Version | Notes |
 | --- | --- |
+| 4.12.1 | [Conversation history, product icons, group mentions and offline LaTeX](4.12.1.md) |
+| 4.12.0 | [Desktop conversation tabs and Agent Provider v2](4.12.0.md) |
+| 4.11.0 | [Product integrations and the provider catalog](4.11.0.md) |
 | 4.10.3 | [Conversation sign-out and group registrations](4.10.3.md) |
 | 4.10.2 | [Third-party conversation history and account selection](4.10.2.md) |
 | 4.10.1 | [Conversation images, local Android dictation and Claude Code](4.10.1.md) |

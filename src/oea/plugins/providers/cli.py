@@ -5,7 +5,7 @@ import secrets
 from contextlib import suppress
 
 from oea.contracts.errors import RuntimeFault, require
-from oea.plugins.providers.api import AgentProvider
+from oea.plugins.providers.api import AgentProvider, MESSAGE_CHUNK, history_window
 from oea.plugins.providers.activity import TRUNCATED, clip
 from oea.plugins.providers.options import BaseControls
 from oea.plugins.providers.transport import Connection
@@ -19,8 +19,8 @@ def identity():
 def messages(role, text, item_id=None, when=None, *, image_ids=()):
     # Keep even very long answers pageable within a mobile frame.
     item_id = item_id or identity()
-    for i in range(0, len(text), 32768):
-        yield {"id": f"{item_id}-{i}", "role": role, "text": text[i:i + 32768], "time": when,
+    for i in range(0, len(text), MESSAGE_CHUNK):
+        yield {"id": f"{item_id}-{i}", "role": role, "text": text[i:i + MESSAGE_CHUNK], "time": when,
                **({"image_ids": image_ids} if image_ids and not i else {})}
 
 
@@ -53,8 +53,8 @@ class Thread:
             return
         if not self.live:
             self.segment, self.sequence = identity(), 0
-        for i in range(0, len(delta), 32768):
-            chunk = delta[i:i + 32768]
+        for i in range(0, len(delta), MESSAGE_CHUNK):
+            chunk = delta[i:i + MESSAGE_CHUNK]
             self.sequence += 1
             self.live.append(chunk)
             await self.client.emit({**event, "kind": "provider.delta", "text": chunk,
@@ -125,14 +125,9 @@ class Thread:
             require(0 <= end <= len(self.items), "INVALID_REQUEST", "请重新打开对话。")
             if not end and self.older:
                 end = await self.client.older_page(self, self.older)
-        start, size = end, 0
-        while start and start > end - 50:
-            n = len(self.items[start - 1]["text"])
-            if size + n > 32768:
-                break
-            size += n
-            start -= 1
-        page = {**self.summary(), "read_only": self.read_only, "sequence": self.sequence, "items": self.items[start:end],
+        items, start = history_window((i + 1, self.items[i]) for i in range(end - 1, -1, -1))
+        start = start or 0
+        page = {**self.summary(), "read_only": self.read_only, "sequence": self.sequence, "items": items,
                 "cursor": str(self.offset + start) if start or self.older else None,
                 "live": "".join(self.live), "attempt_id": self.segment if self.live else None,
                 "context_usage": self.controls.usage, "detail": self.detail}

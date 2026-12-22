@@ -13,7 +13,7 @@ import { renderPlugins,pluginTabs } from "./plugin-settings.mjs";
 import { renderBox } from "./api-box.mjs";
 import { manageApplications } from "./application-settings.mjs";
 
-import { renderChat,refreshChat,disposeChat } from "./chat.mjs";
+import { renderChat,refreshChat,refreshChatProducts,disposeChat } from "./chat.mjs";
 import { renderRuns,showRun } from "./runs.mjs";
 import { renderWorkflows } from "./workflows.mjs";
 import { renderAgentCanvas } from "./agent-canvas.mjs";
@@ -214,6 +214,7 @@ function connectGlobal(){
       if(["plugin.saved","plugin.removed"].includes(kind)){
         if(s.page==="plugins")await app.onPluginEvent?.(value.event);
         if(s.page==="provider"||s.page==="providers")app.onProviderChange?.();
+        if(s.page==="chat")await refreshChatProducts(app);
         if(s.page==="agent-settings")await app.onAgentEvent?.(value.event);
       }
       if(kind==="mcp.saved"||kind==="mcp.disconnected"||kind.startsWith("skill.")){

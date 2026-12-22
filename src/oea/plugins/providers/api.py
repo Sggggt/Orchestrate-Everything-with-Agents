@@ -1,8 +1,47 @@
 """Python interface for a separately installed Agent Provider v2 process."""
 
 from abc import ABC, abstractmethod
+from itertools import groupby, islice
 
 from oea.contracts.errors import RuntimeFault
+
+HISTORY_ROWS = 100
+HISTORY_CHARACTERS = 128 * 1024
+MESSAGE_CHUNK = 32768
+
+
+def history_window(entries, tail=()):
+    """Page newest-first (cursor, item) pairs without splitting a chunked group request."""
+    def turn(entry):
+        cursor, item = entry
+        if item["role"] == "user":
+            key, _, offset = item["id"].rpartition("-")
+            if key and len(offset) <= 12 and offset.isdecimal() and int(offset) % MESSAGE_CHUNK == 0:
+                return key
+        return cursor
+
+    selected = []
+    size = sum(len(item["text"]) for item in tail)
+    for _, group in groupby(islice(entries, HISTORY_ROWS + 1), turn):
+        batch = list(group)
+        length = sum(len(item["text"]) for _, item in batch)
+        if len(selected) + len(tail) + len(batch) > HISTORY_ROWS or size + length > HISTORY_CHARACTERS:
+            if selected or tail:
+                return selected[::-1], batch[0][0]
+            # Escaping a single group request can expand its 64 KiB body sixfold.
+            # Keep that envelope intact for projection. Ordinary long text stays pageable.
+            first = batch[-1][1]
+            if not (first["role"] == "user" and len(batch) <= HISTORY_ROWS and length <= 512 * 1024 and
+                    first["text"].startswith(("OEA group mention. ", "{"))):
+                for cursor, item in batch:
+                    if selected and (len(selected) >= HISTORY_ROWS or size + len(item["text"]) > HISTORY_CHARACTERS):
+                        return selected[::-1], cursor
+                    selected.append(item)
+                    size += len(item["text"])
+                continue
+        selected.extend(item for _, item in batch)
+        size += length
+    return selected[::-1], None
 
 
 class AgentProvider(ABC):

@@ -27,12 +27,14 @@ class Members:
     def page(db, session_id, project_id, cursor=0, limit=25):
         Members.scope(db, session_id, project_id)
         require(0 <= cursor < 2**63 and 1 <= limit <= 100, "INVALID_REQUEST", "Read a bounded member page")
-        values = rows(db, """SELECT m.*,l.registration_no IS NOT NULL AS logged_in FROM external_members m
+        values = rows(db, """SELECT m.*,a.product_key AS provider,l.registration_no IS NOT NULL AS logged_in FROM external_members m
+                       LEFT JOIN external_accounts a ON a.registration_no=m.registration_no
                        LEFT JOIN chat_logins l ON l.registration_no=m.registration_no
                            AND (l.bound_session IS NULL OR l.bound_session=m.session_id)
                        WHERE m.session_id=? AND m.is_alias=0 AND m.position>? ORDER BY m.position LIMIT ?""",
                       (session_id, cursor, limit + 1))
-        return {"items": [Members.view(row) | {"logged_in": bool(row["logged_in"])} for row in values[:limit]],
+        return {"items": [Members.view(row) | {"logged_in": bool(row["logged_in"]), "provider": row["provider"]}
+                          for row in values[:limit]],
                 "cursor": values[limit - 1]["position"] if len(values) > limit else None}
 
     async def list(self, session_id: str, project_id: str, cursor: int = 0, limit: int = 25):

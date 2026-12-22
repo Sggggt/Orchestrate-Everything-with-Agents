@@ -92,6 +92,7 @@ private fun Header(state: Screen, model: ChatModel, recent: () -> Unit, leave: (
         else IconButton(onClick = { model.open(route.back()) }) {
             Icon(Icons.AutoMirrored.Rounded.ArrowBack, "返回")
         }
+        state.providerInfo?.let { ProductLogo(it, Modifier.size(30.dp)) }
         Column(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable(
             enabled = route.project != null, onClickLabel = if (projectHome) "切换项目" else "切换对话"
         ) { model.open(if (projectHome) Route() else route.back()) }.padding(horizontal = 6.dp, vertical = 4.dp)) {
@@ -186,6 +187,13 @@ private fun Tabs(route: Route, model: ChatModel) {
     }
 }
 
+@Composable
+internal fun ProductLogo(product: Item, modifier: Modifier) {
+    val logo = product.logo
+    if (logo != null) Image(logo, product.name, modifier.clip(RoundedCornerShape(7.dp)).background(Color.White).padding(2.dp))
+    else Icon(painterResource(R.drawable.terminal), product.name, modifier, tint = palette.primary)
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ProviderPicker(items: List<Item>, dismiss: () -> Unit, open: (Item) -> Unit) {
@@ -195,7 +203,7 @@ private fun ProviderPicker(items: List<Item>, dismiss: () -> Unit, open: (Item) 
         LazyColumn(Modifier.navigationBarsPadding().padding(vertical = 12.dp)) {
             items(items) { product ->
                 ListItem(headlineContent = { Text(product.name, fontWeight = titleWeight) },
-                    leadingContent = { Icon(painterResource(R.drawable.terminal), null, tint = palette.primary) },
+                    leadingContent = { ProductLogo(product, Modifier.size(32.dp)) },
                     supportingContent = { Text(if (product.available) "查看当前群聊的对话" else product.detail) },
                     trailingContent = { Icon(painterResource(R.drawable.chevron), null) },
                     modifier = Modifier.clickable { open(product) })
@@ -310,6 +318,7 @@ private fun DirectoryPage(state: Screen, model: ChatModel) {
                 "${date.format(java.util.Date(row.updatedAt))} · ${row.id.takeLast(6)}"
             } else null
             Shortcut(icon, if (page == Page.Providers) row.name else titleForUi(row.name), stateLabel, row.state,
+                product = if (page == Page.Providers) state.providerInfo else null,
                 subtitle = subtitle, edit = page == Page.Settings,
                 logout = if (page == Page.Providers && row.loggedIn && row.entry.loginId != null &&
                     !route.archived && state.online && !model.busy) ({ model.logoutProvider(row.entry) }) else null,
@@ -365,14 +374,15 @@ internal fun Shortcut(
     icon: Int, title: String, detail: String = "", state: String = "", accent: Boolean = false,
     subtitle: String? = null, edit: Boolean = false, logout: (() -> Unit)? = null,
     archive: (() -> Unit)? = null, archived: Boolean = false, enabled: Boolean = true,
-    onClick: () -> Unit
+    product: Item? = null, onClick: () -> Unit
 ) {
     Surface(onClick = onClick, enabled = enabled, shape = cardShape, color = if (accent) palette.primaryContainer else palette.surface) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Box(Modifier.size(42.dp).background(if (accent) palette.primary else palette.background, RoundedCornerShape(13.dp)),
                 contentAlignment = Alignment.Center) {
-                Icon(painterResource(icon), null, Modifier.size(23.dp), if (accent) palette.onPrimary else palette.primary)
+                if (product != null) ProductLogo(product, Modifier.size(30.dp))
+                else Icon(painterResource(icon), null, Modifier.size(23.dp), if (accent) palette.onPrimary else palette.primary)
             }
             Column(Modifier.weight(1f)) {
                 Text(title, fontWeight = titleWeight, fontSize = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)

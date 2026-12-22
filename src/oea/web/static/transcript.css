@@ -1,0 +1,32 @@
+.v2-avatar.external.has-logo {
+  align-self:flex-start; flex:none; width:34px; height:34px;
+  background:var(--panel); border:1px solid var(--line); border-radius:11px;
+  display:grid; place-items:center;
+}
+.v2-avatar.external.has-logo img { display:block; object-fit:contain; width:25px; height:25px; }
+.native-mention { align-self:flex-start; width:fit-content; max-width:96%; padding:13px 18px; border-radius:4px 14px 14px 4px;
+  background:var(--soft); border-inline-start:3px solid var(--brand); }
+.native-mention-label { display:flex; gap:7px; align-items:center; flex-wrap:wrap;
+  font-size:12px; font-weight:560; margin-bottom:6px; color:var(--muted); }
+.native-mention-label .icon { width:15px; height:15px; }
+.native-mention-label b { color:var(--accent); font-weight:600; }
+#older-conversation:not([hidden]),#older-messages:not([hidden]),.native-scroll [data-earlier]:not([hidden]) {
+  display:flex; flex:none; justify-content:center; align-items:center; gap:9px;
+  width:100%; max-width:none; min-height:50px; padding:12px 20px; margin:4px auto 20px;
+  background:var(--soft); color:var(--ink); border:1px solid var(--line); border-radius:14px;
+  font-size:14px; font-weight:560;
+}
+:is(#older-conversation,#older-messages,.native-scroll [data-earlier]):not([hidden]):hover {
+  background:var(--accent-soft); border-color:color-mix(in srgb,var(--accent) 50%,var(--line));
+}
+:is(#older-conversation,#older-messages,.native-scroll [data-earlier])::before {
+  content:""; width:7px; height:7px; transform:translateY(2px) rotate(45deg);
+  border-inline-start:1.6px solid currentColor; border-block-start:1.6px solid currentColor;
+}
+#message-feed > p:has(#older-messages) { width:100%; margin:0; }
+.math-display { display:block; overflow-x:auto; max-width:100%; padding:12px 4px; margin:6px 0; font-size:1.18em; }
+.math-display math { display:block math; min-width:max-content; margin:auto; }
+.math-inline math,.math-display math { font-family:math; font-style:normal; color:inherit; }
+.math-inline math { font-size:1.08em; }
+.math-inline { white-space:nowrap; }
+.math-display annotation,.math-inline annotation { display:none; }

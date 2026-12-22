@@ -14,7 +14,7 @@ The [trusted catalog](catalog.json) also bundles the [Codex](codex/provider/prov
 
 ## Download the release bundle
 
-Verify the [optional 4.12.0 bundle](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.12.0/OEA-client-plugins-4.12.0.zip) against [SHA256SUMS](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.12.0/SHA256SUMS) and extract it. Import the selected ZIP from `packages/` in OEA. Install the client plugins from `clients/` in the native products. For existing v1 registrations use **Update plugin** and sign back in to the retained conversations.
+Verify the [optional 4.12.1 bundle](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.12.1/OEA-client-plugins-4.12.1.zip) against [SHA256SUMS](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.12.1/SHA256SUMS) and extract it. Import the selected ZIP from `packages/` in OEA. Install the client plugins from `clients/` in the native products. The two optional providers remain at version 2.0.0. Keep existing v2 registrations. To upgrade a v1 provider, use **Update plugin** and sign back in to the retained conversations.
 
 ## Build from source
 
@@ -28,7 +28,7 @@ The [builder](../scripts/build_agent_plugins.py) assembles two self-contained ZI
 
 ## Conversation providers
 
-1. Start OEA 4.12.0 with MCP support on the computer. Configure a model in the native client. On Windows, Harness uses the per-user desktop installation. Other systems need `dsh` on PATH. Hermes requires the native `hermes` executable with ACP support. Claude Code uses its own CLI.
+1. Start OEA 4.12.1 with MCP support on the computer. Configure a model in the native client. On Windows, Harness uses the per-user desktop installation. Other systems need `dsh` on PATH. Hermes requires the native `hermes` executable with ACP support. Claude Code uses its own CLI.
 2. In **Build → Plugins**, import `packages/provider-deepseek-harness-2.0.0.zip` or `packages/provider-hermes-2.0.0.zip`. Check that it is enabled. Use **Update plugin** for an existing registration. Claude Code already ships with OEA.
 3. Bind a local project directory. Open **Other agents** from a group chat on the computer or paired phone. Select a product, create a conversation and choose a free group registration. Request work by mentioning that registration in the group. Sign out to release it while keeping the conversation listed.
 

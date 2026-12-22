@@ -52,6 +52,24 @@ internal fun Conversation(state: Screen, model: ChatModel) {
     val bottom by remember { derivedStateOf { !list.canScrollBackward } }
     val references = remember(feed.messages) { if (group) feed.messages.associateBy { it.id } else emptyMap() }
     val latest = feed.messages.lastOrNull()?.id
+    // The list is reversed. Stable message keys keep the reader anchored while older rows are appended.
+    LaunchedEffect(list, route.identity()) {
+        var requested: Any? = null
+        snapshotFlow {
+            val info = list.layoutInfo
+            val visible = info.visibleItemsInfo
+            val end = visible.lastOrNull()?.index ?: -1
+            val page = model.screen
+            if (list.isScrollInProgress && list.lastScrolledForward && visible.isNotEmpty() &&
+                end + visible.size >= info.totalItemsCount - 1 && page.online && !page.loading)
+                page.feed.earlier else null
+        }.collect { cursor ->
+            if (cursor != null && cursor != requested) {
+                requested = cursor
+                model.refresh(true)
+            }
+        }
+    }
     LaunchedEffect(latest, feed.live.isEmpty(), feed.partial?.id) {
         if (list.firstVisibleItemIndex < 2 && list.firstVisibleItemScrollOffset == 0) list.scrollToItem(0)
     }
@@ -89,8 +107,12 @@ internal fun Conversation(state: Screen, model: ChatModel) {
                             { model.draft = model.draft.copy(reply = msg) }
                         } else null)
                 }
-                if (feed.earlier != null) item {
-                    MoreButton("查看更早消息", state.online && !state.loading) { model.refresh(true) }
+                if (feed.earlier != null) item("earlier") {
+                    FilledTonalButton(onClick = { model.refresh(true) }, enabled = state.online && !state.loading,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp).heightIn(min = 52.dp)) {
+                        Icon(Icons.Rounded.KeyboardArrowUp, null)
+                        Text(if (state.loading) "正在加载…" else "加载更早的消息")
+                    }
                 }
             }
             if (!bottom) SmallFloatingActionButton(
@@ -307,11 +329,12 @@ private fun Composer(model: ChatModel, group: Boolean, enabled: Boolean) {
 internal fun TranscriptMessage(
     route: Route, msg: Message, model: ChatModel? = null, reference: Message? = null, streaming: Boolean = false, reply: (() -> Unit)? = null
 ) {
-    val user = msg.role == "user"
+    val user = msg.role == "user" && msg.groupSender == null
     val activity = msg.role in setOf("tool", "system", "activity")
     var expand by remember(msg.id) { mutableStateOf<Boolean?>(null) }
     val expanded = expand ?: (msg.state == "running")
     val label = when {
+        msg.groupSender != null -> "群聊 @ · " + msg.groupSender.ifBlank { "群成员" }
         user -> "我"
         msg.name.isNotEmpty() -> titleForUi(msg.name, "成员")
         activity -> when (msg.kind) {
@@ -348,9 +371,12 @@ internal fun TranscriptMessage(
                 Icon(if (expanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
                     if (expanded) "收起" else "展开", Modifier.size(16.dp), palette.onSurfaceVariant)
             }
-        } else if (route.page == Page.Group || streaming && route.page != Page.Thread) {
+        } else if (route.page == Page.Group || msg.groupSender != null || streaming && route.page != Page.Thread) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (route.page == Page.Group) Text(label, Modifier.weight(1f, fill = false), color = palette.onSurfaceVariant,
+                if (msg.product.isNotBlank()) model?.screen?.providers?.find {
+                    it.name.equals(msg.product, true) || it.id.equals(msg.product, true)
+                }?.let { ProductLogo(it, Modifier.size(26.dp)) }
+                if (route.page == Page.Group || msg.groupSender != null) Text(label, Modifier.weight(1f, fill = false), color = palette.onSurfaceVariant,
                     fontWeight = titleWeight, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (streaming) Text(if (route.page == Page.Group) "正在接收…" else "正在生成…", color = palette.primary, fontSize = 14.sp)
                 else if (msg.time > 0) {

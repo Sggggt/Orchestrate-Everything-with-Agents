@@ -1,3 +1,4 @@
+import { watchEarlier } from "./history-window.mjs";
 import { conversationLabel } from "./chat-targets.mjs";
 import { $, dateMarkup, escape, icon, rpc, element, modal, notify, badge } from "./ui.mjs";
 import { message as uiMessage, uiText, label as languageLabel, uiAttr } from "./preferences.mjs";
@@ -318,6 +319,7 @@ export async function renderConversation(app,root){
   document.addEventListener("visibilitychange",visible);document.addEventListener("oea-modal-close",visible);
   document.addEventListener("oea-language-change",paintComposer);
   active={root,instanceId:instance.id,removed,refresh,close(){document.removeEventListener("oea-language-change",paintComposer);closed=true;clearTimeout(refreshTimer);stream?.close();document.removeEventListener("visibilitychange",visible);document.removeEventListener("oea-modal-close",visible);}};
+  watchEarlier(feed,()=>$("#older-conversation",root),()=>before);
   $("#older-conversation",root).onclick=async event=>{const button=event.currentTarget;button.disabled=true;try{const older=await readHistory({before});if(!current())return;entries=mergeEntries(entries,older.items);before=older.cursor;draw({prepend:true});}catch(error){notify(error.message,true);}finally{button.disabled=false;}};
   $("#older-runs",root).onclick=async event=>{const button=event.currentTarget;button.disabled=true;try{const page=await rpc("runs.list",{session_id:sessionId,project_id:projectId,instance_id:instance.id,cursor:runCursor,limit:25});if(!current())return;runs.push(...page.items);runCursor=page.cursor;drawState();}catch(error){notify(error.message,true);}finally{button.disabled=false;}};
   if(selectable)$("[data-choose-model]",root).onclick=async()=>{

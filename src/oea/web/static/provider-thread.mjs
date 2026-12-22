@@ -1,3 +1,4 @@
+import { watchEarlier, captureReader, mergeMessages } from "./history-window.mjs";
 import { $, element, escape, icon, notify } from "./ui.mjs";
 import { uiText, uiAttr, label } from "./preferences.mjs";
 import { markdown } from "./markdown.mjs";
@@ -14,6 +15,13 @@ function messageRow(item,product,project){
     return element(`<details class="native-activity" data-state="${escape(item.state)}">
       <summary>${icon(item.kind==="command"?"terminal":"sliders")}<span>${escape(item.title)}</span>
       ${item.state==="running"?'<i class="native-pulse"></i>':""}</summary><pre>${escape(item.text)}</pre></details>`);
+  }
+  if(item.group_mention){
+    const {sender,recipient,user}=item.group_mention;
+    return element(`<article class="native-message native-mention">
+      <div class="native-text"><div class="native-mention-label">${icon("mail")} ${uiText("群聊提及","Group mention")} · ${user?uiText("你","You"):escape(sender||label("群成员","Group member"))} <b>@${escape(product.name)} #${escape(recipient)}</b></div>
+      <div class="markdown">${markdown(item.text)}</div>${imageLinks(item.image_ids,project)}</div>
+    </article>`);
   }
   const user=item.role==="user";
   return element(`<article class="native-message ${user?"native-user":"native-assistant"}">
@@ -204,9 +212,10 @@ export function renderProviderThread(app,root){
       const page=await call("history",more?{cursor}:{});
       if(!active||releasing)return;
       const height=feed.scrollHeight;
+      const restore=more?captureReader(feed,".native-log > [data-id]"):null;
       const bottom=height-feed.scrollTop-feed.clientHeight<72;
       const start=page.items.length?items.findIndex(row=>row.id===page.items[0].id):-1;
-      if(more){items=[...page.items,...items];cursor=page.cursor;}
+      if(more){items=mergeMessages(page.items,items);cursor=page.cursor===cursor?null:page.cursor;}
       else{
         items=start>0?[...items.slice(0,start),...page.items]:page.items;
         if(start<=0)cursor=page.cursor;
@@ -234,7 +243,7 @@ export function renderProviderThread(app,root){
       drawApproval(approval,!locked&&supports("approve")?page.pending:null,async args=>{
         await call("approve",args);await refresh();
       });
-      if(more)feed.scrollTop+=feed.scrollHeight-height;
+      if(more)restore();
       else if(first&&tab.scroll!=null)feed.scrollTop=tab.scroll;
       else if(first||bottom)feed.scrollTop=feed.scrollHeight;
       if(first||changed&&!running)reloadSettings();
@@ -254,6 +263,7 @@ export function renderProviderThread(app,root){
       if(again){again=false;refresh();}
     }
   }
+  watchEarlier(feed,()=>earlier,()=>cursor);
   earlier.onclick=()=>refresh(true);
   form.onsubmit=async event=>{
     event.preventDefault();

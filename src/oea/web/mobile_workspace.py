@@ -22,6 +22,7 @@ Key = Annotated[str, Field(pattern="^[0-9a-f]{32}$")]
 Recipients = Annotated[list[Identity], Field(max_length=256)]
 Text = Annotated[str, Field(min_length=1, max_length=65536)]
 PAGE_SIZE = 40
+HISTORY_PAGE_SIZE = 100
 # Leave room for the envelope, UTF-8 and metadata. Never split a single turn.
 PAGE_CHARACTERS = 240_000
 
@@ -168,6 +169,7 @@ def message_view(row):
     if source.get("registration_no"):
         name += f" #{source['registration_no']}"
     return fields(row, "id", "position", "reply_to") | {
+        **({"product": source["product"]} if source["kind"] == "external" and source.get("product") else {}),
         **({"image_ids": source["image_ids"]} if source.get("image_ids") else {}),
         "name": name, "user": source["kind"] == "user", "text": row["content"],
         "time": row["created_at"], "delivered": len(row["deliveries"]),
@@ -466,6 +468,7 @@ class Workspace:
                                      cursor=position, limit=PAGE_SIZE)
         for row in page["items"]:
             items.append({"kind": "external", "id": row["id"], "name": f"{row['name']} #{row['registration_no']}",
+                          "provider": row.get("provider"),
                           "available": row["can_notify"] and row["logged_in"] and not session["archived"]})
         return {"items": items, "cursor": page["cursor"] * 2 + 1 if page["cursor"] is not None else None}
 
@@ -473,7 +476,7 @@ class Workspace:
         def read(db):
             board_id, _ = self._board(db, request)
             return self.host.messages.page(db, board_id, project_id=request.project_id,
-                                           before=request.cursor or None, order="desc", limit=PAGE_SIZE)
+                                           before=request.cursor or None, order="desc", limit=HISTORY_PAGE_SIZE)
         page = await self.host.store.call(read, transaction="read")
         items, size = [], 0
         for row in page["items"]:
@@ -532,7 +535,7 @@ class Workspace:
         instance, run = await self.host.store.call(snapshot)
         scope = {"project_id": request.project_id, "instance_id": request.instance_id}
         page = await self._operation("instances.history", **scope, before=request.cursor or None,
-                                     limit=PAGE_SIZE, message_page=True)
+                                     limit=HISTORY_PAGE_SIZE, message_page=True)
         visible = await self._platform_runs({row["run_id"] for row in page["items"]})
         result = {"run": run, "cursor": page["cursor"]}
         if not request.cursor:

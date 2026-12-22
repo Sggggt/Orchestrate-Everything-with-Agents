@@ -14,7 +14,7 @@
 
 ## 下载发行包
 
-下载 [4.12.0 可选插件包](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.12.0/OEA-client-plugins-4.12.0.zip)，按 [SHA256SUMS](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.12.0/SHA256SUMS) 核验后解压。将 `packages/` 下对应的 ZIP 导入 OEA，将 `clients/` 下的插件安装到原生客户端。已有 v1 登记请通过「更新插件」升级，原会话历史保留，升级后需重新登录。
+下载 [4.12.1 可选插件包](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.12.1/OEA-client-plugins-4.12.1.zip)，按 [SHA256SUMS](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.12.1/SHA256SUMS) 核验后解压。将 `packages/` 下对应的 ZIP 导入 OEA，将 `clients/` 下的插件安装到原生客户端。两个可选对话插件的版本仍为 2.0.0，已有 v2 登记可继续使用。升级 v1 插件时选择「更新插件」，然后重新登录原对话，历史记录保留。
 
 ## 从源码构建
 
@@ -28,7 +28,7 @@ python -B scripts/build_agent_plugins.py --output ../oea-plugins
 
 ## 安装对话插件
 
-1. 在电脑上启动带 MCP 支持的 OEA 4.12.0，在原生客户端配置好模型。Harness 在 Windows 上使用当前用户的默认桌面安装位置，其他系统需要能从 PATH 找到 `dsh`。Hermes 需要支持 ACP 的 `hermes` 可执行文件。Claude Code 需要本机 CLI。
+1. 在电脑上启动带 MCP 支持的 OEA 4.12.1，在原生客户端配置好模型。Harness 在 Windows 上使用当前用户的默认桌面安装位置，其他系统需要能从 PATH 找到 `dsh`。Hermes 需要支持 ACP 的 `hermes` 可执行文件。Claude Code 需要本机 CLI。
 2. 在工作台「构建 → 插件」中按需导入 `packages/provider-deepseek-harness-2.0.0.zip` 或 `packages/provider-hermes-2.0.0.zip` 并确认启用。已有同名登记时使用「更新插件」。Claude Code 对话插件已随宿主提供。
 3. 为项目绑定本地目录。在电脑端群聊或已配对手机中打开「其他 Agent」，选择产品，新建对话并选择空闲注册号。在群聊中定向提及该注册号并选择「请求处理」即可唤醒会话。登出会释放注册号，历史会话继续留在列表中。
 

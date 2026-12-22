@@ -1,6 +1,7 @@
 package org.oea.mobile
 
 import org.json.JSONObject
+import androidx.compose.ui.graphics.ImageBitmap
 
 internal fun JSONObject.string(key: String): String = if (isNull(key)) "" else getString(key)
 internal fun JSONObject.cursor(): Any? = if (isNull("cursor")) null else get("cursor")
@@ -37,7 +38,8 @@ internal data class Item(
     val state: String, val agentId: String, val modelRef: String, val modelName: String, val revision: Long,
     val globalAgent: Boolean = false, val readOnly: Boolean = false,
     val loggedIn: Boolean = false, val updatedAt: Long = 0,
-    val capabilities: Set<String> = emptySet(), val launchModes: List<Choice> = emptyList()
+    val capabilities: Set<String> = emptySet(), val launchModes: List<Choice> = emptyList(),
+    val logoRevision: Long = 0, val logo: ImageBitmap? = null, val providerId: String = ""
 ) {
     constructor(row: JSONObject) : this(
         Entry(row), row.string("description").ifBlank { row.string("detail") },
@@ -48,7 +50,7 @@ internal data class Item(
         row.optBoolean("global_agent"), row.optBoolean("read_only"),
         row.optBoolean("logged_in"), row.optLong("updated_at"),
         row.optJSONArray("capabilities")?.let { list -> (0 until list.length()).map { list.getString(it) }.toSet() }
-            ?: emptySet(), row.choices("launch_modes")
+            ?: emptySet(), row.choices("launch_modes"), row.optLong("logo_revision", 0), providerId = row.string("provider")
     )
     val id get() = entry.id
     val name get() = entry.name
@@ -117,14 +119,16 @@ internal data class Message(
     val time: Long = 0, val replyTo: String = "", val delivered: Int = 0, val read: Int = 0,
     val position: Long = 0, val kind: String = "", val title: String = "",
     val state: String = "", val sequence: Long = 0, val wakeUnconfirmed: Int = 0,
-    val images: List<String> = emptyList()
+    val images: List<String> = emptyList(), val product: String = "", val groupSender: String? = null
 ) {
     constructor(row: JSONObject) : this(
         row.getString("id"), if (row.optBoolean("user")) "user" else row.string("role"),
         row.string("name"), row.string("text"), row.optLong("time"), row.string("reply_to"),
         row.optInt("delivered"), row.optInt("read"), row.optLong("position"),
         row.string("kind"), row.string("title"), row.string("state"), row.optLong("sequence"), row.optInt("wake_unconfirmed"),
-        row.optJSONArray("image_ids")?.let { ids -> List(ids.length()) { ids.getString(it) } }.orEmpty()
+        row.optJSONArray("image_ids")?.let { ids -> List(ids.length()) { ids.getString(it) } }.orEmpty(),
+        row.string("product").ifEmpty { row.optJSONObject("group_mention")?.string("product").orEmpty() },
+        row.optJSONObject("group_mention")?.let { if (it.optBoolean("user")) "我" else it.string("sender") }
     )
 }
 

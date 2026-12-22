@@ -10,7 +10,7 @@ The Host checks project access, group membership, the current login and plugin r
 
 ## Package layout
 
-Ship a root logo.png, `plugin.json` and `provider.py`. The plugin name is `provider-` followed by the stable product ID. Place optional Python helpers in `adapter/` and use relative imports. Portable export includes these Python files and the provider declaration.
+Ship `logo.png`, `plugin.json` and `provider.py` at the package root. The plugin name is `provider-` followed by the stable product ID. Place optional Python helpers in `adapter/` and use relative imports. Portable export includes these Python files and the provider declaration.
 
 ```json
 {
@@ -46,9 +46,11 @@ Account selection and sign-out are Host operations. An active thread opens with 
 
 ## Native identity and presentation
 
-New installs and upgrades require v2. Previously registered v1 providers can still run. Choose thread_id, conversation_id or session_id as the native_id field. Return the genuine native ID under that field for new, resolve, resume, prepare and history. Use 1–256 printable characters without surrounding whitespace. The Host rejects a mismatched ID and exposes the verified value as id to the workbench. Set native_id_field on CLIProvider subclasses. A registration number or a user-supplied tool argument cannot identify a native session.
+New installs and upgrades require v2. Previously registered v1 providers can still run. Choose `thread_id`, `conversation_id` or `session_id` as the `native_id` field. Return the genuine native ID under that field for `new`, `resolve`, `resume`, `prepare` and `history`. Use 1–256 printable characters without surrounding whitespace. The Host rejects a mismatched ID and exposes the verified value as `id` to the workbench. Set `native_id_field` on `CLIProvider` subclasses. A registration number or a user-supplied tool argument cannot identify a native session.
 
-Include logo.png at the package root, up to 256 KiB and 1024 pixels per dimension. Include LOGO-LICENSE.txt for attribution. The workbench serves only the enabled revision's local image. Optional presentation values are workspace, editor, terminal, canvas and classic. Each selects a Host-owned layout. No plugin script or stylesheet runs in the browser.
+Keep `logo.png` within 256 KiB and 1024 pixels per dimension. Include `LOGO-LICENSE.txt` for attribution. The workbench serves only the enabled revision's local image. Optional presentation values are workspace, editor, terminal, canvas and classic. Each selects a Host-owned layout. No plugin script or stylesheet runs in the browser.
+
+Desktop and Android match avatars to the registered product. Keep the native ID and message content intact during wake-up and history reads. For a recognized OEA group request, the Host returns the original body in `text` and sender details in `group_mention` on the history item. These [display fields](../mobile.md#conversation-presentation-in-4121) grant no permissions.
 
 ## Python interface
 

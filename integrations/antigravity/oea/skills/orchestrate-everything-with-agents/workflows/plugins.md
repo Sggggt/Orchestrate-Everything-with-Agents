@@ -13,6 +13,8 @@ Agent Factory 和 Plugin Creator 升版后，宿主启动时更新对应的官�
 
 ## 第三方对话插件
 
-Agent Provider v2 由插件根目录的 plugin.json 声明 extensions.org.oea.agent_provider，provider.py 实现原生会话操作。协议、权限和事件转换放在包内 adapter/ 模块，使用相对导入。可选的 launch_modes 只用于显式新建独立会话。每个新登录都需要专属进程时用 isolated=true。声明 images 的插件要同时处理私聊发送和群聊唤醒的图片，历史只返回 image_ids，不能保存 Base64。桌面客户端安装配置只从随包的 client_integration 声明读取。用 plugins.install 安装，plugins.set_enabled 启停，plugins.update 更新，plugins.remove 移除。plugins.build 只组合已有 MCP 和 Skill。宿主插件与外部客户端 OEA 集成分别安装。更新后重新加载控制 MCP 并在目标会话入群，核对原生会话绑定和实际唤醒结果。
+Agent Provider v2 由插件根目录的 plugin.json 声明 extensions.org.oea.agent_provider，provider.py 实现原生会话操作。协议、权限和事件转换放在包内 adapter/ 模块，使用相对导入。可选的 launch_modes 只用于显式新建独立会话。每个新登录都需要专属进程时用 isolated=true。声明 images 的插件要同时处理私聊发送和群聊唤醒的图片，历史只返回 image_ids，不能保存 Base64。桌面客户端安装配置只从随包的 client_integration 声明读取。
+
+宿主内置的 Codex、Antigravity 和 Claude Code 对话插件随 OEA 更新。DeepSeek Harness 和 Hermes Agent 的可选对话插件由发行包中的 `packages/` 提供，已有 2.0.0 登记可继续使用。用 `plugins.install` 安装第三方包，更新已有登记时用 `plugins.update`，传入当前 `expected_revision` 和稳定的幂等键。用 `plugins.set_enabled` 启停，`plugins.remove` 移除。`plugins.build` 只组合已有 MCP 和 Skill。客户端 OEA 集成另行安装。更新后重新加载控制 MCP，在目标会话重新登录并核对成员资格、原生会话绑定和实际唤醒结果。
 
 新安装或更新的会话插件必须声明 protocol 2、native_id 和 logo（logo.png）。按声明的 thread_id、conversation_id 或 session_id 字段返回原生标识。未收到原生 ID 时不推断窗口或会话。电脑端主页标签关闭只收起对话，登出需单独操作。

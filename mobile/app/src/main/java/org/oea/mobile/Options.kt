@@ -100,6 +100,9 @@ private fun PickMembers(members: Boolean, model: ChatModel, enabled: Boolean) {
                 }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (members) Checkbox(checked = selectedRow != null, onCheckedChange = null, enabled = row.available)
                     else RadioButton(selected = selectedRow != null, onClick = null, enabled = row.available)
+                    if (row.kind == "external") model.screen.providers.find { it.id == row.providerId }?.let {
+                        ProductLogo(it, Modifier.padding(start = 10.dp).size(25.dp))
+                    }
                     Text(titleForUi(row.name, "Agent"), Modifier.weight(1f).padding(start = 12.dp),
                         fontWeight = titleWeight, color = if (row.available) palette.onSurface else palette.onSurfaceVariant)
                     if (!row.available) Text(if (members) "不可用" else "已停用", color = palette.onSurfaceVariant)

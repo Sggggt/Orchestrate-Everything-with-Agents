@@ -19,7 +19,7 @@ export function mentionTargets({session,agents,instances,externalMembers=[]}) {
       const left=member.left_at!=null;
       const offline=!left&&member.logged_in===false;
       const status=left?label("（已退出）"," (left)"):offline?label("（离线）"," (offline)"):"";
-      return {value:"external:"+member.id,label:member.name+" #"+member.registration_no+status,
+      return {value:"external:"+member.id,label:member.name+" #"+member.registration_no+status,provider:member.provider,
         title:label("注册号 #","Registration #")+member.registration_no,
         disabled:left||offline||member.can_notify===false,
         mentionNames:[member.name,String(member.registration_no),"#"+member.registration_no],

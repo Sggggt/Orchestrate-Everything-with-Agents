@@ -2,7 +2,7 @@
 
 [Install and pair](../mobile/README.md) · [中文指南](user-guide.zh-CN.md#android-手机直连) · [Web management routes](web/README.md#management-interface-adapters)
 
-OEA 4.12.0 pairs one Android client with a running Host. Both devices must use protocol 4. Pair again after upgrading from 4.7.x. A pairing covers all ordinary projects by default. A limited pairing covers selected project identities and their sessions. Global Agent settings are then read-only. Archived sessions are read-only. Application data and private workflow execution remain outside this scope. Control protocol 8.0 and OAP 1.0 are unchanged. Upgrade existing state offline to schema 17.
+OEA 4.12.1 pairs one Android client with a running Host. Both devices must use protocol 4. Pair again after upgrading from 4.7.x. A pairing covers all ordinary projects by default. A limited pairing covers selected project identities and their sessions. Global Agent settings are then read-only. Archived sessions are read-only. Application data and private workflow execution remain outside this scope. Control protocol 8.0 and OAP 1.0 are unchanged. Upgrade existing state offline to schema 17.
 
 ## Pairing and transport
 
@@ -90,11 +90,12 @@ Use `members` to map each available target into the correct recipient array. Ord
 
 Use matching app and Host versions. Protocol 4 retains the existing pairing and transport. Since 4.10.3, signed-in conversations open directly with `provider.history`. Prompt for a registration only when creating or signing back in.
 
-Every provider operation includes `project_id`. Except for `provider.list`, include the selected platform `session_id` and a `provider` ID from the current catalog. The Host supplies the project’s bound working directory. Each [provider plugin](plugins/agent-providers.md) owns its client calls. The device cannot set paths, process arguments or credentials.
+Every provider operation includes `project_id`. Use the `provider` ID from the current catalog for all operations except `provider.list`. Include the selected platform `session_id` for all operations except `provider.list` and `provider.logo`. The Host supplies the project’s bound working directory. Each [provider plugin](plugins/agent-providers.md) owns its client calls. The device cannot set paths, process arguments or credentials.
 
 | Operation | Additional fields | Result or behavior |
 | --- | --- | --- |
-| `provider.list` | None | Enabled plugin IDs, display names, directory and client availability, setup details, capabilities and eligible `launch_modes` |
+| `provider.list` | None | Enabled plugin IDs, display names, optional `logo_revision`, directory and client availability, setup details, capabilities and eligible `launch_modes` |
+| `provider.logo` | `revision` | Base64 PNG in `png` for the enabled product and current revision. See [conversation presentation](#conversation-presentation-in-4121). |
 | `provider.threads` | None | Conversations previously bound in this group and project folder, with last registration, `logged_in`, `login_id` and `updated_at`. `other_chats` lists authorized groups with saved records, their counts and registration numbers |
 | `provider.accounts` | `thread_id?` | Product accounts with availability, reason, occupancy and current selection |
 | `provider.account_create` | `name`, `key` | Create a free OEA registration |
@@ -136,3 +137,9 @@ The [link handler](../src/oea/web/mobile.py), [workbench adapter](../src/oea/web
 ## Android release discovery
 
 The app reads the [public update manifest](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/latest/download/oea-android.json) independently of the paired Host. Schema 1 includes `package`, `version`, `versionCode` and `sha256`. The app constructs the HTTPS release URL using the version and fixed repository. The [stable APK link](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/latest/download/oea-mobile.apk) supports manual installation. No project, conversation, pairing or API credentials are sent in the update check. See [on-device installation](../mobile/README.md#updates).
+
+## Conversation presentation in 4.12.1
+
+The direct-link protocol stays at 4. An enabled product in a `provider.list` response can include `logo_revision`. Use `provider.logo` with `project_id`, `provider` and that `revision` to obtain a Base64 PNG in `png` over the existing paired link. Never fetch a desktop loopback URL from the phone. Use a generic icon for an older Host or a missing revision. A project change drops cached product images.
+
+A group message can carry `product` separately from the sender's display name. External mention choices carry `provider`. Native history may include `group_mention` with `sender`, `product`, `user` and `recipient`. Its `text` is the original group body. These fields are presentation hints and convey no authority. Both clients preserve the user's reading position when earlier rows arrive. The phone requests up to 100 conversation rows per page, subject to response size limits. Directory pagination remains separate.

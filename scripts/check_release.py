@@ -157,6 +157,10 @@ def archive_issues(path):
     if path.suffix == ".whl":
         with zipfile.ZipFile(path) as archive:
             contents = {name: archive.read(name) for name in archive.namelist() if not name.endswith("/")}
+        for asset in ("oea/web/static/vendor/katex/katex.mjs", "oea/web/static/vendor/katex/LICENSE.txt",
+                      "oea/web/static/formula.mjs", "oea/web/static/history-window.mjs", "oea/web/static/transcript.css"):
+            if asset not in contents:
+                errors.append(f"{path.name}: missing conversation resource: {asset}")
         native = "oea/_native/"
         manifest_path = native + "manifest.json"
         if manifest_path not in contents:
@@ -188,6 +192,7 @@ def archive_issues(path):
                          "mobile/app/src/main/assets/Iroh-LICENSE-APACHE.txt", "mobile/app/src/main/assets/Iroh-LICENSE-MIT.txt",
                          "mobile/app/src/main/assets/JNA-LICENSE-APACHE.txt",
                          "mobile/app/src/main/assets/LICENSE.txt", "mobile/app/src/main/assets/CommonMark-LICENSE.txt",
+                         "mobile/app/src/main/assets/ComposeLatex-LICENSE.txt", "mobile/app/src/main/assets/KaTeX-LICENSE.txt",
                          "mobile/app/src/main/assets/ZXing-LICENSE.txt",
                          "mobile/app/src/main/assets/ZXing-NOTICE.txt"):
             if required not in contents:

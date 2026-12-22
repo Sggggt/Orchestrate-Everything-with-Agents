@@ -1,6 +1,6 @@
 # 第三方 Agent 对话插件开发指南
 
-适用于 OEA 4.12.0 的 **Agent Provider v2**。本文用一个可安装的本地回显示例，演示手机私聊、群聊 @ 和原生会话绑定。接入新产品时，沿用这套接口即可复用现有的群聊路由和 Android 页面。
+适用于 OEA 4.12.1 的 **Agent Provider v2**。本文用一个可安装的本地回显示例，演示手机私聊、群聊 @ 和原生会话绑定。接入新产品时，沿用这套接口即可复用现有的群聊路由和 Android 页面。
 
 完整实现与安装步骤见 [DeepSeek Harness、Hermes Agent 和 Claude Code 插件源码](../../integrations/README.zh-CN.md)。
 
@@ -28,7 +28,7 @@
 
 ## 2. 可直接复制的通用模板
 
-将以下两个 UTF-8 文件与产品图标 logo.png 放在同一目录。示例可直接使用[回显插件](../../examples/provider-example-chat/)中的图标和授权文件。使用 ZIP 时，这些文件应位于压缩包根目录。
+将以下两个 UTF-8 文件与产品图标 `logo.png` 放在同一目录。示例可直接使用[回显插件](../../examples/provider-example-chat/)中的图标和授权文件。使用 ZIP 时，这些文件应位于压缩包根目录。
 
 ### `plugin.json`
 
@@ -251,6 +251,8 @@ OEA 为每个项目目录和产品按需启动独立 Python 进程，同一进�
 
 Agent 决定公开回复时，通过已获准的 OEA 工具调用 `messages.send`，使用原 `board_id`、本次消息 ID 和独立回复键。`reply_to` 只建立引用关系。需要定向通知时另选收件人，单纯告知结果可用 `notify_only=true`。插件不要自动把私聊、执行记录或最终答复发回群聊。
 
+电脑和 Android 根据登记的产品身份显示已启用插件的图标。唤醒与读取历史时保留原生会话 ID 和消息正文。宿主识别出群聊唤醒消息后，在历史条目的 `group_mention` 中提供来源信息，在 `text` 中返回群聊原文。这些[展示字段](../mobile.md#conversation-presentation-in-4121)不授予权限。
+
 ## 5. 按需加入手机控件和实时更新
 
 模板用 `await self.emit({"kind": "provider", "thread_id": thread_id})` 通知手机刷新。真实客户端应先更新可供 `history` 读取的快照，再发送事件。多轮执行时，每次生成使用独立的 `attempt_id`，`provider.delta` 的 `sequence` 从 1 递增。断线或序号缺失后，手机会补读原会话。具体格式见[移动协议](../mobile.md#provider-operations)。
@@ -268,7 +270,7 @@ Agent 决定公开回复时，通过已获准的 OEA 工具调用 `messages.send
 
 在 `capabilities` 中加入 `"images"` 后，插件必须同时支持 `send(thread_id, text, images=())` 和 `wake(thread_id, message, images=())`。纯图片私聊的 `text` 可以为空。每张图片包含 `artifact_id`、`mime_type` 和不带前缀的 Base64 `data`。一次至多 4 张，单张至多 5 MiB、2000 万像素。宿主核对项目、会话、上传记录、格式、摘要与登录状态。插件将图片映射为原生内容块。历史消息的 `image_ids` 只保留对应上传 ID，便于工作台重新查看，禁止把原始图片数据写进历史或活动事件。没有图片时仍使用原签名。
 
-手机从「其他 Agent」打开插件，电脑从群聊打开。听写由 Android 公共输入栏在设备上完成。插件只接收用户确认发送的文字，不请求麦克风或读取音频。
+手机从「其他 Agent」打开插件，电脑从「主页 → 其他 Agent」或群聊打开。听写由 Android 公共输入栏在设备上完成。插件只接收用户确认发送的文字，不请求麦克风或读取音频。
 
 ### 声明独立启动模式
 
