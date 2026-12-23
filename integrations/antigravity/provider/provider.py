@@ -2,6 +2,7 @@
 
 import asyncio
 from pathlib import Path
+from urllib.parse import unquote
 
 from oea import __version__
 from oea.contracts.errors import RuntimeFault, require
@@ -11,6 +12,18 @@ from oea.storage.persistence import encode
 from oea.plugins.providers.activity import activity, joined, plan_text
 from .adapter.activity import acp_tool
 from .adapter.options import Controls, acp_options
+
+
+def _matches_directory(raw, directory):
+    """Match native paths and Antigravity ACP's URI-path cwd form on Windows."""
+    if not isinstance(raw, str) or not raw:
+        return False
+    path_type = type(directory)
+    if path_type(raw) == directory:
+        return True
+    if len(raw) >= 4 and raw[0] == "/" and raw[1].isascii() and raw[1].isalpha() and raw[2:4] == ":/":
+        return path_type(unquote(raw[1:])) == directory
+    return False
 
 
 class Provider(CLIProvider):
@@ -69,7 +82,7 @@ class Provider(CLIProvider):
             cursor = result.get("nextCursor")
             require(cursor and cursor != params.get("cursor"), "NOT_FOUND", "无法访问此 Antigravity CLI 对话。")
             params["cursor"] = cursor
-        require(item.get("cwd") and Path(item["cwd"]) == self.directory,
+        require(_matches_directory(item.get("cwd"), self.directory),
                 "PERMISSION_DENIED", "对话与项目目录不符。")
         return self.threads.setdefault(tid, Thread(self, tid))
 

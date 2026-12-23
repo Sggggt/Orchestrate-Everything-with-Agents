@@ -1037,3 +1037,50 @@ class MobileProvidersTest(unittest.IsolatedAsyncioTestCase):
             await self.call("new", key=key)
         self.assertEqual(caught.exception.code, "IDEMPOTENCY_CONFLICT")
         self.assertEqual((await self.call("history", **b))["state"], "interrupted")
+
+    async def test_antigravity_matches_uri_style_windows_cwd(self):
+        import importlib.util
+        from pathlib import PureWindowsPath
+        from unittest.mock import AsyncMock
+
+        path = Path(__file__).resolve().parents[1] / "integrations/antigravity/provider/provider.py"
+        spec = importlib.util.spec_from_file_location("oea_antigravity_test", path,
+                                                      submodule_search_locations=[str(path.parent)])
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = module
+        self.addCleanup(sys.modules.pop, spec.name, None)
+        spec.loader.exec_module(module)
+
+        match = module._matches_directory
+        project = PureWindowsPath(r"C:\Projects\Sample Project")
+        self.assertTrue(match(r"C:\Projects\Sample Project", project))
+        self.assertTrue(match("C:/Projects/Sample Project", project))
+        self.assertTrue(match("/C:/Projects/Sample%20Project", project))
+        self.assertTrue(match("/c:/Projects/Sample%20Project", project))
+        self.assertTrue(match("/C:/Projects/Demo-App", PureWindowsPath(r"C:\Projects\Demo-App")))
+        self.assertTrue(match("/C:/Projects/Sample%2520Project", PureWindowsPath(r"C:\Projects\Sample%20Project")))
+        self.assertFalse(match(r"C:\Projects\Sample%20Project", project))
+        self.assertFalse(match("/C:/Projects/Sample%20Project/sub", project))
+        self.assertFalse(match("/C:/Projects/Other%20Project", project))
+        self.assertFalse(match("/C:/Projects/Sample%20Project/../Sample%20Project", project))
+        self.assertFalse(match("", project))
+        self.assertFalse(match(None, project))
+
+        if os.name == "nt":
+            with tempfile.TemporaryDirectory(prefix="oea space ") as folder:
+                directory = Path(folder).resolve()
+                provider = module.Provider(project="p", provider="antigravity", directory=directory,
+                                           emit=AsyncMock(), executable=("agy",))
+                provider.capabilities = {"sessionCapabilities": {"list": {}}}
+                provider.connect = AsyncMock()
+                encoded = "/" + directory.as_posix().replace(" ", "%20")
+                provider.rpc = AsyncMock()
+                provider.rpc.request.return_value = {"sessions": [
+                    {"sessionId": "ok", "cwd": encoded},
+                    {"sessionId": "sub", "cwd": encoded + "/sub"},
+                ]}
+                thread = await provider.native_thread("ok")
+                self.assertEqual(thread.id, "ok")
+                with self.assertRaises(RuntimeFault) as denied:
+                    await provider.native_thread("sub")
+                self.assertEqual(denied.exception.code, "PERMISSION_DENIED")
