@@ -144,12 +144,21 @@ class DesktopTransportTests(PeerCase):
         pending = await self.begin_pair(self.a, self.b)
         self.assertEqual((await call(self.a, "peers.list"))["items"], [])
         await call(self.b, "peers.confirm", request_id=pending["request_id"], approve=False)
-        with self.assertRaises(RuntimeFault):
+        with self.assertRaises(RuntimeFault) as expired:
             await call(self.b, "peers.confirm", request_id=pending["request_id"], approve=True)
+        self.assertEqual(expired.exception.code, "NOT_FOUND")
         for host in (self.a, self.b):
             status = await call(host, "peers.list")
             self.assertEqual(status["items"], [])
             self.assertEqual(status["pending"], [])
+
+    async def test_cancel_retires_the_request_before_returning(self):
+        pending = await self.begin_pair(self.a, self.b)
+        await call(self.b, "peers.cancel")
+        with self.assertRaises(RuntimeFault) as expired:
+            await call(self.b, "peers.confirm", request_id=pending["request_id"], approve=True)
+        self.assertEqual(expired.exception.code, "NOT_FOUND")
+        self.assertFalse((await call(self.b, "peers.list"))["pending"])
 
     async def test_three_hosts_project_rules_and_no_transitive_access(self):
         c = await self.open_host("c")

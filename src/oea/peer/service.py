@@ -178,6 +178,7 @@ class Peers:
         for _, future in self.pending.values():
             if not future.done():
                 future.set_result(None)
+        self.pending.clear()
         self.notify()
         return {"cancelled": True}
 
@@ -202,14 +203,16 @@ class Peers:
             require(label and not self.paused, "PERMISSION_DENIED", "Connection declined")
             return label
         finally:
-            self.pending.pop(request_id, None)
-            self.notify()
+            if self.pending.pop(request_id, None) is not None:
+                self.notify()
 
     async def confirm(self, request_id: str, approve: bool, display_name: str = ""):
         require(request_id in self.pending, "NOT_FOUND", "Connection request expired")
         entry, future = self.pending[request_id]
         require(not future.done() and len(display_name) <= 80, "INVALID_REQUEST", "Refresh connection requests")
+        del self.pending[request_id]
         future.set_result((display_name.strip() or entry["display_name"]) if approve else None)
+        self.notify()
         return {"approved": approve}
 
     async def connect(self, invitation: str, display_name: str = ""):
