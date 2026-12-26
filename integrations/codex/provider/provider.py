@@ -46,8 +46,6 @@ class Provider(CLIProvider):
         code = error.get("code")
         if code == -32603 and "failed to reload config" in error.get("message", ""):
             return RuntimeFault("PROVIDER_CONFIG", "Codex 无法读取设置。请检查当前客户端版本与配置是否兼容。")
-        if code == -32600 and "active writer" in error.get("message", ""):
-            return RuntimeFault("PROVIDER_BUSY", "其他窗口仍在使用这条 Codex 对话，请先在原窗口关闭对话。")
         if isinstance(error.get("data"), dict) and error["data"].get("type") == "modelProviderMismatch":
             return RuntimeFault("PROVIDER_CHANGED", "请在电脑上切回这条对话原用的 Codex 模型供应商。")
         if code == -32601:
@@ -99,8 +97,8 @@ class Provider(CLIProvider):
 
     async def select(self, thread, option, value):
         current = await self.options(thread)
-        require(current["editable"] and not thread.running and not thread.stopping,
-                "PROVIDER_BUSY", "请等待回合结束，或在原窗口释放对话。")
+        require(not thread.running and not thread.stopping, "PROVIDER_BUSY", "请等待当前回合结束。")
+        require(current["editable"], "PROVIDER_READ_ONLY", "此对话当前不可编辑。")
         control = thread.controls
         previous_usage = control.usage
         if option == "window":
@@ -160,45 +158,43 @@ class Provider(CLIProvider):
 
     async def load(self, thread, sending):
         if thread.loaded:
+            require(not sending or not thread.running or thread.turn, "PROVIDER_BUSY", "等待 Codex 确认当前回合。")
             return
-        if sending:
-            # A second app-server does not receive the desktop writer's events.
-            # Only inspect the latest turn header while a mention is waiting.
-            page = await self.rpc.request("thread/turns/list", {
-                "threadId": thread.id, "limit": 1, "itemsView": "notLoaded", "sortDirection": "desc"})
-            latest = page["data"][0] if page["data"] else {}
-            busy = latest.get("status") == "inProgress" or (
-                latest.get("status") == "interrupted" and latest.get("completedAt") is None)
-            require(not busy, "PROVIDER_BUSY", "当前对话正在其他窗口执行。")
         metadata = await self.rpc.request("thread/read", {"threadId": thread.id})
         data = self.check_codex(metadata, thread.id)
         if not thread.controls.model:
             thread.controls.codex_defaults(data)
+        controlled = data["status"]["type"] == "active" or data.get("canAcceptDirectInput") is False
         if not sending:
             await self.older_page(thread)
             thread.inspected = True
         else:
-            require(data.get("canAcceptDirectInput") is not False,
-                    "PROVIDER_READ_ONLY", "此对话只能在原窗口发送消息。")
-            # Keep history for the first successful attachment, but never use
-            # the previous read-only flag after the other writer has finished.
+            require(not controlled, "PROVIDER_EXTERNAL_CONTROL", "此对话由原窗口控制。")
+            # A different app-server can have an active writer even when this
+            # process reports notLoaded. Inspect once, without waiting for it.
+            page = await self.rpc.request("thread/turns/list", {
+                "threadId": thread.id, "limit": 1, "itemsView": "notLoaded", "sortDirection": "desc"})
+            latest = page["data"][0] if page["data"] else {}
+            require(latest.get("status") != "inProgress", "PROVIDER_EXTERNAL_CONTROL", "此对话由原窗口控制。")
+            require(latest.get("status") != "interrupted" or latest.get("completedAt") is not None,
+                    "PROVIDER_READ_ONLY", "无法确认原回合已经结束，请先核对原对话。")
             if not thread.inspected or thread.read_only:
                 await self.older_page(thread)
                 thread.inspected = True
         # Reading saved history never attaches a writer to another app's conversation.
-        if (thread.read_only or data["status"]["type"] == "active" or thread.state == "running"
-                or data.get("canAcceptDirectInput") is False):
+        if thread.read_only or controlled or thread.state == "running":
             thread.read_only = True
             thread.detail = "当前对话只读，请在原窗口核对执行是否已结束。"
-            require(not sending, "PROVIDER_BUSY", thread.detail)
+            require(not sending, "PROVIDER_EXTERNAL_CONTROL" if controlled or thread.state == "running"
+                    else "PROVIDER_READ_ONLY", thread.detail)
             return
         thread.detail, thread.read_only = "", False
         if sending:
             result = await self.rpc.request("thread/resume", {**self.codex_options(thread.controls.window),
-                                            "threadId": thread.id, "excludeTurns": True})
+                                            "threadId": thread.id, "excludeTurns": True}, writer_id=thread.id)
             resumed = self.check_codex(result, thread.id)
             require(resumed["status"]["type"] != "active" and resumed.get("canAcceptDirectInput") is not False,
-                    "PROVIDER_BUSY", "请先在电脑端结束执行。")
+                    "PROVIDER_EXTERNAL_CONTROL", "此对话由原窗口控制。")
             thread.loaded = True
 
     async def submit(self, thread, text, images=()):

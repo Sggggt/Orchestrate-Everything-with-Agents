@@ -1,0 +1,8 @@
+<resources>
+    <string name="chat_delivered">已送达 %1$d</string>
+    <string name="chat_read">已读 %1$d</string>
+    <string name="chat_queued_offline">离线待送达 %1$d</string>
+    <string name="chat_wake_external">已送达收件箱（由原窗口控制） × %1$d</string>
+    <string name="chat_wake_pending">等待对话空闲 × %1$d</string>
+    <string name="chat_wake_unconfirmed">唤醒未确认 × %1$d</string>
+</resources>

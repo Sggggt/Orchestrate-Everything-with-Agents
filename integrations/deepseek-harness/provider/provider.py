@@ -60,7 +60,8 @@ class Provider(ACP):
             return await super().select(thread, option, value)
         require(self.commands and value in ("read-only", "workspace-write"),
                 "PERMISSION_DENIED", "当前会话不可切换到此权限。")
-        require(thread.loaded and not thread.running, "PROVIDER_BUSY", "请等待当前回合结束。")
+        require(thread.loaded, "PROVIDER_DISCONNECTED", "对话已断开，请核对原会话。")
+        require(not thread.running, "PROVIDER_BUSY", "请等待当前回合结束。")
         if value != self.permission:
             # The sandbox preset is evaluated at process startup. Never fall back to session/new.
             await self.rpc.close()

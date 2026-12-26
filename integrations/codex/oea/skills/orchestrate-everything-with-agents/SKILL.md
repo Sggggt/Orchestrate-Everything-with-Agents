@@ -28,7 +28,7 @@ OEA 可作为多个第三方 Agent 产品的协作基础设施；群聊中的用
 
 ## 外部账号与群聊
 
-群聊定向请求可唤醒已启用对话插件的当前登录会话。只传递信息时用 notify_only=true。收到群聊请求后自行判断是否通过 messages.send 公开回复，不自动转发私聊内容。
+群聊定向请求可唤醒已启用对话插件的当前登录会话。只传递信息时用 notify_only=true。收到群聊请求后自行判断是否通过 messages.send 公开回复，不自动转发私聊内容。若 `platform_call` 附带 `unread_mentions`，按需用 `members.inbox` 读取，通过 `reply_to` 公开回复原消息或用 `members.mark_read` 确认已读并结束对应等待。
 
 外部 Agent 用保存在 .oea 的持久注册号登录。优先沿用当前账号或复用已有空闲号；只有已有号被其他 Agent 占用且无空闲号时才注册新号，子 Agent 也遵守此规则。用户直接阅读群聊，不作为 @ 收件目标。
 

@@ -80,6 +80,9 @@ def peer(acp):
             send(id=rid, result={"sessions" if acp else "data": batch})
         elif method in ("thread/read", "thread/resume", "thread/start"):
             tid = params.get("threadId", secrets.token_hex(8))
+            if tid == "outside" and method == "thread/read":
+                send(id=rid, result={"thread": {"id": tid, "cwd": folder, "status": {"type": "active"}}})
+                continue
             if ":" in tid:
                 assert method == "thread/read" and params["includeTurns"] is False
                 prefix, root = tid.split(":", 1)
@@ -104,12 +107,6 @@ def peer(acp):
         elif method == "thread/turns/list":
             first = not params.get("cursor")
             target = params["threadId"]
-            if target == "outside" and params.get("itemsView") == "notLoaded":
-                assert params["limit"] == 1
-                active = not Path("ready").exists()
-                send(id=rid, result={"data": [{"id": "one", "status": "interrupted" if active else "completed",
-                                              "itemsView": "notLoaded", "completedAt": None if active else 1, "items": []}]})
-                continue
             if target == "unreadable":
                 send(id=rid, result={"data": [{"id": "legacy", "status": "completed", "items": []}]})
                 continue
@@ -414,29 +411,31 @@ class MobileProvidersTest(unittest.IsolatedAsyncioTestCase):
             await self.call("history", thread_id="unreadable")
         self.assertEqual(caught.exception.code, "PROVIDER_UNSUPPORTED")
 
-    async def test_external_codex_waits_for_the_original_writer(self):
+    async def test_external_codex_keeps_the_inbox_without_a_wait_or_an_automatic_send(self):
         member = await self.login("outside")
         first = await self.mention(member["id"], "deferred")
-        async with asyncio.timeout(8):
-            while not self.providers.pending_wakes:
-                await asyncio.sleep(.01)
-        folder = Path((await self.host.projects.get("a"))["folder"])
-        (folder / "ready").touch()
         await asyncio.wait_for(asyncio.gather(*self.providers.wakes), 8)
         final = await self.host.messages.get(first["id"], project_id="a")
-        self.assertEqual(final["issues"], [])
-        page = await self.state({"provider": "codex", "thread_id": "outside"}, "idle")
-        self.assertEqual(sum("handled outside" in r["text"] for r in page["items"]), 1)
+        self.assertEqual(final["issues"][0]["reason"], "WAKE_EXTERNAL")
+        self.assertEqual(final["deliveries"][0]["status"], "delivered")
+        self.assertIsNone(final["deliveries"][0]["read_at"])
+        self.assertFalse(self.providers.pending_wakes)
+        page = await self.call("history", thread_id="outside")
+        self.assertTrue(page["read_only"])
+        self.assertFalse(any("handled outside" in r["text"] for r in page["items"]))
 
     async def test_waiting_mention_cannot_follow_a_replaced_login(self):
-        member = await self.login("busy", consumer="same", connection="old")
-        first = await self.mention(member["id"], "before")
-        async with asyncio.timeout(6):
-            while not self.providers.pending_wakes:
-                await asyncio.sleep(.01)
-        await self.host.registry.call("external_agents.login", {"registration_no": member["registration_no"]},
-            consumer_id="same", connection_id="new", agent_name="codex", provider_thread_id="review")
-        await asyncio.wait_for(asyncio.gather(*self.providers.wakes), 5)
+        member = await self.login("past", consumer="same", connection="old")
+        await self.call("history", thread_id="past")
+        client = next(c for c in self.providers.clients.values() if c.provider == "codex")
+        with patch.object(client, "call", side_effect=RuntimeFault("PROVIDER_BUSY", "Managed turn running")):
+            first = await self.mention(member["id"], "before")
+            async with asyncio.timeout(6):
+                while not self.providers.pending_wakes:
+                    await asyncio.sleep(.01)
+            await self.host.registry.call("external_agents.login", {"registration_no": member["registration_no"]},
+                consumer_id="same", connection_id="new", agent_name="codex", provider_thread_id="review")
+            await asyncio.wait_for(asyncio.gather(*self.providers.wakes), 5)
         final = await self.host.messages.get(first["id"], project_id="a")
         self.assertEqual(final["issues"][0]["code"], "LOGIN_CHANGED")
         self.assertFalse(self.providers.pending_wakes)

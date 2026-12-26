@@ -9,7 +9,7 @@ from typing import Literal
 from oea.collaboration import chat_threads, provider_accounts
 from oea.collaboration.providers import New, CreateAccount, directory
 from oea.contracts.errors import RuntimeFault, require
-from oea.collaboration.wakes import WakeGate
+from oea.collaboration.wakes import WakeGate, unread
 from oea.peer.mcp_proxy import Proxy
 from oea.peer.server import check_fields, fingerprint, receipt, record
 from oea.peer.store import allowed_projects, can_use_provider, device, is_owner, project
@@ -295,7 +295,10 @@ class Projections:
 
         async def attempt():
             try:
-                scope = await self.store.call(lambda db: self.proxy.scope(db, peer_id, token))
+                scope, active = await self.store.call(lambda db: (
+                    self.proxy.scope(db, peer_id, token), unread(db, receipt["id"], member["id"])))
+                if not active:
+                    return "delivered"
                 require(self.service.connections.get(peer_id) is connection and scope["member_id"] == member["id"]
                         and scope["board_id"] == message["board_id"], "LOGIN_CHANGED", "Group changed")
                 result = await connection.call("provider.wake", {
@@ -464,8 +467,9 @@ class Projections:
         self.registration(db, owner, row["provider"])
         if row["local_project_id"]:
             self.group(db, owner, row["local_project_id"], row["remote_session_id"], write=action not in READ)
-            require(one(db, "SELECT 1 FROM chat_threads WHERE worker=? AND thread_id=?", (token, row["thread_id"])),
-                    "LOGIN_CHANGED", "Conversation unavailable")
+            thread = one(db, "SELECT member_id FROM chat_threads WHERE worker=? AND thread_id=?", (token, row["thread_id"]))
+            require(thread, "LOGIN_CHANGED", "Conversation unavailable")
+            row["member_id"] = thread["member_id"]
         require(row["state"] == "active" or action == "resume" and row["state"] == "signed_out",
                 "NOT_FOUND", "Conversation unavailable")
         return row
@@ -627,6 +631,8 @@ class Projections:
                 except RuntimeFault as error:
                     if error.code == "PROVIDER_BUSY":
                         return {"status": "busy"}
+                    if error.code == "PROVIDER_EXTERNAL_CONTROL":
+                        return {"status": "WAKE_EXTERNAL"}
                     raise
             def start(db):
                 check(db)

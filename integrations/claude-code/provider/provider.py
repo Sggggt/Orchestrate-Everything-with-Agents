@@ -10,7 +10,7 @@ from oea.plugins.providers.activity import activity
 from oea.plugins.providers.cli import CLIProvider, Thread, identity, messages
 from oea.plugins.providers.options import selection
 from oea.plugins.providers.prompts import Prompt
-from oea.plugins.providers.transport import Connection
+from oea.plugins.providers.transport import Connection, writer_conflict
 
 
 DENY = {"behavior": "deny", "message": "The requested operation was declined."}
@@ -53,13 +53,18 @@ def projected_arguments(provider):
 class Stream(Connection):
     """Claude control envelopes and native events share one ordered pipe."""
 
-    async def control(self, subtype, **options):
+    async def control(self, subtype, *, writer_id=None, **options):
         key = identity()
         reply = self.pending[key] = asyncio.get_running_loop().create_future()
         try:
             await self.write({"type": "control_request", "request_id": key,
                               "request": {"subtype": subtype, **options}})
-            return await asyncio.wait_for(reply, 25)
+            result = await asyncio.wait_for(reply, 25)
+            if result["subtype"] == "success":
+                return result.get("response") or {}
+            if writer_conflict(result.get("error"), writer_id):
+                raise RuntimeFault("PROVIDER_EXTERNAL_CONTROL", "此对话由原窗口控制。")
+            raise RuntimeFault("PROVIDER_ERROR", "Claude Code 拒绝了该操作。")
         except TimeoutError:
             raise RuntimeFault("PROVIDER_TIMEOUT", "Claude Code 未确认操作，请检查原对话。") from None
         finally:
@@ -73,10 +78,7 @@ class Stream(Connection):
                     result = packet["response"]
                     future = self.pending.get(result["request_id"])
                     if future and not future.done():
-                        if result["subtype"] == "success":
-                            future.set_result(result.get("response") or {})
-                        else:
-                            future.set_exception(RuntimeFault("PROVIDER_ERROR", "Claude Code 拒绝了该操作。"))
+                        future.set_result(result)
                 else:
                     await self.receive(packet)
         except (ValueError, KeyError, TypeError, OSError, RuntimeFault):
@@ -97,14 +99,14 @@ class Provider(CLIProvider):
 
     async def new(self, context_window=None, *, launch_mode=None):
         require(not launch_mode, "PERMISSION_DENIED", "Choose the standard launch mode")
-        require(not self.threads, "PROVIDER_BUSY", "该进程已有对话。")
+        require(not self.threads, "LOGIN_CHANGED", "该进程已有对话。")
         tid = str(uuid4())
         self.thread = self.threads[tid] = Thread(self, tid)
         await self.start("--session-id")
         return self.thread.summary()
 
     async def resume(self, thread_id):
-        require(not self.threads, "PROVIDER_BUSY", "该进程已有对话。")
+        require(not self.threads, "LOGIN_CHANGED", "该进程已有对话。")
         self.thread = self.threads[thread_id] = Thread(self, thread_id)
         # Viewing the saved transcript must not start a new CLI turn.
         return self.thread.summary()
@@ -124,7 +126,12 @@ class Provider(CLIProvider):
             args.extend(["--safe-mode", "--setting-sources", "", "--strict-mcp-config", "--tools", "Read,Glob,Grep"])
         self.rpc = Stream(self.receive, self.disconnected, None)
         await self.rpc.open(self.directory, args)
-        hello = await self.rpc.control("initialize")
+        try:
+            hello = await self.rpc.control("initialize", writer_id=self.thread.id if flag == "--resume" else None)
+        except (RuntimeFault, asyncio.CancelledError):
+            await self.rpc.close()
+            self.rpc = None
+            raise
         self.catalog = {m["value"]: m["displayName"] for m in hello.get("models", [])}
         self.model = "default"
         self.thread.loaded = True
@@ -146,7 +153,8 @@ class Provider(CLIProvider):
         thread = await self.native_thread(thread_id)
         if not self.rpc:
             await self.start("--resume")
-        require(thread.loaded and not thread.running, "PROVIDER_BUSY", "请等待 Claude Code 回合结束。")
+        require(thread.loaded, "PROVIDER_DISCONNECTED", "Claude Code 连接已中断，请核对原对话。")
+        require(not thread.running, "PROVIDER_BUSY", "请等待 Claude Code 回合结束。")
         require(not self.authorized or self.commands, "PERMISSION_DENIED", "电脑端权限已变化，请新建对话。")
         return thread.summary()
 

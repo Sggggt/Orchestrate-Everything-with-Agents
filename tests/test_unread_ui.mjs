@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {unreadBadge,agentCards,shell} from "../src/oea/web/static/workbench-shell.mjs";
-import {messageSource,recipientLabels} from "../src/oea/web/static/chat.mjs";
+import {deliverySummary,messageSource,receiptDetails,recipientLabels} from "../src/oea/web/static/chat.mjs";
+import {conversationCounts,receiptNotice,sharedReceipt} from "../src/oea/web/static/chat-receipts.mjs";
 
 const agent={id:"worker",name:"Worker",enabled:true,model:{model:"fixture",base_url:"https://example.invalid"},execution:{program:[]},instructions:{system:""},description:""};
 const state={page:"overview",agents:[{definition:agent}],instances:[{id:"i",agent_id:"worker",role:"main",name:"One"}],projects:[],sessions:[],openTabs:[],runs:[],artifacts:[],summary:{},unread:{messages:{count:3},agents:{worker:{instances:101,count:120}}}};
@@ -62,6 +63,48 @@ test("only human requests highlight tabs and a workflow request retains its own 
 
 test("external receipts stay distinct and legacy user targets are hidden",()=>{
  assert.deepEqual(recipientLabels({deliveries:[{kind:"external",member_id:"a",instance_id:null,name:"Codex"},{kind:"external",member_id:"b",instance_id:null,name:"Antigravity"},{kind:"user",member_id:"user",instance_id:null,name:"User"}]},state),["群聊","@Codex","@Antigravity"]);
+});
+
+test("conversation status stays with the delivered member and clears on that member's acknowledgement",()=>{
+  const receipt={id:"note",deliveries:["One","Two","Three","Four"].map((name,index)=>({
+    kind:"external",member_id:name,registration_no:index+1,name,read_at:null,
+  })),issues:["WAKE_EXTERNAL","WAKE_PENDING","WAKE_UNCONFIRMED"].map((reason,index)=>({
+    field:"external_mentions",reason,target:["Two","Three","Four"][index],
+  }))};
+  const visible=markup=>markup.replace(/<[^>]+>/g," ").replace(/\s+/g," ").trim();
+  const initial=receiptDetails(receipt);
+  assert.doesNotMatch(initial,/WAKE_|<strong>|回执问题|未送达/);
+  assert.match(visible(initial),/已送达 4 .*已读 0 \/4/);
+  assert.match(visible(initial),/One #1 已送达 Two #2 已送达收件箱（由原窗口控制） Three #3 已送达 · 等待对话空闲 Four #4 已送达 · 唤醒未确认/);
+  assert.deepEqual(recipientLabels(receipt,state),["群聊","@One #1","@Two #2","@Three #3","@Four #4"]);
+  receipt.deliveries[1].read_at=1;
+  receipt.issues.shift();
+  const replied=receiptDetails(receipt);
+  assert.doesNotMatch(replied,/原窗口|回执问题/);
+  assert.match(visible(replied),/已读 1 \/4.*Two #2 已读 Three #3 已送达 · 等待对话空闲/);
+  receipt.deliveries[2].read_at=2;
+  receipt.issues.shift();
+  receipt.issues.push({field:"external_mentions",target:"missing",reason:"NOT_DELIVERED"});
+  const result=deliverySummary(receipt);
+  assert.doesNotMatch(result,/原窗口|等待对话空闲/);
+  assert.match(visible(result),/已读 2 \/4.*唤醒未确认 × 1 .*回执问题 1/);
+});
+
+test("shared group receipts distinguish delivery, offline queues and conversation status in either language",()=>{
+  const prior=globalThis.document;
+  try{
+    globalThis.document={documentElement:{lang:"en"}};
+    const counts=conversationCounts([{reason:"WAKE_EXTERNAL"},{reason:"WAKE_PENDING"},{reason:"WAKE_UNCONFIRMED"}]);
+    const shared=sharedReceipt({delivered:4,read:1,queued_offline:1,...counts});
+    assert.match(shared,/Queued offline 1/);
+    assert.match(shared,/Delivered 4 · Read 1/);
+    assert.doesNotMatch(shared,/WAKE_|Receipt issues|<strong>/);
+    assert.equal(String(receiptNotice(counts)),"Delivered to inbox (original window in control) · Waiting for the conversation to become idle · Wake unconfirmed");
+    const settled=sharedReceipt({delivered:4,read:3,wake_unconfirmed:1});
+    assert.doesNotMatch(settled,/original window|become idle/);
+    assert.match(settled,/Wake unconfirmed × 1/);
+    assert.equal(receiptNotice({delivered:1}),null);
+  }finally{if(prior===undefined)delete globalThis.document;else globalThis.document=prior;}
 });
 
 test("instance and workflow tabs use independent per-reader counts",()=>{

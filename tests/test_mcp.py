@@ -44,6 +44,14 @@ class MCPTests(unittest.IsolatedAsyncioTestCase):
                 self.assertNotIn("thread_id", member)
                 route, = await self.host.store.call(active)
                 self.assertEqual((route["member_id"], route["thread_id"]), (member["id"], "native-" + provider))
+                board = next(b["id"] for b in (await self.host.boards.list(**scope))["items"] if b["scope"] == "session")
+                await self.host.registry.call("messages.send", {"spec": {"board_id": board, "content": "For this thread",
+                    "external_mentions": [member["id"]], "notify_only": True, "idempotency_key": "ask-" + provider}},
+                    user_initiated=True)
+                for thread, expected in (("native-" + provider, True), ("unrelated", False)):
+                    status = await self.client.call_tool("platform_call", {"consumer_id": "new-connection",
+                        "operation": "host.status"}, meta={field: thread})
+                    self.assertEqual("unread_mentions" in value(status), expected)
                 logout = await self.client.call_tool("platform_call", {"consumer_id": "conversation-" + provider,
                     "operation": "external_agents.logout", "params": {}}, meta={field: "native-" + provider})
                 self.assertTrue(value(logout)["logged_out"])
@@ -77,6 +85,51 @@ class MCPTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(value(await self.call("members.inbox", params))["items"], [])
             await self.call("members.mark_read", {**params, "position": inbox["next_position"]}, consumer="conversation-b")
             self.assertEqual(value(await self.call("members.inbox", params, consumer="conversation-b"))["items"], [])
+
+    async def test_mentions_follow_the_current_login_without_changing_read_state(self):
+        await self.host.projects.create("Example", project_id="p")
+        session = await self.host.sessions.create("p")
+        scope = {"session_id": session["id"], "project_id": "p"}
+        board = next(b["id"] for b in (await self.host.boards.list(**scope))["items"] if b["scope"] == "session")
+        async with self.connected():
+            async def recipient(op="host.status", **params):
+                result = await self.call(op, params, consumer="conversation-b")
+                self.assertFalse(result.isError)
+                return value(result)
+
+            await self.call("members.join", scope)
+            member = await recipient("members.join", **scope)
+            self.assertNotIn("unread_mentions", member)
+            sent = []
+            for i in range(4):
+                sent.append(value(await self.call("messages.send", {"spec": {
+                    "board_id": board, "external_mentions": [member["id"]], "idempotency_key": str(i),
+                    "content": "Private message body " + str(i)}})))
+            self.assertNotIn("unread_mentions", value(await self.call("host.status", {})))
+            self.assertNotIn("unread_mentions", value(await self.call("host.status", {}, consumer="unregistered")))
+            summary = (await recipient())["unread_mentions"]
+            self.assertEqual(summary, {"count": 4, "recent": [
+                {**scope, "board_id": board, "sender": row["source"]["name"], "position": row["position"]}
+                for row in reversed(sent[1:])]})
+            self.assertEqual((await recipient("members.inbox", **scope))["unread_mentions"], summary)
+            limit = self.host.results.inline_bytes
+            self.host.results.inline_bytes = 200
+            compact = await recipient("messages.list", project_id="p", board_id=board)
+            self.assertIn("result_ref", compact)
+            self.assertEqual(compact["unread_mentions"], summary)
+            self.host.results.inline_bytes = limit
+            reply = await recipient("messages.send", spec={"board_id": board, "content": "Acknowledged",
+                "reply_to": sent[-1]["id"], "idempotency_key": "ack"})
+            self.assertEqual(reply["unread_mentions"]["count"], 3)
+            self.assertEqual((await recipient())["unread_mentions"]["recent"][0]["position"], sent[-2]["position"])
+            marked = await recipient("members.mark_read", position=sent[-2]["position"], **scope)
+            self.assertNotIn("unread_mentions", marked)
+            self.assertNotIn("unread_mentions", await recipient())
+            await self.call("messages.send", {"spec": {"board_id": board, "content": "Follow up",
+                "external_mentions": [member["id"]], "idempotency_key": "next"}})
+            self.assertIn("unread_mentions", await recipient())
+            self.assertNotIn("unread_mentions", await recipient("members.leave", **scope))
+            self.assertNotIn("unread_mentions", await recipient())
 
     async def test_application_management_schema_and_business_scope_share_the_control_boundary(self):
         from oea import AgentDefinition, ApplicationBinding

@@ -1259,7 +1259,7 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
             if (issues != null && issues.length() > 0) {
                 errorMessage("留言已保存，" + (0 until issues.length()).joinToString("、") { issues.getString(it) })
             } else if (op == "chat.send" && current.mentions.isNotEmpty()) {
-                notice("已送达 ${result.optInt("delivered")} 位成员")
+                notice(GroupReceipt(result).label(getApplication<Application>().resources).ifBlank { null })
             } else if (op == "run.send" && task.running && result.string("state") == "accepted") {
                 notice("已加入队列")
             }

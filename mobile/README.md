@@ -1,4 +1,4 @@
-# OEA for Android 5.0.1 (experimental)
+# OEA for Android 5.0.2 (experimental)
 
 Start Agent work on the computer, follow the response from your phone and answer a question without reopening the desktop workbench. The native app uses Chinese controls. [中文使用指南](../docs/user-guide.zh-CN.md#android-手机直连)
 
@@ -6,9 +6,9 @@ Start Agent work on the computer, follow the response from your phone and answer
 
 ## Install
 
-Choose the wheel and signed APK from [OEA 5.0.1](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v5.0.1). Verify both files against [`SHA256SUMS`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.0.1/SHA256SUMS). For a source build, use the same revision for the [Host](../docs/native/README.md#build-and-package) and the [app](#build).
+Choose the wheel and signed APK from [OEA 5.0.2](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v5.0.2). Verify both files against [`SHA256SUMS`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.0.2/SHA256SUMS). For a source build, use the same revision for the [Host](../docs/native/README.md#build-and-package) and the [app](#build).
 
-[Install the Host](../docs/getting-started.md#quick-install) with the `web` extra and install [oea-mobile.apk](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.0.1/oea-mobile.apk) on Android 10 or later. Run `oea start` to launch (or reuse) the Host and open the workbench, or start the Host with `oea serve` and open the workbench with `oea open` in another terminal.
+[Install the Host](../docs/getting-started.md#quick-install) with the `web` extra and install [oea-mobile.apk](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.0.2/oea-mobile.apk) on Android 10 or later. Run `oea start` to launch (or reuse) the Host and open the workbench, or start the Host with `oea serve` and open the workbench with `oea open` in another terminal.
 
 After upgrading from 4.7.x, pair again. Android checks the app’s signing identity and version code. The app removes saved pairings from protocols 2 and 3 and prompts for a fresh invitation.
 
@@ -37,7 +37,7 @@ All three modes use end-to-end encrypted iroh QUIC. The computer displays **Dire
 
 The conversation directory, native thread header, group messages and @ picker use icons from the Host's enabled plugins. Group, instance and native timelines load earlier pages as you scroll up. Use the wide history control for a manual fetch. A group wake appears as a labeled message in the native conversation.
 
-The app typesets common inline and display LaTeX locally with [Compose LaTeX](https://github.com/huarangmeng/latex) 1.6.3-kt2.1.0 and bundled KaTeX fonts. See the [renderer license](app/src/main/assets/ComposeLatex-LICENSE.txt) and [font notices](app/src/main/assets/KaTeX-LICENSE.txt). No WebView or network formula service is needed.
+The app typesets common inline and display LaTeX locally with [Compose LaTeX](https://github.com/huarangmeng/latex) 1.6.3-kt2.1.1 and bundled KaTeX fonts. See the [renderer license](app/src/main/assets/ComposeLatex-LICENSE.txt) and [font notices](app/src/main/assets/KaTeX-LICENSE.txt). No WebView or network formula service is needed.
 
 Tap **归档** beside a session or an Agent to archive it. To restore it, choose **恢复** in the sessions list or under **Agent 设置 → 已归档**. Finish active or unresolved Agent work before archiving.
 
@@ -88,7 +88,7 @@ Antigravity reports the standard session modes through ACP. With command access 
 
 ## Build
 
-The Android package is `org.oea.mobile` with `versionName` 5.0.1 and `versionCode` 50001. Use JDK 21, Gradle 8.14.3 and Android SDK Platform 36. Set `ANDROID_HOME`. Copy the mobile source directory to an empty external build directory and set `GRADLE_USER_HOME` outside the checkout. Run these commands in the copy.
+The Android package is `org.oea.mobile` with `versionName` 5.0.2 and `versionCode` 50002. Use JDK 21, Gradle 8.14.3 and Android SDK Platform 36. Set `ANDROID_HOME`. Copy the mobile source directory to an empty external build directory and set `GRADLE_USER_HOME` outside the checkout. Run these commands in the copy.
 
 ```sh
 gradle :app:assembleDebug

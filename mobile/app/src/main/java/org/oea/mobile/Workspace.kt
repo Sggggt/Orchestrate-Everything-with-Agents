@@ -1,5 +1,6 @@
 package org.oea.mobile
 
+import android.content.res.Resources
 import org.json.JSONObject
 import androidx.compose.ui.graphics.ImageBitmap
 
@@ -116,24 +117,46 @@ internal data class Route(
     fun identity() = listOf(page.name, project?.id, session?.id, provider, target?.id, target?.registration?.toString(), target?.loginId, archivedAgents.toString(), project?.computer)
 }
 
+internal data class GroupReceipt(
+    val delivered: Int, val read: Int?, val queuedOffline: Int,
+    val wakeExternal: Int, val wakePending: Int, val wakeUnconfirmed: Int
+) {
+    constructor(row: JSONObject) : this(
+        row.optInt("delivered"), if (row.has("read")) row.optInt("read") else null,
+        row.optInt("queued_offline"), row.optInt("wake_external"),
+        row.optInt("wake_pending"), row.optInt("wake_unconfirmed")
+    )
+
+    fun label(resources: Resources): String = buildList {
+        if (queuedOffline > 0) add(resources.getString(R.string.chat_queued_offline, queuedOffline))
+        if (delivered > 0) {
+            add(resources.getString(R.string.chat_delivered, delivered))
+            if (read != null) add(resources.getString(R.string.chat_read, read))
+        }
+        if (wakeExternal > 0) add(resources.getString(R.string.chat_wake_external, wakeExternal))
+        if (wakePending > 0) add(resources.getString(R.string.chat_wake_pending, wakePending))
+        if (wakeUnconfirmed > 0) add(resources.getString(R.string.chat_wake_unconfirmed, wakeUnconfirmed))
+    }.joinToString(" · ")
+}
+
 internal data class Message(
     val id: String, val role: String, val name: String, val text: String,
-    val time: Long = 0, val replyTo: String = "", val delivered: Int = 0, val read: Int = 0,
+    val time: Long = 0, val replyTo: String = "", val receipt: GroupReceipt? = null,
     val position: Long = 0, val kind: String = "", val title: String = "",
-    val state: String = "", val sequence: Long = 0, val wakeUnconfirmed: Int = 0,
+    val state: String = "", val sequence: Long = 0,
     val images: List<String> = emptyList(), val product: String = "", val groupSender: String? = null,
-    val childIds: List<String> = emptyList(), val sourceKind: String = "", val wakePending: Int = 0
+    val childIds: List<String> = emptyList(), val sourceKind: String = ""
 ) {
     constructor(row: JSONObject) : this(
         row.getString("id"), if (row.optBoolean("user") && row.string("source_kind") != "remote_user") "user" else row.string("role"),
         row.string("name"), row.string("text"), row.optLong("time"), row.string("reply_to"),
-        row.optInt("delivered"), row.optInt("read"), row.optLong("position"),
-        row.string("kind"), row.string("title"), row.string("state"), row.optLong("sequence"), row.optInt("wake_unconfirmed"),
+        if (row.has("delivered")) GroupReceipt(row) else null, row.optLong("position"),
+        row.string("kind"), row.string("title"), row.string("state"), row.optLong("sequence"),
         row.optJSONArray("image_ids")?.let { ids -> List(ids.length()) { ids.getString(it) } }.orEmpty(),
         row.string("product").ifEmpty { row.optJSONObject("group_mention")?.string("product").orEmpty() },
         row.optJSONObject("group_mention")?.let { if (it.optBoolean("user")) "我" else it.string("sender") },
         row.optJSONArray("child_ids")?.let { ids -> List(ids.length()) { ids.getString(it) } }.orEmpty(),
-        row.string("source_kind"), row.optInt("wake_pending")
+        row.string("source_kind")
     )
 }
 

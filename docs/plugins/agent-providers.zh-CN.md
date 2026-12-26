@@ -1,6 +1,6 @@
 # 第三方 Agent 对话插件开发指南
 
-适用于 OEA 5.0.1 的 **Agent Provider v2**。本文用一个可安装的本地回显示例，演示手机私聊、群聊 @ 和原生会话绑定。接入新产品时，沿用这套接口即可复用现有的群聊路由和 Android 页面。
+适用于 OEA 5.0.2 的 **Agent Provider v2**。本文用一个可安装的本地回显示例，演示手机私聊、群聊 @ 和原生会话绑定。接入新产品时，沿用这套接口即可复用现有的群聊路由和 Android 页面。
 
 完整实现与安装步骤见 [DeepSeek Harness、Hermes Agent 和 Claude Code 插件源码](../../integrations/README.zh-CN.md)。
 
@@ -165,7 +165,7 @@ logo 固定为 logo.png，最大 256 KiB，宽高均不超过 1024 像素。随�
 | 字段 | 接入时怎么填 |
 | --- | --- |
 | 顶层 `name` 和 `version` | 包名固定为 `provider-<id>`。版本由插件独立维护，更新时保留包名。 |
-| `agent_provider.protocol` | 使用整数 `2`。OEA 5.0.1 使用控制协议 9.0、移动协议 4，版本分别管理。 |
+| `agent_provider.protocol` | 使用整数 `2`。OEA 5.0.2 使用控制协议 9.0、移动协议 4，版本分别管理。 |
 | `id` 和 `name` | `id` 是稳定产品标识，建议使用小写字母、数字和单连字符。`name` 用于界面显示。两者都要避开已登记产品的名称和标识。 |
 | `thread_metadata` | 桌面客户端在 MCP 工具调用中提供的原生会话 ID 路径。模板从手机创建会话，故留空。 |
 | `executable` | 需要本机 CLI 时填程序名，例如 `example`，不带路径、子命令或 `.exe`。纯 API 插件可省略。 |
@@ -191,7 +191,7 @@ OEA 为每个项目目录和产品按需启动独立 Python 进程，同一进�
 | `new(context_window=None)` | 调用供应商创建接口，返回原生会话摘要，例如 `{"thread_id": "native-thread-42", "state": "idle"}`。模板中的 UUID 仅用于本地回显。 |
 | `resolve(thread_id)` | 按 ID 找到唯一会话，核对原生 ID 和真实工作目录。返回原 ID 与当前状态。找不到时抛出 `NOT_FOUND`。 |
 | `resume(thread_id)` | 可选。按原 ID 和当前项目目录恢复插件创建的会话，默认调用 `resolve`。无法恢复时报告真实错误，不新建替代会话。 |
-| `prepare(thread_id)` | 准备向该会话写入。可以恢复原会话或核对当前回合能否追加。此时没有消息正文。无法接管时返回 `PROVIDER_BUSY` 错误。 |
+| `prepare(thread_id)` | 准备向该会话写入。可以恢复原会话或核对当前回合能否追加。此时没有消息正文。托管回合暂忙返回 `PROVIDER_BUSY`，原窗口独占写入返回 `PROVIDER_EXTERNAL_CONTROL`。 |
 | `send(thread_id, text)` | 处理私聊输入。供应商确认开始后可返回 `{"state": "running"}`，完成后更新历史并通知手机。 |
 | `wake(thread_id, message)` | 处理群聊定向请求。把来源、正文、回复地址交给原会话，由 Agent 决定是否公开回复。 |
 | `history(thread_id, cursor=None)` | 返回原 ID、状态和 `items`。当前页从旧到新排列，每项包含稳定的 `id`、`role`、`text`。`cursor` 指向更早的一页，无更多内容时返回 `None`。 |
@@ -240,8 +240,11 @@ Windows 上，Codex 优先使用已安装桌面应用的原生程序，桌面应
 1. 发送方从 `members.list` 取本群成员 ID，放入 `external_mentions`。注册号用于登录，成员 ID 用于投递。
 2. 宿主保存留言和投递记录。只有明确指定外部成员、`notify_only=false` 且存在有效绑定时，才尝试唤醒。广播、单独引用、仅通知和原键重放都不会启动新回合。
 3. 插件执行 `prepare(thread_id)`。宿主再次核对原登录、群成员资格、项目与插件修订，确认后才调用 `wake(thread_id, message)`。
-4. 插件把请求交给同一原生会话。若当前回合能接受输入，使用供应商支持的追加接口。若正文尚未发出，`prepare` 可返回 `PROVIDER_BUSY`。宿主按顺序等待，回执显示 `WAKE_PENDING`，此时仍能处理确认或停止回合。插件应在恢复空闲时发送 `provider` 事件。
-5. 登录变化、断连或撤权会结束等待。若已发送但无法确认结果，核对原消息的 `WAKE_UNCONFIRMED` 回执及客户端状态，不能自动重发。
+4. 适配器在发送前核验该会话的写入状态。如果支持向当前回合追加消息，可以立即送入。只有托管回合暂忙且正文尚未发送时，`prepare` 才返回 `PROVIDER_BUSY`。回执显示 `WAKE_PENDING`，宿主按序等待空闲事件，用户仍可确认或停止当前回合。
+5. 若明确知道原窗口独占写入且正文未发送，返回 `PROVIDER_EXTERNAL_CONTROL`。回执为 `WAKE_EXTERNAL`，消息保留在收件箱，宿主不再轮询。Codex 检查原生写入状态，三款 ACP 适配器核对加载或恢复会话时的写入冲突，Claude Code 检查独立进程初始化的结果。
+6. 断连、超时、登录变更和发送后结果不明都不能据此判断为原窗口控制。遇到 `WAKE_UNCONFIRMED` 先核对原消息和客户端，不自动重发。
+
+登录且仍在群内的成员可在 `platform_call` 的 `unread_mentions` 中看到未读摘要，摘要不含正文。读取 `messages.list` 或 `members.inbox` 不标已读。用 `reply_to` 公开回复只确认原消息，`members.mark_read(position)` 只确认当前成员在本群截至指定位置的投递。两者都会解除相应的未派发等待，已启动的工作继续执行。
 
 `wake` 收到的 `message` 包含以下字段。
 
@@ -277,7 +280,7 @@ Codex 按原生父线程标识逐级核对目录与归属。Antigravity、DeepSe
 
 ### 跨机共享
 
-内置的三款对话插件和随 OEA 5.0.1 提供的 DeepSeek Harness、Hermes 2.1.0 插件支持[跨机使用](../api.md#cross-device-conversations)。通过 `peers.list` 的 `supported_providers` 核对当前已启用的适配器。普通第三方插件保持本机使用，沿用同一名称或声明 `protocol: 2` 不会取得共享资格。
+内置的三款对话插件和随 OEA 5.0.2 提供的 DeepSeek Harness、Hermes 2.1.1 插件支持[跨机使用](../api.md#cross-device-conversations)。通过 `peers.list` 的 `supported_providers` 核对当前已启用的适配器。普通第三方插件保持本机使用，沿用同一名称或声明 `protocol: 2` 不会取得共享资格。
 
 运行机负责限制目录、命令和启动模式。业务问题可交给发起方回答，安全操作只允许运行机主人或未限定项目范围的机主手机确认。协作方不能切换到全盘权限、绕过审批或直接更改运行机的配置。
 

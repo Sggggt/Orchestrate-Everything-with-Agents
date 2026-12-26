@@ -2,6 +2,7 @@ import { $, icon, element, escape as e, modal, notify, rpc, dateMarkup } from ".
 import { message, uiText as t, uiAttr } from "./preferences.mjs";
 import { action, checked, choices, deviceBadge, failure, skeleton, wakeFields, wakeSettings } from "./peer-ui.mjs";
 import { childPanel } from "./subagents.mjs";
+import { receiptNotice, sharedReceipt } from "./chat-receipts.mjs";
 import { followReader, latestButton } from "./history-window.mjs";
 import { drawApproval, messageRow } from "./provider-thread.mjs";
 import { inviteDialog, updateDevice } from "./mobile.mjs";
@@ -320,9 +321,7 @@ function drawThread(app,box,{p,thread,threadId,session,target,provider,refresh,s
       ${m.role==="user"||ownId&&m.peer_id===ownId?t("你","You"):e(m.name||target?.name||provider?.display_name)} ${m.role==="user"?"":memberBadge(m)} <small>${m.time?dateMarkup(m.time):""}</small>
       <div>${e(m.text)}</div>
       ${(m.image_ids||[]).map(image=>`<button class="btn" data-image="${e(image)}" ${p.online?"":"disabled"}>${icon("download")}${t("下载图片","Download image")}</button>`).join("")}
-      ${m.delivered!=null?`<small>${t("已保存 · 已送达 {0} · 已读 {1}","Saved · Delivered {0} · Read {1}",m.delivered,m.read)}
-        ${m.wake_pending?t("等待对话空闲","Waiting for a free conversation"):""}
-        ${m.wake_unconfirmed?t("唤醒未确认","Response not confirmed"):""}</small>`:""}
+      ${m.delivered!=null?`<small>${sharedReceipt(m)}</small>`:""}
     </article>`).join("")||t("暂无消息","No messages")}</div>
     ${thread.live?`<div class="peer-summary">${e(thread.live)}</div>`:""}
     <button class="btn" data-jump hidden>${t("回到最新","Jump to latest")}</button>
@@ -423,7 +422,8 @@ function drawThread(app,box,{p,thread,threadId,session,target,provider,refresh,s
       try{
         const result=provider?await request(p,"provider.send",{dir_token:provider.dir_token,text:input.value},intent):await request(p,question?"inputs.reply":target?"runs.submit":"messages.send",params,intent);
         if(thread.intent===intent)Object.assign(thread,{draft:"",intent:key(),selected:[],images:[],reply:null});
-        notify(message(...(result.issues?.length?["已保存，对方暂未接受呼叫","Saved. Unavailable to respond right now."]:["已提交","Submitted"])));
+        notify(result.issues?.length?message("已保存，对方暂未接受呼叫","Saved. Unavailable to respond right now."):
+          receiptNotice(result)||message("已提交","Submitted"));
       }finally{
         thread.pending=false;
         if(!signal.aborted)refresh();

@@ -431,10 +431,11 @@ internal fun TranscriptMessage(
             }
         }
         if (!streaming && showBody) Row(verticalAlignment = Alignment.CenterVertically) {
-            if (msg.delivered > 0) Text("送达 ${msg.delivered} · 已读 ${msg.read}" +
-                (if (msg.wakePending > 0) " · 等待对话空闲 ${msg.wakePending}" else "") +
-                (if (msg.wakeUnconfirmed > 0) " · 唤醒未确认 ${msg.wakeUnconfirmed}" else ""),
-                color = palette.onSurfaceVariant, fontSize = 14.sp)
+            msg.receipt?.let { receipt ->
+                val label = receipt.label(LocalContext.current.resources)
+                if (label.isNotEmpty()) Text(label, Modifier.weight(1f, fill = false),
+                    color = palette.onSurfaceVariant, fontSize = 14.sp)
+            }
             if (reply != null) IconButton(onClick = reply, modifier = Modifier.size(38.dp)) {
                 Icon(painterResource(R.drawable.reply), "回复", Modifier.size(17.dp), palette.onSurfaceVariant)
             }

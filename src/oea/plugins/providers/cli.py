@@ -222,6 +222,7 @@ class CLIProvider(AgentProvider):
     async def prepare(self, thread_id):
         await self.connect()
         thread = await self.native_thread(thread_id)
+        require(not thread.stopping, "PROVIDER_BUSY", "正在停止，请等待当前回合结束。")
         await self.load(thread, True)
         return thread.summary()
 

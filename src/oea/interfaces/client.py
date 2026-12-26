@@ -66,15 +66,19 @@ class PlatformClient:
     async def __aexit__(self, *_):
         await self.aclose()
 
-    async def call(self, operation, params=None, *, compact=False, consumer_id=None, agent_name=None, provider_thread_id=None):
+    async def call(self, operation, params=None, *, compact=False, consumer_id=None, agent_name=None, provider_thread_id=None,
+                   mention_summary=False):
         require(self.opened and self.loop is asyncio.get_running_loop(), "CLIENT_CLOSED", "Use this open client on its original event loop")
         params = params if params is not None else {}
         timeout = max(30, float(params.get("timeout", 0)) + 5) if isinstance(params.get("timeout", 0), (int, float)) else 30
+        headers = {"X-OEA-Consumer-ID": consumer_id} if consumer_id is not None else {}
+        if mention_summary:
+            headers["X-OEA-Mention-Summary"] = "1"
         response = await self.client.post("/api/rpc", json={"protocol_version": PROTOCOL_VERSION, "operation": operation,
                                                           "params": params, "request_id": new_id("request"), "compact": compact,
                                                           **({"provider_thread_id": provider_thread_id} if provider_thread_id else {}),
                                                           **({"agent_name": agent_name or self.agent_name} if agent_name or self.agent_name else {})},
-            headers={"X-OEA-Consumer-ID": consumer_id} if consumer_id is not None else None, timeout=timeout)
+            headers=headers, timeout=timeout)
         response.raise_for_status()
         value = response.json()
         require(value.get("protocol_version") == PROTOCOL_VERSION, "PROTOCOL_MISMATCH", "Host response uses another protocol")
@@ -83,6 +87,9 @@ class PlatformClient:
         if operation in {"members.join", "external_agents.login", "external_agents.register"}:
             self.external_used = True
         require("result" in value, "PROTOCOL_ERROR", "Host response has no operation result")
+        if mention_summary and value.get("unread_mentions"):
+            data = value["result"]
+            return (data if isinstance(data, dict) else {"value": data}) | {"unread_mentions": value["unread_mentions"]}
         return value["result"]
 
     async def events(self, run_id, *, after=0):

@@ -4,16 +4,16 @@
 
 请先看[设备配对、项目共享与审批](peer-ui.md)。新项目默认向已配对的协作设备共享，创建时可选「私密」。[离线升级](migration/README.md#peer-collaboration-in-500)将所有旧项目设为私密。
 
-本指南介绍 OEA 5.0.1 的本机对话、工具、协作和工作流。设置 Agent 和查看任务进度可参阅浏览器操作章节，接入外部客户端可参阅 SDK 和 MCP 章节。本版使用控制协议 9.0、OAP 1.0 和状态 Schema 18。
+本指南介绍 OEA 5.0.2 的本机对话、工具、协作和工作流。设置 Agent 和查看任务进度可参阅浏览器操作章节，接入外部客户端可参阅 SDK 和 MCP 章节。本版使用控制协议 9.0、OAP 1.0 和状态 Schema 18。
 
 
 总览页的实例选择与实例管理仅显示当前会话的实例，加载更多时保持相同范围。工作流实例归属引擎独立会话，继续从工作流页面查看。
 
 ## Android 手机直连
 
-首次安装或从 4.7.x 升级时，请用手机打开[5.0.1 签名 APK](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.0.1/oea-mobile.apk)。正式版从 4.8.0 起，在应用启动或跨日回到前台时自动检查更新。配对页和工作台的「更多操作」也可以手动检查。发现新版本后点「下载更新」，校验通过再点「安装更新」。首次更新可能需要在 Android 设置中允许 OEA 安装应用，然后按系统提示确认。电脑端仍需单独安装对应平台的 wheel。
+首次安装或从 4.7.x 升级时，请用手机打开[5.0.2 签名 APK](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.0.2/oea-mobile.apk)。正式版从 4.8.0 起，在应用启动或跨日回到前台时自动检查更新。配对页和工作台的「更多操作」也可以手动检查。发现新版本后点「下载更新」，校验通过再点「安装更新」。首次更新可能需要在 Android 设置中允许 OEA 安装应用，然后按系统提示确认。电脑端仍需单独安装对应平台的 wheel。
 
-**实验性功能。电脑和手机均需使用 5.0.1。** 在电脑上[安装 OEA](getting-started.md#quick-install) 并启用 `web` 扩展。Android 10 及以上手机安装同版签名 APK。下载后对照同一发行版本的 `SHA256SUMS` 核对摘要。从 4.7.x 升级后，请重新配对。
+**实验性功能。电脑和手机均需使用 5.0.2。** 在电脑上[安装 OEA](getting-started.md#quick-install) 并启用 `web` 扩展。Android 10 及以上手机安装同版签名 APK。下载后对照同一发行版本的 `SHA256SUMS` 核对摘要。从 4.7.x 升级后，请重新配对。
 
 1. 在电脑工作台打开「已连接设备 → 添加设备 → 添加手机」。选「我的手机」可限定项目范围，选「协作手机」则按各项目的共享设置授权。选择连接方式，点「生成一次性邀请」。
 2. 手机点「扫码配对」扫描二维码，或在电脑点「复制邀请」，私下将完整邀请传到手机，点「粘贴配对信息」。核对两端六位数字，手机点「加密连接」，再在电脑点「同意连接」。邀请五分钟内有效，成功后失效。
@@ -513,7 +513,7 @@ oea install-integration --client antigravity
 
 ### 状态升级与迁移
 
-OEA 5.0.1 使用控制协议 9.0、Schema 18。从 4.x 升级时，请先停止宿主，按[离线升级步骤](migration/README.md#peer-collaboration-in-500)核对版本、备份与升级目标。升级后原有项目均为私密。已保存的身份、历史、回执、产物、检查点、秘密和预算保留。旧版 manager 的业务回合仍待复核，不会自动重放。
+OEA 5.0.2 使用控制协议 9.0、Schema 18。从 4.x 升级时，请先停止宿主，按[离线升级步骤](migration/README.md#peer-collaboration-in-500)核对版本、备份与升级目标。升级后原有项目均为私密。已保存的身份、历史、回执、产物、检查点、秘密和预算保留。旧版 manager 的业务回合仍待复核，不会自动重放。
 
 协议 2 状态先用 `oea upgrade-state --data-dir SOURCE` 离线检查，再以 `--target NEW_TARGET --apply` 转换；旧图与未知效果保留供核对，不重放。其他受支持旧格式使用 `oea migrate`，同样写入独立新目标。
 

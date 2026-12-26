@@ -3,13 +3,41 @@
 from oea.catalog.service import need
 from oea.collaboration import chat_threads
 from oea.collaboration.external_agents import ExternalAgents
+from oea.collaboration.wakes import acknowledge
 from oea.contracts.errors import require
 from oea.storage.persistence import event, new_id, now_ms, one, rows
+
+
+def mention_summary(db, members, params):
+    """Count only directed deliveries to the caller and keep bodies out of tool output."""
+    recent = rows(db, f"""SELECT COUNT(*) OVER () AS total,m.project_id,m.session_id,m.board_id,m.position,
+        substr(json_extract(m.source_json,'$.name'),1,80) AS sender
+        FROM participant_deliveries d JOIN messages m ON m.id=d.message_id
+        WHERE d.member_id IN ({members}) AND d.read_at IS NULL
+        ORDER BY m.position DESC LIMIT 3""", params)
+    if recent:
+        count = recent[0]["total"]
+        return {"count": count, "recent": [{k: v for k, v in item.items() if k != "total"} for item in recent]}
 
 
 class Members:
     def __init__(self, host):
         self.host = host
+
+    async def mentions(self, consumer, connection, product, thread):
+        if not connection:
+            return None
+        # A resumed desktop thread uses exactly the same login as members.inbox.
+        if thread:
+            caller = await self.host.external_agents.native_caller("members.inbox", product, thread)
+            if caller:
+                consumer, connection = caller["consumer_id"], caller["connection_id"]
+        return await self.host.store.call(lambda db: mention_summary(db, """
+            SELECT e.id FROM chat_logins l JOIN external_members m USING(registration_no)
+            JOIN external_members e ON e.registration_no=m.registration_no AND e.session_id=m.session_id
+            JOIN sessions s ON s.id=m.session_id AND s.source='platform' AND s.archived<>2
+            WHERE l.consumer_id=? AND l.connection_id=? AND m.is_alias=0 AND m.left_at IS NULL
+              AND (l.bound_session IS NULL OR l.bound_session=m.session_id)""", (consumer, connection)))
 
     @staticmethod
     def scope(db, session_id, project_id):
@@ -136,10 +164,11 @@ class Members:
             require(position == 0 or one(db, "SELECT 1 FROM participant_deliveries d JOIN messages m ON m.id=d.message_id JOIN external_members e ON e.id=d.member_id WHERE e.registration_no=? AND m.session_id=? AND m.position=?",
                     (member["registration_no"], session_id, position)), "INVALID_REQUEST", "Position is not a delivery to this member")
             db.execute("UPDATE external_members SET read_position=MAX(read_position,?) WHERE id=?", (position, member["id"]))
-            db.execute("UPDATE participant_deliveries SET read_at=COALESCE(read_at,?) WHERE member_id IN (SELECT id FROM external_members WHERE registration_no=? AND session_id=?) AND message_id IN (SELECT id FROM messages WHERE session_id=? AND position<=?)",
-                       (now_ms(), member["registration_no"], session_id, session_id, position))
+            changed = acknowledge(db, member, position=position)
             event(db, "member.read", project_id=project_id, session_id=session_id, data={"member_id": member["id"], "position": position})
-            return {"member_id": member["id"], "position": max(position, member["read_position"])}
-        result = await self.host.store.call(write, transaction=True)
+            return {"member_id": member["id"], "position": max(position, member["read_position"])}, changed
+        result, changed = await self.host.store.call(write, transaction=True)
+        self.host.providers.acknowledge(changed)
+        self.host.peers.chat.changed(session_id)
         self.host.notify()
         return result

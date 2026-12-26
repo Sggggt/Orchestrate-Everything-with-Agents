@@ -9,6 +9,7 @@ from oea.catalog import reading
 from oea.collaboration import chat_threads
 from oea.collaboration.boards import Boards
 from oea.collaboration.external_agents import ExternalAgents
+from oea.collaboration.wakes import acknowledge
 from oea.contracts.configuration import AgentDefinition, RunConfiguration, manager_snapshot
 from oea.contracts.domain import MessageSpec, RunSpec
 from oea.contracts.errors import RuntimeFault, require
@@ -341,13 +342,22 @@ class Messages:
             remote = checked if isinstance(checked, dict) and checked.get("peer_id") else None
             row, reused = self._send(db, spec, source_run_id=source_run_id, unavailable_refs=unavailable_refs, remote=remote)
             receipt = self.receipt(db, row) | {"reused": reused}
+            changed = []
+            sender = receipt["source"]
+            if (not reused and row["reply_to"] and sender.get("member_id")
+                    and sender["kind"] in ("external", "remote_provider")):
+                changed = acknowledge(db, dict(sender, session_id=row["session_id"]), message_id=row["reply_to"])
+                if changed:
+                    event(db, "member.read", project_id=row["project_id"], session_id=row["session_id"],
+                          data={"member_id": sender["member_id"], "message_id": row["reply_to"]})
             if action_id:
                 receipt = self.host.tools.commit_owned(db, action_id, source_run_id, receipt)
             wake = []
             if spec.external_mentions and not spec.notify_only and not reused:
                 wake = chat_threads.recipients(db, row["id"])
-            return receipt, wake
-        receipt, wake = await self.host.store.call(accept, transaction=True)
+            return receipt, wake, changed
+        receipt, wake, changed = await self.host.store.call(accept, transaction=True)
+        self.host.providers.acknowledge(changed)
         for target in wake:
             self.host.providers.wake(target, receipt)
         for delivery in receipt["deliveries"]:

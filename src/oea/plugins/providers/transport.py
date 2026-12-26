@@ -9,6 +9,31 @@ from oea.contracts.errors import RuntimeFault, require
 from oea.storage.persistence import encode
 
 
+def writer_conflict(error, identity):
+    """Only native control errors from an exact attachment can establish writer exclusion."""
+    if not identity:
+        return False
+    if isinstance(error, dict):
+        details = error.get("data")
+        if isinstance(details, dict):
+            if details.get("sessionId", identity) != identity or details.get("threadId", identity) != identity:
+                return False
+            if details.get("code") in ("SESSION_IN_USE", "ACTIVE_WRITER"):
+                return True
+        error = error.get("message")
+    if not isinstance(error, str):
+        return False
+    message = error.strip().removesuffix(".").removeprefix("Error: ")
+    return message in {
+        f"thread {identity} already has an active writer",
+        f"Session ID {identity} is already in use",
+        f"session is already active: {identity}",
+        "Session is locked by another process",
+        "Session is already in use by another client",
+        "Session is controlled by another window",
+    }
+
+
 class Connection:
     """Bidirectional JSON lines over private pipes, with one reader per process."""
 
@@ -42,11 +67,11 @@ class Connection:
         except (OSError, TimeoutError, RuntimeError):
             raise RuntimeFault("PROVIDER_DISCONNECTED", "命令行连接中断，操作结果未知，请核对对话。") from None
 
-    async def begin(self, method, params):
+    async def begin(self, method, params, *, writer_id=None):
         self.counter += 1
         identity = self.counter
         reply = asyncio.get_running_loop().create_future()
-        self.pending[identity] = reply
+        self.pending[identity] = reply, writer_id
         try:
             await self.write({"method": method, "params": params, "id": identity})
         except (RuntimeFault, asyncio.CancelledError):
@@ -56,8 +81,8 @@ class Connection:
             raise
         return reply
 
-    async def request(self, method, params):
-        reply = await self.begin(method, params)
+    async def request(self, method, params, *, writer_id=None):
+        reply = await self.begin(method, params, writer_id=writer_id)
         try:
             return await asyncio.wait_for(reply, 45)
         except TimeoutError:
@@ -70,10 +95,13 @@ class Connection:
                 if "method" in packet:
                     await self.receive(packet)
                     continue
-                reply = self.pending.get(packet.get("id"))
+                reply, writer_id = self.pending.get(packet.get("id"), (None, None))
                 if reply and not reply.done():
                     if "error" in packet:
-                        reply.set_exception(self.error(packet["error"]))
+                        if writer_conflict(packet["error"], writer_id):
+                            reply.set_exception(RuntimeFault("PROVIDER_EXTERNAL_CONTROL", "此对话由原窗口控制。"))
+                        else:
+                            reply.set_exception(self.error(packet["error"]))
                     else:
                         reply.set_result(packet["result"])
                 self.pending.pop(packet.get("id"), None)
@@ -81,7 +109,7 @@ class Connection:
             # Stop at a broken protocol boundary. Do not forward raw lines to the phone.
             pass
         finally:
-            for reply in self.pending.values():
+            for reply, _ in self.pending.values():
                 if not reply.done():
                     reply.set_exception(RuntimeFault("PROVIDER_DISCONNECTED", "命令行连接中断，请先核对对话。"))
             self.pending.clear()

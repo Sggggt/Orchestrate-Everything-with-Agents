@@ -1,4 +1,5 @@
 import { memberDialog, groupMembers } from "./peer-project.mjs";
+import { conversationCounts, conversationStatus, conversationStatuses, receiptNotice } from "./chat-receipts.mjs";
 import { action, deviceBadge } from "./peer-ui.mjs";
 import { watchEarlier, atLatest, captureReader, mergeMessages } from "./history-window.mjs";
 import { showProjection } from "./peer-provider.mjs";
@@ -185,8 +186,10 @@ export async function renderChat(app,root){
         if(composer.isConnected){input.value="";updateReply();}
       }
       if(composer.isConnected){
+        const counts=conversationCounts(receipt.issues);
         if(receipt.issues?.some(issue=>issue.reason==="WORK_NOT_ACCEPTED"))notify(uiMessage("消息已保存，部分收件人的工作未接受。请查看消息回执。", "Message saved. Some recipients did not accept work. See the receipt."));
-        else if(receipt.issues?.length)notify(uiMessage("消息已保存，请查看回执中的处理结果。", "Message saved. See the receipt for the outcome."));
+        else if(counts.issues)notify(uiMessage("消息已保存，请查看回执中的处理结果。", "Message saved. See the receipt for the outcome."));
+        else if(receipt.issues?.length)notify(receiptNotice(counts));
         await loadLatest(app);
       }
     }catch(error){notify(error.message,true);}finally{button.disabled=false;}
@@ -320,7 +323,7 @@ async function openTarget(app,button){
   });
 }
 
-function deliverySummary(message){
+export function deliverySummary(message){
   const deliveries=(message.deliveries||[]).filter(item=>item.kind!=="user"), issues=message.issues||[];
   const queued=deliveries.filter(d=>d.status==="queued_offline").length;
   const accepted=new Set(deliveries.map(d=>d.run_id).filter(Boolean)).size;
@@ -328,18 +331,31 @@ function deliverySummary(message){
   if(queued)status.push(uiText("离线待送达 {0}","Queued offline {0}",queued));
   if(deliveries.length>queued){
     status.push(uiText("已送达 {0}","Delivered {0}",deliveries.length-queued),
-      `${uiText("已读","Read")} <span data-delivery-read-count="${escape(message.id)}">${deliveries.filter(item=>item.read_at).length}</span>/${deliveries.length-queued}`);
+      `${uiText("已读","Read")} <span data-delivery-read-count="${escape(message.id)}">${deliveries.filter(item=>item.read_at!=null).length}</span>/${deliveries.length-queued}`);
     if(accepted)status.push(uiText("关联任务 {0}","Linked runs {0}",accepted));
     else if(message.notify_only)status.push(uiText("仅通知","Notify only"));
   }
-  const unconfirmed=issues.filter(issue=>issue.reason==="WAKE_UNCONFIRMED").length;
-  const waiting=issues.filter(issue=>issue.reason==="WAKE_PENDING").length;
-  if(waiting)status.push(uiText("等待对话空闲 {0}","Waiting for a free conversation {0}",waiting));
-  if(unconfirmed)status.push(uiText("唤醒未确认 {0}","Wake unconfirmed {0}",unconfirmed));
-  const other=issues.length-unconfirmed-waiting;
-  if(other)status.push(`<strong>${uiText("回执问题 {0}","Receipt issues {0}",other)}</strong>`);
+  const counts=conversationCounts(issues);
+  status.push(...conversationStatuses(counts));
+  if(counts.issues)status.push(`<strong>${uiText("回执问题 {0}","Receipt issues {0}",counts.issues)}</strong>`);
   const hints=deliveries.map(item=>[item.instance_name||item.name,item.read_at?new Date(item.read_at).toLocaleString():languageLabel("未读","Unread")].join(" · "));
   return `<span title="${escape(hints.join("\n"))}">${status.join(" · ")}</span>`;
+}
+export function receiptDetails(receipt){
+  const recipients=(receipt.deliveries||[]).filter(d=>d.kind!=="user");
+  const outcomes=new Map((receipt.issues||[]).map(issue=>[issue.target,issue.reason]));
+  const rows=recipients.map(d=>{
+    const recipient=d.instance_name||d.name||languageLabel("群成员","Group member");
+    const name=d.registration_no?recipient+" #"+d.registration_no:recipient;
+    const reason=outcomes.get(d.member_id||d.instance_id);
+    const state=d.status==="queued_offline"?uiText("离线待送达","Queued offline"):
+      d.read_at!=null?uiText("已读","Read"):uiText("已送达","Delivered");
+    const detail=conversationStatus(reason)||(reason==="WORK_NOT_ACCEPTED"?uiText("工作未接受","Work not accepted"):"");
+    const parts=reason==="WAKE_EXTERNAL"?[detail]:[state,detail];
+    return `<dt>${escape(name)}</dt><dd>${parts.filter(Boolean).join(" · ")}</dd>`;
+  });
+  return `<div class="v2-message-foot">${deliverySummary(receipt)}</div>`+
+    (rows.length?`<dl class="v2-kv">${rows.join("")}</dl>`:"");
 }
 function applyLatest(view,page){
   const rows=page.items.slice().reverse();
@@ -408,7 +424,16 @@ function renderFeed(app,bottom=false){const feed=$("#message-feed");if(!feed||!a
   updateReadStamps();
   if(bottom)feed.scrollTop=feed.scrollHeight;else restore();
   for(const button of feed.querySelectorAll("[data-reply]"))button.onclick=()=>active.reply(active.records.find(value=>value.id===button.dataset.reply));
-  for(const button of feed.querySelectorAll("[data-receipt]"))button.onclick=async()=>{try{const receipt=await rpc("messages.get",{message_id:button.dataset.receipt,project_id:s.project.id});modal(uiMessage("消息回执", "Message receipt"),element(`<div><pre class="v2-pre">${escape(JSON.stringify(receipt,null,2))}</pre></div>`));}catch(error){notify(error.message,true);}};
+  for(const button of feed.querySelectorAll("[data-receipt]"))button.onclick=async()=>{
+    const view=active,id=button.dataset.receipt;
+    try{
+      const receipt=await rpc("messages.get",{message_id:id,project_id:view.project});
+      if(view!==active)return;
+      const body=element(`<div>${receiptDetails(receipt)}</div>`);
+      view.receipt={id,body};
+      modal(uiMessage("消息回执","Message receipt"),body).onclose=()=>{view.receipt=null;};
+    }catch(error){notify(error.message,true);}
+  };
   const previous=$("#older-messages",feed);
   if(previous){
     previous.disabled=!!active.loadingOlder;
@@ -436,7 +461,7 @@ function renderFeed(app,bottom=false){const feed=$("#message-feed");if(!feed||!a
 function updateReadStamps(){
   if(!active)return;
   for(const stamp of document.querySelectorAll("[data-read-position]"))stamp.textContent=Number(stamp.dataset.readPosition)<=(active.readPositions[stamp.dataset.readBoard]||0)?languageLabel("我已读", "Read"):languageLabel("未标记已读", "Unread");
-  const counts=new Map(active.records.map(message=>[message.id,(message.deliveries||[]).filter(item=>item.kind!=="user"&&item.read_at).length]));
+  const counts=new Map(active.records.map(message=>[message.id,(message.deliveries||[]).filter(item=>item.kind!=="user"&&item.read_at!=null).length]));
   for(const count of document.querySelectorAll("[data-delivery-read-count]"))if(counts.has(count.dataset.deliveryReadCount))count.textContent=counts.get(count.dataset.deliveryReadCount);
 }
 async function markRead(app){
@@ -450,6 +475,10 @@ export async function refreshChat(app){
   const view=active;
   const page=await rpc("messages.list",{session_id:view.session,project_id:view.project,order:"desc",limit:100});
   if(active!==view||app.state.page!=="chat"||!$("#message-feed"))return;
+  if(view.receipt){
+    const row=page.items.find(item=>item.id===view.receipt.id);
+    if(row)view.receipt.body.innerHTML=receiptDetails(row);
+  }
   const latest=page.items[0]?.position||0,newMessage=latest>(view.latestPosition||0);
   if(newMessage&&!view.history&&nearBottom($("#message-feed"))){applyLatest(view,page);renderFeed(app,true);await markRead(app);}
   else{

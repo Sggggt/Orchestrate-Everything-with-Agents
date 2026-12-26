@@ -159,6 +159,15 @@ class ProviderProjectionTests(PeerCase):
         self.assertEqual(item["source"]["kind"], "external")
         self.assertEqual(item["content"], "Project reply")
         scope = {"project_id": "work", "session_id": group}
+        notice = await call(self.b, "messages.send", spec={"board_id": board, "content": "Question",
+            "notify_only": True, "external_mentions": [item["source"]["member_id"]], "idempotency_key": "ask"})
+        async def projected(op, **params):
+            return await self.b.registry.call("peers.projected_mcp", {"route": worker.projection,
+                "operation": op, "params": params}, agent_name="Codex", provider_thread_id=worker.thread_id)
+        inbox = await projected("members.inbox", **scope)
+        self.assertEqual(inbox["unread_mentions"]["count"], 1)
+        self.assertEqual(inbox["items"][0]["id"], notice["id"])
+        self.assertNotIn("unread_mentions", await projected("members.mark_read", position=notice["position"], **scope))
         target = await call(self.b, "messages.open_target", **scope, message_id=item["id"])
         self.assertEqual((target["kind"], target["id"]), ("provider", worker.thread_id))
         await self.a.peers.request(self.bid, "group.join", scope)
@@ -213,6 +222,28 @@ class ProviderProjectionTests(PeerCase):
         async def history():
             return await call(self.a, "peers.provider_action", link_id=link["id"], action="history")
         await eventually(history, lambda page: any("handled" in item["text"] for item in page["items"]))
+        with self.assertRaises(RuntimeFault):
+            await proxy("members.inbox", session_id="another")
+        inbox = await proxy("members.inbox", session_id=self.session)
+        self.assertEqual(inbox["unread_mentions"]["recent"][0]["board_id"], board)
+        self.assertNotIn("deliveries", inbox["items"][0])
+        self.assertNotIn("source", inbox["items"][0])
+        self.assertEqual(inbox["items"][0]["id"], sent["id"])
+        ack = await proxy("messages.send", spec={"board_id": board, "content": "Acknowledged",
+                          "reply_to": sent["id"], "idempotency_key": "ack"})
+        self.assertNotIn("unread_mentions", ack)
+        self.assertEqual((await proxy("members.inbox"))["items"], [])
+        # A writer held by another window never starts a retry on either host.
+        with patch.object(worker, "call", side_effect=RuntimeFault("PROVIDER_EXTERNAL_CONTROL", "Original window")):
+            held = await call(self.a, "messages.send", spec={"board_id": board, "content": "Check later",
+                "external_mentions": [member], "idempotency_key": "external"})
+            self.assertEqual([i["reason"] for i in held["issues"]], ["WAKE_EXTERNAL"])
+            self.assertFalse(self.a.providers.pending_wakes)
+        stored = await self.a.messages.get(held["id"], project_id="p")
+        self.assertEqual(stored["issues"], held["issues"])
+        self.assertEqual(stored["deliveries"][0]["status"], "delivered")
+        await proxy("members.mark_read", position=held["position"])
+        self.assertEqual((await self.a.messages.get(held["id"], project_id="p"))["issues"], [])
         await self.share_tool(False)
         with self.assertRaises(RuntimeFault):
             await history()

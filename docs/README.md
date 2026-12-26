@@ -1,8 +1,8 @@
 # Documentation
 
-The [5.0.1](releases/5.0.1.md) uses control protocol 9.0, state schema 18, OAP 1.0 and MXC SDK 1.0.1. See [peer collaboration](peer/README.md), [device and sharing controls](peer-ui.md) and [offline upgrades](migration/README.md#peer-collaboration-in-500).
+The [5.0.2](releases/5.0.2.md) uses control protocol 9.0, state schema 18, OAP 1.0 and MXC SDK 1.0.1. See [peer collaboration](peer/README.md), [device and sharing controls](peer-ui.md) and [offline upgrades](migration/README.md#peer-collaboration-in-500).
 
-The experimental [Android workbench](../mobile/README.md) uses [direct-link protocol 4](mobile.md). Upgrade both devices. Earlier mobile protocols require a fresh invitation. See the [release notes](releases/5.0.1.md), [downloads](getting-started.md#quick-install) and [update instructions](getting-started.md#update-tool).
+The experimental [Android workbench](../mobile/README.md) uses [direct-link protocol 4](mobile.md). Upgrade both devices. Earlier mobile protocols require a fresh invitation. See the [release notes](releases/5.0.2.md), [downloads](getting-started.md#quick-install) and [update instructions](getting-started.md#update-tool).
 
 Start with the **[User Guide](user-guide.md)** or **[中文用户指南](user-guide.zh-CN.md)** for a complete path from installation and a first task to tools, collaboration, workflows and troubleshooting. Use the focused guides below for more detail.
 

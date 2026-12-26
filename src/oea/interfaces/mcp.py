@@ -32,7 +32,7 @@ def create_server(data_dir=None, *, client_factory=None):
     server = FastMCP("oea", instructions="Use one stable consumer_id per conversation. Discover one area/action, then call its shared operation. Read large result references with results.read; do not repeat a write to recover output.",
                      lifespan=lifespan, log_level="WARNING")
 
-    async def call(context, consumer_id, operation, params):
+    async def call(context, consumer_id, operation, params, *, mention_summary=False):
         try:
             require(0 < len(consumer_id) <= 128, "INVALID_REQUEST", "Use one stable conversation consumer identity")
             client = context.request_context.lifespan_context["client"]
@@ -44,6 +44,7 @@ def create_server(data_dir=None, *, client_factory=None):
                 return await client.call("peers.projected_mcp", {"route": route, "operation": operation, "params": params},
                                          consumer_id=consumer_id, agent_name=name, provider_thread_id=tid)
             return await client.call(operation, params, compact=True, consumer_id=consumer_id, agent_name=name,
+                                     mention_summary=mention_summary,
                                      **({"provider_thread_id": tid} if tid else {}))
         except RuntimeFault as error:
             raise ToolError(encode({"error": error.as_dict()})) from None
@@ -54,7 +55,7 @@ def create_server(data_dir=None, *, client_factory=None):
 
     @server.tool(name="platform_call", description="Call one operation from its discovered schema. Results and errors share SDK/HTTP semantics. Read a result_ref with results.read and JSON Pointer instead of replaying a write.")
     async def platform_call(consumer_id: str, operation: str, params: dict | None = None, ctx: Context = None) -> dict:
-        result = await call(ctx, consumer_id, operation, params or {})
+        result = await call(ctx, consumer_id, operation, params or {}, mention_summary=True)
         return result if isinstance(result, dict) else {"value": result}
 
     return server

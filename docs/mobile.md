@@ -4,7 +4,7 @@
 
 [Connected devices](peer-ui.md) pairs personal and teammate phones using mobile protocol 4. An owner phone can access private projects. Restricting it to selected projects hides other computers’ projects, non-project messages and computer-wide approvals. A teammate’s phone follows each project’s sharing settings.
 
-Both devices must use protocol 4. Pair again after upgrading from 4.7.x. Restricted owner phones have read-only global Agent settings. Archived sessions are read-only. Application data and private workflow execution stay outside this scope. OEA 5.0.1 uses control protocol 9.0, OAP 1.0 and state schema 18.
+Both devices must use protocol 4. Pair again after upgrading from 4.7.x. Restricted owner phones have read-only global Agent settings. Archived sessions are read-only. Application data and private workflow execution stay outside this scope. OEA 5.0.2 uses control protocol 9.0, OAP 1.0 and state schema 18.
 
 ## Pairing and transport
 
@@ -76,7 +76,7 @@ Lists return `items` and a continuation `cursor`. Omit the cursor for the first 
 | `instance.create` | `project_id`, `session_id`, `agent_id`, `name?`, `key` | New instance identity |
 | `image.upload` | `project_id`, `session_id`, `key`, `offset`, `data`, `final` | Next raw byte offset and, on completion, the artifact `id` |
 | `image.read` | `project_id`, `session_id`, `image_id`, `thumbnail?` | Selected session upload or PNG thumbnail (256 px maximum edge) as Base64 `data` |
-| `chat.send` | `project_id`, `session_id`, `text`, `image_ids?`, `key`, `mentions?`, `agent_mentions?`, `external_mentions?`, `reply_to?`, `notify_only?` | Message ID, delivery count and issues |
+| `chat.send` | `project_id`, `session_id`, `text`, `image_ids?`, `key`, `mentions?`, `agent_mentions?`, `external_mentions?`, `reply_to?`, `notify_only?` | Message ID, delivery and conversation status counts, and any delivery issues |
 | `watch` | `project_id`, `session_id`, `instance_id?`, `group?`, or empty arguments | Subscribe to the selected instance or public group, or unsubscribe |
 | `history` | `project_id`, `session_id`, `instance_id`, `cursor?` | Messages, current or recent run, pending input and available live text. The current page includes `model` and `context_usage`. |
 | `instance.model` | `project_id`, `session_id`, `instance_id`, `revision`, `model_ref` | Select an enabled API Box model on an ordinary instance. Use null to inherit the Agent default. Accepted runs retain their original model. |
@@ -87,6 +87,19 @@ Lists return `items` and a continuation `cursor`. Omit the cursor for the first 
 The optional `image_upload: true` ready flag enables photo selection. Upload one file at a time per connection using a single 32-character lowercase hexadecimal key across chunks. Start at zero and send the next chunk only after the previous offset is acknowledged. Android sends 192 KiB of raw bytes per chunk as Base64. Reconnects discard unfinished buffers. Start over at offset zero with the same key and bytes. A completed file is a session artifact. The upload limit is 5 MiB and 20 megapixels per PNG, JPEG or WebP image. The three send operations accept up to four unique `image_ids` with text or an empty string. A provider must declare `images`. Message history may include `image_ids`. Fetch individual images only when needed. Audio dictation is client-local.
 
 Use `members` to map each available target into the correct recipient array. Ordinary instances use `mentions`, managers use Agent IDs in `agent_mentions`, and joined external members use `external_mentions`. A reply links the earlier message. Only explicit recipients receive a directed notification. A saved message may have delivery issues. Read the returned counts and issues before reporting delivery.
+
+### Group message receipts
+
+The desktop, shared project and Android group views distinguish delivery, reading and whether an external conversation received the request. Protocol 4 adds optional counts to `chat.send` and each message in `chat`. Treat an absent count as zero. Each count applies to one message and can include multiple recipients.
+
+| Count | What the sender sees |
+| --- | --- |
+| `wake_external` | Delivered to the recipient’s inbox. The original window controls the conversation. |
+| `wake_pending` | Delivered. OEA is waiting for the conversation to become idle. |
+| `wake_unconfirmed` | Delivered. OEA could not confirm whether the conversation started responding. |
+| `queued_offline` | Saved for an offline recipient. Delivery is still pending. |
+
+The three conversation states count toward `delivered`. Offline messages are counted separately. None of these states is a delivery issue. Refresh the affected group on a change event. Replace the previous counts with the latest receipt. When an external recipient replies to a specific message or marks messages read through a position, update that recipient’s read count and clear any waiting or original-window indication for the acknowledged messages. Reading the inbox alone leaves those receipts unchanged. Do not resend a message to refresh its receipt.
 
 ## Provider operations
 

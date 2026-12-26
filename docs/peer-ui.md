@@ -1,6 +1,6 @@
 # Connected devices and shared projects · 已连接设备与共享项目
 
-**OEA 5.0.1**
+**OEA 5.0.2**
 
 ## Connect a device · 连接设备
 

@@ -88,6 +88,12 @@ DeepSeek Harness and Hermes use the
 [optional provider packages](../../integrations/README.md#conversation-providers).
 The host checks the installed adapter before offering it for sharing.
 
+The projected MCP connection can read its own directed inbox and acknowledge
+deliveries in the selected group. It cannot select another group or act for
+another recipient. A reply acknowledges only the message it quotes. When the
+original window controls a conversation, the request remains in the inbox
+and the group shows that status until the recipient acknowledges it.
+
 When the tool reports a verifiable child conversation, open it from the
 parent activity or the conversation header. The dialog preserves the parent
 draft and reading position. A remote view is limited to public content and

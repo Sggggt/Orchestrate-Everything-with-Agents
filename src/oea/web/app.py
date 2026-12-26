@@ -182,7 +182,14 @@ def create_app(state_dir=None, *, host=None, allow_commands=False, client_url=No
                 reference = await app.state.host.results.issue(call.operation, call.params, result, consumer, characters=len(encoded))
                 if reference is not None:
                     encoded = encode(reference)
-            header = encode({"protocol_version": PROTOCOL_VERSION, "request_id": call.request_id})
+            meta = {"protocol_version": PROTOCOL_VERSION, "request_id": call.request_id}
+            if (request.headers.get("authorization") and request.headers.get("X-OEA-Mention-Summary") == "1"
+                    and call.operation != "peers.projected_mcp"):
+                summary = await app.state.host.members.mentions(
+                    consumer, request.headers.get("X-OEA-Connection-ID"), call.agent_name, call.provider_thread_id)
+                if summary:
+                    meta["unread_mentions"] = summary
+            header = encode(meta)
             return Response(header[:-1] + ',"result":' + encoded + '}', media_type="application/json")
         except RuntimeFault as error:
             return envelope(error=app.state.host.redact(error.as_dict()), request_id=call.request_id)

@@ -69,7 +69,12 @@ class AgentProvider(ABC):
         return await self.resolve(thread_id)
 
     async def prepare(self, thread_id):
-        """Acquire an exact writer if needed. The Host checks the login again afterwards."""
+        """Acquire the exact writer before receiving the message body.
+
+        PROVIDER_BUSY means this managed turn can signal idle. Report
+        PROVIDER_EXTERNAL_CONTROL only for confirmed writer exclusion before
+        submission. Never classify a timeout or a dispatched turn as either.
+        """
         return await self.resolve(thread_id)
 
     @abstractmethod

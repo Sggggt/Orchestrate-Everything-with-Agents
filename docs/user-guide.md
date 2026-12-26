@@ -6,7 +6,7 @@ Use the [experimental Android workbench](#android) to follow tasks from your pho
 
 Start with [device pairing, sharing and approvals](peer-ui.md). New projects default to sharing with paired peers. Choose **Private** when creating a project to keep it off other devices. [Offline conversion](migration/README.md#peer-collaboration-in-500) makes all existing projects private.
 
-This guide describes OEA 5.0.1 for local conversations, tools, collaboration and workflows. Control protocol is 9.0, OAP is 1.0 and state schema is revision 18. Browser labels appear alongside English descriptions. Use the matching source or installed-package version when following the SDK and MCP examples.
+This guide describes OEA 5.0.2 for local conversations, tools, collaboration and workflows. Control protocol is 9.0, OAP is 1.0 and state schema is revision 18. Browser labels appear alongside English descriptions. Use the matching source or installed-package version when following the SDK and MCP examples.
 
 
 The overview instance picker and instance management show only instances from the selected session, including when loading more entries. Workflow instances belong to their engine-owned sessions and remain available in the workflow interface.
@@ -14,9 +14,9 @@ The overview instance picker and instance management show only instances from th
 <a id="android"></a>
 ## Android workbench (experimental)
 
-[Download the signed Android 5.0.1 APK](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.0.1/oea-mobile.apk). Starting with 4.8.0, the app checks on launch and when you return on another day. To check manually, tap **检查更新** on the pairing screen or in the overflow menu. Tap **下载更新**, then **安装更新** and confirm in Android. Allow OEA as an installation source if prompted. Update the computer separately.
+[Download the signed Android 5.0.2 APK](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.0.2/oea-mobile.apk). Starting with 4.8.0, the app checks on launch and when you return on another day. To check manually, tap **检查更新** on the pairing screen or in the overflow menu. Tap **下载更新**, then **安装更新** and confirm in Android. Allow OEA as an installation source if prompted. Update the computer separately.
 
-[Install OEA 5.0.1](getting-started.md#quick-install) with the `web` extra on the computer. On Android 10 or later, install the matching signed APK. Check both downloads against the same release’s `SHA256SUMS`. Pair again after upgrading from 4.7.x. The phone controls are in Chinese.
+[Install OEA 5.0.2](getting-started.md#quick-install) with the `web` extra on the computer. On Android 10 or later, install the matching signed APK. Check both downloads against the same release’s `SHA256SUMS`. Pair again after upgrading from 4.7.x. The phone controls are in Chinese.
 
 1. On the computer, choose **Connected devices → Add device → Add phone**. Choose **My phone** (optionally limited to selected projects) or **Teammate’s phone** (shared projects only). Create a one-time invitation.
 2. On the phone, tap **扫码配对** and scan the QR code, or use **Copy invitation** and paste it privately with **粘贴配对信息**. Compare the six digits, tap **加密连接** and select **Approve** on the computer within five minutes.
@@ -503,7 +503,7 @@ With the host stopped, activate its Python environment and install the new match
 
 ### State upgrades and migration
 
-OEA 5.0.1 uses control protocol 9.0 and state schema 18. Stop the Host before upgrading from 4.x. Follow the [offline upgrade instructions](migration/README.md#peer-collaboration-in-500) to check the version, backup and target. Migrated projects start private. Original identities, history, receipts, artifacts, checkpoints, credentials and budgets are retained. Retired manager business checkpoints remain on hold for review.
+OEA 5.0.2 uses control protocol 9.0 and state schema 18. Stop the Host before upgrading from 4.x. Follow the [offline upgrade instructions](migration/README.md#peer-collaboration-in-500) to check the version, backup and target. Migrated projects start private. Original identities, history, receipts, artifacts, checkpoints, credentials and budgets are retained. Retired manager business checkpoints remain on hold for review.
 
 Inspect protocol-2 state with `oea upgrade-state --data-dir SOURCE`, then convert with `--target NEW_TARGET --apply`. Old graphs and unknown effects remain for review and are not replayed. Other supported legacy formats use `oea migrate`, also into a separate new target.
 

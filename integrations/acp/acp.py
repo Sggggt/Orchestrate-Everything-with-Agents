@@ -90,7 +90,7 @@ class ACP(ACPChildren, CLIProvider):
         return self.threads[tid]
 
     async def resume(self, thread_id):
-        require(not self.threads, "PROVIDER_BUSY", "当前进程已绑定会话。")
+        require(not self.threads, "LOGIN_CHANGED", "当前进程已绑定会话。")
         await self.connect()
         thread = self.threads[thread_id] = Thread(self, thread_id)
         await self.load(thread, False)
@@ -103,7 +103,8 @@ class ACP(ACPChildren, CLIProvider):
         if not self.archive:
             thread.items.clear()
         thread.close_activities("unknown")
-        result = await self.rpc.request(self.restore_method, {"sessionId": thread.id, **self.session_options()})
+        result = await self.rpc.request(self.restore_method, {"sessionId": thread.id, **self.session_options()},
+                                        writer_id=thread.id)
         require(result.get("sessionId", thread.id) == thread.id, "LOGIN_CHANGED", "当前原生会话已变更。")
         await self.attach(thread, result)
 
@@ -117,7 +118,8 @@ class ACP(ACPChildren, CLIProvider):
 
     async def select(self, thread, option, value):
         current = await self.options(thread)
-        require(current["editable"], "PROVIDER_BUSY", "当前会话不可配置。")
+        require(not thread.running, "PROVIDER_BUSY", "请等待当前回合结束。")
+        require(current["editable"], "PROVIDER_READ_ONLY", "当前会话不可配置。")
         require(any(c["id"] == value for c in current.get(option, {}).get("choices", ())),
                 "INVALID_REQUEST", "请从可用选项中选择。")
         key = thread.controls.options[option][0]

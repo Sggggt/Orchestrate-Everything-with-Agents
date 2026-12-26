@@ -44,18 +44,17 @@ The workbench retains a per-group directory of exact native IDs across sign-outs
 
 ### Mentions during an active turn
 
-In OEA 5.0.1, the Host checks the original login and calls `prepare` before passing the
-message body to a provider. When a provider can steer the current turn, it
-can accept the request immediately. Otherwise `PROVIDER_BUSY` from preparation
-means that no message has been sent. The receipt shows `WAKE_PENDING` until
-the same conversation can accept input. An idle notification releases the
-wait. For a Codex thread running in another process the Host checks only
-the latest turn header with backoff while a mention is waiting.
+OEA 5.0.2 checks the original login and calls `prepare(thread_id)` **before** passing a message to the native conversation. If the writer can steer its turn, it can accept the request immediately. Otherwise the adapter reports what it knows about that exact writer.
 
-A changed login, disconnection or lost permission ends the wait. The
-original group message remains available. Errors after sending leave
-`WAKE_UNCONFIRMED` and never cause automatic resubmission. These waits do
-not block history, stop or approval requests.
+| Evidence before sending | Adapter error | Group receipt and next step |
+| --- | --- | --- |
+| The managed writer is temporarily busy and will emit an idle event | `PROVIDER_BUSY` | `WAKE_PENDING` keeps mentions in order. History, approvals and stop remain available. |
+| Another window controls the writer and this request has not been sent | `PROVIDER_EXTERNAL_CONTROL` | `WAKE_EXTERNAL` leaves the message in the member’s inbox and ends the wait. |
+| The connection failed, the binding changed or the outcome cannot be proved | Preserve the original error | `WAKE_UNCONFIRMED` requires checking the receipt and native client. Never resubmit automatically. |
+
+Codex checks the native writer and direct-input status. Antigravity, DeepSeek Harness and Hermes can report a writer conflict during ACP session attachment. Claude Code checks its isolated session initialization. An explicit conflicting writer is different from a login error, an unsupported operation or a timeout. Errors after submission cannot be classified as a pre-send conflict.
+
+A signed-in group member can receive an optional `unread_mentions` summary on `platform_call`. The summary contains no message bodies. Neither `messages.list` nor `members.inbox` marks a delivery read. A public reply using `reply_to` acknowledges only the original delivery. `members.mark_read` acknowledges this member’s deliveries in the selected group through the supplied position. Either acknowledgement ends the corresponding unsent wait. In-flight work continues.
 
 Account selection and sign-out are Host operations. An active thread opens with its existing login. Only a new or signed-out thread prompts for a registration. On sign-out during a running turn, keep reporting the current state in `resolve` and emit a `provider` change when the turn ends so the Host can close an isolated worker. No new adapter method is required.
 

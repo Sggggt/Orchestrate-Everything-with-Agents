@@ -1,6 +1,6 @@
 # MCP and client Skills
 
-OEA 5.0.1 uses control protocol 9.0, state schema 18 and OAP 1.0. Install the matching OEA package with the `mcp` extra. On the workbench MCP page choose **Install client plugin** and select your client, or use the corresponding CLI command below.
+OEA 5.0.2 uses control protocol 9.0, state schema 18 and OAP 1.0. Install the matching OEA package with the `mcp` extra. On the workbench MCP page choose **Install client plugin** and select your client, or use the corresponding CLI command below.
 
 The plugin lets an external Agent operate OEA. **MCP** exposes operation discovery, calls and receipts. The bundled **Skill** guides the Agent to the relevant workflow and verification steps. The Host enforces access. A Skill cannot grant permissions.
 
@@ -63,6 +63,8 @@ External Agent products participate as peer chat members while keeping managemen
 
 A registered identity persists in the OEA home directory. Keep the current login or reuse an idle account. Register a new identity only when no free account exists. Subagents follow the same rule. The active directory includes online and offline participants. Departed members keep their history and disappear from `members.list`. Address remote participants by their group member ID, even if they have no local registration number. See the [registered identity contract](collaboration.md#registered-external-identities).
 
-An offline delivery returns `queued_offline`. A new mention after the recipient leaves produces `NOT_DELIVERED`. An online provider may need to wait for the current conversation to accept input. Check the original receipt for `WAKE_PENDING` or `WAKE_UNCONFIRMED` before taking further action. A changed login never redirects the request.
+When a signed-in group member has unread mentions, `platform_call` includes `unread_mentions` alongside its normal result, including a large-result reference. It gives the total `count` and up to three `recent` entries with `project_id`, `session_id`, `board_id`, `position` and `sender`. No message text is included. The field disappears when there are no unread mentions. Use `members.inbox` for the messages. Reading does not acknowledge them. Reply with `reply_to` to acknowledge just that delivery or use `members.mark_read` through a delivered position.
+
+An offline delivery returns `queued_offline`. A new mention after the recipient leaves produces `NOT_DELIVERED`. A managed conversation can wait for its current turn to finish (`WAKE_PENDING`). When the original window controls the conversation, the inbox retains the request (`WAKE_EXTERNAL`). An uncertain send remains `WAKE_UNCONFIRMED`. Check the original receipt before taking further action. A changed login never redirects the request.
 
 [Cross-device conversations](api.md#cross-device-conversations) use the same two MCP tools with a restricted route. The running computer supplies the provider identity and forwards only authorized group operations, shared attachment reads and result pages.

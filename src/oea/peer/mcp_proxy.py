@@ -1,12 +1,14 @@
 """Project-host end of a projected conversation's private control channel."""
 
+from oea.collaboration.members import mention_summary
+from oea.collaboration.wakes import acknowledge
 from oea.contracts.errors import require
 from oea.interfaces.registry import operation_context, provider_thread
 from oea.peer.server import check_fields, fingerprint
-from oea.storage.persistence import encode, one
+from oea.storage.persistence import encode, event, one, rows
 
 
-OPERATIONS = {"messages.list", "messages.send", "artifacts.read", "results.read"}
+OPERATIONS = {"messages.list", "messages.send", "members.inbox", "members.mark_read", "artifacts.read", "results.read"}
 
 
 class Proxy:
@@ -46,23 +48,57 @@ class Proxy:
         return row
 
     async def dispatch(self, peer_id, token, operation, params, *, local=None):
-        if local:
-            scope = {"project_id": local["local_project_id"], "link_id": token, "board_id": local["remote_board_id"]}
-        else:
-            scope = await self.host.store.call(lambda db: self.scope(db, peer_id, token))
-        pid, board = scope["project_id"], scope["board_id"]
-        reader = "projection:" + scope["link_id"]
+        def current(db):
+            if not local:
+                return self.scope(db, peer_id, token)
+            row = self.projections.hosted(db, peer_id, token)
+            return {"project_id": row["local_project_id"], "session_id": row["remote_session_id"],
+                    "link_id": token, "board_id": row["remote_board_id"], "member_id": row["member_id"]}
+        scope = await self.host.store.call(current)
         if operation == "host.guide":
             area, action = params.get("area"), params.get("action")
             if not area:
-                return {"areas": ["messages", "artifacts", "results"]}
+                return {"areas": ["messages", "members", "artifacts", "results"]}
             if not action:
                 return {"area": area, "actions": [{"action": op.split(".")[1]} for op in sorted(OPERATIONS)
                                                   if op.startswith(area + ".")]}
             require(area + "." + action in OPERATIONS, "PERMISSION_DENIED", "Operation unavailable")
             return self.host.registry.describe(area + "." + action)
-        require(operation in OPERATIONS and params.get("project_id", pid) == pid,
+        require(operation in OPERATIONS and params.get("project_id", scope["project_id"]) == scope["project_id"],
                 "PERMISSION_DENIED", "Operation unavailable")
+        if operation.startswith("members."):
+            require(params.get("session_id", scope["session_id"]) == scope["session_id"],
+                    "PERMISSION_DENIED", "Group unavailable")
+        result = await self.execute(operation, params, scope, local, peer_id, current)
+        def summary(db):
+            require(current(db) == scope, "LOGIN_CHANGED", "Conversation changed")
+            return mention_summary(db, "SELECT ?", (scope["member_id"],))
+        mentions = await self.host.store.call(summary)
+        return dict(result, unread_mentions=mentions) if mentions else result
+
+    async def execute(self, operation, params, scope, local, peer_id, current):
+        pid, board = scope["project_id"], scope["board_id"]
+        reader = "projection:" + scope["link_id"]
+        if operation == "members.mark_read":
+            check_fields(params, {"project_id", "session_id", "position"})
+            position = params.get("position")
+            require(type(position) is int and 0 <= position < 2**63, "INVALID_REQUEST", "Use a delivered position")
+            def mark(db):
+                require(current(db) == scope, "LOGIN_CHANGED", "Conversation changed")
+                require(not position or one(db, """SELECT 1 FROM participant_deliveries d
+                    JOIN messages m ON m.id=d.message_id WHERE d.member_id=? AND m.board_id=? AND m.position=?""",
+                    (scope["member_id"], board, position)), "INVALID_REQUEST", "Use a delivered position")
+                changed = acknowledge(db, scope, position=position)
+                if changed:
+                    event(db, "member.read", project_id=pid, session_id=scope["session_id"],
+                          data={"member_id": scope["member_id"], "position": position})
+                return changed
+            changed = await self.host.store.call(mark, transaction=True)
+            if changed:
+                self.host.providers.acknowledge(changed)
+                self.host.notify()
+                self.projections.service.chat.changed(scope["session_id"])
+            return {"position": position}
         if operation == "messages.send":
             check_fields(params, {"spec"})
             spec = params["spec"]
@@ -77,11 +113,27 @@ class Proxy:
             else:
                 result = await self.projections.service.chat.send_as(peer_id, scope["member_id"], spec)
             return {k: result[k] for k in ("id", "position", "board_id", "issues", "reused")}
-        if operation == "messages.list":
-            check_fields(params, {"project_id", "board_id", "after", "limit", "order", "before", "topic_id"})
-            require(params.get("board_id", board) == board, "PERMISSION_DENIED", "Group unavailable")
-            query = dict(params, project_id=pid, board_id=board)
-            page = await self.host.messages.list(**query)
+        if operation in ("messages.list", "members.inbox"):
+            if operation == "messages.list":
+                check_fields(params, {"project_id", "board_id", "after", "limit", "order", "before", "topic_id"})
+                require(params.get("board_id", board) == board, "PERMISSION_DENIED", "Group unavailable")
+                query = dict(params, project_id=pid, board_id=board)
+                page = await self.host.messages.list(**query)
+            else:
+                check_fields(params, {"project_id", "session_id", "after", "limit"})
+                query = dict(params, project_id=pid, session_id=scope["session_id"])
+                after, limit = params.get("after"), params.get("limit", 25)
+                require((after is None or type(after) is int and 0 <= after < 2**63)
+                        and type(limit) is int and 1 <= limit <= 100, "INVALID_REQUEST", "Use a bounded inbox page")
+                def inbox(db):
+                    items = rows(db, """SELECT m.* FROM messages m
+                        JOIN participant_deliveries d ON d.message_id=m.id WHERE d.member_id=? AND m.board_id=?
+                        AND m.position>? AND (?=0 OR d.read_at IS NULL) ORDER BY m.position LIMIT ?""",
+                        (scope["member_id"], board, after or 0, int(after is None), limit + 1))
+                    pos = items[min(limit, len(items)) - 1]["position"] if items else after or 0
+                    return {"items": [self.host.messages.receipt(db, item) for item in items[:limit]],
+                            "next_position": pos, "cursor": pos if len(items) > limit else None}
+                page = await self.host.store.call(inbox, transaction="read")
             page["items"] = [{k: item[k] for k in ("id", "position", "content", "reply_to", "created_at", "artifact_ids")}
                              | {"sender": item["source"].get("name")} for item in page["items"]]
             if len(encode(page)) > 16384:

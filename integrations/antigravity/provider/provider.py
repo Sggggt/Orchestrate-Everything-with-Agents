@@ -40,7 +40,7 @@ class Provider(ACPChildren, CLIProvider):
         if launch_mode is not None:
             require(launch_mode == "turbo", "PROVIDER_UNSUPPORTED", "未知的 Antigravity 启动选项。")
             require(self.commands, "PERMISSION_DENIED", "电脑未授权命令执行。")
-            require(self.rpc is None, "PROVIDER_BUSY", "Turbo 只能用于新建的独立进程。")
+            require(self.rpc is None, "INVALID_REQUEST", "Turbo 只能用于新建的独立进程。")
             self.turbo = True
             self.startup_arguments = ("--dangerously-skip-permissions",)
         return await super().new(context_window)
@@ -130,8 +130,8 @@ class Provider(ACPChildren, CLIProvider):
     async def select(self, thread, option, value):
         require(not self.turbo or option != "permission", "PROVIDER_UNSUPPORTED", "Turbo 权限由启动时确定。")
         current = await self.options(thread)
-        require(current["editable"] and not thread.running and not thread.stopping,
-                "PROVIDER_BUSY", "请等待回合结束，或在原窗口释放对话。")
+        require(not thread.running and not thread.stopping, "PROVIDER_BUSY", "请等待当前回合结束。")
+        require(current["editable"], "PROVIDER_READ_ONLY", "此对话当前不可编辑。")
         control = thread.controls
         previous_usage = control.usage
         require(any(choice["id"] == value for choice in current.get(option, {}).get("choices", [])),
@@ -157,7 +157,8 @@ class Provider(ACPChildren, CLIProvider):
         thread.close_activities("unknown")
         thread.controls.commands = []
         result = await self.rpc.request("session/load", {"sessionId": thread.id,
-                                       "cwd": str(self.directory), "mcpServers": [mcp_server(self.provider)] if self.projected else []})
+                                       "cwd": str(self.directory), "mcpServers": [mcp_server(self.provider)] if self.projected else []},
+                                       writer_id=thread.id)
         await self.acp_mode(thread, result)
         thread.close_activities("unknown")
         thread.loaded = True

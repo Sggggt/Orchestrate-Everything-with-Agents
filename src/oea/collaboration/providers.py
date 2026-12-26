@@ -11,7 +11,7 @@ from typing import Literal
 from pydantic import Field, ValidationError
 
 from oea.collaboration import chat_threads, provider_accounts
-from oea.collaboration.wakes import update_receipt
+from oea.collaboration.wakes import unread, update_receipt
 from oea.contracts.configuration import Configuration
 from oea.contracts.errors import RuntimeFault, require
 from oea.storage.persistence import encode, new_id, one, rows
@@ -135,7 +135,7 @@ class Providers:
         self.listeners, self.login_listeners = {}, {}
         self.clients, self.watchers, self.writes = {}, {}, {}
         self.wakes, self.paired = set(), set()
-        self.pending_wakes = set()
+        self.pending_wakes = {}
         self.retiring = set()
         self.finishing = set()
         self.closed = False
@@ -531,15 +531,17 @@ class Providers:
                 return {**result, **self.summary(result, route)}
             return result
 
-    async def check(self, client, spec, route, *, write, history=None):
+    async def check(self, client, spec, route, *, write, history=None, mention=None):
         def current(db):
             self.project(db, spec, write=write)
             self.lookup(db, spec, spec.thread_id, route["route"])
             if history is not None:
                 chat_threads.present_mentions(db, history, spec.project_id, spec.session_id)
-        await self.host.store.call(current)
+            return not mention or unread(db, mention, route["member_id"])
+        ready = await self.host.store.call(current)
         require(not client.closed and not self.closed and self.registry.get(spec.provider) is client.registration,
                 "LOGIN_CHANGED", "会话登录或插件已更换。")
+        return ready
 
     async def send(self, client, spec, route, method, *, image_ids=(), prepared=False, **payload):
         if image_ids:
@@ -557,7 +559,9 @@ class Providers:
         # this exact thread and the original login has been checked again.
         if not prepared:
             await client.call("prepare", spec.thread_id)
-        await self.check(client, spec, route, write=True)
+        if not await self.check(client, spec, route, write=True,
+                                mention=payload["message"]["id"] if method == "wake" else None):
+            return
         return await client.call(method, spec.thread_id, **payload)
 
     def wake(self, target, receipt):
@@ -565,33 +569,44 @@ class Providers:
         self.wakes.add(task)
         task.add_done_callback(self.wakes.discard)
 
-    async def schedule_wake(self, gate, target, receipt, attempt, *, external=False, accepted=None):
+    def acknowledge(self, keys):
+        for key in keys:
+            gate = self.pending_wakes.get(key)
+            if gate:
+                gate.acknowledge(key)
+
+    async def schedule_wake(self, gate, target, receipt, attempt, *, accepted=None):
         key = receipt["id"], target["member_id"]
         async def update(status, code=None):
-            await self.host.store.call(lambda db: update_receipt(db, *key, status, code), transaction=True)
+            if not await self.host.store.call(lambda db: update_receipt(db, *key, status, code), transaction=True):
+                return False
             self.host.notify()
             if self.host.peers.connections:
                 self.host.peers.chat.changed(receipt["session_id"])
+            return True
 
         async def pending():
-            self.pending_wakes.add(key)
-            await update("WAKE_PENDING")
+            self.pending_wakes[key] = gate
+            if not await update("WAKE_PENDING"):
+                return False
             if accepted and not accepted.done():
                 accepted.set_result({"status": "WAKE_PENDING"})
+            return True
 
         try:
-            result = await gate.deliver(attempt, pending, external=external)
+            result = await gate.deliver(key, attempt, pending)
         except (RuntimeFault, OSError) as exc:
             if key not in self.pending_wakes:
                 raise
             await update("WAKE_UNCONFIRMED", getattr(exc, "code", "PROVIDER_DISCONNECTED"))
             return "WAKE_UNCONFIRMED"
         else:
-            if key in self.pending_wakes:
-                await update(result)
+            if result == "WAKE_EXTERNAL" or key in self.pending_wakes:
+                if not await update(result):
+                    return "delivered"
             return result
         finally:
-            self.pending_wakes.discard(key)
+            self.pending_wakes.pop(key, None)
 
     async def _wake(self, target, receipt):
         spec = Selection(project_id=target["project_id"], session_id=target["session_id"],
@@ -609,17 +624,20 @@ class Providers:
             gate = client.wake_gate(spec.thread_id)
             async def attempt():
                 async with client.lock(spec.thread_id):
-                    await self.check(client, spec, target, write=True)
+                    if not await self.check(client, spec, target, write=True, mention=receipt["id"]):
+                        return "delivered"
                     try:
                         await client.call("prepare", spec.thread_id)
                     except RuntimeFault as error:
                         if error.code == "PROVIDER_BUSY":
                             return "busy"
+                        if error.code == "PROVIDER_EXTERNAL_CONTROL":
+                            return "WAKE_EXTERNAL"
                         raise
                     await self.send(client, spec, target, "wake", prepared=True, message=message,
                                     image_ids=receipt["source"].get("image_ids", ()))
                     return "delivered"
-            await self.schedule_wake(gate, target, receipt, attempt, external=client.provider == "codex")
+            await self.schedule_wake(gate, target, receipt, attempt)
         except RuntimeFault as error:
             # The durable inbox survives failure. Never retry an uncertain provider turn.
             await self.host.store.call(lambda db: chat_threads.unconfirmed(db, target, receipt["id"], error.code),

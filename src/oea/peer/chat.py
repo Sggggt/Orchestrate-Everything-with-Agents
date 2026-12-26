@@ -191,8 +191,8 @@ class PeerChat:
             if status != "delivered":
                 issue = {"field": "external_mentions", "target": member["id"], "reason": status}
                 receipt["issues"].append(issue)
-                if status == "WAKE_PENDING":
-                    continue  # The original receipt already contains the pending delivery.
+                if status in ("WAKE_PENDING", "WAKE_EXTERNAL"):
+                    continue  # The provider has already recorded this notice.
                 from oea.storage.persistence import encode
                 await self.host.store.call(lambda db: db.execute(
                     "UPDATE messages SET issues_json=json_insert(issues_json,'$[#]',json(?)) WHERE id=?",

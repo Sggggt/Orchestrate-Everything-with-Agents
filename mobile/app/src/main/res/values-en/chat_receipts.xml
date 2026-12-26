@@ -1,0 +1,8 @@
+<resources>
+    <string name="chat_delivered">Delivered %1$d</string>
+    <string name="chat_read">Read %1$d</string>
+    <string name="chat_queued_offline">Queued offline %1$d</string>
+    <string name="chat_wake_external">Delivered to inbox (original window in control) × %1$d</string>
+    <string name="chat_wake_pending">Waiting for the conversation to become idle × %1$d</string>
+    <string name="chat_wake_unconfirmed">Wake unconfirmed × %1$d</string>
+</resources>

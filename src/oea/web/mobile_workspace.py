@@ -163,6 +163,20 @@ def agent_view(row):
         "model_name": model["name"] if model else None, "revision": row["revision"]}
 
 
+_WAKE_COUNTS = {"WAKE_PENDING": "wake_pending", "WAKE_EXTERNAL": "wake_external",
+                "WAKE_UNCONFIRMED": "wake_unconfirmed"}
+
+
+def _receipt_counts(row):
+    counts = dict.fromkeys(_WAKE_COUNTS.values(), 0)
+    for issue in row["issues"]:
+        field = _WAKE_COUNTS.get(issue["reason"])
+        if field:
+            counts[field] += 1
+    queued = sum(item.get("status") == "queued_offline" for item in row["deliveries"])
+    return dict(counts, delivered=len(row["deliveries"]) - queued, queued_offline=queued)
+
+
 def message_view(row):
     source = row["source"]
     name = source.get("name") or "Agent"
@@ -176,19 +190,13 @@ def message_view(row):
         **({"image_ids": source["image_ids"]} if source.get("image_ids") else {}),
         **({"peer_id": source["peer_id"], "member_id": source["member_id"]} if source.get("peer_id") else {}),
         "name": name, "user": source["kind"] in {"user", "remote_user"}, "text": row["content"],
-        "time": row["created_at"], "delivered": len(row["deliveries"]),
-        "wake_unconfirmed": sum(issue["reason"] == "WAKE_UNCONFIRMED" for issue in row["issues"]),
-        "wake_pending": sum(issue["reason"] == "WAKE_PENDING" for issue in row["issues"]),
+        "time": row["created_at"], **_receipt_counts(row),
         "read": sum(item["read_at"] is not None for item in row["deliveries"])}
 
 
 def issue_text(issue):
     if issue["field"] == "reply_to":
         return "引用的消息不在当前群聊中，已保留正文。"
-    if issue["reason"] == "WAKE_PENDING":
-        return "已送达，等待对话空闲。"
-    if issue["reason"] == "WAKE_UNCONFIRMED":
-        return "消息已送达，未能确认对话唤醒。"
     if issue["reason"] == "WORK_NOT_ACCEPTED":
         return "通知已送达，未能启动任务。"
     target = {"mentions": "实例", "agent_mentions": "Manager", "external_mentions": "外部成员"}[issue["field"]]
@@ -545,9 +553,8 @@ class Workspace:
             projected = {"deliveries": [{k: row.get(k) for k in ("kind", "instance_id", "member_id", "status", "read_at")}
                                         for row in receipt["deliveries"]],
                          "diagnostics": [issue["reason"] for issue in receipt["issues"]]}
-        return {"id": receipt["id"], **projected,
-                "delivered": sum(row.get("status") != "queued_offline" for row in receipt["deliveries"]),
-                "issues": [issue_text(issue) for issue in receipt["issues"]]}
+        return {"id": receipt["id"], **projected, **_receipt_counts(receipt),
+                "issues": [issue_text(issue) for issue in receipt["issues"] if issue["reason"] not in _WAKE_COUNTS]}
 
     def _current_run(self, db, instance):
         active = instance["active_run_id"]

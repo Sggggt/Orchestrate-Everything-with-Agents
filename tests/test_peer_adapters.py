@@ -126,6 +126,14 @@ class ProjectedAdapterTests(PeerCase, MobileClient):
             queued = await call(self.a, "messages.send", spec=wake)
             self.assertEqual(queued["issues"][0]["reason"], "WAKE_PENDING")
             self.assertTrue((await call(self.a, "messages.send", spec=wake))["reused"])
+            later = dict(wake, idempotency_key=secrets.token_hex(16))
+            second = await call(self.a, "messages.send", spec=later)
+            self.assertEqual((await proxy("members.inbox"))["unread_mentions"]["count"], 2)
+            read = await proxy("members.mark_read", position=queued["position"])
+            self.assertEqual(read["unread_mentions"]["count"], 1)
+            self.assertEqual(read["unread_mentions"]["recent"][0]["position"], second["position"])
+            self.assertEqual((await call(self.a, "messages.send", spec=wake))["issues"], [])
+            wake = later
         selection = "Yes" if provider == "claude-code" else "Example"
         await action("answer", request_id=form["id"], answers={question["id"]: [selection]})
         await answer("allowed")

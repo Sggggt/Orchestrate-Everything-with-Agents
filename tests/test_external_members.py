@@ -75,6 +75,48 @@ class ExternalMemberTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len((await self.call("inbox"))["items"]), 1)
         self.assertEqual((await self.call("join"))["id"], member["id"])
 
+    async def test_reply_acknowledges_only_its_target_without_skipping_earlier_unread_messages(self):
+        member = await self.call("join")
+        other = await self.call("join", "b")
+        earlier = await self.send("earlier", [member["id"]], notify_only=True)
+        target = await self.send("target", [member["id"], other["id"]], notify_only=True)
+        await self.send("topic", consumer="a", topic_id=target["id"])
+        await self.host.registry.call("messages.send", {"spec": {"board_id": self.board, "content": "Noted",
+            "reply_to": target["id"], "idempotency_key": "user-reply"}}, user_initiated=True)
+        self.assertEqual([item["id"] for item in (await self.call("inbox"))["items"]],
+                         [earlier["id"], target["id"]])
+        reply = await self.send("reply", consumer="a", reply_to=target["id"])
+        self.assertEqual(reply["reply_to"], target["id"])
+        self.assertEqual(reply["deliveries"], [])
+        self.assertEqual([item["id"] for item in (await self.call("inbox"))["items"]], [earlier["id"]])
+        self.assertEqual([item["id"] for item in (await self.call("inbox", "b"))["items"]], [target["id"]])
+        receipt = await self.host.messages.get(target["id"], project_id="p")
+        read = {item["member_id"]: item["read_at"] for item in receipt["deliveries"]}
+        self.assertIsNotNone(read[member["id"]])
+        self.assertIsNone(read[other["id"]])
+        self.assertTrue((await self.send("reply", consumer="a", reply_to=target["id"]))["reused"])
+        replay = await self.host.messages.get(target["id"], project_id="p")
+        self.assertEqual(replay["deliveries"], receipt["deliveries"])
+
+    async def test_cross_group_reference_and_conflicting_reply_cannot_acknowledge_the_original(self):
+        other = await self.call("join", session=self.other["id"])
+        member = await self.call("join")
+        board = next(row["id"] for row in (await self.host.boards.list("p", session_id=self.other["id"]))["items"]
+                     if row["scope"] == "session")
+        message = await self.host.messages.send(MessageSpec(board_id=board, content="Review",
+            external_mentions=[other["id"]], notify_only=True, idempotency_key="source"))
+        invalid = await self.send("wrong-chat", consumer="a", reply_to=message["id"])
+        self.assertTrue(any(issue["field"] == "reply_to" for issue in invalid["issues"]))
+        with self.assertRaises(RuntimeFault):
+            await self.call("mark_read", position=message["position"])
+        self.assertEqual([item["id"] for item in (await self.call("inbox", session=self.other["id"]))["items"]],
+                         [message["id"]])
+        unread = await self.send("same-chat", [member["id"]], notify_only=True)
+        with self.assertRaises(RuntimeFault) as conflict:
+            await self.send("wrong-chat", consumer="a", reply_to=unread["id"])
+        self.assertEqual(conflict.exception.code, "IDEMPOTENCY_CONFLICT")
+        self.assertEqual([item["id"] for item in (await self.call("inbox"))["items"]], [unread["id"]])
+
     async def test_application_and_workflow_sessions_cannot_join(self):
         for source in ("application", "workflow"):
             await self.host.store.call(lambda db: db.execute("UPDATE sessions SET source=? WHERE id=?", (source, self.other["id"])), transaction=True)
