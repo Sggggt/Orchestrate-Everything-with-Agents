@@ -12,7 +12,17 @@ TABLES = ("runs", "workflow_runs")
 
 def reference(protocol="4.0", *, schema_revision=None):
     db = sqlite3.connect(":memory:")
-    db.executescript(Path(__file__).parents[1].joinpath("storage/schema-v8.sql" if protocol == "8.0" else "storage/schema-v7.sql" if protocol == "7.0" else "migration/schema-v6-r10.sql" if protocol == "6.0" and schema_revision == "10" else "storage/schema-v6.sql" if protocol == "6.0" else "migration/schema-v5.sql" if protocol == "5.0" else "storage/schema-v4.sql").read_text(encoding="utf-8"))
+    if protocol == "3.0":
+        # The API Box conversion rebuilds protocol-three execution tables before stamping four.
+        script = "storage/schema-v4.sql"
+    elif protocol == "6.0" and schema_revision == "10":
+        script = "migration/schema-v6-r10.sql"
+    elif protocol == "5.0":
+        script = "migration/schema-v5.sql"
+    else:
+        require(protocol in {"4.0", "6.0", "7.0", "8.0", "9.0"}, "SCHEMA_MISMATCH", "Unknown execution schema")
+        script = f"storage/schema-v{protocol.split('.')[0]}.sql"
+    db.executescript(Path(__file__).parents[1].joinpath(script).read_text(encoding="utf-8"))
     return db
 
 

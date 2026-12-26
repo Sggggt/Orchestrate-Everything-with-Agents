@@ -36,6 +36,16 @@ internal fun Workbench(state: Screen, model: ChatModel, checkUpdate: () -> Unit)
     val route = state.route
     var leave by remember { mutableStateOf(false) }
     var recent by remember { mutableStateOf(false) }
+    var inbox by remember { mutableStateOf(false) }
+    state.childView?.let { ChildSheet(it, model) }
+    state.contact?.let { sender ->
+        AlertDialog(onDismissRequest = { model.closeContact() }, title = { Text(titleForUi(sender.name, "群成员")) },
+            text = { Text("可以在群聊中联系这位成员。") },
+            confirmButton = { TextButton(onClick = { model.closeContact(reply = true) }, enabled = state.online && !route.archived) {
+                Text("在群里回复")
+            } }, dismissButton = { TextButton(onClick = { model.closeContact() }) { Text("关闭") } })
+    }
+    if (inbox && model.inboxAccess) Inbox(model) { inbox = false }
     BackHandler(route.page != Page.Projects && state.panel == null) { model.open(route.back()) }
     LaunchedEffect(state.notice) {
         if (state.notice != null) {
@@ -44,26 +54,37 @@ internal fun Workbench(state: Screen, model: ChatModel, checkUpdate: () -> Unit)
         }
     }
     if (leave) {
-        AlertDialog(onDismissRequest = { leave = false }, title = { Text("断开与电脑的连接？") },
-            text = { Text("断开会清除配对和未发送的草稿。下次连接前，请在电脑端重新开启直连。") },
-            confirmButton = { TextButton(onClick = { leave = false; model.disconnect() }) { Text("断开", color = palette.error) } },
+        AlertDialog(onDismissRequest = { leave = false }, title = { Text("移除这台电脑？") },
+            text = { Text("仅清除此电脑的配对和草稿。下次连接需要重新配对。") },
+            confirmButton = { TextButton(onClick = { leave = false; model.disconnect() }) { Text("移除", color = palette.error) } },
             dismissButton = { TextButton(onClick = { leave = false }) { Text("取消") } })
     }
     if (recent) Recent(state, { recent = false }) { recent = false; model.open(it) }
     state.panel?.let { Options(it, model) }
     Column(Modifier.widthIn(max = 760.dp).fillMaxSize()) {
-        Header(state, model, { recent = true }, { leave = true }, checkUpdate)
+        Header(state, model, { recent = true }, { leave = true }, checkUpdate) {
+            inbox = true
+            model.refreshInbox()
+        }
+        if (route.remoteOffline) Text("对方电脑已离线 · 上次同步内容只读",
+            Modifier.fillMaxWidth().background(palette.primaryContainer).padding(10.dp), color = palette.onPrimaryContainer)
+        if (route.session != null && model.inboxAccess) {
+            model.inbox.firstOrNull { it.project == route.project?.id && it.kind == "workspace" && it.waiting }
+                ?.let { item -> TextButton(onClick = { inbox = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text("助手正在等待确认 · " + item.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                } }
+        }
         if (!state.online) {
             Row(Modifier.fillMaxWidth().background(palette.primaryContainer).padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 val offline = state.phase == Phase.Offline
                 if (!offline) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                 Text(when (state.phase) {
-                    Phase.Offline -> "连接中断，请检查电脑端直连状态"
+                    Phase.Offline -> "电脑已离线 · 上次内容只读"
                     Phase.Closing -> "正在断开…"
                     else -> "正在重连…"
                 }, Modifier.weight(1f).padding(10.dp), color = palette.onPrimaryContainer, fontSize = 14.sp)
-                if (offline) TextButton(onClick = model::resume) { Text("重试") }
+                if (offline) TextButton(onClick = model::reconnect) { Text("重新连接") }
             }
         }
         if (state.panel == null) state.error?.let { Warning(it, model) }
@@ -73,16 +94,26 @@ internal fun Workbench(state: Screen, model: ChatModel, checkUpdate: () -> Unit)
         }
         Box(Modifier.weight(1f)) {
             key(route.identity()) {
-                if (route.isChat) Conversation(state, model) else DirectoryPage(state, model)
+                when {
+                    state.leftGroup -> Column(Modifier.fillMaxWidth().padding(18.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("你已退出此群聊，可随时重新加入")
+                        Button({ model.groupMembership(true) }, enabled = state.online && !model.busy && !route.remoteOffline) {
+                            Text("重新加入群聊")
+                        }
+                    }
+                    route.isChat -> Conversation(state, model)
+                    else -> DirectoryPage(state, model)
+                }
             }
             if (state.loading && !state.loaded) LinearProgressIndicator(Modifier.fillMaxWidth())
         }
-        if (route.project != null && !route.isChat) Tabs(route, model)
+        if (route.project != null && route.project.computer == null && !route.isChat) Tabs(route, model)
     }
 }
 
 @Composable
-private fun Header(state: Screen, model: ChatModel, recent: () -> Unit, leave: () -> Unit, checkUpdate: () -> Unit) {
+private fun Header(state: Screen, model: ChatModel, recent: () -> Unit, leave: () -> Unit, checkUpdate: () -> Unit, inbox: () -> Unit) {
     val route = state.route
     val projectHome = route.page in listOf(Page.Projects, Page.Sessions, Page.Settings)
     var menu by remember { mutableStateOf(false) }
@@ -106,6 +137,14 @@ private fun Header(state: Screen, model: ChatModel, recent: () -> Unit, leave: (
                 listOfNotNull(route.project?.name, route.session?.name).joinToString(" / ") { titleForUi(it) },
                 color = palette.onSurfaceVariant, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+        if (model.supportsChildren && state.children.isNotEmpty()) {
+            TextButton(onClick = { model.viewChild(state.children.first()) }, enabled = state.online) {
+                Text("子代理 · ${state.children.size}")
+            }
+        }
+        if (model.inboxAccess) TextButton(onClick = inbox) {
+            Text(if (model.unread > 0) "收件箱 · ${model.unread}" else "收件箱")
+        }
         if (state.recent.isNotEmpty()) IconButton(onClick = recent) {
             Icon(painterResource(R.drawable.history), "最近对话", Modifier.size(22.dp))
         }
@@ -115,17 +154,21 @@ private fun Header(state: Screen, model: ChatModel, recent: () -> Unit, leave: (
         Box {
             IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "更多操作") }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = palette.surface) {
-                Text(if (state.online) "已连接 · ${state.address}" else "未连接",
+                Text(if (state.online) "${state.host} · ${state.address}" else "未连接",
                     Modifier.padding(horizontal = 16.dp, vertical = 8.dp), fontWeight = titleWeight)
                 HorizontalDivider()
+                if (model.canLeaveGroup && !state.leftGroup) {
+                    DropdownMenuItem(text = { Text("退出群聊") }, enabled = state.online && !model.busy,
+                        onClick = { menu = false; model.groupMembership(false) })
+                }
                 if (route.project != null) {
                     DropdownMenuItem(text = { Text("切换项目") }, onClick = { menu = false; model.open(Route()) })
-                    DropdownMenuItem(text = { Text("Agent 设置") }, onClick = {
+                    if (route.project.computer == null) DropdownMenuItem(text = { Text("Agent 设置") }, onClick = {
                         menu = false
                         model.open(Route(Page.Settings, route.project))
                     })
                 }
-                if (route.page == Page.Thread) {
+                if (route.page == Page.Thread && model.managesProviders) {
                     DropdownMenuItem(text = { Text("新建普通对话") },
                         enabled = state.online && !model.busy && !route.archived,
                         onClick = { menu = false; model.createProvider() })
@@ -142,7 +185,9 @@ private fun Header(state: Screen, model: ChatModel, recent: () -> Unit, leave: (
                         onClick = { menu = false; model.leaveGroup() })
                 }
                 DropdownMenuItem(text = { Text("检查更新") }, onClick = { menu = false; checkUpdate() })
-                DropdownMenuItem(text = { Text("断开连接", color = palette.error) },
+                DropdownMenuItem(text = { Text("断开并切换电脑") },
+                    onClick = { menu = false; model.switchComputer() }, enabled = state.phase != Phase.Closing)
+                DropdownMenuItem(text = { Text("移除此电脑", color = palette.error) },
                     onClick = { menu = false; leave() }, enabled = state.phase != Phase.Closing)
             }
         }
@@ -164,7 +209,7 @@ private fun Tabs(route: Route, model: ChatModel) {
         val tabs = listOf(
             Route(Page.Sessions, project) to ("会话" to R.drawable.note),
             Route(Page.Settings, project) to ("Agent 设置" to R.drawable.agent)
-        ) + if (route.session != null) listOf(
+        ) + if (route.session != null && model.managesProviders) listOf(
             Route(Page.Providers, project, route.session) to ("其他 Agent" to R.drawable.terminal)
         ) else emptyList()
         for ((target, label) in tabs) {
@@ -266,6 +311,14 @@ private fun DirectoryPage(state: Screen, model: ChatModel) {
                 }
             }
         }
+        if (page == Page.Projects && model.sharedProjects.isNotEmpty()) {
+            item { Text("其他电脑共享的项目", fontWeight = titleWeight) }
+            items(model.sharedProjects) { project ->
+                Shortcut(R.drawable.folder, project.name, if (project.archived) "离线" else "",
+                    enabled = state.online) { model.open(route.open(project)) }
+            }
+            item { Text("当前电脑", fontWeight = titleWeight) }
+        }
         if (page == Page.Settings) item {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 for (archived in listOf(false, true)) FilterChip(selected = archived == route.archivedAgents,
@@ -291,6 +344,14 @@ private fun DirectoryPage(state: Screen, model: ChatModel) {
         if (page == Page.Dialogs) item {
             Shortcut(R.drawable.group, "协作群聊",
                 accent = true) { model.open(route.copy(page = Page.Group)) }
+            if (model.sharedTools) {
+                for (chat in state.sharedChats) Shortcut(R.drawable.terminal, chat.name,
+                    enabled = state.online) { model.sharedConversation(chat) }
+                for (tool in state.tools) TextButton({ model.sharedConversation(tool, true) },
+                    enabled = state.online && !model.busy && !route.archived) {
+                    Text("新建 ${tool.name} 对话")
+                }
+            }
             Spacer(Modifier.height(16.dp))
             Text("Agent 对话", fontWeight = titleWeight, fontSize = 15.sp, color = palette.onSurfaceVariant)
         }
@@ -322,7 +383,7 @@ private fun DirectoryPage(state: Screen, model: ChatModel) {
                 subtitle = subtitle, edit = page == Page.Settings,
                 logout = if (page == Page.Providers && row.loggedIn && row.entry.loginId != null &&
                     !route.archived && state.online && !model.busy) ({ model.logoutProvider(row.entry) }) else null,
-                archive = if (page in setOf(Page.Settings, Page.Sessions) && !row.readOnly && state.online)
+                archive = if ((page == Page.Settings || page == Page.Sessions && model.managesSessions) && !row.readOnly && state.online)
                     ({ archive = row }) else null, archived = row.entry.archived, enabled = !row.readOnly &&
                     (page != Page.Providers || (state.online && !model.busy && state.providerInfo?.available == true &&
                         (!route.archived || row.loggedIn)))) {

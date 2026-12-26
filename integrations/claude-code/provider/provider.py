@@ -2,13 +2,52 @@
 
 import asyncio
 import json
+from pathlib import Path
 from uuid import uuid4
 
 from oea.contracts.errors import RuntimeFault, require
 from oea.plugins.providers.activity import activity
 from oea.plugins.providers.cli import CLIProvider, Thread, identity, messages
 from oea.plugins.providers.options import selection
+from oea.plugins.providers.prompts import Prompt
 from oea.plugins.providers.transport import Connection
+
+
+DENY = {"behavior": "deny", "message": "The requested operation was declined."}
+
+
+def business_questions(data):
+    fields = data.get("questions")
+    require(isinstance(fields, list) and 0 < len(fields) <= 4, "INVALID_REQUEST", "Invalid question")
+    questions = []
+    for index, field in enumerate(fields):
+        require(isinstance(field, dict) and isinstance(field.get("question"), str) and field["question"]
+                and not field.get("secret") and isinstance(field.get("options"), list)
+                and 1 <= len(field["options"]) <= 10, "INVALID_REQUEST", "Invalid question")
+        choices = []
+        for option in field["options"]:
+            require(isinstance(option, dict) and isinstance(option.get("label"), str) and option["label"],
+                    "INVALID_REQUEST", "Invalid answer")
+            choices.append({"id": option["label"], "name": option["label"]})
+        questions.append({"id": f"q{index}", "label": field["question"], "required": True,
+                          "choices": choices, "multiple": bool(field.get("multiSelect")), "other": True, "secret": False})
+    return questions
+
+
+def projected_arguments(provider):
+    from oea.plugins.providers.projection import mcp_server
+    server = mcp_server("claude-code")
+    name = server["name"]
+    # Credentials and the private worker route never appear on the command line.
+    environment = {item["name"]: "${" + item["name"] + "}" for item in server["env"]}
+    config = {"mcpServers": {name: {"type": "stdio", "command": server["command"],
+                                    "args": server["args"], "env": environment}}}
+    tools = ["Read", "Glob", "Grep", "AskUserQuestion"]
+    if provider.projected_commands:
+        tools.extend(["Edit", "Write", "Bash"])
+    return ["--setting-sources", "", "--permission-prompt-tool", "stdio",
+            "--strict-mcp-config", "--mcp-config", json.dumps(config, separators=(",", ":")),
+            "--tools", ",".join(tools), "--settings", json.dumps({"permissions": {"ask": tools}})]
 
 
 class Stream(Connection):
@@ -38,9 +77,6 @@ class Stream(Connection):
                             future.set_result(result.get("response") or {})
                         else:
                             future.set_exception(RuntimeFault("PROVIDER_ERROR", "Claude Code 拒绝了该操作。"))
-                elif packet["type"] == "control_request":
-                    await self.write({"type": "control_response", "response": {
-                        "request_id": packet["request_id"], "subtype": "error", "error": "Unsupported request"}})
                 else:
                     await self.receive(packet)
         except (ValueError, KeyError, TypeError, OSError, RuntimeFault):
@@ -56,8 +92,11 @@ class Provider(CLIProvider):
     native_id_field = "session_id"
     permission = "dontAsk"
     chunked_messages = True
+    projected = False
+    projected_commands = False
 
     async def new(self, context_window=None, *, launch_mode=None):
+        require(not launch_mode, "PERMISSION_DENIED", "Choose the standard launch mode")
         require(not self.threads, "PROVIDER_BUSY", "该进程已有对话。")
         tid = str(uuid4())
         self.thread = self.threads[tid] = Thread(self, tid)
@@ -72,13 +111,17 @@ class Provider(CLIProvider):
 
     async def start(self, flag):
         self.authorized = self.commands
-        if not self.authorized:
+        if self.projected:
+            self.permission = "manual"
+        elif not self.authorized:
             self.permission = "dontAsk"
         args = [*self.executable, "-p", "--verbose", "--input-format", "stream-json",
                 "--output-format", "stream-json", "--include-partial-messages",
                 flag, self.thread.id, "--permission-mode", self.permission]
-        if not self.commands:
-            args.extend(["--restricted", "--strict-mcp-config", "--tools", "Read,Glob,Grep"])
+        if self.projected:
+            args.extend(projected_arguments(self))
+        elif not self.commands:
+            args.extend(["--safe-mode", "--setting-sources", "", "--strict-mcp-config", "--tools", "Read,Glob,Grep"])
         self.rpc = Stream(self.receive, self.disconnected, None)
         await self.rpc.open(self.directory, args)
         hello = await self.rpc.control("initialize")
@@ -122,6 +165,7 @@ class Provider(CLIProvider):
         return view
 
     async def configure(self, thread_id, option, value):
+        require(not self.projected, "PERMISSION_DENIED", "The running computer controls this session")
         if option == "permission":
             view = await self.controls(thread_id)
             require(view["editable"] and any(v["id"] == value for v in view.get("permission", {}).get("choices", [])),
@@ -174,9 +218,80 @@ class Provider(CLIProvider):
         if self.rpc:
             await self.rpc.close()
 
+    async def respond(self, request, result):
+        await self.rpc.write({"type": "control_response", "response": {
+            "request_id": request, "subtype": "success", "response": result}})
+
+    async def requested(self, packet):
+        thread = self.thread
+        request, body = packet["request_id"], packet["request"]
+        if body.get("subtype") != "can_use_tool":
+            await self.rpc.write({"type": "control_response", "response": {
+                "request_id": request, "subtype": "error", "error": "Unsupported request"}})
+            return
+        tool, data = body.get("tool_name"), body.get("input")
+        if not thread.running or thread.stopping or not isinstance(data, dict):
+            return await self.respond(request, DENY)
+        if any(p.request == request for p in thread.pending.values()):
+            return
+        yes = {"behavior": "allow", "updatedInput": data}
+        if tool == "AskUserQuestion":
+            try:
+                questions = business_questions(data)
+            except RuntimeFault:
+                return await self.respond(request, DENY)
+            prompt = Prompt(request, questions[0]["label"], yes, DENY, questions=questions, business_input=True)
+        elif self.projected and tool in {"mcp__oea_chat__platform_call", "mcp__oea_chat__platform_guide"}:
+            # The projected MCP server independently checks the bound group and operation.
+            return await self.respond(request, yes)
+        else:
+            permitted = self.projected_commands if self.projected else self.commands
+            if tool in {"Read", "Grep", "Glob", "Write", "Edit"}:
+                path = data.get("file_path") or data.get("path") or "."
+                if not isinstance(path, str) or not (self.directory / path).resolve().is_relative_to(self.directory):
+                    return await self.respond(request, DENY)
+                if tool in {"Read", "Grep", "Glob"} or permitted and self.managed_write:
+                    return await self.respond(request, yes)
+                description = f"修改文件 · {path}"
+            elif tool == "Bash" and isinstance(data.get("command"), str):
+                description = "执行命令 · " + data["command"]
+            else:
+                return await self.respond(request, DENY)
+            if not permitted:
+                return await self.respond(request, DENY)
+            prompt = Prompt(request, description, yes, DENY)
+        thread.pending[identity()] = prompt
+        thread.state = "waiting"
+        await thread.changed()
+
+    async def approve(self, thread_id, request_id, allow, session, answers):
+        thread = await self.native_thread(thread_id)
+        require(thread.running and not thread.stopping and request_id in thread.pending,
+                "NOT_FOUND", "确认请求已结束。")
+        prompt = thread.pending[request_id]
+        reply = prompt.reply(allow, session, answers)
+        if prompt.business_input and allow:
+            response = {q["label"]: ", ".join(reply["answers"][q["id"]]["answers"]) for q in prompt.questions}
+            reply = {"behavior": "allow", "updatedInput": dict(reply["updatedInput"], answers=response)}
+        del thread.pending[request_id]
+        thread.state = "waiting" if thread.pending else "running"
+        await self.respond(prompt.request, reply)
+        await thread.changed()
+        return {"state": thread.state}
+
     async def receive(self, packet):
         thread = self.thread
         kind = packet["type"]
+        if kind in {"control_request", "control_cancel_request"}:
+            require(packet.get("session_id", thread.id) == thread.id, "LOGIN_CHANGED", "会话身份已更换。")
+            if kind == "control_request":
+                return await self.requested(packet)
+            for token, prompt in tuple(thread.pending.items()):
+                if prompt.request == packet["request_id"]:
+                    del thread.pending[token]
+                    thread.state = "waiting" if thread.pending else "running"
+                    await thread.changed()
+            return
         if kind not in {"assistant", "result", "stream_event"} and not (kind == "system" and packet.get("subtype") == "init"):
             return
         require(packet.get("session_id") == thread.id, "LOGIN_CHANGED", "Claude Code 会话身份已更换。")

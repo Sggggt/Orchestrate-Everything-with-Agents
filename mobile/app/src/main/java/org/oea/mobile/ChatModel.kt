@@ -14,6 +14,10 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
+private data class DraftScope(
+    val computer: String?, val project: String?, val remote: String?, val route: List<String?>, val request: String
+)
+
 private data class Request(
     val frame: JSONObject, val route: Route, val write: Boolean, val receive: (JSONObject) -> Unit
 ) {
@@ -30,21 +34,51 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
     private var visible = false
     private var keepingLink = false
     private var closing: Job? = null
+    private var saved by mutableStateOf<List<Peer>>(emptyList())
+    val computers get() = saved.map { Entry(it.id, it.name.ifBlank { "已配对的电脑" }) }
+    val activeId get() = peer?.id
+    val managesSessions get() = peer?.canManageSessions == true && route.project?.computer == null
+    val canGrantWorkspace get() = peer?.canGrantWorkspace == true
+    val canLeaveGroup get() = route.page == Page.Group && !managesSessions && !route.archived
+    val managesProviders get() = peer?.canManageProviders == true && route.project?.computer == null && !route.linked
+    val sharedTools get() = peer?.canUseSharedTools == true && route.project?.computer == null
+    val selectsModels get() = peer?.canSelectModels == true && route.project?.computer == null
+    var inboxAccess by mutableStateOf(false)
+        private set
+    private var providerApprovals by mutableStateOf<List<InboxEntry>>(emptyList())
+    private var incoming by mutableStateOf<List<InboxEntry>>(emptyList())
+    val inbox get() = providerApprovals + incoming
+    private var inboxUnread by mutableIntStateOf(0)
+    val unread get() = inboxUnread + providerApprovals.size
+    private var sharedSnapshots = mutableMapOf<List<String?>, Screen>()
+    var inboxLoading by mutableStateOf(false)
+        private set
+    var sharedProjects by mutableStateOf<List<Entry>>(emptyList())
+        private set
+    val deciding get() = pending.values.mapNotNull { request ->
+        if ((request.frame.string("op").startsWith("inbox.") || request.frame.string("op") == "peers.provider_decide") && request.write)
+            request.frame.getJSONObject("args").string("request_id") else null
+    }.toSet()
 
+    private var savedGroup: Screen? = null
+    var groupPosition: Pair<Int, Int>? = null
+        private set
     private val pending = mutableStateMapOf<String, Request>()
     private var refreshJob: Job? = null
     private var refreshAgain = false
     private var streamVersion = 0L
     private var controlsVersion = 0L
     private var providerEpoch = ""
-    private val drafts = mutableStateMapOf<List<String?>, Draft>()
+    private val drafts = mutableStateMapOf<DraftScope, Draft>()
     private val followUps = mutableStateMapOf<List<String?>, List<String>>()
     val queued get() = followUps[route.identity()].orEmpty()
     var runQueue by mutableStateOf(false)
         private set
 
     private val route get() = screen.route
-    private val draftKey get() = route.identity() + screen.feed.task.request
+    private fun draftFor(target: Route, request: String) =
+        DraftScope(activeId, target.project?.id, target.project?.computer, target.identity(), request)
+    private val draftKey get() = draftFor(route, screen.feed.task.request)
     var draft: Draft
         get() = drafts[draftKey] ?: Draft()
         set(value) {
@@ -58,18 +92,55 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
                 store.restore()
             } catch (failure: Exception) {
                 ensureActive()
-                store.forget()
-                val message = if (failure is PairingRejected) "通信协议已升级至 v4，请重新扫码或粘贴电脑端的新配对信息"
+                val message = if (failure is PairingRejected) "请重新扫码或粘贴电脑端的新配对信息"
                     else "无法读取已保存的配对，请重新连接"
                 screen = Screen(phase = Phase.Idle, error = message)
                 return@launch
             }
-            if (known == null) screen = Screen(phase = Phase.Idle) else start(known)
+            saved = known.first
+            val selected = saved.find { it.id == known.second }
+            if (selected == null) screen = Screen(phase = Phase.Idle) else start(selected)
         }
     }
 
     fun connect(invitation: Invitation, remember: Boolean) {
         start(Peer(invitation, remember))
+    }
+
+    fun selectComputer(id: String) {
+        val next = saved.find { it.id == id } ?: return
+        if (peer != null) end(null)
+        start(next)
+    }
+
+    fun renameComputer(id: String, label: String) {
+        val computer = saved.find { it.id == id } ?: return
+        computer.name = label.trim()
+        if (computer === peer) screen = screen.copy(host = computer.name)
+        persist()
+    }
+
+    fun forgetComputer(id: String) {
+        if (activeId == id) return disconnect()
+        saved = saved.filterNot { it.id == id }
+        drafts.keys.removeAll { it.computer == id }
+        persist()
+    }
+
+    fun switchComputer() = end(null)
+
+    private fun persist() {
+        val directory = saved
+        val current = peer?.takeIf { it in directory }?.id
+        viewModelScope.launch {
+            try {
+                store.save(directory, current)
+            } catch (failure: Exception) {
+                ensureActive()
+                savedHome = null
+                errorMessage("无法保存电脑列表，请检查设备存储空间")
+            }
+        }
     }
 
     private fun start(next: Peer) {
@@ -79,44 +150,40 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
         savedHome = if (restoring) next.home else null
         screen = Screen(
             phase = if (restoring) Phase.Reconnecting else Phase.Connecting,
-            host = if (restoring) "已配对的电脑" else "", address = next.host.display, route = next.home
+            host = if (restoring) next.name.ifBlank { "已配对的电脑" } else "", address = next.host.display, route = next.home
         )
         val network = getApplication<Application>().getSystemService(ConnectivityManager::class.java)
-        link = Connection(viewModelScope, next, network, ::phase, ::ready, ::receive, ::end, ::errorMessage)
+        link = Connection(viewModelScope, next, network,
+            { if (peer === next) phase(it) }, { if (peer === next) ready(it) },
+            { if (peer === next) receive(it) }, { if (peer === next) end(it) }, { if (peer === next) errorMessage(it) })
         if (visible) link?.resume()
     }
 
     private fun rememberHome() {
-        val pairing = peer?.takeIf { it.remember && it.code == null } ?: return
+        if (route.project?.computer != null) return
+        val pairing = peer?.takeIf { it.remember && it in saved } ?: return
         val home = Route(
             if (route.session != null) Page.Dialogs else if (route.project != null) Page.Sessions else Page.Projects,
             route.project, route.session
         )
         if (home == savedHome) return
         savedHome = home
-        viewModelScope.launch {
-            try {
-                store.save(pairing, home)
-            } catch (failure: Exception) {
-                ensureActive()
-                if (peer === pairing) {
-                    savedHome = null
-                    errorMessage("无法保存配对，退出后可能需要重新连接")
-                }
-            }
-        }
+        pairing.home = home
+        persist()
     }
 
     fun resume() {
         visible = true
         // Connection.resume is idempotent while the original I/O job is alive.
-        link?.resume()
+        if (screen.phase != Phase.Offline) link?.resume()
         if (screen.online) keepLink()
     }
 
     fun background() {
         visible = false
     }
+
+    fun reconnect() { link?.resume() }
 
     private fun keepLink() {
         if (keepingLink || !visible) return
@@ -140,7 +207,7 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
     private fun phase(phase: Phase) {
         runQueue = false
         if (phase == Phase.Offline) releaseService()
-        if (screen.phase == Phase.Closing) return end("已清除本机配对，请在电脑端确认直连已关闭")
+        if (screen.phase == Phase.Closing) return end("已移除电脑，请在电脑端核对配对状态", remove = true)
         val unknown = pending.values.any { it.write && !it.replayable }
         pending.entries.removeAll { !it.value.replayable }
         stopReads()
@@ -150,12 +217,27 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
 
     private fun ready(host: String) {
         keepLink()
+        val computer = peer ?: return
+        if (computer.name.isBlank()) {
+            val previous = saved.find { it.id == computer.id }
+            computer.name = previous?.name?.takeIf { it.isNotBlank() } ?: host
+        }
+        if (computer.remember) {
+            if (saved.any { it.id == computer.id && it !== computer }) drafts.keys.removeAll { it.computer == computer.id }
+            saved = listOf(computer) + saved.filterNot { it.id == computer.id }
+            savedHome = null
+        }
+        inboxAccess = computer.canManageInbox
+        if (!computer.canProxyPeers && route.project?.computer != null) {
+            screen = screen.copy(route = Route(), directory = Directory(), feed = Feed(), panel = null, recent = emptyList())
+        }
+        clearInbox()
         val epoch = peer?.providerEpoch.orEmpty()
         val restarted = providerEpoch.isNotEmpty() && providerEpoch != epoch
         providerEpoch = epoch
-        screen = screen.copy(phase = Phase.Online, host = host,
+        screen = screen.copy(phase = Phase.Online, host = computer.name,
             error = screen.error?.takeUnless { it == CONNECTION_ERROR })
-        if (restarted) {
+        if (restarted || !computer.canManageProviders && route.page == Page.Providers) {
             followUps.clear()
             // Provider receipts belong to the previous process. Never repeat an uncertain submission.
             val unknown = pending.entries.removeAll { it.value.frame.string("op").startsWith("provider.") }
@@ -174,35 +256,46 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
             if (link?.send(request.frame) != true) errorMessage("仍有操作等待确认，请重连后检查")
         }
         loadPage()
+        refreshInbox()
+        syncShared()
         screen.panel?.let { loadChoices() }
     }
 
     fun disconnect() {
-        if (!screen.online) return end(if (screen.host.isBlank()) null else "已清除本机配对，请在电脑端关闭直连")
+        if (!screen.online) return end(null, remove = screen.host.isNotBlank())
         stopReads()
         screen = screen.copy(phase = Phase.Closing)
         closing = viewModelScope.launch {
-            store.forget()
             delay(3000)
-            end("已清除本机配对，请在电脑端确认直连已关闭")
+            end("已移除电脑，请在电脑端核对配对状态", remove = true)
         }
-        request("disconnect", JSONObject()) { end(null) }
+        request("disconnect", JSONObject()) { end(null, remove = true) }
     }
 
-    private fun end(reason: String?) {
+    private fun end(reason: String?, remove: Boolean = false) {
         val unconfirmed = pending.values.any { it.write }
         closing?.cancel()
         link?.close()
         releaseService()
         link = null
+        val previous = peer
         peer = null
+        inboxAccess = false
+        sharedProjects = emptyList()
+        clearInbox()
+        sharedSnapshots.clear()
+        savedGroup = null
+        groupPosition = null
         savedHome = null
         stopReads()
         pending.clear()
-        drafts.clear()
+        if (remove || previous?.remember != true) {
+            saved = saved.filterNot { it === previous }
+            drafts.keys.removeAll { it.computer == previous?.id }
+        }
         followUps.clear()
         runQueue = false
-        viewModelScope.launch { store.forget() }
+        persist()
         screen = Screen(phase = Phase.Idle, error = if (unconfirmed)
             (reason ?: "已断开") + "。有操作未收到回执，请在电脑上核对" else reason)
     }
@@ -219,6 +312,58 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
         val id = UUID.randomUUID().toString().replace("-", "")
         if (keyed) args.put("key", id)
         val frame = JSONObject().put("id", id).put("op", op).put("args", args)
+        if (op.startsWith("provider.") && (sharedTools || route.linked)) {
+            val action = when (op) {
+                "provider.history" -> "shared.history"
+                "provider.children" -> "shared.children"
+                "provider.child_history" -> "shared.child_history"
+                "provider.stop" -> "shared.stop"
+                "provider.send" -> "shared.send"
+                "provider.approve" -> "shared.answer"
+                else -> return errorMessage("此操作仅限电脑端")
+            }
+            args.put("dir_token", args.remove("thread_id"))
+            args.remove("provider")
+            args.remove("key")
+            args.remove("allow")
+            if (action == "shared.answer" && !args.has("answers")) args.put("answers", JSONObject())
+            if (route.linked) {
+                val remote = route.project?.computer
+                val method = action.removePrefix("shared.")
+                args.remove("project_id")
+                args.remove("session_id")
+                val params = if (remote == null) {
+                    JSONObject().put("link_id", args.remove("dir_token")).put("action", method)
+                } else JSONObject().put("peer_id", remote).put("operation", "provider.$method")
+                if (write) params.put("idempotency_key", id)
+                frame.put("op", if (remote == null) "peers.provider_action" else "peers.request").put("args", params.put("params", args))
+            } else frame.put("op", action)
+        }
+        val computer = route.project?.computer
+        if (computer != null && frame.string("op") == op && !op.startsWith("inbox.") && !op.startsWith("peers.") && op !in setOf("disconnect", "projects")) {
+            val operation = when (op) {
+                "sessions" -> "sessions.list"
+                "instances" -> "instances.list"
+                "agents" -> "agents.list"
+                "messages.open_target", "session.create", "instance.create", "group.join", "group.leave" -> op
+                "history" -> "instances.history"
+                "members" -> "members.list"
+                "chat" -> "messages.list"
+                "chat.send" -> "messages.send"
+                "run.send" -> "runs.submit"
+                "input.reply" -> "inputs.reply"
+                "run.cancel", "image.upload", "image.read" -> op
+                else -> return errorMessage("请在项目所属电脑上操作")
+            }
+            if (peer?.canProxyPeers != true || sharedProjects.none { it.computer == computer && it.id == route.project?.id }) {
+                screen = screen.copy(loading = false, picking = false)
+                return errorMessage("项目暂不可用，请刷新共享项目")
+            }
+            if (op != "image.upload") args.remove("key")
+            val forwarded = JSONObject().put("peer_id", computer).put("operation", operation).put("params", args)
+            if (write) forwarded.put("idempotency_key", id)
+            frame.put("op", "peers.request").put("args", forwarded)
+        }
         if (write && frame.toString().toByteArray().size >= MAX_REQUEST) {
             errorMessage("内容太长，请分开发送")
             return
@@ -231,17 +376,73 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun receive(frame: JSONObject) {
+        if (frame.string("kind") == "peer_changed" || frame.getString("type") == "peer_changed") {
+            refreshInbox()
+            syncShared()
+            if (route.project?.computer == null) refresh()
+            return
+        }
         if (frame.getString("type") == "event") return event(frame)
         val call = pending.remove(frame.getString("id")) ?: return
         if (frame.getString("type") == "error") {
             val op = call.frame.getString("op")
+            if (op == "peers.provider_action") {
+                if (call.route == route && frame.string("code") in setOf("PERMISSION_DENIED","NOT_FOUND")) open(route.back())
+                screen = screen.copy(loading = false)
+                return errorMessage("共享对话暂不可用")
+            }
+            val action = if (op == "peers.request") call.frame.getJSONObject("args").string("operation") else op
+            if (op.endsWith(".children") || op.endsWith(".child_history")) {
+                if (op.endsWith(".child_history")) {
+                    screen = screen.copy(childView = null)
+                    return errorMessage("此子代理对话暂不可用")
+                }
+                return
+            }
+            if (op == "inbox.list") inboxLoading = false
+            if (route.page == Page.Group && call.route == route && canLeaveGroup &&
+                action in setOf("chat", "messages.list", "watch", "chat.send", "messages.send") &&
+                frame.string("code") in setOf("NOT_FOUND", "PERMISSION_DENIED", "GROUP_LEFT")) {
+                sharedSnapshots.remove(route.identity())
+                screen = screen.copy(leftGroup = true, loading = false, panel = null, feed = Feed(), error = null)
+                return
+            }
+            if (op == "peers.provider_decide") refreshInbox()
+            if (op == "peers.hosted_providers") providerApprovals = emptyList()
+            if (op.startsWith("shared.")) {
+                if (op == "shared.history" && frame.string("code") in setOf("PERMISSION_DENIED", "NOT_FOUND")) {
+                    open(Route(Page.Dialogs, route.project, route.session))
+                }
+                screen = screen.copy(loading = false)
+                return errorMessage("共享工具暂不可用，请刷新后核对")
+            }
+            if (op == "peers.request") {
+                screen = screen.copy(loading = false, picking = false)
+                if (route.remoteOffline && !call.write) return
+                return errorMessage("对方暂不可用，请刷新后核对")
+            }
+            if (op == "peers.catalog") sharedProjects = emptyList()
+            if (frame.string("code") in setOf("PERMISSION_DENIED", "NOT_FOUND") &&
+                op == route.source && route.project != null && route.provider == null) {
+                val revoked = route.project
+                drafts.keys.removeAll { it.computer == activeId && it.project == revoked?.id && it.remote == revoked?.computer }
+                screen = screen.copy(recent = screen.recent.filterNot { it.project == revoked })
+                open(Route())
+                return notice("项目访问权限已变化")
+            }
             if (op == "provider.logo") return // A changed revision falls back to the generic avatar.
             if (op == "provider.send" && call.route.identity() == route.identity()) runQueue = false
             val message = when (frame.string("code")) {
                 "INTERNAL_ERROR" -> "电脑端无法完成操作，请检查服务状态"
                 else -> frame.string("message").ifBlank { "操作失败，请刷新后重试" }
             }
-            if (op == "disconnect") return end(message)
+            if (op == "disconnect") return end(message, remove = true)
+            if (op == "inbox.resolve") refreshInbox()
+            if (frame.string("code") == "PERMISSION_DENIED" && op.startsWith("inbox.")) {
+                inboxAccess = false
+                clearInbox()
+                return
+            }
             if (route.provider != null && call.route.identity() == route.identity()) {
                 val code = frame.string("code")
                 if (code == "PLUGIN_DISABLED") {
@@ -276,7 +477,18 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
             if (screen.panel is Panel.Accounts && call.route.identity() == route.identity() && call.write) loadChoices()
             if (op == choicesSource()) screen = screen.copy(picking = false)
             errorMessage(if (route == call.route) message else "「${call.route.title}」$message")
-        } else call.receive(frame.getJSONObject("result"))
+        } else {
+            val result = frame.getJSONObject("result")
+            if (call.frame.string("op") == "shared.history" || route.linked && result.has("pending")) {
+                result.put("pending", result.optJSONArray("pending")?.optJSONObject(0))
+                if (result.optBoolean("waiting_for_owner")) result.put("detail", "正在等待对方电脑确认安全操作")
+            }
+            if (result.string("status") == "awaiting_approval") {
+                if (call.route == route) panel(null)
+                return notice("已提交，等待对方同意")
+            }
+            call.receive(result)
+        }
     }
 
     fun errorMessage(text: String?) { screen = screen.copy(error = text?.let { titleForUi(it, "操作未完成") }) }
@@ -286,18 +498,145 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
         refreshJob?.cancel()
         refreshJob = null
         refreshAgain = false
-        pending.entries.removeAll { !it.value.write }
+        pending.entries.removeAll { !it.value.write && it.value.frame.string("op") !in setOf("inbox.list", "peers.catalog", "peers.hosted_providers") }
+    }
+
+    private fun clearInbox() {
+        incoming = emptyList()
+        providerApprovals = emptyList()
+        inboxUnread = 0
+        inboxLoading = false
+    }
+
+    fun refreshInbox() {
+        if (!screen.online || !inboxAccess) return
+        pending.entries.removeAll { it.value.frame.string("op") in setOf("inbox.list", "peers.hosted_providers") }
+        inboxLoading = true
+        request("inbox.list", JSONObject()) {
+            incoming = it.rows(::InboxEntry)
+            inboxUnread = it.optInt("unread")
+            inboxLoading = false
+        }
+        if (peer?.canApproveProvider == true) request("peers.hosted_providers", JSONObject()) { page ->
+            providerApprovals = page.rows { row ->
+                row.optJSONObject("pending")?.let { item ->
+                    InboxEntry(JSONObject().put("id", item.getString("id")).put("kind", "provider")
+                        .put("display_name", row.string("display_name")).put("title", row.string("tool_name") + " · 本机操作确认")
+                        .put("summary", item.string("prompt")).put("status", "pending").put("dir_token", row.getString("dir_token")))
+                }
+            }.filterNotNull()
+        }
+    }
+
+    private fun syncShared() {
+        if (!screen.online || peer?.canProxyPeers != true) return
+        pending.entries.removeAll { it.value.frame.string("op") == "peers.catalog" }
+        request("peers.catalog", JSONObject()) { response ->
+            sharedProjects = response.rows {
+                Entry(it.getString("project_id"), it.getString("name") + " · " + it.string("display_name"),
+                    archived = !it.optBoolean("online"), computer = it.getString("peer_id"))
+            }
+            fun authorized(item: Entry?) = item?.computer == null || sharedProjects.any {
+                it.id == item.id && it.computer == item.computer
+            }
+            drafts.keys.removeAll { key ->
+                key.computer == activeId && key.remote != null && sharedProjects.none {
+                    it.id == key.project && it.computer == key.remote
+                }
+            }
+            sharedSnapshots.entries.removeAll { !authorized(it.value.route.project) }
+            fun update(item: Route): Route {
+                val project = item.project ?: return item
+                return if (project.computer == null) item else item.copy(project = sharedProjects.find {
+                    it.id == project.id && it.computer == project.computer
+                } ?: project)
+            }
+            screen = screen.copy(route = update(route), recent = screen.recent.filter { authorized(it.project) }.map(::update))
+            if (!authorized(route.project)) {
+                open(Route())
+                notice("项目已停止共享")
+            } else if (route.project?.computer != null) refresh()
+        }
+    }
+
+    fun decide(id: String, approve: Boolean?, always: Boolean = false) {
+        if (!screen.online || !inboxAccess || id in deciding) return
+        val args = JSONObject().put("request_id", id)
+        val tool = providerApprovals.find { it.id == id }
+        if (tool != null) {
+            if (peer?.canApproveProvider == true && approve != null) {
+                args.put("dir_token", tool.token).put("allow", approve)
+                request("peers.provider_decide", args, write = true) { refreshInbox() }
+            }
+            return
+        }
+        if (always && canGrantWorkspace) args.put("always", true)
+        if (approve != null) args.put("approve", approve)
+        request(if (approve == null) "inbox.read" else "inbox.resolve", args, write = true) {
+            refreshInbox()
+            notice(when (it.string("status")) {
+                "approved" -> "已同意"
+                "rejected" -> "已拒绝"
+                "conflict" -> "项目内容已变化，请重新核对"
+                "read" -> "已读"
+                else -> "已更新，请查看处理结果"
+            })
+        }
+    }
+
+    fun closeContact(reply: Boolean = false) {
+        if (reply) draft = draft.copy(reply = screen.contact)
+        screen = screen.copy(contact = null)
+    }
+
+    fun openSender(message: Message, position: Pair<Int, Int>) {
+        if (!screen.online || route.page != Page.Group || route.remoteOffline) return
+        val origin = route
+        request("messages.open_target", route.args().put("message_id", message.id)) { target ->
+            if (route != origin) return@request
+            val kind = target.string("kind")
+            val next = when (kind) {
+                "instance" -> origin.copy(page = Page.Agent, target = Entry(target), fromGroup = true)
+                "provider", "shared", "projected" -> {
+                    val provider = target.string("provider").ifBlank { target.string("provider_id") }
+                    if (kind == "projected" && peer?.canProxyPeers != true) {
+                        screen = screen.copy(contact = message)
+                        return@request
+                    }
+                    val entry = if (kind == "projected") Entry(target.getString("id"), target.string("name")) else Entry(target)
+                    origin.copy(page = Page.Thread, target = entry, provider = provider,
+                        providerName = target.string("name"), fromGroup = true,
+                        linked = kind == "projected" || kind == "shared" && origin.project?.computer != null)
+                }
+                else -> {
+                    screen = screen.copy(contact = message)
+                    return@request
+                }
+            }
+            savedGroup = screen
+            groupPosition = position
+            open(next)
+        }
     }
 
     fun open(next: Route) {
+        if (!managesProviders && next.page == Page.Providers) return open(Route(Page.Dialogs, next.project, next.session))
         if (screen.phase == Phase.Closing || next == route) return
         runQueue = false
-        val unwatch = route.session != null && next.session == null
+        val unwatch = route.session != null && route.project?.computer == null && next.session == null
         stopReads()
         val recent = if (next.isChat && next.page != Page.Thread)
             (listOf(next) + screen.recent.filter { it.identity() != next.identity() }).take(20) else screen.recent
+        val snapshot = savedGroup?.takeIf { it.route.identity() == next.identity() } ?:
+            if (next.remoteOffline) sharedSnapshots[next.identity()] else null
+        if (!next.fromGroup) {
+            if (snapshot == null) groupPosition = null
+            savedGroup = null
+        }
         screen = Screen(phase = screen.phase, host = screen.host, address = screen.address, route = next, recent = recent,
-            providers = if (route.project == next.project) screen.providers else emptyList())
+            providers = if (route.project == next.project) screen.providers else emptyList(),
+            sharedChildTools = if (route.session == next.session && route.project == next.project) screen.sharedChildTools else emptySet(),
+            directory = snapshot?.directory ?: Directory(), feed = snapshot?.feed ?: Feed(), loaded = snapshot != null)
         rememberHome()
         if (screen.online) {
             if (unwatch) request("watch", JSONObject()) {}
@@ -306,10 +645,12 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun loadPage() {
-        if (route.session != null) watch()
-        if (route.page in setOf(Page.Dialogs, Page.Group, Page.Thread)) readProviders()
+        if (route.project?.computer != null) return refresh()
+        if (supportsChildren) loadChildren()
+        if (route.session != null && !route.linked) watch()
+        if (managesProviders && route.page in setOf(Page.Dialogs, Page.Group, Page.Thread)) readProviders()
         refresh()
-        if (route.page == Page.Thread && peer?.chatControls == true) readControls()
+        if (route.page == Page.Thread && managesProviders && peer?.chatControls == true) readControls()
     }
 
     private fun readProviders() {
@@ -321,6 +662,7 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
                 item.copy(logo = cached?.logo)
             }
             screen = screen.copy(providers = products)
+            if (supportsChildren) loadChildren()
             if (route.provider != null && screen.providerInfo == null) {
                 open(Route(Page.Dialogs, route.project, route.session))
                 return@request notice("会话插件已停用")
@@ -333,6 +675,7 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun readLogo(project: String, product: Item) {
+        val origin = link
         val args = JSONObject().put("project_id", project).put("provider", product.id).put("revision", product.logoRevision)
         request("provider.logo", args) { result ->
             val encoded = result.string("png")
@@ -347,7 +690,7 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
                     opts.inSampleSize = Integer.highestOneBit((maxOf(opts.outWidth, opts.outHeight) / 96).coerceAtLeast(1))
                     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)?.asImageBitmap()
                 } ?: return@launch
-                if (project == route.project?.id) screen = screen.copy(providers = screen.providers.map {
+                if (origin === link && project == route.project?.id) screen = screen.copy(providers = screen.providers.map {
                     if (it.id == product.id && it.logoRevision == product.logoRevision) it.copy(logo = image) else it
                 })
             }
@@ -379,12 +722,27 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
 
     fun refresh(more: Boolean = false) {
         if (!screen.online) return
+        if (route.remoteOffline && (screen.loaded || route.page == Page.Dialogs || route.page == Page.Agent)) return
         if (screen.loading) {
             if (!more) refreshAgain = true
             return
         }
         val cursor = if (!more) null else (if (route.isChat) screen.feed.earlier else screen.directory.cursor) ?: return
         screen = screen.copy(loading = true)
+        if (sharedTools && route.page == Page.Dialogs && !more) {
+            request("shared.providers", route.args()) { list ->
+                val chats = list.optJSONArray("conversations") ?: JSONArray()
+                val supported = list.rows { row ->
+                    val caps = row.optJSONArray("capabilities") ?: JSONArray()
+                    row.getString("provider_id").takeIf { (0 until caps.length()).any { i -> caps.optString(i) == "children" } }
+                }.filterNotNull().toSet()
+                screen = screen.copy(sharedChildTools = supported, tools = list.rows { Entry(it.getString("provider_id"), it.getString("name")) },
+                    sharedChats = List(chats.length()) { i ->
+                        val item = chats.getJSONObject(i)
+                        Entry(item.getString("dir_token"), item.string("display_name"), computer = item.string("provider_id"))
+                    })
+            }
+        }
         if (route.page == Page.Providers && !more) readProviders() else readPage(cursor)
     }
 
@@ -400,7 +758,7 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
                 val current = if (route.page == Page.Thread && title.isNotBlank() && title != route.title)
                     route.copy(target = route.target!!.copy(name = title)) else route
                 val history = if (current == route) screen.recent else screen.recent.map { if (it == route) current else it }
-                val controls = if (settings == controlsVersion && cursor == null) {
+                val controls = if (selectsModels && settings == controlsVersion && cursor == null) {
                     result.optJSONObject("model")?.let(Controls::agent)
                 } else null
                 screen.copy(route = current, recent = history, feed = next, loading = false, loaded = true,
@@ -412,6 +770,13 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
                 }.orEmpty()
                 val directory = Directory((initial + result.rows(::Item)).distinctBy { it.id }, result.cursor(), groups)
                 screen.copy(directory = directory, loading = false, loaded = true)
+            }
+            if (route.project?.computer != null) {
+                sharedSnapshots[route.identity()] = screen.copy(recent = emptyList(), panel = null, choices = Directory())
+            }
+            if (supportsChildren && cursor == null) {
+                if (!screen.loaded || screen.feed.messages.any { m -> m.childIds.any { id -> screen.children.none { it.id == id } } }) loadChildren()
+                if (screen.childView != null) readChild()
             }
             if (route.page == Page.Thread && cursor == null && runQueue) {
                 when (screen.feed.task.state) {
@@ -436,16 +801,23 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun event(frame: JSONObject) {
+        if (frame.has("child_id") && supportsChildren) {
+            loadChildren()
+            if (screen.childView?.current?.id == frame.string("child_id")) readChild()
+            return
+        }
+        if (route.project?.computer != null) return
         when (frame.string("kind")) {
             "changed" -> if (route.project?.id == frame.string("project_id") &&
                 route.session?.id == frame.string("session_id")) {
                 val area = frame.string("area")
-                if (area == "provider.list" && (route.page in setOf(Page.Dialogs, Page.Group) || route.provider != null)) readProviders()
+                if (area == "provider.list" && managesProviders &&
+                    (route.page in setOf(Page.Dialogs, Page.Group) || route.provider != null)) readProviders()
                 if (area == route.source || area == "provider.threads" && route.page == Page.Thread) invalidate()
                 if (area == "sessions" && route.session != null) watch()
             }
             "provider" -> if (route.provider != null && route.matches(frame)) invalidate()
-            "provider.controls" -> if (route.page == Page.Thread && route.matches(frame)) readControls()
+            "provider.controls" -> if (managesProviders && route.page == Page.Thread && route.matches(frame)) readControls()
             "provider.delta" -> if (route.page == Page.Thread && route.matches(frame)) append(frame)
             "provider.activity" -> if (route.page == Page.Thread && route.matches(frame)) activity(frame)
             "activity" -> if (route.page == Page.Agent && route.matches(frame)) activity(frame)
@@ -514,8 +886,8 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
         is Panel.Accounts -> "provider.accounts"
         Panel.Members -> "members"
         Panel.NewAgent -> "agents"
-        Panel.Model -> if (route.page == Page.Agent) "models" else null
-        is Panel.Settings -> "models"
+        Panel.Model -> if (selectsModels && route.page == Page.Agent) "models" else null
+        is Panel.Settings -> if (selectsModels) "models" else null
         else -> null
     }
 
@@ -554,6 +926,57 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
             val same = route.identity() == origin.identity()
             complete(result, same)
             if (!same && (route == origin.back() || route.page == Page.Projects)) invalidate()
+        }
+    }
+
+    fun sharedConversation(entry: Entry, create: Boolean = false) {
+        if (!sharedTools || route.page != Page.Dialogs) return
+        fun show(chat: Entry) = open(route.copy(page = Page.Thread, provider = chat.computer,
+            target = chat, providerName = chat.name))
+        if (!create) return show(entry)
+        write("shared.new", route.args().put("provider_id", entry.id), keyed = false) { result, same ->
+            if (same) show(Entry(result.getString("dir_token"), result.string("display_name"), computer = entry.id))
+        }
+    }
+
+    val supportsChildren get() = route.page == Page.Thread &&
+        (screen.providerInfo?.capabilities?.contains("children") == true || route.provider in screen.sharedChildTools)
+
+    private fun loadChildren(parent: Child? = null) {
+        if (!supportsChildren || !screen.online) return
+        val args = route.args().put("parent_id", parent?.id)
+        pending.entries.removeAll { it.value.frame.string("op").endsWith(".children") &&
+            it.value.frame.getJSONObject("args").string("parent_id") == parent?.id.orEmpty() }
+        request("provider.children", args) { page ->
+            val children = page.rows(::Child)
+            if (parent == null) screen = screen.copy(children = children)
+            else screen.childView?.takeIf { it.current.id == parent.id }?.let {
+                screen = screen.copy(childView = it.copy(nested = children))
+            }
+        }
+    }
+
+    fun viewChild(row: Child?, parents: List<Child> = emptyList()) {
+        pending.entries.removeAll { it.value.frame.string("op").endsWith(".child_history") }
+        screen = screen.copy(childView = row?.let { ChildView(row, parents) })
+        if (row != null) { readChild(); loadChildren(row) }
+    }
+
+    fun readChild(earlier: Boolean = false) {
+        val view = screen.childView ?: return
+        if (!screen.online || !supportsChildren) return
+        val args = route.args().put("child_id", view.current.id)
+        if (earlier) args.put("cursor", view.cursor ?: return)
+        pending.entries.removeAll { it.value.frame.string("op").endsWith(".child_history") }
+        request("provider.child_history", args) { page ->
+            val current = screen.childView ?: return@request
+            if (current.current.id != page.string("id")) return@request
+            val incoming = page.rows(::Message)
+            val combined = if (earlier) incoming + current.messages else current.messages + incoming
+            screen = screen.copy(childView = current.copy(current = Child(page),
+                messages = combined.associateBy { it.id }.values.toList(), live = page.string("live"),
+                cursor = if (earlier || current.messages.isEmpty()) page.cursor() else current.cursor,
+                loaded = true))
         }
     }
 
@@ -606,7 +1029,7 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
                     send()
                 }
             } else {
-                if (firstMessage.isNotBlank()) drafts[next.identity() + ""] = Draft(text = firstMessage)
+                if (firstMessage.isNotBlank()) drafts[draftFor(next, "")] = Draft(text = firstMessage)
                 notice(if (firstMessage.isNotBlank()) "已创建「${next.title}」，首条消息保留在草稿中" else "已创建「${next.title}」")
             }
         }
@@ -634,6 +1057,10 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
         if (enabled != agent.available) args.put("enabled", enabled)
         if (model != agent.modelRef) args.put("model_ref", model.ifBlank { JSONObject.NULL })
         write("agent.update", args, keyed = false) { result, same ->
+            if (result.string("status") == "approved") {
+                if (same) { panel(null); refresh() }
+                return@write notice("已保存")
+            }
             val updated = Item(result)
             if (same) {
                 val items = screen.directory.items.map { if (it.id == agent.id) updated else it }
@@ -678,6 +1105,16 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
                 if (route.page == Page.Thread) open(route.back()) else refresh()
                 notice("已登出，群聊成员和历史对话已保留")
             }
+        }
+    }
+
+    fun groupMembership(join: Boolean) {
+        if (!canLeaveGroup || !screen.online || busy) return
+        request(if (join) "group.join" else "group.leave", route.args(), write = true) {
+            if (route.page != Page.Group) return@request
+            screen = screen.copy(leftGroup = !join, feed = Feed(), error = null)
+            sharedSnapshots.remove(route.identity())
+            if (join) loadPage()
         }
     }
 
@@ -732,7 +1169,18 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
 
     fun readPhoto(id: String, thumbnail: Boolean = false, loaded: (String) -> Unit) {
         val args = imageScope().put("image_id", id).put("thumbnail", thumbnail)
-        if (screen.online) request("image.read", args) { loaded(it.getString("data")) }
+        val parts = StringBuilder()
+        fun read() {
+            if (screen.online) request("image.read", args) { part ->
+                parts.append(part.getString("data"))
+                if (part.isNull("next_offset")) loaded(parts.toString())
+                else {
+                    args.put("offset", part.getInt("next_offset"))
+                    read()
+                }
+            }
+        }
+        read()
     }
 
     fun queueNext() {
@@ -789,7 +1237,7 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
                 current.mentions.groupBy { it.kind }.forEach { (kind, members) ->
                     val field = when (kind) {
                         "manager" -> "agent_mentions"
-                        "external" -> "external_mentions"
+                        "external", "remote_agent", "remote_user", "remote_provider" -> "external_mentions"
                         else -> "mentions"
                     }
                     args.put(field, JSONArray(members.map { it.id }))

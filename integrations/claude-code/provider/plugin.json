@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "provider-claude-code",
-  "version": "4.12.1",
+  "version": "5.0.1",
   "description": "Private conversations and group mentions through Claude Code stream-json.",
   "extensions": {
     "org.oea": {
@@ -11,6 +11,7 @@
         "name": "Claude Code",
         "capabilities": [
           "controls",
+          "approve",
           "stop",
           "images"
         ],

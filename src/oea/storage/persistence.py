@@ -86,7 +86,7 @@ class Store:
         self.db.pragma("journal_mode", "wal")
         self.db.pragma("synchronous", "full")
         self.db.pragma("foreign_keys", "on")
-        script = Path(__file__).with_name("schema-v8.sql").read_text(encoding="utf-8")
+        script = Path(__file__).with_name("schema-v9.sql").read_text(encoding="utf-8")
         checksum = hashlib.sha256(script.encode("utf-8")).hexdigest()
         tables = rows(self.db, "SELECT name FROM sqlite_master WHERE type='table'")
         if tables:
@@ -96,7 +96,7 @@ class Store:
             if version is None or version["value"] != PROTOCOL_VERSION:
                 raise RuntimeFault("SCHEMA_MISMATCH", "State version differs from this application; use offline migration")
             revision = one(self.db, "SELECT value FROM metadata WHERE key='schema_revision'")
-            if revision is None or revision["value"] != "17":
+            if revision is None or revision["value"] != "18":
                 raise RuntimeFault("SCHEMA_MISMATCH", "State revision differs; stop the host and use offline upgrade-state")
             installed = one(self.db, "SELECT value FROM metadata WHERE key='schema_sha256'")
             if installed is None or installed["value"] != checksum:
@@ -107,7 +107,7 @@ class Store:
             self.db.execute(script)
             self.db.execute("INSERT INTO metadata VALUES('protocol_version',?)", (PROTOCOL_VERSION,))
             self.db.execute("INSERT INTO metadata VALUES('schema_sha256',?)", (checksum,))
-            self.db.execute("INSERT INTO metadata VALUES('schema_revision','17')")
+            self.db.execute("INSERT INTO metadata VALUES('schema_revision','18')")
             self.db.execute("COMMIT")
         except BaseException:
             self.db.execute("ROLLBACK")

@@ -47,7 +47,8 @@ internal fun Conversation(state: Screen, model: ChatModel) {
     val group = route.page == Page.Group
     val provider = route.page == Page.Thread
     val timeline = remember(feed.messages, provider) { timelineEntries(feed.messages, provider) }
-    val list = rememberLazyListState()
+    val saved = if (group) model.groupPosition else null
+    val list = rememberLazyListState(saved?.first ?: 0, saved?.second ?: 0)
     val scope = rememberCoroutineScope()
     val bottom by remember { derivedStateOf { !list.canScrollBackward } }
     val references = remember(feed.messages) { if (group) feed.messages.associateBy { it.id } else emptyMap() }
@@ -71,7 +72,7 @@ internal fun Conversation(state: Screen, model: ChatModel) {
         }
     }
     LaunchedEffect(latest, feed.live.isEmpty(), feed.partial?.id) {
-        if (list.firstVisibleItemIndex < 2 && list.firstVisibleItemScrollOffset == 0) list.scrollToItem(0)
+        if (!list.canScrollBackward && !list.isScrollInProgress) list.scrollToItem(0)
     }
     Column(Modifier.fillMaxSize()) {
         if (task.detail.isNotBlank() || (!provider && task.running) ||
@@ -101,8 +102,18 @@ internal fun Conversation(state: Screen, model: ChatModel) {
                 }
                 items(timeline.asReversed(), key = { "message." + it.first().id }) { entries ->
                     val msg = entries.first()
-                    if (provider && msg.isWorkStep) WorkSteps(route, entries)
+                    if (provider && msg.isWorkStep) {
+                        WorkSteps(route, entries)
+                        if (model.supportsChildren) {
+                            for (id in entries.flatMap { it.childIds }.distinct()) {
+                                val row = state.children.find { it.id == id } ?: continue
+                                TextButton({ model.viewChild(row) }, enabled = state.online) { Text("查看子代理 · ${row.name}") }
+                            }
+                        }
+                    }
                     else TranscriptMessage(route, msg, model = model, reference = references[msg.replyTo],
+                        openSender = if (group && msg.sourceKind != "user" && state.online && !route.remoteOffline)
+                            ({ model.openSender(msg, list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset) }) else null,
                         reply = if (group && !route.archived) {
                             { model.draft = model.draft.copy(reply = msg) }
                         } else null)
@@ -123,7 +134,7 @@ internal fun Conversation(state: Screen, model: ChatModel) {
         }
         if (route.archived || task.readOnly) {
             if (!group) ComposerControls(model, false, Modifier.fillMaxWidth().padding(horizontal = 16.dp))
-            Text(if (task.readOnly) "对话由其他窗口控制，仅供查看" else "此会话已归档，仅供查看",
+            Text(if (route.remoteOffline) "离线只读" else if (task.readOnly) "对话由其他窗口控制，仅供查看" else "此会话已归档，仅供查看",
                 Modifier.align(Alignment.CenterHorizontally).padding(16.dp),
                 color = palette.onSurfaceVariant, fontSize = 14.sp)
         } else {
@@ -327,7 +338,7 @@ private fun Composer(model: ChatModel, group: Boolean, enabled: Boolean) {
 
 @Composable
 internal fun TranscriptMessage(
-    route: Route, msg: Message, model: ChatModel? = null, reference: Message? = null, streaming: Boolean = false, reply: (() -> Unit)? = null
+    route: Route, msg: Message, model: ChatModel? = null, reference: Message? = null, streaming: Boolean = false, openSender: (() -> Unit)? = null, reply: (() -> Unit)? = null
 ) {
     val user = msg.role == "user" && msg.groupSender == null
     val activity = msg.role in setOf("tool", "system", "activity")
@@ -373,9 +384,16 @@ internal fun TranscriptMessage(
             }
         } else if (route.page == Page.Group || msg.groupSender != null || streaming && route.page != Page.Thread) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (msg.product.isNotBlank()) model?.screen?.providers?.find {
+                val product = model?.screen?.providers?.find {
                     it.name.equals(msg.product, true) || it.id.equals(msg.product, true)
-                }?.let { ProductLogo(it, Modifier.size(26.dp)) }
+                }
+                if (openSender != null) Surface(onClick = openSender, shape = CircleShape,
+                    color = palette.primaryContainer, modifier = Modifier.size(40.dp)) {
+                    Box(contentAlignment = Alignment.Center) {
+                        if (product != null) ProductLogo(product, Modifier.size(27.dp))
+                        else Text(label.take(1), fontWeight = titleWeight, color = palette.onPrimaryContainer)
+                    }
+                } else if (product != null) ProductLogo(product, Modifier.size(26.dp))
                 if (route.page == Page.Group || msg.groupSender != null) Text(label, Modifier.weight(1f, fill = false), color = palette.onSurfaceVariant,
                     fontWeight = titleWeight, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (streaming) Text(if (route.page == Page.Group) "正在接收…" else "正在生成…", color = palette.primary, fontSize = 14.sp)
@@ -414,7 +432,8 @@ internal fun TranscriptMessage(
         }
         if (!streaming && showBody) Row(verticalAlignment = Alignment.CenterVertically) {
             if (msg.delivered > 0) Text("送达 ${msg.delivered} · 已读 ${msg.read}" +
-                if (msg.wakeUnconfirmed > 0) " · 唤醒未确认 ${msg.wakeUnconfirmed}" else "",
+                (if (msg.wakePending > 0) " · 等待对话空闲 ${msg.wakePending}" else "") +
+                (if (msg.wakeUnconfirmed > 0) " · 唤醒未确认 ${msg.wakeUnconfirmed}" else ""),
                 color = palette.onSurfaceVariant, fontSize = 14.sp)
             if (reply != null) IconButton(onClick = reply, modifier = Modifier.size(38.dp)) {
                 Icon(painterResource(R.drawable.reply), "回复", Modifier.size(17.dp), palette.onSurfaceVariant)

@@ -110,12 +110,14 @@ class Host:
         self.agent_graphs.register("manager", compile_manager_graph, version="1")
         self.access = PlatformAccess(self)
         self.registry = OperationRegistry(authorize=self.access.guard, native_caller=self.external_agents.native_caller)
+        from oea.peer.service import Peers
+        self.peers = Peers(self)
         self.file_writes = FileWrites()
         self.saver_scope = self.saver = self.graph = None
         for name in ("plugin_options", "create_agent", "build_plugin"):
             self.tools.register(FactoryTool(self, name))
         for name in SCHEMAS:
-            self.tools.register(LocalTool(name, resolve_run=self.resolve_workspace, publish=self.artifacts.publish, commands_enabled=allow_commands, file_writes=self.file_writes, image_artifact=self.artifacts.image_for_run, sessions=self.command_sessions, changes=self.file_changes))
+            self.tools.register(LocalTool(name, resolve_run=self.resolve_workspace, remote=self.remote_workspace, publish=self.artifacts.publish, commands_enabled=allow_commands, file_writes=self.file_writes, image_artifact=self.artifacts.image_for_run, sessions=self.command_sessions, changes=self.file_changes))
         self.tools.register(ProcessAgentTool(self, enabled=allow_commands))
         for name in BUILTIN_SCHEMAS:
             self.tools.register(BuiltinTool(self, name))
@@ -206,6 +208,7 @@ class Host:
             self.graph = self.agent_graphs.resolve(Execution())
             self.opened = True
             await self.plugins.start()
+            await self.peers.open()
             await self._recover()
             await self.workflows.open()
             await self.dependencies.open()
@@ -214,6 +217,8 @@ class Host:
                 await self.inputs.wake(request["id"])
             return self
         except BaseException:
+            if self.peers.network:
+                await self.peers.close()
             if self.saver_scope is not None and self.saver is not None:
                 await self.saver_scope.__aexit__(None, None, None)
             await self.transport.aclose()
@@ -498,6 +503,10 @@ class Host:
         return replace(paths, private_directories=private, protected_storage_roots=storage, storage_work_roots=exceptions,
                        native_scope=NativeScope(self.native_scopes, instance_id))
 
+    def remote_workspace(self, run_id):
+        context = self.active.get(run_id)
+        return context.remote if context else None
+
     async def resolve_workspace(self, run_id):
         context = self.active.get(run_id)
         require(context is not None, "STALE_RUN", "Run no longer owns this workspace")
@@ -614,6 +623,8 @@ class Host:
             await self.store.call(lambda db: db.execute("UPDATE instances SET workspace_json=? WHERE id=?", (encode(paths.as_dict()), instance["id"])), transaction=True)
             self.private_workspace_roots.pop(instance["id"], None)
             context = RunContext(self, run, instance, definition, paths, resumption=resumption, deadline=deadline, scope=scope, project=project)
+            if definition.remote_workspace:
+                await self.peers.workspace.attach(context)
             self.active[run_id] = context
             await self.mcp.bind(context)
             self.notify()
@@ -649,6 +660,8 @@ class Host:
                 await self.finish(run_id, "waiting", wait=wait)
                 if wait.get("kind") == "runs":
                     self.dependencies.watch(run_id, wait)
+                if wait.get("approval_id") and context.remote and self.peers.network:
+                    self.peers.network.task(self.peers.workspace.resume(context.remote.peer_id, run_id, wait["approval_id"]))
             else:
                 await self.finish(run_id, "completed")
         except asyncio.CancelledError:
@@ -682,6 +695,12 @@ class Host:
     async def finish(self, run_id, state, *, error=None, wait=None, expected_state=None):
         if state not in {"waiting", "needs_review"}:
             await self.command_sessions.stop_run(run_id)
+            remote = self.remote_workspace(run_id)
+            if remote and remote.started_command:
+                try:
+                    await remote.request("workspace.stop", {})
+                except RuntimeFault as fault:
+                    state, error = "needs_review", fault
         locally_stopped = not self.tools.has_inflight(run_id) and not self.command_sessions.has_live(run_id)
         def write(db):
             run = need(db, "runs", run_id)
@@ -710,6 +729,11 @@ class Host:
         if not transition:
             return False
         changed, instance_id, following, stopped = transition
+        if self.peers.connections and (context := self.active.get(run_id)) and context.scope.source == "platform":
+            self.peers.chat.changed(context.instance["session_id"])
+            origin = context.run.get("origin_peer_id")
+            if origin in self.peers.connections:
+                self.peers.network.task(self.peers.connections[origin].call("control.changed", {}))
         if instance_id in self.workspace_lifecycle.deferred and stopped:
             try:
                 await self.store.call(lambda db: self.workspace_lifecycle.settle(db, instance_id))
@@ -794,6 +818,7 @@ class Host:
         if self.closing:
             return
         self.closing = True
+        await self.peers.close()
         await self.providers.close()
         await self.artifacts.aclose()
         await self.dependencies.aclose()

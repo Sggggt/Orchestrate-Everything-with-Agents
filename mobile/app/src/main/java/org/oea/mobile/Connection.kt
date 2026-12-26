@@ -85,7 +85,8 @@ internal class Connection(
             phase(Phase.Reconnecting)
             // Let QUIC migrate live paths. A new default network can shorten the retry delay.
             available.tryReceive()
-            withTimeoutOrNull(500L shl (failures - 1).coerceAtLeast(0)) { available.receive() }
+            val delay = 1_000L shl (failures - 1).coerceAtLeast(0)
+            withTimeoutOrNull((delay + kotlin.random.Random.nextLong(delay / 4)).coerceAtMost(30_000)) { available.receive() }
         }
     }
 
@@ -107,7 +108,7 @@ internal class Connection(
             while (isActive) {
                 val frame = wire.read()
                 when (frame.getString("type")) {
-                    "result", "error", "event" -> withContext(Dispatchers.Main) { receive(frame) }
+                    "result", "error", "event", "peer_changed" -> withContext(Dispatchers.Main) { receive(frame) }
                     "pong" -> Unit
                     "revoked", "denied" -> throw Revoked()
                     else -> throw JSONException("Unexpected frame")

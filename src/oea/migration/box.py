@@ -35,13 +35,13 @@ def chain(convert, source, *, target=None, apply=False):
             intermediate = Path(temporary) / "state"
             previous = convert(source, target=intermediate, apply=True)
             result = upgrade_state(intermediate, apply=False)
-        return {**inspected, "format_version": result["format_version"], "source_protocol": inspected.get("source_protocol", "legacy"),
+        return {**inspected, "format_version": result["format_version"], "schema_revision": result["schema_revision"], "source_protocol": inspected.get("source_protocol", "legacy"),
                 "applied": False, "api_box": result,
                 **{key: inspected.get(key, 0) + result.get(key, 0) for key in ("models_imported", "legacy_model_fields_removed", "orphan_credentials_removed")}}
     # The old converter writes directly to the explicitly selected, previously
     # absent target. Its existing partial-target diagnostics remain available.
     previous = convert(source, target=destination, apply=True)
-    if previous.get("format_version") == "8.0" and previous.get("schema_revision") == "17":
+    if previous.get("format_version") == "9.0" and previous.get("schema_revision") == "18":
         return previous
     with tempfile.TemporaryDirectory(prefix="oea-finalize-", dir=destination.parent) as temporary:
         temporary = Path(temporary).resolve()

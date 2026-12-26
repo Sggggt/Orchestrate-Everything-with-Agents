@@ -7,6 +7,8 @@ from urllib.parse import unquote
 from oea import __version__
 from oea.contracts.errors import RuntimeFault, require
 from oea.plugins.providers.cli import CLIProvider, Thread, identity, messages
+from oea.plugins.providers.projection import elicitation, mcp_server
+from oea.plugins.providers.acp_children import ACPChildren
 from .adapter.prompts import permission
 from oea.storage.persistence import encode
 from oea.plugins.providers.activity import activity, joined, plan_text
@@ -26,7 +28,7 @@ def _matches_directory(raw, directory):
     return False
 
 
-class Provider(CLIProvider):
+class Provider(ACPChildren, CLIProvider):
     native_id_field = "conversation_id"
     controls_type = Controls
     action = "acp"
@@ -60,7 +62,7 @@ class Provider(CLIProvider):
 
     async def initialize(self, rpc):
         params = {"clientInfo": {"name": "oea_mobile", "version": __version__}}
-        params.update(protocolVersion=1, clientCapabilities={})
+        params.update(protocolVersion=1, clientCapabilities={"subagents": {}, "elicitation": {"form": {}}} if self.projected else {"subagents": {}})
         hello = await rpc.request("initialize", params)
         require(hello.get("protocolVersion") == 1, "PROVIDER_UNSUPPORTED", "需要支持 ACP 1 的 Antigravity CLI。")
         self.capabilities = hello["agentCapabilities"]
@@ -90,7 +92,7 @@ class Provider(CLIProvider):
         require(window is None, "PROVIDER_UNSUPPORTED", "请使用客户端提供的上下文选项。")
         self.opening += 1
         try:
-            result = await self.rpc.request("session/new", {"cwd": str(self.directory), "mcpServers": []})
+            result = await self.rpc.request("session/new", {"cwd": str(self.directory), "mcpServers": [mcp_server(self.provider)] if self.projected else []})
             tid = result["sessionId"]
             commands = self.initial_commands.pop(tid, None)
         finally:
@@ -110,6 +112,8 @@ class Provider(CLIProvider):
         mode = (result.get("modes") or {}).get("currentModeId")
         if not mode:
             mode = next((o.get("currentValue") for o in result.get("configOptions") or [] if o["id"] == "mode"), None)
+        if self.projected and mode not in (None, "default", "plan", "auto", "accept-edits"):
+            raise RuntimeFault("PERMISSION_DENIED", "Unavailable permission mode")
         if not self.commands and mode in ("auto", "accept-edits"):
             await self.rpc.request("session/set_mode", {"sessionId": thread.id, "modeId": "default"})
             if "permission" in thread.controls.options:
@@ -153,7 +157,7 @@ class Provider(CLIProvider):
         thread.close_activities("unknown")
         thread.controls.commands = []
         result = await self.rpc.request("session/load", {"sessionId": thread.id,
-                                       "cwd": str(self.directory), "mcpServers": []})
+                                       "cwd": str(self.directory), "mcpServers": [mcp_server(self.provider)] if self.projected else []})
         await self.acp_mode(thread, result)
         thread.close_activities("unknown")
         thread.loaded = True
@@ -201,7 +205,8 @@ class Provider(CLIProvider):
             try:
                 await self.rpc.write({"method": "session/cancel", "params": {"sessionId": thread.id}})
                 for prompt in list(thread.pending.values()):
-                    await self.rpc.write({"id": prompt.request, "result": {"outcome": {"outcome": "cancelled"}}})
+                    cancelled = {"action": "cancel"} if prompt.business_input else {"outcome": {"outcome": "cancelled"}}
+                    await self.rpc.write({"id": prompt.request, "result": cancelled})
             except RuntimeFault:
                 thread.stopping = False
                 raise
@@ -212,8 +217,10 @@ class Provider(CLIProvider):
         return {"state": thread.state}
 
     async def requested(self, thread, request, method, params):
+        if method == "elicitation/create":
+            return await elicitation(self, thread, request, params)
         active = (method == "session/request_permission" and thread and thread.running and not thread.stopping)
-        if active:
+        if active and (not self.projected or self.projected_commands):
             try:
                 if not params["toolCall"].get("title"):
                     tool = params["toolCall"]
@@ -242,6 +249,8 @@ class Provider(CLIProvider):
         thread = self.threads.get(params.get("sessionId"))
         if "id" in packet:
             await self.requested(thread, packet["id"], method, params)
+        elif method == "session/update" and await self.child_update(params["sessionId"], params["update"], acp_tool):
+            return
         elif not thread and self.opening and method == "session/update" and (
                 params["update"]["sessionUpdate"] == "available_commands_update"):
             # An ACP peer may send its command list in the same read as the new-session reply.

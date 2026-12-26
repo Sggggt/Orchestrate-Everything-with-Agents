@@ -7,7 +7,7 @@ description: Develop Agents, configure capabilities, and orchestrate work in Orc
 
 OEA 可作为多个第三方 Agent 产品的协作基础设施；群聊中的用户、内部实例与外部成员平等交流。主 Agent 可按需负责目标、计划、委派、核验和汇总；OEA Host 负责权限、成本预算、持久回执与恢复，LangGraph 驱动执行。确定性工作使用普通函数或节点，独立职责和上下文才创建 Agent。
 
-只加载当前目标对应的一个工作流。首次在线操作用 `host.status` 核实协议 8 宿主；纯源码工作可跳过。用 `platform_guide(consumer_id, area, action)` 读取一个动作，再用 `platform_call(consumer_id, operation, params)` 执行。参数和 Schema 以实际共享注册表为准。
+只加载当前目标对应的一个工作流。首次在线操作用 `host.status` 核实协议 9 宿主；纯源码工作可跳过。用 `platform_guide(consumer_id, area, action)` 读取一个动作，再用 `platform_call(consumer_id, operation, params)` 执行。参数和 Schema 以实际共享注册表为准。
 
 默认群聊使用直接管理模式，一个 Agent 只创建一个普通实例。只有用户明确要求时才使用 manager 模式；要求更多普通实例不等于要求 manager。manager 模式本身不要求创建 manager。已有会话保留其模式，不因默认规则自动切换。
 

@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  English · <a href="README.zh-CN.md">简体中文</a> · <a href="docs/user-guide.md">User Guide</a> · <a href="docs/getting-started.md">Quick Start</a> · <a href="https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v4.12.1">Releases</a> · <a href="docs/README.md">Docs</a>
+  English · <a href="README.zh-CN.md">简体中文</a> · <a href="docs/user-guide.md">User Guide</a> · <a href="docs/getting-started.md">Quick Start</a> · <a href="https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v5.0.1">Releases</a> · <a href="docs/README.md">Docs</a>
 </p>
 
 <p align="center">
@@ -20,7 +20,9 @@
 
 ---
 
-**Orchestrate Everything with Agents (`OEA`)** is an open, local-first workbench and collaboration infrastructure for AI Agents.
+**Orchestrate Everything with Agents (`OEA`)** is an open, local-first workbench for AI Agents.
+
+> **New in 5.0.1** · [Pair computers and phones](docs/peer-ui.md), delegate work in one group chat and review changes on the project computer or your phone. New projects default to sharing with paired collaborators. Choose **Private** during creation to opt out. [Back up and migrate offline](docs/migration/README.md#peer-collaboration-in-500) before upgrading from 4.x. Migrated projects start private.
 
 The AI landscape moves faster than any single tool. Instead of locking you into one vendor’s window or forcing you to rewrite orchestration, identity, permissions, and mobile access for every new Agent, **OEA gives you one permanent home on your own machine**:
 
@@ -48,7 +50,7 @@ Most platforms hard-code support for a handful of products and call it an ecosys
 
 **Built on the same contracts — ready to use today:**
 
-OEA ships built-in adapters for **Codex**, **Antigravity**, and **Claude Code**, plus optional integration packages for **DeepSeek Harness** and **Hermes Agent** ([`OEA-client-plugins-4.12.1.zip`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.12.1/OEA-client-plugins-4.12.1.zip) · [source & build guide](integrations/README.md)). These are examples of the open standard, not its boundary.
+OEA ships built-in adapters for **Codex**, **Antigravity**, and **Claude Code**, plus optional integration packages for **DeepSeek Harness** and **Hermes Agent** ([`OEA-client-plugins-5.0.1.zip`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.0.1/OEA-client-plugins-5.0.1.zip) · [source & build guide](integrations/README.md)). These are examples of the open standard, not its boundary.
 
 <sub>
   <strong>Building your own Agent product?</strong> Ship a standalone adapter package (<code>logo.png</code> + <code>plugin.json</code> + <code>provider.py</code>) and OEA discovers it automatically on desktop and Android — start from the zero-key <a href="examples/provider-example-chat/">example template</a> and the <a href="docs/plugins/agent-providers.md">Agent Provider v2 specification</a>.
@@ -68,12 +70,29 @@ Open multiple Agent products side by side in browser-style tabs. Each conversati
   <img src="docs/assets/other-agents-tabs-en.png" alt="Multiple Agent products open side by side in OEA desktop tabs with native controls and group mention context" width="100%">
 </p>
 
+<details>
+<summary>Inspect a subagent’s progress</summary>
+
+When a tool provides a verified child conversation, open it from the conversation header or activity card. Follow nested work in one window while keeping your draft and reading position in the main chat.
+
+  <img src="docs/assets/subagent-modal-en.png" alt="Read-only subagent activity over the main conversation" width="100%">
+</details>
+
 ### 2. Collaboration Without Chaos
 
 Bring local sandboxed Agents and external peers into one persistent room. Before you hit Send, the composer tells you whether a message will **Request work** (wake members and spend budget) or **Notify only** (zero model calls). Every message tracks separated states (`Saved · Delivered · Read · Linked runs`), so you always know what actually happened.
 
 <p align="center">
   <img src="docs/assets/group-chat-en.png" alt="OEA cross-product group chat showing pre-send Request work vs Notify only preview and multiple Agent peers" width="100%">
+</p>
+
+**Share work across computers**
+
+Connect a computer or phone, then choose which projects to share. Open your inbox to compare proposed changes and review requests to run commands.
+
+<p align="center">
+  <img src="docs/assets/peer-devices-en.png" alt="Connected computers and phone roles" width="49%">
+  <img src="docs/assets/peer-inbox-en.png" alt="Command review and proposed changes in the inbox" width="49%">
 </p>
 
 ### 3. Open, Self-Service Ecosystem Hub
@@ -88,9 +107,9 @@ Everything enabled on your machine appears in one unified directory — filter b
 
 Step away from your desk without opening inbound ports or uploading files to a third-party cloud. Pair an **Android 10+** device over a single end-to-end encrypted **iroh QUIC** link.
 
-- **Zero-trust transport:** QR + 6-digit verification. Choose **Automatic** (P2P with E2EE relay fallback; relays cannot read plaintext), **Custom relay** (self-hosted HTTPS relays), or **Direct only**.
+- **Encrypted connections** · Scan the invitation, compare six digits and approve on the computer. Choose Automatic, Custom relay or Local network only.
 - **Real control on the move:** Streaming replies, background keep-alive, steering or queueing follow-ups, tool approvals, image input, and session archiving.
-- **Scoped & revocable:** Restrict a phone to chosen projects, revoke access with one click, and install SHA-256 + signer-verified updates straight from GitHub Releases.
+- **Two phone roles** · Limit a personal phone to selected projects or let a teammate see only projects shared with them. Revoke access from the computer.
 
 <p align="center">
   <img src="docs/assets/android-hub-zh.png" alt="OEA Android adapter picker showing connected and optional Agent providers over iroh QUIC" width="31%">
@@ -102,8 +121,8 @@ Step away from your desk without opening inbound ports or uploading files to a t
 <p align="center"><em>Synthetic Android UI mockups based on the current mobile design (Chinese UI): adapter hub · cross-product group chat · native conversation with tool approval.</em></p>
 
 <p align="center">
-  <sub><em>Current status:</em> Everyday monitoring, approvals, and reconnection work reliably; because third-party adapters evolve quickly and the APK ships outside Play Store, the companion app remains marked experimental. Match Host and APK versions for best results.</sub><br>
-  <a href="https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.12.1/oea-mobile.apk">Download APK</a> · <a href="mobile/README.md#connect">Pair a phone</a> · <a href="mobile/README.md#connection-modes">Connection modes</a> · <a href="mobile/README.md#conversation-controls">Controls</a>
+  <sub>The Android client is experimental. Use the same release on both devices.</sub><br>
+  <a href="https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.0.1/oea-mobile.apk">Download APK</a> · <a href="mobile/README.md#connect">Pair a phone</a> · <a href="mobile/README.md#connection-modes">Connection modes</a> · <a href="mobile/README.md#conversation-controls">Controls</a>
 </p>
 
 ### 5. White-Box Control When Chat Isn’t Enough
@@ -133,10 +152,10 @@ Start with a conversation. When a task deserves structure, open two full-screen 
 
 ### 1. Start the Local Workbench (Windows x64 / Linux x64, Python 3.12+)
 
-Download the wheel from [Releases](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v4.12.1) and run (use `linux_x86_64` on Linux):
+Download the wheel from [Releases](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v5.0.1) and run (use `linux_x86_64` on Linux):
 
 ```sh
-python -m pip install "./orchestrate_everything_with_agents-4.12.1-py3-none-win_amd64.whl[web,mcp,workbench]"
+python -m pip install "./orchestrate_everything_with_agents-5.0.1-py3-none-win_amd64.whl[web,mcp,workbench]"
 oea start --allow-commands
 ```
 
@@ -145,7 +164,7 @@ oea start --allow-commands
 <details>
 <summary><strong>Checksums, Windows runtime, macOS status &amp; upgrades</strong></summary>
 
-- Verify packages against [`SHA256SUMS`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.12.1/SHA256SUMS).
+- Verify packages against [`SHA256SUMS`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.0.1/SHA256SUMS).
 - Windows wheels bundle the precompiled native sandbox component (no Rust required) and need the [Microsoft Visual C++ v14 x64 Redistributable](docs/getting-started.md#windows-runtime).
 - **macOS:** Native OS sandboxing is not yet supported. Documentation, SDK clients, and external integrations work, while local sandboxed command execution requires Windows x64 or Linux x64.
 - **Upgrading:** Stop the Host and client MCP processes, install the new wheel, refresh integrations, and keep Android on the same version. Check the [offline upgrade guide](docs/getting-started.md#update-tool) when moving from older schemas.
@@ -155,9 +174,9 @@ oea start --allow-commands
 ### 2. Connect Your Tools — or Register Your Own
 
 - **Built-in clients:** Click **Build → Plugins → MCP**, or run `oea install-integration --client codex` / `antigravity`.
-- **Optional integration bundle:** Grab [`OEA-client-plugins-4.12.1.zip`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.12.1/OEA-client-plugins-4.12.1.zip) or build from [`integrations/`](integrations/README.md).
+- **Optional integration bundle:** Grab [`OEA-client-plugins-5.0.1.zip`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.0.1/OEA-client-plugins-5.0.1.zip) or build from [`integrations/`](integrations/README.md).
 - **Custom product:** Follow **[Agent Provider v2](docs/plugins/agent-providers.md)** and start from the zero-key **[template](examples/provider-example-chat/)**.
-- **Phone pairing:** Click **Connect phone → Automatic → Start link**, scan the QR code, match the 6 digits, and tap **Connect securely**.
+- **Phone pairing** · Open **Connected devices → Add device → Add phone**. Choose a role and create an invitation. Scan it, verify the six digits and tap **加密连接** on the phone. Choose **Approve** on the computer.
 
 ### 3. Embed OEA in Code or Your Own App
 
@@ -190,6 +209,18 @@ async def trial_and_bind(data_dir, project_id, agent_id, instance_id):
         agent = await client.call("agents.get", {"agent_id": agent_id})
         await arch.bind(agent_id, project_id, binding, agent["revision"])
         return result
+```
+
+For a deterministic [workflow](docs/workflows.md), build a template that returns a greeting from the supplied name.
+
+```python
+from oea import WorkflowBuilder
+
+graph = (WorkflowBuilder()
+    .node("start", "start")
+    .node("format", "template", value={"text": "Hello, {{inputs.name}}."})
+    .node("end", "end", outputs={"text": "{{nodes.format.text}}"})
+    .connect("start", "format").connect("format", "end").build())
 ```
 
 Runnable examples: [`examples/`](examples/agent_architecture.py) · **[Python SDK](docs/sdk.md)** · **[Applications & OAP 1.0](docs/applications/README.md)**.

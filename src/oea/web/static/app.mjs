@@ -1,5 +1,7 @@
+import { initPeers, renderPeers, visibilityChoice } from "./peers.mjs";
 import { resetProviderTabs } from "./provider-tabs.mjs";
 import { renderProviderDirectory } from "./provider-chat.mjs";
+import { renderProjection } from "./peer-provider.mjs";
 import { renderProviderThread } from "./provider-thread.mjs";
 import { openImage } from "./composer-images.mjs";
 import { $, iconButton, rpc, element, modal, notify, empty } from "./ui.mjs";
@@ -27,7 +29,7 @@ function canvasRoute(){if(!location.hash.startsWith("#agent-canvas?"))return nul
 const initialCanvas=canvasRoute();
 function locationPage(){
   const [hash,tab,id]=location.hash.slice(1).split("/");
-  const page=({workspace:"overview",settings:"agent-settings",agents:"agents",plugins:"plugins","api-box":"api-box",workflows:"workflows",applications:"applications"})[hash]||"overview";
+  const page=({inbox:"inbox",devices:"devices",workspace:"overview",settings:"agent-settings",agents:"agents",plugins:"plugins","api-box":"api-box",workflows:"workflows",applications:"applications"})[hash]||"overview";
   return {page,pluginTab:Object.hasOwn(pluginTabs,tab)?tab:"installed",pluginId:page==="plugins"&&tab==="installed"&&id?id:null};
 }
 export const app={state:{canvasRoute:initialCanvas,...locationPage(),...(initialCanvas?{page:"agent-canvas"}:{}),projects:[],agents:[],instances:[],sessions:[],project:null,session:null,schema:null,status:null,epoch:0,openTabs:[],selectedInstance:null,runs:[],attentionRuns:[],artifacts:[],summary:{},unread:null,mcp:[],skills:[]},rpc};
@@ -36,7 +38,7 @@ let stream=null,refreshing=false,refreshAgain=false,sessionsChanged=false,instan
 function frame(preserve=false) {
   document.body.classList.toggle("agent-canvas-open",app.state.page==="agent-canvas");
   const s=app.state,previous=preserve?$("#page"):null,focused=preserve?document.activeElement:null;
-  const scrolls=previous?[...previous.querySelectorAll(".transcript,.v2-feed,.inspector,.settings-list")].map(node=>[node,node.scrollTop,node.scrollLeft]):[],pageTop=previous?.parentElement.scrollTop||0;
+  const scrolls=previous?[...previous.querySelectorAll(".transcript,.v2-feed,.inspector,.settings-list,.native-scroll,.peer-feed")].map(node=>[node,node.scrollTop,node.scrollLeft]):[],pageTop=previous?.parentElement.scrollTop||0;
   $("#app").innerHTML=shell(s);
   if(previous){$("#page").replaceWith(previous);previous.parentElement.scrollTop=pageTop;for(const [node,top,left] of scrolls){node.scrollTop=top;node.scrollLeft=left;}}
   $("#project-select").onchange=event=>app.selectProject(event.target.value).catch(error=>notify(error.message,true));
@@ -79,6 +81,11 @@ app.openAgent=(identity,options)=>openAgent(app,identity,options);
 app.applyUnread=(value,render=true)=>{const s=app.state;if(!value||value.session_id!==s.session?.id||value.project_id!==s.project?.id)return;if(s.unread?.session_id===value.session_id&&s.unread.revision>value.revision)return;s.unread=value;if(render)app.refreshFrame();};
 app.reloadUnread=async()=>{const s=app.state;if(!s.session)return;app.applyUnread(await rpc("sessions.unread",{session_id:s.session.id,project_id:s.project.id}));};
 app.selectProject=async id=>{
+  if(id.startsWith("remote:")){
+    app.state.remote=app.state.peerCatalog.items[Number(id.slice(7))];
+    return app.navigate("shared");
+  }
+  if(app.state.page==="shared")await app.navigate("overview");
   if(app.state.pluginId&&id!==app.state.project?.id){
     app.state.pluginId=null;
     history.replaceState(null,"","#plugins/installed");
@@ -129,7 +136,7 @@ app.navigate = async (page, { fromHistory = false, canvasRoute: nextCanvas = nul
     if (request !== navigation) return;
     if (nextCanvas) app.state.canvasRoute = nextCanvas;
     if (push) history.pushState(null, "", "#agent-canvas");
-    app.disposeProvider?.(); disposeConversation(); disposeChat();
+    app.disposePeers?.(); app.disposeProvider?.(); disposeConversation(); disposeChat();
     app.state.mobileNavigationOpen = false;
     app.state.page = page;
     app.state.pluginId = nextPluginId;
@@ -170,9 +177,11 @@ app.refreshInputs=async()=>{
 app.openSettings=async(id,create=false)=>{selectSettingsAgent(id,create);await app.navigate("agent-settings");};
 
 app.render=async()=>{
+  app.disposePeers?.();
   app.disposeProvider?.();
   const s=app.state,root=$("#page");root.className="";root.dataset.view=s.page;
   if(s.page!=="conversation")disposeConversation();
+  if(["inbox","devices","shared"].includes(s.page))return renderPeers(app,root);
   if(s.page==="api-box")return renderBox(app,root);
   if(s.page==="plugins")return renderPlugins(app,root);
   if(!s.project){root.innerHTML=empty(uiMessage("创建你的第一个项目", "Create your first project"),"",`<button class="btn primary" data-action="new-project">${uiText("新建项目", "New project")}</button>`);bindWorkbench(app,root);return;}
@@ -188,7 +197,7 @@ app.render=async()=>{
     await renderInputPanel(app,root.querySelector("[data-input-panel]"),request);
   }
   else if(s.page==="providers"&&s.session)renderProviderDirectory(app,root);
-  else if(s.page==="provider"&&s.providerTab)renderProviderThread(app,root);
+  else if(s.page==="provider"&&s.providerTab)(s.providerTab.product.device?renderProjection:renderProviderThread)(app,root);
   else if(s.page==="conversation")await renderConversation(app,root);
   else if(s.page==="chat")await renderChat(app,root);
   else{root.innerHTML=overview(s);bindWorkbench(app,root);}
@@ -297,9 +306,9 @@ async function scheduleRefresh(fact){
   try {do{refreshAgain=false;const updateSessions=sessionsChanged,updateInstances=instancesChanged;sessionsChanged=false;instancesChanged=false;const selected=s.session?.id;if(selected){const session=await rpc("sessions.get",{session_id:selected});if(s.session?.id===selected)s.session=session;}if(updateSessions||s.session?.archived){const switched=s.session?.archived;await app.reloadSessions();if(switched)s.page="overview";}else await loadInstances();if(s.page==="chat")await refreshChat(app);else if((updateInstances&&s.page==="overview")||(["overview","artifacts","conversation"].includes(s.page)&&!$(".v2-dialog-backdrop,.modal-backdrop")))await app.render();app.refreshFrame();}while(refreshAgain);}
   catch(error){notify(error.message,true);}finally{refreshing=false;}
 }
-function createProject(){const form=element(`<form><div class="field"><label for="project-name">${uiText("项目名称", "Project name")}</label><input id="project-name" required maxlength="80"></div><div class="field"><label for="project-folder">${uiText("项目原件目录（可选）", "Project source directory (optional)")}</label><div class="path-picker"><input id="project-folder" ${uiAttr("title", "原件默认只读", "Source files are read-only by default")} ${uiAttr("placeholder", "点击右侧图标选择文件夹，或留空", "Choose a folder or leave blank")}>${iconButton("folder",uiMessage("选择项目原件目录", "Choose project source directory"),{id:"pick-project-folder"})}</div></div><footer class="dialog-footer">${iconButton("plus",uiMessage("创建项目", "Create project"),{type:"submit",className:"primary"})}</footer></form>`);const close=modal(uiMessage("新建项目", "New project"),form);$("#pick-project-folder",form).onclick=async()=>{try{const picked=await pickPath({mode:"folder",category:"workspace_dir",title:languageLabel("选择项目原件目录", "Choose project source directory"),currentValue:$("#project-folder",form).value});if(!picked.cancelled)$("#project-folder",form).value=picked.path;}catch(error){notify(error.message,true);}};form.onsubmit=async event=>{event.preventDefault();try{const project=await rpc("projects.create",{name:$("#project-name",form).value,folder:$("#project-folder",form).value||null});app.state.projects.push(project);close();await loadProject(project.id);}catch(error){notify(error.message,true);}};}
+function createProject(){const form=element(`<form><div class="field"><label for="project-name">${uiText("项目名称", "Project name")}</label><input id="project-name" required maxlength="80"></div>${visibilityChoice("shared")}<div class="field"><label for="project-folder">${uiText("项目原件目录（可选）", "Project source directory (optional)")}</label><div class="path-picker"><input id="project-folder" ${uiAttr("title", "原件默认只读", "Source files are read-only by default")} ${uiAttr("placeholder", "点击右侧图标选择文件夹，或留空", "Choose a folder or leave blank")}>${iconButton("folder",uiMessage("选择项目原件目录", "Choose project source directory"),{id:"pick-project-folder"})}</div></div><footer class="dialog-footer">${iconButton("plus",uiMessage("创建项目", "Create project"),{type:"submit",className:"primary"})}</footer></form>`);const close=modal(uiMessage("新建项目", "New project"),form);$("#pick-project-folder",form).onclick=async()=>{try{const picked=await pickPath({mode:"folder",category:"workspace_dir",title:languageLabel("选择项目原件目录", "Choose project source directory"),currentValue:$("#project-folder",form).value});if(!picked.cancelled)$("#project-folder",form).value=picked.path;}catch(error){notify(error.message,true);}};form.onsubmit=async event=>{event.preventDefault();try{const project=await rpc("projects.create",{visibility:form.elements.visibility.value,name:$("#project-name",form).value,folder:$("#project-folder",form).value||null});app.state.projects.push(project);close();await loadProject(project.id);}catch(error){notify(error.message,true);}};}
 function createSession(){if(!app.state.project)return;const form=element(`<form><div class="field"><label for="session-name">${uiText("会话名称", "Session name")}</label><input id="session-name" required maxlength="80" ${uiAttr("placeholder", "例如：本轮开发协作", "e.g. Development session")}></div><p>${iconButton("plus",uiMessage("创建会话", "Create session"),{type:"submit",className:"primary"})}</p></form>`);const close=modal(uiMessage("新建会话", "New session"),form);form.onsubmit=async event=>{event.preventDefault();try{const session=await rpc("sessions.create",{project_id:app.state.project.id,name:$("#session-name",form).value});localStorage.setItem("oea-session:"+app.state.project.id,session.id);close();await loadProject(app.state.project.id);}catch(error){notify(error.message,true);}};}
-async function boot(){try{if(browserTicket){const ticket=browserTicket;browserTicket=null;const response=await fetch("/api/browser-login/redeem",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({ticket})}),value=await response.json();if(!response.ok||value.error){const error=new Error(value.error?.safe_message||"Browser login failed");error.code=value.error?.code||"PERMISSION_DENIED";throw error;}}const [schema,status,projects]=await Promise.all([rpc("agents.schema"),rpc("host.status"),rpc("projects.list",{limit:100})]);Object.assign(app.state,{schema,status,projects:projects.items,projectCursor:projects.cursor});await loadProject(projects.items.find(value=>value.id===(initialCanvas?.project_id||localStorage.getItem("oea-project")))?.id||projects.items[0]?.id);}catch(error){$("#app").innerHTML=error.code==="PERMISSION_DENIED"?empty(uiMessage("请从本机启动器打开工作区", "Open the workspace from the local launcher"),languageLabel("运行 oea open，或使用 Start-Workspace 启动器获取新的登录链接。", "Run oea open or use Start-Workspace to get a new sign-in link.")) : empty(uiMessage("暂时无法连接工作区", "Workspace unavailable"),error.message);}}
+async function boot(){try{if(browserTicket){const ticket=browserTicket;browserTicket=null;const response=await fetch("/api/browser-login/redeem",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({ticket})}),value=await response.json();if(!response.ok||value.error){const error=new Error(value.error?.safe_message||"Browser login failed");error.code=value.error?.code||"PERMISSION_DENIED";throw error;}}const [schema,status,projects]=await Promise.all([rpc("agents.schema"),rpc("host.status"),rpc("projects.list",{limit:100})]);Object.assign(app.state,{schema,status,projects:projects.items,projectCursor:projects.cursor});initPeers(app);await loadProject(projects.items.find(value=>value.id===(initialCanvas?.project_id||localStorage.getItem("oea-project")))?.id||projects.items[0]?.id);}catch(error){$("#app").innerHTML=error.code==="PERMISSION_DENIED"?empty(uiMessage("请从本机启动器打开工作区", "Open the workspace from the local launcher"),languageLabel("运行 oea open，或使用 Start-Workspace 启动器获取新的登录链接。", "Run oea open or use Start-Workspace to get a new sign-in link.")) : empty(uiMessage("暂时无法连接工作区", "Workspace unavailable"),error.message);}}
 window.addEventListener("pagehide",()=>{stream?.close();app.disposeProvider?.();disposeConversation();disposeChat();});
 window.addEventListener("hashchange",()=>{if(new URLSearchParams(location.hash.slice(1)).has("oea-login")){location.reload();return;}const route=canvasRoute();if(route){app.navigate("agent-canvas",{fromHistory:true,canvasRoute:route}).catch(error=>notify(error.message,true));}else{const next=locationPage();app.navigate(next.page,{fromHistory:true,pluginTab:next.pluginTab,pluginId:next.pluginId}).catch(error=>notify(error.message,true));}});
 window.addEventListener("keydown",event=>{if(event.key==="Escape"&&app.state.mobileNavigationOpen)$(".nav-scrim")?.click();if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==="k"){event.preventDefault();if(!$(".v2-dialog-backdrop"))$('[data-action="search"]')?.click();}});boot();

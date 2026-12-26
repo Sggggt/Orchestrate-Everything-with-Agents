@@ -1,5 +1,8 @@
-import { watchEarlier, captureReader, mergeMessages } from "./history-window.mjs";
-import { productIcon, providerCall } from "./provider-tabs.mjs";
+import { memberDialog, groupMembers } from "./peer-project.mjs";
+import { action, deviceBadge } from "./peer-ui.mjs";
+import { watchEarlier, atLatest, captureReader, mergeMessages } from "./history-window.mjs";
+import { showProjection } from "./peer-provider.mjs";
+import { productIcon, providerCall, openProvider } from "./provider-tabs.mjs";
 import { $, dateMarkup, escape, icon, iconButton, rpc, element, modal, notify, empty } from "./ui.mjs";
 import { message as uiMessage, uiOption, uiText, label as languageLabel, uiAttr } from "./preferences.mjs";
 import { markdown } from "./markdown.mjs";
@@ -10,7 +13,7 @@ import { showProviders } from "./provider-tabs.mjs";
 
 const drafts=new Map();let active=null;
 function draft(session){if(!drafts.has(session))drafts.set(session,{content:"",board_id:null,recipients:[],notifyOnly:false,reply:null,key:crypto.randomUUID()});return drafts.get(session);}
-const nearBottom=feed=>feed.scrollHeight-feed.scrollTop-feed.clientHeight<90;
+const nearBottom=atLatest;
 export function disposeChat(){if(active?.onVisible){document.removeEventListener("oea-language-change",active.updateTargets);document.removeEventListener("visibilitychange",active.onReturn);document.removeEventListener("visibilitychange",active.onVisible);document.removeEventListener("oea-modal-close",active.onVisible);}active=null;}
 const productMap=items=>new Map(items.flatMap(p=>[p.id,p.name].map(k=>[k.toLowerCase(),p])));
 export async function refreshChatProducts(app){
@@ -40,7 +43,7 @@ export async function renderChat(app,root){
   s.chatProducts=productMap(products.items);
   d.board_id=d.reply?.board_id||general?.id;
   root.className="panel-page collaboration-page";
-  root.innerHTML=`<div class="v2-actions chat-controls"><button id="other-agents" class="btn">${uiText("其他 Agent","Other agents")}</button><label class="sr-only" for="collaboration-mode">${uiText("协作模式", "Collaboration mode")}</label><select id="collaboration-mode"><option value="direct" ${uiOption("直接管理", "Direct management")}>${languageLabel("直接管理", "Direct management")}</option><option value="collaborative" ${uiOption("manager 协作", "Manager coordination")}>${languageLabel("manager 协作", "Manager coordination")}</option></select><button class="icon-btn" id="add-instance" ${uiAttr("title", "添加实例", "Add instance")} ${uiAttr("aria-label", "添加实例", "Add instance")}>${icon("plus")}</button></div><section class="v2-chat"><div id="message-feed" class="conversation group-conversation v2-feed" role="log" ${uiAttr("aria-label", "群聊消息", "Group messages")}></div><button id="new-messages" class="v2-new-messages" hidden></button><form id="group-composer" class="composer v2-composer"><div id="reply-strip"></div>
+  root.innerHTML=`<div class="v2-actions chat-controls">${s.peerList?.items?.length||externalMembers.some(m=>m.peer_id)?`<button class="btn" id="peer-members">${icon("desktop")}${uiText("协作成员","Team members")}</button>`:""}<button id="other-agents" class="btn">${uiText("其他 Agent","Other agents")}</button><label class="sr-only" for="collaboration-mode">${uiText("协作模式", "Collaboration mode")}</label><select id="collaboration-mode"><option value="direct" ${uiOption("直接管理", "Direct management")}>${languageLabel("直接管理", "Direct management")}</option><option value="collaborative" ${uiOption("manager 协作", "Manager coordination")}>${languageLabel("manager 协作", "Manager coordination")}</option></select><button class="icon-btn" id="add-instance" ${uiAttr("title", "添加实例", "Add instance")} ${uiAttr("aria-label", "添加实例", "Add instance")}>${icon("plus")}</button></div><section class="v2-chat"><div id="message-feed" class="conversation group-conversation v2-feed" role="log" ${uiAttr("aria-label", "群聊消息", "Group messages")}></div><button id="new-messages" class="v2-new-messages" hidden></button><form id="group-composer" class="composer v2-composer"><div id="reply-strip"></div>
     <div id="send-preview" role="status" hidden></div>
     <div id="recipient-chips" ${uiAttr("aria-label", "收件人", "Recipients")}></div>
     <label class="sr-only" for="message-content">${uiText("消息正文", "Message")}</label>
@@ -86,7 +89,7 @@ export async function renderChat(app,root){
     const matches=choices.filter(item=>[item.label,item.value,...(item.mentionNames||[])].join(" ").toLocaleLowerCase().includes(term));
     const renderTarget=item=>{
       const product=s.chatProducts.get(item.provider);
-      return `<button type="button" value="${escape(item.value)}" title="${escape(item.title)}" ${item.disabled?'disabled aria-disabled="true"':""}>${product?.logo?productIcon(product):icon(item.kind)}<span>${escape(item.label)}</span></button>`;
+      return `<button type="button" value="${escape(item.value)}" title="${escape(item.title)}" ${item.disabled?'disabled aria-disabled="true"':""}>${product?.logo?productIcon(product):icon(item.kind)}<span>${escape(item.label)}</span>${deviceBadge(deviceInfo(s,item.device))}</button>`;
     };
     const external=matches.filter(item=>item.value.startsWith("external:"));
     const others=matches.filter(item=>item.value!=="all"&&!item.value.startsWith("external:"));
@@ -94,6 +97,7 @@ export async function renderChat(app,root){
     if(external.length||!term){
       options+=`<h3>${languageLabel("外部 Agent","External agents")}</h3>`;
       options+=external.length?external.map(renderTarget).join(""):`<div class="no-recipients">${languageLabel("尚无外部 Agent 加入本群","No external agents have joined this chat")}</div>`;
+      if(external.some(item=>item.disabled))options+=`<p class="no-recipients">${uiText("离线时仍可留言，但暂时无法唤醒对方。","You can leave a message while they’re offline. They can’t respond immediately.")}</p>`;
       options+=`<button type="button" data-copy-join>${icon("link")}<span>${languageLabel("复制入群指令","Copy join instructions")}</span></button>`;
     }
     let group="";
@@ -134,6 +138,8 @@ export async function renderChat(app,root){
     }finally{menu.removeAttribute("aria-busy");}
   }
   picker.onclick=()=>{if(menu.hidden){token=null;openPicker();}else closePicker();};
+  const members=$("#peer-members",root);
+  if(members)members.onclick=()=>groupMembers(app,()=>renderChat(app,root));
   $("#other-agents",root).onclick=()=>showProviders(app);
   const photos=attachImages(composer,input,picker,d,projectId,sessionId);
   composer.addEventListener("focusout",event=>{if(!composer.contains(event.relatedTarget))closePicker();});
@@ -161,7 +167,7 @@ export async function renderChat(app,root){
   };
   watchEarlier($("#message-feed"),()=>$("#older-messages",root),()=>active?.records[0]?.position);
   $("#new-messages").onclick=()=>loadLatest(app);
-  $("#message-feed").addEventListener("scroll",()=>{if(active&&nearBottom($("#message-feed"))){if(active.history)loadLatest(app);else markRead(app);}},{passive:true});
+  $("#message-feed").addEventListener("scroll",()=>{if(active&&nearBottom($("#message-feed"))){if(active.history)loadLatest(app,false);else markRead(app);}},{passive:true});
   $(".v2-composer").onsubmit=async event=>{
     event.preventDefault();
     const button=composer.querySelector("button[type=submit]");
@@ -231,7 +237,15 @@ export async function renderChat(app,root){
   active.updateTargets=updateTargets;
   document.addEventListener("oea-language-change",updateTargets);
   active.reply=async message=>{d.reply={id:message.id,board_id:message.board_id,private:message.board?.scope==="inbox",owner:message.board?.inbox_owner_id||message.board?.owner_instance_id,name:message.board?.owner_name,excerpt:message.content.slice(0,90)};d.board_id=message.board_id;d.key=crypto.randomUUID();updateReply();$("#message-content").focus();};
-  updateTargets();updateReply();await loadLatest(app);
+  updateTargets();updateReply();
+  const saved=s.groupReader;
+  s.groupReader=null;
+  if(saved&&saved.session===sessionId&&saved.project===projectId){
+    Object.assign(active,saved);
+    renderFeed(app);
+    $("#message-feed").scrollTop=saved.top;
+    await refreshChat(app);
+  }else await loadLatest(app);
 }
 
 const workIssueLabels = new Map([
@@ -260,27 +274,70 @@ export function recipientLabels(message,state){
 export function messageSource(message,state){
   const source=message.source,instance=state.instances.find(value=>value.id===source.instance_id);
   const name=source.kind==="external"&&source.registration_no?(source.product||source.name||languageLabel("外部 Agent","External Agent"))+" #"+source.registration_no:source.kind==="user"?languageLabel("你", "You"):source.name||instance?.name||state.agents.find(row=>row.definition.id===source.agent_id)?.definition.name||(source.kind==="external"?languageLabel("外部 Agent","External Agent"):"Agent");
-  return {name:conversationLabel(name),agentId:source.agent_id||instance?.agent_id,instanceId:source.instance_id,kind:source.kind};
+  return {name:conversationLabel(source.peer_id?source.name||source.display_name||name:name),agentId:source.agent_id||instance?.agent_id,instanceId:source.instance_id,kind:source.kind};
+}
+function deviceInfo(s,source){
+  if(!source?.peer_id)return null;
+  return s.peerList?.items?.find(p=>p.peer_id===source.peer_id)||{...source,online:source.status==="online",display_name:source.device_name||source.display_name||source.name};
 }
 function sourceAvatar(message,state){
-  const source=messageSource(message,state),target=source.kind==="manager"&&source.agentId?`data-message-agent="${escape(source.agentId)}"`:source.instanceId?`data-message-instance="${escape(source.instanceId)}"`:"";
+  const source=messageSource(message,state);
   const product=source.kind==="external"&&state.chatProducts?.get(message.source.product?.toLowerCase());
-  if(product?.logo)return '<span class="v2-avatar external has-logo">'+productIcon(product)+'</span>';
-  return target?`<button class="v2-avatar ${escape(source.kind)}" ${target} title="${source.kind==="manager"?languageLabel("选择实例", "Choose instance"):languageLabel("打开对话", "Open conversation")}" aria-label="${escape(source.name)} · ${source.kind==="manager"?languageLabel("选择实例", "Choose instance"):languageLabel("打开对话", "Open conversation")}">${escape(source.name.slice(0,1))}</button>`:`<span class="v2-avatar ${escape(source.kind)}">${escape(source.name.slice(0,1))}</span>`;
+  const avatar=product?.logo?productIcon(product):escape(source.name.slice(0,1));
+  const style=`v2-avatar ${escape(source.kind)}${product?.logo?" has-logo":""}`;
+  if(source.kind==="user"&&!message.source.peer_id)return `<span class="${style}">${avatar}</span>`;
+  return `<button type="button" class="${style}" data-message-target="${escape(message.id)}"
+    ${uiAttr("aria-label","打开 {0} 的会话","Open conversation with {0}",source.name)}>${avatar}</button>`;
 }
+
+async function openTarget(app,button){
+  const s=app.state,view=active;
+  if(!view)return;
+  const row=view.records.find(row=>row.id===button.dataset.messageTarget);
+  if(!row)return;
+  const scope={project_id:view.project,session_id:view.session};
+  const result=await rpc("messages.open_target",{...scope,message_id:row.id});
+  if(active!==view)return;
+  const feed=$("#message-feed");
+  if(!nearBottom(feed))s.groupReader={...scope,session:view.session,project:view.project,top:feed.scrollTop,
+    records:view.records,hasOlder:view.hasOlder,latestPosition:view.latestPosition,history:view.history};
+  if(result.kind==="instance")return app.openInstance(result.id);
+  if(result.kind==="provider"){
+    const tool=s.chatProducts.get(result.provider.toLowerCase());
+    if(tool&&result.login_id)return openProvider(app,tool,{...result,title:result.name,logged_in:true});
+    return showProviders(app,result.provider);
+  }
+  if(result.kind==="projected"){
+    const page=await rpc("peers.projected_providers",scope);
+    if(active!==view)return;
+    const link=page.items.find(link=>link.id===result.id);
+    if(link)return showProjection(app,link);
+  }
+  s.groupReader=null;
+  const device=deviceInfo(s,result.peer_id?result:row.source);
+  return memberDialog(app,{...device,name:result.name||row.source.name},()=>{
+    if(active===view)view.reply(row);
+  });
+}
+
 function deliverySummary(message){
   const deliveries=(message.deliveries||[]).filter(item=>item.kind!=="user"), issues=message.issues||[];
+  const queued=deliveries.filter(d=>d.status==="queued_offline").length;
   const accepted=new Set(deliveries.map(d=>d.run_id).filter(Boolean)).size;
   const status=[uiText("已保存","Saved")];
-  if(deliveries.length){
-    status.push(uiText("已送达 {0}","Delivered {0}",deliveries.length),
-      `${uiText("已读","Read")} <span data-delivery-read-count="${escape(message.id)}">${deliveries.filter(item=>item.read_at).length}</span>/${deliveries.length}`);
+  if(queued)status.push(uiText("离线待送达 {0}","Queued offline {0}",queued));
+  if(deliveries.length>queued){
+    status.push(uiText("已送达 {0}","Delivered {0}",deliveries.length-queued),
+      `${uiText("已读","Read")} <span data-delivery-read-count="${escape(message.id)}">${deliveries.filter(item=>item.read_at).length}</span>/${deliveries.length-queued}`);
     if(accepted)status.push(uiText("关联任务 {0}","Linked runs {0}",accepted));
     else if(message.notify_only)status.push(uiText("仅通知","Notify only"));
   }
   const unconfirmed=issues.filter(issue=>issue.reason==="WAKE_UNCONFIRMED").length;
+  const waiting=issues.filter(issue=>issue.reason==="WAKE_PENDING").length;
+  if(waiting)status.push(uiText("等待对话空闲 {0}","Waiting for a free conversation {0}",waiting));
   if(unconfirmed)status.push(uiText("唤醒未确认 {0}","Wake unconfirmed {0}",unconfirmed));
-  if(issues.length>unconfirmed)status.push(`<strong>${uiText("回执问题 {0}","Receipt issues {0}",issues.length-unconfirmed)}</strong>`);
+  const other=issues.length-unconfirmed-waiting;
+  if(other)status.push(`<strong>${uiText("回执问题 {0}","Receipt issues {0}",other)}</strong>`);
   const hints=deliveries.map(item=>[item.instance_name||item.name,item.read_at?new Date(item.read_at).toLocaleString():languageLabel("未读","Unread")].join(" · "));
   return `<span title="${escape(hints.join("\n"))}">${status.join(" · ")}</span>`;
 }
@@ -292,7 +349,7 @@ function applyLatest(view,page){
   view.latestPosition=rows.at(-1)?.position||0;
   view.history=false;
 }
-async function loadLatest(app){if(!active||app.state.page!=="chat"||!$("#message-feed"))return;const view=active;const page=await rpc("messages.list",{session_id:view.session,project_id:view.project,order:"desc",limit:100});if(active!==view||app.state.page!=="chat")return;applyLatest(view,page);renderFeed(app,true);await markRead(app);}
+async function loadLatest(app,jump=true){if(!active||app.state.page!=="chat"||!$("#message-feed"))return;const view=active;const page=await rpc("messages.list",{session_id:view.session,project_id:view.project,order:"desc",limit:100});if(active!==view||app.state.page!=="chat")return;if(!jump&&!nearBottom($("#message-feed")))return;applyLatest(view,page);renderFeed(app,true);await markRead(app);}
 const starters=[
   ["交叉评审","Review a change","请分别评审当前改动，标明文件、行号和复现条件，再核对彼此的结论。","Review the current changes independently. Cite files, lines and reproduction steps, then compare findings."],
   ["方案比较","Compare designs","请给出两种实现方式，比较成本、风险和可验证的验收条件，最后列出分歧。","Compare two approaches by cost, risk and acceptance checks. List any remaining disagreements."],
@@ -315,8 +372,12 @@ async function copyJoin(s){
   try{await navigator.clipboard.writeText(externalJoinInstruction(s));notify(uiMessage("入群指令已复制，请发给要加入本群的外部 Agent。","Join instructions copied. Send them to the external Agent you want to join."));}
   catch{notify(uiMessage("未能复制入群指令。","Could not copy the join instructions."),true);}
 }
-function renderFeed(app,bottom=false){const feed=$("#message-feed");if(!feed||!active)return;const scroll=feed.scrollTop;const s=app.state;
-  feed.innerHTML=`${active.records.length?`<p><button class="btn" id="older-messages">${uiText("查看更早消息", "View earlier messages")}</button></p>`:starterPanel()}${active.records.map(message=>{const source=message.source,{name}=messageSource(message,s);return `<article data-id="${escape(message.id)}" class="v2-message ${escape(source.kind)}">${sourceAvatar(message,s)}<div class="v2-message-main"><div class="v2-message-meta"><strong>${escape(name)}</strong><time>${dateMarkup(message.created_at)}</time></div><div class="message-recipients">${recipientLabels(message,s).map(label=>`<span>${escape(label)}</span>`).join("")}</div>${message.reply_to?`<div class="v2-muted">${uiText("↳ 关联原讨论", "↳ Original discussion")}</div>`:""}<div class="v2-bubble markdown">${imageLinks(source.image_ids,s.project.id)}${markdown(message.content)}</div><div class="v2-message-foot">${deliverySummary(message)}<button data-reply="${escape(message.id)}" ${uiAttr("title", "答复", "Reply")} ${uiAttr("aria-label", "答复", "Reply")}>${icon("reply")}</button><button data-receipt="${escape(message.id)}" ${uiAttr("title", "消息回执", "Message receipt")} ${uiAttr("aria-label", "消息回执", "Message receipt")}>${icon("list")}</button></div></div></article>`;}).join("")}`;
+function renderFeed(app,bottom=false){const feed=$("#message-feed");if(!feed||!active)return;const restore=bottom?null:captureReader(feed,".v2-message");const s=app.state;
+  feed.innerHTML=`${active.records.length?`<p><button class="btn" id="older-messages">${uiText("查看更早消息", "View earlier messages")}</button></p>`:starterPanel()}${active.records.map(message=>{const source=message.source,{name}=messageSource(message,s);return `<article data-id="${escape(message.id)}" class="v2-message ${escape(source.kind)}">${sourceAvatar(message,s)}<div class="v2-message-main"><div class="v2-message-meta"><strong>${escape(name)}</strong>${deviceBadge(deviceInfo(s,source),true)}<time>${dateMarkup(message.created_at)}</time></div><div class="message-recipients">${recipientLabels(message,s).map(label=>`<span>${escape(label)}</span>`).join("")}</div>${message.reply_to?`<div class="v2-muted">${uiText("↳ 关联原讨论", "↳ Original discussion")}</div>`:""}<div class="v2-bubble markdown">${imageLinks(source.image_ids,s.project.id)}${markdown(message.content)}</div><div class="v2-message-foot">${deliverySummary(message)}<button data-reply="${escape(message.id)}" ${uiAttr("title", "答复", "Reply")} ${uiAttr("aria-label", "答复", "Reply")}>${icon("reply")}</button><button data-receipt="${escape(message.id)}" ${uiAttr("title", "消息回执", "Message receipt")} ${uiAttr("aria-label", "消息回执", "Message receipt")}>${icon("list")}</button></div></div></article>`;}).join("")}`;
+  for(const button of feed.querySelectorAll("[data-member-peer]")){
+    const row=active.records.find(row=>row.id===button.closest("[data-id]").dataset.id);
+    button.onclick=()=>memberDialog(app,deviceInfo(s,row.source));
+  }
   for(const button of feed.querySelectorAll("[data-starter]"))button.onclick=()=>{
     const input=$("#message-content"), task=starters[Number(button.dataset.starter)];
     input.value+=(input.value?"\n":"")+languageLabel(task[2],task[3]);
@@ -338,12 +399,14 @@ function renderFeed(app,bottom=false){const feed=$("#message-feed");if(!feed||!a
     }catch{notify(uiMessage("检测失败，请重试。","Could not check the computer. Try again."),true);}
     finally{detect.disabled=false;}
   };
-  for(const button of feed.querySelectorAll("[data-message-agent]"))button.onclick=()=>app.openAgent(button.dataset.messageAgent,{choose:true});
-  for(const button of feed.querySelectorAll("[data-message-instance]"))button.onclick=()=>app.openInstance(button.dataset.messageInstance).catch(error=>notify(error.message,true));
+  feed.onclick=event=>{
+    const button=event.target.closest("[data-message-target]");
+    if(button)action(button,()=>openTarget(app,button),null);
+  };
   if(!active.hasOlder)$("#older-messages",feed)?.parentElement.remove();
   feed.querySelectorAll(".v2-message-foot").forEach((footer,index)=>{const stamp=document.createElement("span");stamp.className="v2-read-state";stamp.dataset.readPosition=String(active.records[index].position);stamp.dataset.readBoard=active.records[index].board_id;stamp.title=languageLabel("当前浏览器的用户阅读位置，与 Agent 阅读或工作完成分别记录。", "Your reading position in this browser is tracked separately from agent reads and task completion.");footer.append(stamp);});
   updateReadStamps();
-  feed.scrollTop=bottom&&active.records.length?feed.scrollHeight:scroll;
+  if(bottom)feed.scrollTop=feed.scrollHeight;else restore();
   for(const button of feed.querySelectorAll("[data-reply]"))button.onclick=()=>active.reply(active.records.find(value=>value.id===button.dataset.reply));
   for(const button of feed.querySelectorAll("[data-receipt]"))button.onclick=async()=>{try{const receipt=await rpc("messages.get",{message_id:button.dataset.receipt,project_id:s.project.id});modal(uiMessage("消息回执", "Message receipt"),element(`<div><pre class="v2-pre">${escape(JSON.stringify(receipt,null,2))}</pre></div>`));}catch(error){notify(error.message,true);}};
   const previous=$("#older-messages",feed);
@@ -357,10 +420,10 @@ function renderFeed(app,bottom=false){const feed=$("#message-feed");if(!feed||!a
       try{
         const page=await rpc("messages.list",{session_id:view.session,project_id:view.project,order:"desc",before,limit:250});
         if(active!==view||view.records[0]?.position!==before)return;
-        const restore=captureReader(feed,".v2-message");
+
         view.records=mergeMessages(page.items.reverse(),view.records);
         view.hasOlder=page.cursor!=null&&view.records[0].position<before;
-        renderFeed(app);restore();
+        renderFeed(app);
       }catch(error){notify(error.message,true);}
       finally{
         view.loadingOlder=false;

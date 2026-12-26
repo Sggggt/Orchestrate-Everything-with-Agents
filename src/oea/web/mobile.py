@@ -12,15 +12,14 @@ from contextlib import suppress
 from typing import Annotated, Literal
 
 import iroh
-from cryptography.fernet import InvalidToken
 from pydantic import Field
 
 from oea.contracts.configuration import Configuration
 from oea.contracts.errors import RuntimeFault, require
-from oea.security.secrets import atomic_write, dpapi
-from oea.storage.persistence import encode, rows
+from oea.peer.store import allowed_projects, device, project, remember, retire, visible
+from oea.storage.persistence import encode
 from oea.web.mobile_auth import ServerAuth
-from oea.web.mobile_iroh import ALPN, IO_TIMEOUT, Listen, PathUpdates, _IrohStream, bind, invitation
+from oea.web.mobile_iroh import ALPN, IO_TIMEOUT, Listen, PathUpdates, _IrohStream
 
 
 PROTOCOL = 4
@@ -31,28 +30,8 @@ LOGGER = logging.getLogger(__name__)
 
 class PairOptions(Listen):
     remember: bool = False
+    role: Literal["owner", "peer"] = "owner"
     project_ids: list[Annotated[str, Field(min_length=1, max_length=256)]] | None = Field(None, min_length=1)
-
-
-class PairStore:
-    """Encrypted local pairing, deliberately outside the model/tool secret namespace."""
-
-    def __init__(self, host):
-        self.path = host.root / "mobile-pair.enc"
-        self.cipher = host.vault.fernet
-
-    def save(self, link):
-        addresses = link.server.bound_sockets()
-        # A direct-only client has no discovery service to look up a new port.
-        address = next((s for s in addresses if not s.startswith("[")), addresses[0])
-        data = encode({"spec": link.spec.model_dump(), "id": link.id, "projects": link.projects,
-                       "endpoint": link.server.secret_key().to_bytes().hex(), "address": address,
-                       "token": link.token.hex(), "phone": link.paired_endpoint_id}).encode()
-        atomic_write(self.path, self.cipher.encrypt(data) if self.cipher else dpapi(data))
-
-    def load(self):
-        data = self.path.read_bytes()
-        return json.loads(self.cipher.decrypt(data) if self.cipher else dpapi(data, decrypt=True))
 
 
 class Hello(Configuration):
@@ -97,49 +76,35 @@ class Link:
         self.closing = None
 
     def notify(self):
+        self.host.peers.notify(phones=False)
         self.changed.set()
         self.changed = asyncio.Event()
 
-    async def start(self, saved=None):
-        if saved:
-            self.id, self.projects = saved["id"], saved["projects"]
-            self.token, self.paired_endpoint_id = bytes.fromhex(saved["token"]), saved["phone"]
-            endpoint = await bind(self.spec, bytes.fromhex(saved["endpoint"]), saved["address"])
-        else:
-            if self.spec.project_ids is not None:
-                records = await self.host.store.call(lambda db: rows(db,
-                    "SELECT id,created_at FROM projects WHERE id IN (SELECT value FROM json_each(?))",
-                    (encode(self.spec.project_ids),)))
-                self.projects = {row["id"]: row["created_at"] for row in records}
-                require(len(self.projects) == len(self.spec.project_ids), "INVALID_PROJECT", "Refresh the project list")
-            self.code = f"{secrets.randbelow(1_000_000):06d}"
-            endpoint = await bind(self.spec)
-            try:
-                self.invitation = invitation(self.spec, endpoint.addr(), self.code)
-                self.matrix = qr_matrix(self.invitation)
-            except Exception:
-                await endpoint.close()
-                raise
-        self.server = endpoint
-        loop = asyncio.get_running_loop()
-        # UniFFI path notifications originate on Rust threads. Bind only for this link's lifetime.
-        PathUpdates.bind_loop(loop)
-        if not saved:
-            self.expiry = loop.time() + PAIR_SECONDS
-            self.timeout = loop.call_at(self.expiry, self.revoke)
-        self.listener = asyncio.create_task(self._listen(endpoint))
+    @classmethod
+    def restored(cls, host, row):
+        projects = allowed_projects(row)
+        spec = PairOptions(relay_mode=row["relay_mode"], relay_urls=json.loads(row["relay_urls_json"]),
+                           remember=bool(row["remember"]), role=row["role"], project_ids=list(projects) if projects else None)
+        link = cls(host, spec)
+        link.projects, link.token = projects, row["inbound_token_digest"]
+        link.paired_endpoint_id = row["peer_id"]
+        link.server = host.peers.network.endpoint
+        link.id = json.loads(row["last_ticket_json"] or "{}").get("link_id", link.id)
+        return link
 
-    async def _listen(self, endpoint):
-        while self.server is endpoint:
-            incoming = await endpoint.accept_next()
-            if incoming is None or self.server is not endpoint:
-                return
-            if len(self.workers) >= PAIR_ATTEMPTS + int(self.active is not None):
-                await incoming.refuse()
-                continue
-            worker = asyncio.create_task(self.connected(incoming))
-            self.workers.add(worker)
-            worker.add_done_callback(self.workers.discard)
+    def expire(self):
+        self.revoke(shutdown=True)
+
+    async def refresh_access(self):
+        if self.spec.role == "peer":
+            self.projects = await self.host.store.call(lambda db: {
+                row["id"]: row["created_at"] for row in visible(db, device(db, self.paired_endpoint_id))})
+            if self.active and getattr(self, "workspace", None):
+                self.workspace.projects = self.projects
+                subscription = self.workspace.subscription
+                if subscription and subscription.project_id not in self.projects:
+                    await self.workspace.call("watch", {})
+                await self.emit({"kind": "peer_changed"})
 
     def state(self):
         if self.active and not self.active.is_closing():
@@ -181,7 +146,7 @@ class Link:
                 raise ValueError("Pairing attempts exhausted")
             self.proving += 1
         try:
-            digest = await self._verify(stream, auth, rid, sid, frame, pairing)
+            digest = await self._verify(stream, auth, rid, sid, frame, pairing, phone_id)
         finally:
             if pairing:
                 self.proving -= 1
@@ -190,19 +155,20 @@ class Link:
             self.token, self.paired_endpoint_id = digest, phone_id
             self.code = self.matrix = self.invitation = None
             self.timeout.cancel()
-            if self.spec.remember:
-                try:
-                    PairStore(self.host).save(self)
-                except (OSError, RuntimeFault) as error:
-                    self.revoke()
-                    raise ValueError("Could not remember phone") from error
+            await self.host.store.call(lambda db: remember(
+                db, phone_id, "mobile", self.spec.role, self.label, digest, self.spec.model_dump(),
+                ticket={"link_id": self.id}, projects=self.projects if self.spec.role == "owner" else None,
+                persistent=self.spec.remember), transaction=True)
+            self.host.peers.mobile[phone_id] = self
         elif not hmac.compare_digest(self.token, digest):
             raise ValueError("Invalid device")
 
-    async def _verify(self, stream, auth, rid, sid, frame, pairing):
+    async def _verify(self, stream, auth, rid, sid, frame, pairing, phone_id):
         response = await asyncio.to_thread(auth.accept, frame.get("proof"))
         if not self.authorized_phase(pairing):
             raise ValueError("Expired authorization")
+        if pairing:
+            self.label = await self.host.peers.approval(self.offer, phone_id, "Android", "mobile")
         write(stream, {"type": "verified", "rid": rid, "sid": sid, "response": response})
         await stream.drain()
         frame = json.loads(await stream.readline())
@@ -218,31 +184,116 @@ class Link:
             return
         if self.timeout:
             self.timeout.cancel()
-        if self.spec.remember and not shutdown:
-            PairStore(self.host).path.unlink(missing_ok=True)
-        endpoint, stream = self.server, self.active
+        stream = self.active
         self.server = self.code = self.token = self.matrix = self.active = None
         self.invitation = self.paired_endpoint_id = None
         self.notify()
-        self.closing = asyncio.create_task(self._finish(endpoint, stream, reply, shutdown and self.spec.remember))
+        self.closing = asyncio.create_task(self._finish(stream, reply, shutdown))
 
-    async def _finish(self, endpoint, stream, reply, retained):
-        try:
-            if stream and not stream.is_closing():
-                with suppress(OSError):
-                    if not retained:
-                        write(stream, reply or {"type": "revoked"})
-                    await stream.finish()
-            await endpoint.close()
-            await self.listener
-            if self.providers:
-                self.providers.output = None
-            await asyncio.gather(*list(self.workers))
-            if self.providers:
-                await self.providers.detach()
-                self.providers = None
-        finally:
-            iroh.iroh_ffi.uniffi_set_event_loop(None)
+    async def _finish(self, stream, reply, retained):
+        if stream and not stream.is_closing():
+            with suppress(OSError):
+                if not retained:
+                    write(stream, reply or {"type": "revoked"})
+                await stream.finish()
+        if self.providers:
+            self.providers.output = None
+            await self.providers.detach()
+            self.providers = None
+
+    async def scoped(self, request, workspace):
+        op, args = request.op, request.args
+        peer_id = self.paired_endpoint_id
+        peers = self.host.peers
+        owner = self.spec.role == "owner"
+        if op in {"peers.hosted_providers", "peers.provider_decide"}:
+            require(owner and self.projects is None and peer_id, "PERMISSION_DENIED", "Device unavailable")
+            if op == "peers.hosted_providers":
+                require(not args, "INVALID_REQUEST", "Invalid parameters")
+                result = await peers.projections.list_for_owner(peer_id)
+            else:
+                require(set(args) == {"dir_token", "request_id", "allow"} and type(args["allow"]) is bool
+                        and all(isinstance(args[k], str) and args[k] for k in ("dir_token", "request_id")),
+                        "INVALID_REQUEST", "Invalid decision")
+                result = await peers.projections.decide_for_owner(peer_id, **args)
+            return self.host.redact(result)
+        if op.startswith("inbox."):
+            if op == "inbox.list":
+                return await peers.inbox.page(peer_id, **args)
+            if op in {"inbox.resolve", "inbox.read"}:
+                approve = args.get("approve") if op == "inbox.resolve" else None
+                require(op == "inbox.read" or type(approve) is bool, "INVALID_REQUEST", "Invalid decision")
+                always = args.get("always", False)
+                require(type(always) is bool, "INVALID_REQUEST", "Invalid decision")
+                return await peers.inbox.decide(peer_id, args["request_id"], approve, always=always)
+            raise RuntimeFault("PERMISSION_DENIED", "Inbox unavailable")
+        if op in {"peers.catalog", "peers.request", "peers.provider_action"}:
+            require(owner and self.projects is None, "PERMISSION_DENIED", "Device unavailable")
+            if op == "peers.provider_action":
+                require(args.get("action") in {"history", "send", "stop", "answer", "children", "child_history"},
+                        "PERMISSION_DENIED", "Action unavailable")
+            return await self.host.registry.call(op, args, user_initiated=True)
+        if self.projects is not None and op not in {"projects", "models"} and not (op == "watch" and not args):
+            pid = args.get("project_id")
+            require(isinstance(pid, str) and pid in self.projects, "PERMISSION_DENIED", "项目未授权给当前手机。")
+            row = await self.host.store.call(lambda db: project(db, device(db, peer_id), pid))
+            require(row["created_at"] == self.projects[pid], "PERMISSION_DENIED", "项目已更换。")
+        if op == "messages.open_target":
+            target = await peers.chat.resolve(None if owner else peer_id, args["project_id"], args["session_id"], args["message_id"])
+            if self.projects is not None and target["kind"] == "projected":
+                return {"kind": "contact", "name": target["name"]}
+            return target
+        if not owner:
+            if op in {"group.join", "group.leave"}:
+                return await peers.chat.change(args["project_id"], args["session_id"], peer_id, op == "group.join")
+            if op.startswith("shared."):
+                return await self.shared(request, peer_id)
+            if op in {"agent.archive", "agent.update"}:
+                changes = dict(args)
+                revision = changes.pop("revision")
+                if op == "agent.archive":
+                    operation = "agents.set_archived"
+                    params = dict(changes, expected_revision=revision)
+                else:
+                    operation = "agents.save"
+                    changes["id"] = changes.pop("agent_id")
+                    params = {"definition": changes, "expected_revision": revision}
+                return await peers.server.dispatch(peer_id, operation, params, request.id)
+            require(op in {"projects", "sessions", "session.create", "instance.create", "agents", "instances", "members", "chat", "watch", "history",
+                           "image.read", "image.upload", "run.send", "run.cancel", "input.reply", "chat.send"},
+                    "PERMISSION_DENIED", "Operation unavailable")
+        if op.startswith("provider."):
+            if self.providers is None:
+                self.providers = self.host.providers
+                self.providers.output = self.emit
+            return self.host.redact(await self.providers.call(op, args, limited=self.projects is not None))
+        return await workspace.call(op, args)
+
+    async def shared(self, request, peer_id):
+        peers = self.host.peers
+        action = request.op.removeprefix("shared.")
+        args = request.args.copy()
+        pid, sid = args["project_id"], args["session_id"]
+        require(action in {"providers", "new", "send", "history", "answer", "stop", "children", "child_history"},
+                "PERMISSION_DENIED", "Operation unavailable")
+        def read(db):
+            peers.projections.group(db, peer_id, pid, sid, write=action not in {"providers", "history", "children", "child_history"})
+            if action == "providers":
+                return list(db.execute("""SELECT provider AS provider_id,dir_token,provider AS display_name
+                     FROM hosted_provider_projections WHERE owner_peer_id=? AND local_project_id=?
+                     AND remote_session_id=? AND state='active'""", (peer_id, pid, sid)))
+            if action != "new":
+                hosted = peers.projections.hosted(db, peer_id, args["dir_token"], action)
+                require(hosted["local_project_id"] == pid and hosted["remote_session_id"] == sid,
+                        "NOT_FOUND", "Conversation unavailable")
+        conversations = await self.host.store.call(read)
+        if action == "providers":
+            items = (await peers.directory(peer_id))["providers"]
+            allowed = {item["provider_id"] for item in items}
+            return {"items": items, "conversations": [r for r in conversations if r["provider_id"] in allowed]}
+        if action != "new":
+            del args["project_id"], args["session_id"]
+        return await peers.projections.dispatch(peer_id, "provider." + action, args, request.id)
 
     async def emit(self, event):
         writer = self.active
@@ -255,27 +306,12 @@ class Link:
         if self.active is not writer:
             return
         try:
-            if self.projects is not None and request.op not in {"projects", "models"} and not (
-                request.op == "watch" and not request.args
-            ):
-                project_id = request.args.get("project_id")
-                require(isinstance(project_id, str) and project_id in self.projects,
-                        "PERMISSION_DENIED", "此项目未授权给当前手机。")
-                project = await self.host.projects.get(project_id)
-                require(project["created_at"] == self.projects[project_id] and self.active is writer,
-                        "PERMISSION_DENIED", "项目已更换，请重新配对。")
-            if request.op.startswith("provider."):
-                if self.providers is None:
-                    self.providers = self.host.providers
-                    self.providers.output = self.emit
-                result = self.host.redact(await self.providers.call(request.op, request.args, limited=self.projects is not None))
-            else:
-                result = await workspace.call(request.op, request.args)
+            result = await self.scoped(request, workspace)
             frame = {"type": "result", "id": request.id, "result": result}
         except RuntimeFault as error:
             frame = {"type": "error", "id": request.id, "code": error.code,
                      "message": self.host.redact(error.safe_message)}
-        except ValueError:
+        except (KeyError, TypeError, ValueError):
             frame = {"type": "error", "id": request.id, "code": "INVALID_REQUEST", "message": "Invalid parameters"}
         except Exception as error:
             # Isolate independent requests. Never include credentials, arguments or transport data in logs.
@@ -297,10 +333,20 @@ class Link:
                 await self.emit(data)
 
         workspace = Workspace(self.host, "mobile_" + self.id, event, active, projects=self.projects)
+        if self.spec.role == "peer":
+            workspace.peer_id = self.paired_endpoint_id
+            workspace.consumer_id = "peer_" + self.paired_endpoint_id
+        self.workspace = workspace
         pending = set()
         try:
             write(writer, {"type": "ready", "version": PROTOCOL, "host": self.name, "chat_controls": True, "image_upload": True,
-                           "provider_epoch": self.provider_epoch})
+                           "provider_epoch": self.provider_epoch, "can_manage_inbox": self.spec.role == "owner",
+                           "can_approve_provider": self.spec.role == "owner" and self.projects is None,
+                           "can_manage_sessions": self.spec.role == "owner",
+                           "can_grant_workspace": self.spec.role == "owner" and self.projects is None,
+                           "can_use_shared_tools": self.spec.role == "peer",
+                           "can_manage_providers": self.spec.role == "owner", "can_select_models": self.spec.role == "owner",
+                           "can_proxy_peers": self.spec.role == "owner" and self.projects is None})
             await writer.drain()
             while active():
                 line = await asyncio.wait_for(reader.readline(), timeout=IO_TIMEOUT)
@@ -312,7 +358,11 @@ class Link:
                     continue
                 request = Request.model_validate_json(line)
                 if request.op == "disconnect" and not request.args:
+                    phone_id = self.paired_endpoint_id
+                    await self.host.store.call(lambda db: retire(db, phone_id, "revoked"), transaction=True)
+                    self.host.peers.mobile.pop(phone_id, None)
                     self.revoke({"type": "result", "id": request.id, "result": {"stopped": True}})
+                    await self.closing
                     return
                 if request.op == "watch":
                     # Preserve selection order. Other reads and writes may complete independently.
@@ -328,13 +378,13 @@ class Link:
             if pending:
                 await asyncio.gather(*pending, return_exceptions=True)
             await workspace.close()
+            if self.workspace is workspace:
+                self.workspace = None
 
-    async def connected(self, incoming):
-        connection = stream = watcher = None
+    async def connected(self, connection):
+        stream = watcher = None
         try:
-            async with asyncio.timeout(20):
-                accepting = await incoming.accept()
-                connection = await accepting.connect()
+            async with asyncio.timeout(PAIR_SECONDS + 10 if not self.token else 20):
                 phone_id = str(connection.remote_id())
                 pairing = self.token is None
                 if (connection.alpn() != ALPN or not self.authorized_phase(pairing)
@@ -342,13 +392,14 @@ class Link:
                     return
                 stream = _IrohStream(connection, await connection.accept_bi())
                 await self.authenticate(stream, pairing, phone_id)
+            await self.refresh_access()
             if self.active:
                 self.active.close()
             self.active = stream
             watcher = connection.watch_paths(PathUpdates(self.notify))
             self.notify()
             await self.serve(stream, stream)
-        except (ValueError, RecursionError):
+        except (ValueError, RecursionError, RuntimeFault):
             if stream and not stream.is_closing() and self.server:
                 with suppress(OSError):
                     write(stream, {"type": "denied"})
@@ -362,51 +413,40 @@ class Link:
             if self.server and connection:
                 connection.close(0, b"")
             if self.token is None and self.attempts >= PAIR_ATTEMPTS:
-                self.revoke()
+                self.host.peers.clear_offer(self.offer)
             if watcher:
                 await watcher.stop()
 
 
 class MobileAccess:
+    """Protocol 4 browser controls share the host device manager."""
+
     def __init__(self, host):
-        self.host, self.link = host, None
-        self.lock = asyncio.Lock()
+        self.peers = host.peers
         self.restore_error = False
+        self.current = None
+
+    @property
+    def link(self):
+        return self.current if self.current and self.current.server else (
+            self.peers.inviting_mobile or next(iter(self.peers.mobile.values()), None))
 
     async def restore(self):
-        async with self.lock:
-            store = PairStore(self.host)
-            if self.link or not store.path.exists():
-                return
-            try:
-                saved = store.load()
-                link = Link(self.host, PairOptions.model_validate(saved["spec"]))
-                await link.start(saved)
-            except (InvalidToken, OSError, ValueError, RuntimeFault) as error:
-                LOGGER.warning("Could not restore mobile pairing (%s)", getattr(error, "code", type(error).__name__))
-                self.restore_error = True
-                return
-            self.link, self.restore_error = link, False
+        if not self.peers.network and not self.peers.paused:
+            await self.peers.open()
 
     async def start(self, spec):
-        async with self.lock:
-            require(not self.link or not self.link.server, "MOBILE_ACTIVE", "Stop the current link first")
-            if self.link and self.link.closing:
-                await asyncio.shield(self.link.closing)
-            require(not self.restore_error, "PAIRING_UNAVAILABLE", "Retry or revoke the saved pairing first")
-            link = Link(self.host, spec if isinstance(spec, PairOptions) else PairOptions(**spec.model_dump()))
-            await link.start()
-            self.link = link
-            return link.status()
+        await self.peers.invite(kind="mobile", **spec.model_dump())
+        self.current = self.peers.inviting_mobile
+        return self.current.status()
 
     async def stop(self, identity=None, *, shutdown=False):
-        async with self.lock:
-            link = self.link
-            if link:
-                require(identity in (None, link.id), "LINK_CHANGED", "Refresh the active link")
-                link.revoke(shutdown=shutdown)
-                await asyncio.shield(link.closing)
-                self.link = None
-            elif self.restore_error and identity == "saved":
-                PairStore(self.host).path.unlink(missing_ok=True)
-                self.restore_error = False
+        if shutdown:
+            return
+        link = self.link
+        if link:
+            require(identity in (None, link.id), "LINK_CHANGED", "Refresh the active link")
+            if link.paired_endpoint_id:
+                await self.peers.update(link.paired_endpoint_id, "revoke")
+            else:
+                await self.peers.cancel()

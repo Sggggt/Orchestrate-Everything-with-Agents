@@ -36,11 +36,26 @@ Ship `logo.png`, `plugin.json` and `provider.py` at the package root. The plugin
 }
 ```
 
-`executable` is optional for adapters without a local CLI. Supply a binary name, without arguments or a path. OEA resolves native executables using absolute PATH entries. `home_tool` adds the product’s tools directory under the OEA user root. `windows_npm` can specify a relative npm package directory pattern for a native Windows executable. The adapter selects its own subcommands.
+`executable` is optional for adapters without a local CLI. Supply a binary name, without arguments or a path. OEA resolves native executables using absolute PATH entries. `home_tool` adds the product’s tools directory under the OEA user root. `windows_npm` can specify a relative npm package directory pattern for a native Windows executable. The adapter selects its own subcommands. On Windows the bundled Codex provider checks the installed desktop app first and can fall back to a standalone CLI. DeepSeek Harness checks the Windows desktop runtime or an absolute `dsh` executable on Linux. A readable history does not establish write access. If an installed client cannot decode the history, report the error and preserve the conversation.
 
 For desktop logins the OEA control MCP client reads the advertised `thread_metadata` paths in order, using the first nonempty native ID in the client-supplied tool metadata. Paths consist of literal keys. The integration identifies itself with the provider ID or display name. Restart that MCP connection after installing or replacing a provider to refresh its catalog. Without a native ID, a delivery stays in the inbox. Never guess a conversation from a consumer name, title or recent activity.
 
 The workbench retains a per-group directory of exact native IDs across sign-outs. When reopening a conversation created by the adapter, the Host calls `resume(thread_id)`, which defaults to `resolve(thread_id)`. Return the same ID and check the project directory. An external client binding still requires `resolve`. Only active bindings can receive group mentions.
+
+### Mentions during an active turn
+
+In OEA 5.0.1, the Host checks the original login and calls `prepare` before passing the
+message body to a provider. When a provider can steer the current turn, it
+can accept the request immediately. Otherwise `PROVIDER_BUSY` from preparation
+means that no message has been sent. The receipt shows `WAKE_PENDING` until
+the same conversation can accept input. An idle notification releases the
+wait. For a Codex thread running in another process the Host checks only
+the latest turn header with backoff while a mention is waiting.
+
+A changed login, disconnection or lost permission ends the wait. The
+original group message remains available. Errors after sending leave
+`WAKE_UNCONFIRMED` and never cause automatic resubmission. These waits do
+not block history, stop or approval requests.
 
 Account selection and sign-out are Host operations. An active thread opens with its existing login. Only a new or signed-out thread prompts for a registration. On sign-out during a running turn, keep reporting the current state in `resolve` and emit a `provider` change when the turn ends so the Host can close an isolated worker. No new adapter method is required.
 
@@ -50,7 +65,7 @@ New installs and upgrades require v2. Previously registered v1 providers can sti
 
 Keep `logo.png` within 256 KiB and 1024 pixels per dimension. Include `LOGO-LICENSE.txt` for attribution. The workbench serves only the enabled revision's local image. Optional presentation values are workspace, editor, terminal, canvas and classic. Each selects a Host-owned layout. No plugin script or stylesheet runs in the browser.
 
-Desktop and Android match avatars to the registered product. Keep the native ID and message content intact during wake-up and history reads. For a recognized OEA group request, the Host returns the original body in `text` and sender details in `group_mention` on the history item. These [display fields](../mobile.md#conversation-presentation-in-4121) grant no permissions.
+Desktop and Android match avatars to the registered product. Keep the native ID and message content intact during wake-up and history reads. For a recognized OEA group request, the Host returns the original body in `text` and sender details in `group_mention` on the history item. These [display fields](../mobile.md#conversation-presentation) grant no permissions.
 
 ## Python interface
 
@@ -67,11 +82,23 @@ Reserve stdout for the JSONL protocol. The [transport](../../src/oea/plugins/pro
 | `resume(thread_id)` | Optional. Reopen a conversation created by this adapter. Defaults to `resolve(thread_id)`. Report unavailable history without creating a replacement. |
 | `prepare(thread_id)` | Acquire the exact writer without receiving the message body. The default calls `resolve`. Reject busy or inaccessible conversations unless the current turn can be steered. |
 | `send(thread_id, text)` | Submit a private turn to the prepared conversation. Return its state. |
-| `wake(thread_id, message)` | Process a directed mention. The message includes `id`, `board_id`, `project_id`, `session_id`, `content`, `reply_to`, `sender`, `recipient_registration_no` and `consumer_id`. Return the actual turn state. Never create a replacement thread or publish a private response automatically. |
+| `wake(thread_id, message)` | Process a directed mention. The message includes `id`, `board_id`, `project_id`, `session_id`, `content`, `reply_to`, `sender`, `recipient_registration_no` and `consumer_id` for a locally registered participant. A projected participant may have no local registration number. Return the actual turn state. Never create a replacement thread or publish a private response automatically. |
 | `history(thread_id, cursor=None)` | Return the declared native ID, `state`, `items` and optional `cursor`. Each item includes `id`, `role` and public `text`. Use a stable cursor for older items. |
 | `close()` | Close owned client processes, pending approvals and transport resources on worker shutdown. |
 
 The [Codex](../../integrations/codex/provider/provider.py) and [Antigravity](../../integrations/antigravity/provider/provider.py) adapters share the [CLI implementation](../../src/oea/plugins/providers/cli.py) of this interface. The [standalone plugin test](../../tests/test_provider_plugins.py) demonstrates a minimal implementation with no vendor dependencies.
+
+### Child conversations
+
+Declare the optional `children` capability only when the adapter can verify native parentage. Use `provider.children` with the already selected group and thread, optional `parent_id` for a descendant and optional `cursor`. The result contains `items` with `id`, `parent_id`, `title`, `state` and a page cursor. Call `provider.child_history` with the same selection and `child_id` for a read-only page. Neither operation binds an account or attaches a new writer.
+
+The bundled Codex adapter uses [app-server thread metadata and paged turns](https://developers.openai.com/codex/app-server/). It checks the selected thread, the full native parent chain and the working directory before reading child turns. A fork or another conversation in the same directory does not qualify. Parent activities expose `child_ids`. Child events invalidate the parent view. A projected view contains navigation and explicit final answers only. Commands, drafts, private input and approval requests remain on the running computer.
+
+Antigravity, DeepSeek Harness and Hermes use [ACP subagent announcements](https://agentclientprotocol.com/protocol/v1/subagents). The client declares support during initialization and waits for a `subagent_update` on an authorized parent before showing an entry. Each descendant must stay inside the parent's permitted directory, including any additional directories. An agent that does not report child sessions produces an empty list. A remote reader sees child status, nested navigation and messages explicitly directed back to the immediate parent. Running children can therefore have an empty conversation view.
+
+### Other optional features
+
+In projected sessions the Host fixes the worker directory and permission ceiling. The CLI adapter does not accept a remote launch mode or configuration change. [ACP slash commands](https://agentclientprotocol.com/protocol/v1/slash-commands) advertised by a client for changing session settings, permissions or logins are also restricted at the prompt boundary. Plain messages, file paths and Markdown remain text. The running computer handles permission requests. Only [session-level input forms](https://agentclientprotocol.com/protocol/v1/elicitation) can request a business answer from a collaborator.
 
 Declare optional capabilities only when implemented. `controls` exposes `controls(thread_id)` and `configure(thread_id, option, value)`. `context_window` adds a numeric window setting. `stop` exposes `stop(thread_id)`. `approve` exposes `approve(thread_id, request_id, allow, session, answers)`. Use the [mobile operation and event shapes](../mobile.md#provider-operations). Send a snapshot invalidation with `await self.emit({"kind": "provider", "thread_id": thread_id})`. Streaming events use `provider.delta`, `provider.activity` and `provider.controls`. OEA supplies the project, group and product identity.
 

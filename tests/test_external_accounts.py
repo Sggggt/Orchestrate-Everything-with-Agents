@@ -37,6 +37,7 @@ class ExternalAccountTests(unittest.IsolatedAsyncioTestCase):
         first = await self.join()
         online = (await self.host.members.list(self.session["id"], "p"))["items"][0]
         self.assertTrue(online["logged_in"])
+        self.assertEqual(online["status"], "online")
         self.assertNotIn("connection_id", online)
         await self.call("external_agents.logout")
         for index in range(6):
@@ -49,6 +50,7 @@ class ExternalAccountTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(accounts["items"]), 1)
         self.assertEqual(len(members["items"]), 1)
         self.assertFalse(members["items"][0]["logged_in"])
+        self.assertEqual(members["items"][0]["status"], "offline")
         self.assertTrue(members["items"][0]["can_notify"])
 
     async def test_occupied_numbers_are_not_stolen_and_registration_is_idempotent(self):
@@ -85,8 +87,7 @@ class ExternalAccountTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(accounts["items"][0]["registration_no"], member["registration_no"])
         self.assertFalse(accounts["items"][0]["occupied"])
         members = await self.host.members.list(self.session["id"], "p")
-        self.assertEqual(len(members["items"]), 1)
-        self.assertFalse(members["items"][0]["can_notify"])
+        self.assertEqual(members["items"], [])
         await self.call("external_agents.login", "next", registration_no=member["registration_no"])
         self.assertEqual((await self.join("next"))["id"], member["id"])
 
@@ -124,7 +125,7 @@ class AccountMigrationTests(unittest.TestCase):
                     db.execute("INSERT INTO messages(id,project_id,session_id,board_id,source_json,body,idempotency_key,input_hash,created_at) VALUES(?,'p',?,?,?,'Original',?,'hash',2)", (identity, session, session, json.dumps({"kind":"external","consumer_id":consumer,"name":name}), identity))
                 db.execute("INSERT INTO participant_deliveries(message_id,member_id,kind,name,delivered_at) VALUES('one','m1','external','Codex',3),('one','m2','external','Codex',3)")
             report = upgrade_state(source, target=target, apply=True)
-            self.assertEqual((report["format_version"], report["schema_revision"]), ("8.0", "17"))
+            self.assertEqual((report["format_version"], report["schema_revision"]), ("9.0", "18"))
             with closing(sqlite3.connect(target / "oea.sqlite")) as db:
                 self.assertEqual(db.execute("SELECT COUNT(*) FROM external_accounts").fetchone()[0], 2)
                 self.assertEqual(db.execute("SELECT COUNT(*) FROM external_members WHERE session_id='s' AND is_alias=0").fetchone()[0], 2)

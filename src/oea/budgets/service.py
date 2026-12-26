@@ -383,6 +383,7 @@ class Budgets:
         tails = Budgets.tails(policy, tail_usage)
         remaining_cost = max(0, micros(policy["max_cost"]) - currencies.get(policy["currency"], {}).get("accounted_micros", 0)) if policy["max_cost"] is not None and not cost["unknown_calls"] else None
         return {"id": budget["id"], "project_id": budget["project_id"], "session_id": budget["session_id"], "root_run_id": budget["root_run_id"], "root_workflow_run_id": budget["root_workflow_run_id"], "started_at": budget["started_at"],
+                **({"origin_peer_id": run["origin_peer_id"]} if run and run.get("origin_peer_id") else {}),
                 "scope": scope, "includes_children": scope != "run_direct", "as_of": now_ms(), "phase": budget["phase"], "cost": cost,
                 "policy": policy, "usage": usage, "provider_reported": provider, "estimated": estimated, "reserved": reserved, "needs_review": pending, "attempts": attempts,
                 "reserves": {"currency": policy["currency"], "included_in_original_budget": True,

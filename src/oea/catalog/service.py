@@ -9,7 +9,7 @@ from typing import Literal
 
 import apsw
 
-from oea.contracts.configuration import AgentDefinition, CapabilityUse, UsePolicy, Workspace, ProjectWorkspace, manager_snapshot
+from oea.contracts.configuration import AgentDefinition, CapabilityUse, UsePolicy, Workspace, ProjectWorkspace, ProjectVisibility, manager_snapshot
 from oea.contracts.domain import RunHandle, RunSpec
 from oea.catalog import reading
 from oea.contracts.errors import RuntimeFault, require
@@ -32,9 +32,12 @@ class Projects:
     @staticmethod
     def view(row):
         return {**{key: value for key, value in row.items() if key not in {"archived", "workspace_json"}},
-                "workspace": json.loads(row["workspace_json"])}
+                "workspace": json.loads(row["workspace_json"]), "approval_required": bool(row["approval_required"])}
 
-    async def create(self, name: str, *, folder: Path | None = None, project_id: str | None = None, workspace: ProjectWorkspace | None = None):
+    async def create(self, name: str, *, folder: Path | None = None, project_id: str | None = None,
+                     workspace: ProjectWorkspace | None = None, visibility: ProjectVisibility = "shared"):
+        """Create a project shared with paired collaborators unless explicitly private."""
+        require(visibility in ("shared", "private"), "INVALID_REQUEST", "Choose shared or private visibility")
         name = name.strip()
         require(0 < len(name) <= 80, "INVALID_REQUEST", "Project name must contain 1 to 80 characters")
         folder = str(Path(folder).expanduser().resolve()) if folder else None
@@ -46,14 +49,17 @@ class Projects:
             self.host.assert_project_available(identity)
             previous = one(db, "SELECT * FROM projects WHERE id=?", (identity,))
             if previous:
-                require(previous["name"] == name and previous["folder"] == folder, "IDEMPOTENCY_CONFLICT", "Project ID has different configuration")
+                require(previous["name"] == name and previous["folder"] == folder and previous["visibility"] == visibility, "IDEMPOTENCY_CONFLICT", "Project ID has different configuration")
                 require(not explicit_workspace or json.loads(previous["workspace_json"]) == workspace.model_dump(mode="json"), "IDEMPOTENCY_CONFLICT", "Project ID has different environment defaults")
                 return previous
-            db.execute("INSERT INTO projects(id,name,folder,archived,created_at,workspace_json) VALUES(?,?,?,0,?,?)", (identity, name, folder, now_ms(), workspace.model_dump_json()))
+            db.execute("INSERT INTO projects(id,name,folder,archived,created_at,workspace_json,visibility) VALUES(?,?,?,0,?,?,?)",
+                       (identity, name, folder, now_ms(), workspace.model_dump_json(), visibility))
             event(db, "project.created", project_id=identity)
             return need(db, "projects", identity)
         result = await self.host.store.call(write, transaction=True)
         self.host.notify()
+        if self.host.peers.connections or self.host.peers.mobile:
+            await self.host.peers.publish()
         return self.view(result)
 
     async def get(self, project_id: str):
@@ -113,10 +119,15 @@ class Projects:
         exists = await self.host.store.call(lambda db: one(db, "SELECT 1 FROM projects WHERE id=?", (project_id,)))
         if exists is None:
             await self.host.on_project_deleted(project_id)
+            if self.host.peers.connections or self.host.peers.mobile:
+                await self.host.peers.publish()
         else:
             self.host.project_deletion_scopes.pop(project_id, None)
         self.host.notify()
         await self.host.workspace_lifecycle.purge("project", encode([project_id, key_hash]))
+        if previous is None and self.host.peers.network:
+            for peer_id in tuple(self.host.peers.connections):
+                self.host.peers.network.task(self.host.peers.projections.cleanup(peer_id))
         return value
 
     async def list(self, *, cursor: int = 0, limit: int = 25):
@@ -156,6 +167,8 @@ class Agents:
         previous = one(db, "SELECT * FROM agent_definitions WHERE id=?", (definition.id,))
         self.host.architectures.check_save(db, definition, previous)
         if previous:
+            require(json.loads(previous["config_json"]).get("remote_workspace", False) == definition.remote_workspace,
+                    "PERMISSION_DENIED", "A workspace binding cannot be replaced by editing the Agent")
             require(previous["project_id"] == definition.project_id, "PROJECT_MISMATCH", "Agent cannot change its project")
             require(expected_revision is None or expected_revision == previous["revision"], "REVISION_CONFLICT", "Agent configuration changed")
             require(not json.loads(previous["config_json"]).get("removed"), "AGENT_REMOVED", "Deleted Agent identities cannot be reused")

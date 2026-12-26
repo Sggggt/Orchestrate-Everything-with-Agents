@@ -1,4 +1,4 @@
-"""One authenticated iroh endpoint, one ordered QUIC stream per mobile connection."""
+"""Endpoint configuration and bounded streams shared by desktop and mobile links."""
 
 import asyncio
 import base64
@@ -106,7 +106,9 @@ async def bind(spec: Listen, secret=None, address=None):
         endpoint = await iroh.Endpoint.bind(spec.options(secret, address))
     except iroh.IrohError:
         raise RuntimeFault("BIND_FAILED", "Could not start the mobile endpoint") from None
-    if spec.relay_mode != "disabled":
+    # Restoring an existing endpoint must not make local Host startup or
+    # reading the last snapshot depend on the availability of a relay.
+    if spec.relay_mode != "disabled" and address is None:
         try:
             await asyncio.wait_for(endpoint.online(), 15)
         except (TimeoutError, iroh.IrohError, asyncio.CancelledError) as error:

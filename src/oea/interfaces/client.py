@@ -1,4 +1,4 @@
-"""Client for an existing protocol-8 host; never starts another host."""
+"""Client for an existing protocol-9 host; never starts another host."""
 
 import asyncio
 import hashlib
@@ -55,7 +55,7 @@ class PlatformClient:
             response.raise_for_status()
             protocol = response.json()
             self.agent_providers = protocol.get("agent_providers", [])
-            require(protocol.get("protocol_version") == PROTOCOL_VERSION, "PROTOCOL_MISMATCH", "This client requires an OEA protocol-8 host; migrate and connect explicitly")
+            require(protocol.get("protocol_version") == PROTOCOL_VERSION, "PROTOCOL_MISMATCH", "This client requires an OEA protocol-9 host; migrate and connect explicitly")
         except BaseException:
             await self.client.aclose()
             self.client = None

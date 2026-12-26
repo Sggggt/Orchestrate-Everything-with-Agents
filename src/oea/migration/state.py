@@ -78,7 +78,7 @@ def upgrade_snapshot(data_dir=None, *, target=None, apply=False, in_place=False,
                         continue
                     copied = destination / relative
                     copied.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copyfile(source / relative, copied)
+                    shutil.copy(source / relative, copied)
                     require(file_sha256(copied) == item["sha256"], "MIGRATION_SOURCE_CHANGED", "Backup bytes differ from source")
                 report["protected_storage_roots"] = protect_storage(original, destination)
                 converter(original, source, report)
@@ -101,6 +101,14 @@ def upgrade_snapshot(data_dir=None, *, target=None, apply=False, in_place=False,
         _artifacts(original, source, files)
         if apply:
             destination.mkdir(parents=True)
+            for item in files:
+                relative = Path(item["relative_path"])
+                if len(relative.parts) == 1 and relative.name.startswith("oea.sqlite"):
+                    continue
+                copied = destination / relative
+                copied.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy(source / relative, copied)
+                require(file_sha256(copied) == item["sha256"], "MIGRATION_SOURCE_CHANGED", "Copied bytes differ from source")
         with closing(sqlite3.connect(destination / "oea.sqlite" if apply else ":memory:", isolation_level=None)) as output:
             output.row_factory = sqlite3.Row
             original.backup(output)
@@ -112,15 +120,6 @@ def upgrade_snapshot(data_dir=None, *, target=None, apply=False, in_place=False,
                     original_path = Path(row["path"]).resolve()
                     require(original_path.is_relative_to(source / "artifacts"), "MIGRATION_ARTIFACT_INVALID", "Artifact is outside managed storage")
                     output.execute("UPDATE artifacts SET path=? WHERE id=?", (str(destination / original_path.relative_to(source)), row["id"]))
-        if apply:
-            for item in files:
-                relative = Path(item["relative_path"])
-                if len(relative.parts) == 1 and relative.name.startswith("oea.sqlite"):
-                    continue
-                copied = destination / relative
-                copied.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(source / relative, copied)
-                require(file_sha256(copied) == item["sha256"], "MIGRATION_SOURCE_CHANGED", "Copied bytes differ from source")
         check()
         verify_files(source, files)
         if apply:

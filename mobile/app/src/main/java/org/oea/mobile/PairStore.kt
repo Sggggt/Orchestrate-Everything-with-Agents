@@ -4,10 +4,14 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.AtomicFile
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import computer.iroh.SecretKey as EndpointKey
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import org.json.JSONArray
 import java.io.File
 import java.security.KeyStore
 import java.util.Base64
@@ -18,18 +22,28 @@ import javax.crypto.spec.GCMParameterSpec
 
 internal class Peer(
     val host: HostTicket, val secret: ByteArray, val token: String, val remember: Boolean,
-    var code: String? = null, val home: Route = Route()
+    var code: String? = null, var home: Route = Route(), name: String = ""
 ) {
+    var name by mutableStateOf(name)
     var imageUpload = false
     var chatControls = false
     var providerEpoch = ""
+    var canManageInbox = false
+    var canApproveProvider = false
+    var canManageSessions = false
+    var canGrantWorkspace = false
+    var canManageProviders = false
+    var canUseSharedTools = false
+    var canSelectModels = false
+    var canProxyPeers = false
+    val id get() = host.computerId
 
     constructor(invite: Invitation, remember: Boolean) : this(
         invite.host, EndpointKey.generate().use { it.toBytes() }, randomHex(32), remember, invite.code
     )
 }
 
-/** One validated pairing. The invitation secret, drafts and transcripts never enter storage. */
+/** The encrypted directory supports the original single-computer record on first read. */
 internal class PairStore(context: Context) {
     private val file = AtomicFile(File(context.noBackupFilesDir, "paired-host-v4"))
     private val legacy = listOf("paired-host-v2", "paired-host-v3").map {
@@ -49,7 +63,7 @@ internal class PairStore(context: Context) {
         return generator.generateKey()
     }
 
-    suspend fun restore(): Peer? = withContext(io) {
+    suspend fun restore(): Pair<List<Peer>, String?> = withContext(io) {
         val upgraded = legacy.any { it.baseFile.exists() }
         if (upgraded) {
             legacy.forEach { it.delete() }
@@ -58,12 +72,20 @@ internal class PairStore(context: Context) {
         }
         if (!file.baseFile.exists()) {
             if (upgraded) throw PairingRejected()
-            return@withContext null
+            return@withContext emptyList<Peer>() to null
         }
         val bytes = file.readFully()
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes, 0, 12))
         val json = JSONObject(String(cipher.doFinal(bytes, 12, bytes.size - 12), Charsets.UTF_8))
+        if (!json.has("items")) {
+            val original = parse(json)
+            return@withContext listOf(original) to original.id
+        }
+        json.rows(::parse) to json.string("current").ifBlank { null }
+    }
+
+    private fun parse(json: JSONObject): Peer {
         val project = json.optJSONObject("project")?.let(::Entry)
         val session = json.optJSONObject("session")?.let(::Entry)
         val page = if (session != null) Page.Dialogs else if (project != null) Page.Sessions else Page.Projects
@@ -71,13 +93,19 @@ internal class PairStore(context: Context) {
         val secret = Base64.getDecoder().decode(json.getString("secret"))
         val token = json.getString("token")
         require(secret.size == 32 && token.matches(Regex("[0-9a-f]{64}")))
-        Peer(host, secret, token, true, home = Route(page, project, session))
+        return Peer(host, secret, token, true, home = Route(page, project, session), name = json.string("name"))
     }
 
-    suspend fun save(peer: Peer, home: Route) = withContext(io) {
-        val json = JSONObject().put("host", peer.host.payload)
-            .put("secret", Base64.getEncoder().encodeToString(peer.secret))
-            .put("token", peer.token).put("project", home.project?.json()).put("session", home.session?.json())
+    suspend fun save(peers: List<Peer>, current: String?) = withContext(io) {
+        if (peers.isEmpty()) return@withContext file.delete()
+        val items = JSONArray()
+        for (peer in peers) {
+            require(peer.remember && peer.code == null)
+            items.put(JSONObject().put("host", peer.host.payload).put("name", peer.name)
+                .put("secret", Base64.getEncoder().encodeToString(peer.secret))
+                .put("token", peer.token).put("project", peer.home.project?.json()).put("session", peer.home.session?.json()))
+        }
+        val json = JSONObject().put("current", current).put("items", items)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key())
         val encrypted = cipher.iv + cipher.doFinal(json.toString().toByteArray())
@@ -91,7 +119,4 @@ internal class PairStore(context: Context) {
         }
     }
 
-    suspend fun forget() = withContext(io) {
-        file.delete()
-    }
 }

@@ -24,7 +24,8 @@ internal fun titleForUi(raw: String, fallback: String = "对话"): String =
         .replace(memberNumber, " ").trim(' ', '·', '-').ifBlank { fallback }
 
 internal data class Entry(val id: String, val name: String, val archived: Boolean = false,
-                          val registration: Long? = null, val loginId: String? = null) {
+                          val registration: Long? = null, val loginId: String? = null,
+                          val computer: String? = null) {
     constructor(row: JSONObject) : this(row.getString("id"), row.string("name").ifBlank {
         row.string("title").ifBlank { "新对话" }
     }, row.optBoolean("archived"), row.optLong("registration_no").takeIf { it > 0 },
@@ -60,10 +61,11 @@ internal data class Item(
 internal data class Route(
     val page: Page = Page.Projects, val project: Entry? = null, val session: Entry? = null,
     val provider: String? = null, val target: Entry? = null, val archivedAgents: Boolean = false,
-    val providerName: String = provider.orEmpty()
+    val providerName: String = provider.orEmpty(), val linked: Boolean = false, val fromGroup: Boolean = false
 ) {
     val isChat get() = page == Page.Group || page == Page.Agent || page == Page.Thread
-    val archived get() = session?.archived == true
+    val remoteOffline get() = project?.computer != null && project.archived
+    val archived get() = session?.archived == true || remoteOffline
     val title get() = when (page) {
         Page.Projects -> "我的项目"
         Page.Sessions -> "会话"
@@ -85,7 +87,7 @@ internal data class Route(
         Page.Providers -> "provider.threads"
         Page.Thread -> "provider.history"
     }
-    fun back() = when (page) {
+    fun back() = if (fromGroup) Route(Page.Group, project, session) else when (page) {
         Page.Group, Page.Agent -> copy(page = Page.Dialogs, target = null)
         Page.Thread -> copy(page = Page.Providers, target = null)
         Page.Providers -> Route(Page.Dialogs, project, session)
@@ -111,7 +113,7 @@ internal data class Route(
     }
 
     // Labels and availability may change while a draft or a receipt is outstanding.
-    fun identity() = listOf(page.name, project?.id, session?.id, provider, target?.id, target?.registration?.toString(), target?.loginId, archivedAgents.toString())
+    fun identity() = listOf(page.name, project?.id, session?.id, provider, target?.id, target?.registration?.toString(), target?.loginId, archivedAgents.toString(), project?.computer)
 }
 
 internal data class Message(
@@ -119,16 +121,19 @@ internal data class Message(
     val time: Long = 0, val replyTo: String = "", val delivered: Int = 0, val read: Int = 0,
     val position: Long = 0, val kind: String = "", val title: String = "",
     val state: String = "", val sequence: Long = 0, val wakeUnconfirmed: Int = 0,
-    val images: List<String> = emptyList(), val product: String = "", val groupSender: String? = null
+    val images: List<String> = emptyList(), val product: String = "", val groupSender: String? = null,
+    val childIds: List<String> = emptyList(), val sourceKind: String = "", val wakePending: Int = 0
 ) {
     constructor(row: JSONObject) : this(
-        row.getString("id"), if (row.optBoolean("user")) "user" else row.string("role"),
+        row.getString("id"), if (row.optBoolean("user") && row.string("source_kind") != "remote_user") "user" else row.string("role"),
         row.string("name"), row.string("text"), row.optLong("time"), row.string("reply_to"),
         row.optInt("delivered"), row.optInt("read"), row.optLong("position"),
         row.string("kind"), row.string("title"), row.string("state"), row.optLong("sequence"), row.optInt("wake_unconfirmed"),
         row.optJSONArray("image_ids")?.let { ids -> List(ids.length()) { ids.getString(it) } }.orEmpty(),
         row.string("product").ifEmpty { row.optJSONObject("group_mention")?.string("product").orEmpty() },
-        row.optJSONObject("group_mention")?.let { if (it.optBoolean("user")) "我" else it.string("sender") }
+        row.optJSONObject("group_mention")?.let { if (it.optBoolean("user")) "我" else it.string("sender") },
+        row.optJSONArray("child_ids")?.let { ids -> List(ids.length()) { ids.getString(it) } }.orEmpty(),
+        row.string("source_kind"), row.optInt("wake_pending")
     )
 }
 
@@ -294,7 +299,10 @@ internal data class Screen(
     val accounts: List<ProviderAccount> = emptyList(),
     val panel: Panel? = null, val choices: Directory = Directory(),
     val feed: Feed = Feed(), val controls: Controls = Controls(), val loaded: Boolean = false, val loading: Boolean = false,
-    val picking: Boolean = false, val error: String? = null, val notice: String? = null
+    val picking: Boolean = false, val error: String? = null, val notice: String? = null,
+    val tools: List<Entry> = emptyList(), val sharedChats: List<Entry> = emptyList(),
+    val leftGroup: Boolean = false, val contact: Message? = null, val children: List<Child> = emptyList(),
+    val childView: ChildView? = null, val sharedChildTools: Set<String> = emptySet()
 ) {
     val providerInfo get() = providers.find { it.id == route.provider }
     val online get() = phase == Phase.Online

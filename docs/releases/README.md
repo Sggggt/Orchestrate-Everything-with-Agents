@@ -6,6 +6,8 @@ Product versions are independent of control protocol, OAP, state schema, graph f
 
 | Version | Notes |
 | --- | --- |
+| 5.0.1 | [Peer collaboration, phone approvals and conversation recovery](5.0.1.md) |
+| 5.0.0 preview | [Device sharing, project privacy and offline migration](5.0.0.md) |
 | 4.12.1 | [Conversation history, product icons, group mentions and offline LaTeX](4.12.1.md) |
 | 4.12.0 | [Desktop conversation tabs and Agent Provider v2](4.12.0.md) |
 | 4.11.0 | [Product integrations and the provider catalog](4.11.0.md) |

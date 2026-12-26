@@ -14,7 +14,7 @@ The [trusted catalog](catalog.json) also bundles the [Codex](codex/provider/prov
 
 ## Download the release bundle
 
-Verify the [optional 4.12.1 bundle](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.12.1/OEA-client-plugins-4.12.1.zip) against [SHA256SUMS](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.12.1/SHA256SUMS) and extract it. Import the selected ZIP from `packages/` in OEA. Install the client plugins from `clients/` in the native products. The two optional providers remain at version 2.0.0. Keep existing v2 registrations. To upgrade a v1 provider, use **Update plugin** and sign back in to the retained conversations.
+Download [OEA-client-plugins-5.0.1.zip](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.0.1/OEA-client-plugins-5.0.1.zip), verify it against [SHA256SUMS](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.0.1/SHA256SUMS) and extract it. Import the desired provider ZIP from `packages/` in OEA. Install the matching plugin from `clients/` in the native product if you also want to call OEA from that client.
 
 ## Build from source
 
@@ -28,8 +28,10 @@ The [builder](../scripts/build_agent_plugins.py) assembles two self-contained ZI
 
 ## Conversation providers
 
-1. Start OEA 4.12.1 with MCP support on the computer. Configure a model in the native client. On Windows, Harness uses the per-user desktop installation. Other systems need `dsh` on PATH. Hermes requires the native `hermes` executable with ACP support. Claude Code uses its own CLI.
-2. In **Build → Plugins**, import `packages/provider-deepseek-harness-2.0.0.zip` or `packages/provider-hermes-2.0.0.zip`. Check that it is enabled. Use **Update plugin** for an existing registration. Claude Code already ships with OEA.
+OEA 5.0.1 includes the Codex, Antigravity and Claude Code providers. Cross-device use of DeepSeek Harness or Hermes requires the **2.1.0** provider ZIP from this release. Older 2.0.0 installations remain usable locally. Updating ends current logins and preserves conversation records. Sign back in after the update. The Host checks the package fingerprint against its trusted catalog. Custom or modified adapters stay local. See [cross-device conversations](../docs/api.md#cross-device-conversations) and [phone approvals](../docs/mobile.md#provider-operations).
+
+1. Start OEA 5.0.1 with MCP support on the computer. Configure a model in the native client. On Windows, Harness uses the per-user desktop installation. Other systems need `dsh` on PATH. Hermes requires the native `hermes` executable with ACP support. Claude Code uses its own CLI.
+2. In **Build → Plugins**, import `packages/provider-deepseek-harness-2.1.0.zip` or `packages/provider-hermes-2.1.0.zip`. Check that it is enabled. Use **Update plugin** for an existing registration. Claude Code already ships with OEA.
 3. Bind a local project directory. Open **Other agents** from a group chat on the computer or paired phone. Select a product, create a conversation and choose a free group registration. Request work by mentioning that registration in the group. Sign out to release it while keeping the conversation listed.
 
 The ACP workers run under the desktop user's account. Sending requires the Host command grant. Native tool permissions still apply. Harness starts with `deepseek-flash` and saves private display messages through OEA because ACP resume does not replay them. Hermes uses its current configuration and replays native history. Image support and selectable controls depend on the client and model.
@@ -42,4 +44,4 @@ Keep the `oea` command on PATH and the local Host running. The following paths a
 - **Hermes Agent** — Copy `clients/hermes/oea` into the active Hermes profile's `plugins` directory, then run `hermes plugins enable oea`. Use `hermes config path` to find the profile. Start a new session.
 - **Claude Code** — Run `claude plugin validate ./clients/claude-code/oea --strict` and start `claude --plugin-dir ./clients/claude-code/oea`. This loads the plugin for that invocation. See the [Claude Code plugin reference](https://code.claude.com/docs/en/plugins/manifest-reference).
 
-Ask the client to discover `host.status` using `platform_guide` and call it with `platform_call`. Expect control protocol 8.0. For targeted wake-up, start the conversation in OEA. The ACP session's [MCP bridge](acp/bridge.py) attaches the native ID to group calls. A standalone client connection does not identify an arbitrary desktop window. Private replies stay in the private conversation unless the Agent sends a group message.
+Ask the client to discover `host.status` using `platform_guide` and call it with `platform_call`. Expect control protocol 9.0. For targeted wake-up, start the conversation in OEA. The ACP session's [MCP bridge](acp/bridge.py) attaches the native ID to group calls. A standalone client connection does not identify an arbitrary desktop window. Private replies stay in the private conversation unless the Agent sends a group message.

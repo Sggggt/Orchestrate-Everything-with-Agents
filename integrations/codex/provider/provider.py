@@ -10,6 +10,7 @@ from oea.storage.persistence import encode
 from oea.security.secrets import redact_fields
 from oea.plugins.providers.activity import activity, joined, plan_text
 from .adapter.activity import CODEX_DELTAS, codex_activity, patch_files
+from .adapter.children import ChildViews
 from .adapter.options import Controls, codex_models, codex_skills
 
 
@@ -28,10 +29,23 @@ class Provider(CLIProvider):
     controls_type = Controls
     action = "app-server"
     jsonrpc = False
+    visible_message = staticmethod(codex_message)
+
+    def __init__(self, **context):
+        super().__init__(**context)
+        self.child_views = ChildViews(self)
+
+    async def children(self, thread_id, parent_id=None, cursor=None):
+        return await self.child_views.children(thread_id, parent_id, cursor)
+
+    async def child_history(self, thread_id, child_id, cursor=None):
+        return await self.child_views.history(thread_id, child_id, cursor)
 
     @staticmethod
     def rpc_error(error):
         code = error.get("code")
+        if code == -32603 and "failed to reload config" in error.get("message", ""):
+            return RuntimeFault("PROVIDER_CONFIG", "Codex 无法读取设置。请检查当前客户端版本与配置是否兼容。")
         if code == -32600 and "active writer" in error.get("message", ""):
             return RuntimeFault("PROVIDER_BUSY", "其他窗口仍在使用这条 Codex 对话，请先在原窗口关闭对话。")
         if isinstance(error.get("data"), dict) and error["data"].get("type") == "modelProviderMismatch":
@@ -119,13 +133,16 @@ class Provider(CLIProvider):
             params["cursor"] = cursor
         result = await self.rpc.request("thread/turns/list", params)
         turns = result["data"]
+        require(not turns or any(turn.get("items") for turn in turns)
+                or all(turn.get("itemsView") == "full" for turn in turns),
+                "PROVIDER_UNSUPPORTED", "Codex 未能读取对话内容，请更新客户端后重试。")
         items = []
         for turn in reversed(turns):
             for item in turn["items"]:
                 role, text = codex_message(item)
                 if text:
                     items.extend(messages(role, text, f"{turn['id']}-{item['id']}", item.get("startedAtMs")))
-                elif step := codex_activity(turn["id"], item):
+                elif step := codex_activity(turn["id"], item, thread_id=thread.id):
                     if step["kind"] != "reasoning" or step["text"]:
                         items.append(step)
         if cursor is None:
@@ -144,12 +161,30 @@ class Provider(CLIProvider):
     async def load(self, thread, sending):
         if thread.loaded:
             return
+        if sending:
+            # A second app-server does not receive the desktop writer's events.
+            # Only inspect the latest turn header while a mention is waiting.
+            page = await self.rpc.request("thread/turns/list", {
+                "threadId": thread.id, "limit": 1, "itemsView": "notLoaded", "sortDirection": "desc"})
+            latest = page["data"][0] if page["data"] else {}
+            busy = latest.get("status") == "inProgress" or (
+                latest.get("status") == "interrupted" and latest.get("completedAt") is None)
+            require(not busy, "PROVIDER_BUSY", "当前对话正在其他窗口执行。")
         metadata = await self.rpc.request("thread/read", {"threadId": thread.id})
         data = self.check_codex(metadata, thread.id)
         if not thread.controls.model:
             thread.controls.codex_defaults(data)
-        await self.older_page(thread)
-        thread.inspected = True
+        if not sending:
+            await self.older_page(thread)
+            thread.inspected = True
+        else:
+            require(data.get("canAcceptDirectInput") is not False,
+                    "PROVIDER_READ_ONLY", "此对话只能在原窗口发送消息。")
+            # Keep history for the first successful attachment, but never use
+            # the previous read-only flag after the other writer has finished.
+            if not thread.inspected or thread.read_only:
+                await self.older_page(thread)
+                thread.inspected = True
         # Reading saved history never attaches a writer to another app's conversation.
         if (thread.read_only or data["status"]["type"] == "active" or thread.state == "running"
                 or data.get("canAcceptDirectInput") is False):
@@ -189,8 +224,12 @@ class Provider(CLIProvider):
                 await self.rpc.request("turn/steer", {"threadId": thread.id, "input": blocks,
                                                      "expectedTurnId": thread.turn})
             else:
-                result = await self.rpc.request("turn/start", {"threadId": thread.id, "input": blocks,
-                                                **thread.controls.turn_options(self.commands)})
+                options = thread.controls.turn_options(self.commands)
+                if getattr(self, "managed_write", False):
+                    options["sandboxPolicy"] = {"type": "workspaceWrite", "writableRoots": [str(self.directory)],
+                                                "networkAccess": False, "excludeTmpdirEnvVar": True,
+                                                "excludeSlashTmp": True}
+                result = await self.rpc.request("turn/start", {"threadId": thread.id, "input": blocks, **options})
                 if thread.running:
                     thread.turn = result["turn"]["id"]
         except RuntimeFault as error:
@@ -274,6 +313,8 @@ class Provider(CLIProvider):
             await thread.changed()
         elif thread and thread.running:
             await self.codex_update(thread, method, params)
+        elif not thread:
+            await self.child_views.event(method, params)
 
     async def codex_update(self, thread, method, params):
         if method == "turn/started":
@@ -323,7 +364,7 @@ class Provider(CLIProvider):
                         thread.changes.pop(item["id"], None)
                     else:
                         thread.changes[item["id"]] = patch_files(item["changes"])
-                step = codex_activity(thread.turn, item, final=final)
+                step = codex_activity(thread.turn, item, final=final, thread_id=thread.id)
                 if step:
                     old = thread.activities.get(step["id"])
                     if old and (not step["text"] or step["kind"] == "command" and not item.get("aggregatedOutput")):

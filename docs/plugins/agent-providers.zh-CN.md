@@ -1,6 +1,6 @@
 # 第三方 Agent 对话插件开发指南
 
-适用于 OEA 4.12.1 的 **Agent Provider v2**。本文用一个可安装的本地回显示例，演示手机私聊、群聊 @ 和原生会话绑定。接入新产品时，沿用这套接口即可复用现有的群聊路由和 Android 页面。
+适用于 OEA 5.0.1 的 **Agent Provider v2**。本文用一个可安装的本地回显示例，演示手机私聊、群聊 @ 和原生会话绑定。接入新产品时，沿用这套接口即可复用现有的群聊路由和 Android 页面。
 
 完整实现与安装步骤见 [DeepSeek Harness、Hermes Agent 和 Claude Code 插件源码](../../integrations/README.zh-CN.md)。
 
@@ -165,7 +165,7 @@ logo 固定为 logo.png，最大 256 KiB，宽高均不超过 1024 像素。随�
 | 字段 | 接入时怎么填 |
 | --- | --- |
 | 顶层 `name` 和 `version` | 包名固定为 `provider-<id>`。版本由插件独立维护，更新时保留包名。 |
-| `agent_provider.protocol` | 使用整数 `2`。与 OEA 产品版本、控制协议及移动协议分别管理。 |
+| `agent_provider.protocol` | 使用整数 `2`。OEA 5.0.1 使用控制协议 9.0、移动协议 4，版本分别管理。 |
 | `id` 和 `name` | `id` 是稳定产品标识，建议使用小写字母、数字和单连字符。`name` 用于界面显示。两者都要避开已登记产品的名称和标识。 |
 | `thread_metadata` | 桌面客户端在 MCP 工具调用中提供的原生会话 ID 路径。模板从手机创建会话，故留空。 |
 | `executable` | 需要本机 CLI 时填程序名，例如 `example`，不带路径、子命令或 `.exe`。纯 API 插件可省略。 |
@@ -231,6 +231,8 @@ OEA 为每个项目目录和产品按需启动独立 Python 进程，同一进�
 | [Antigravity 清单](../../integrations/antigravity/provider/plugin.json) | 读取单个键 `antigravity.google/conversation_id` | [ACP 适配器](../../integrations/antigravity/provider/provider.py)用 `session/prompt` 指定 `sessionId`，从 `session/update` 接收事件。 |
 | [Claude Code 清单](../../integrations/claude-code/provider/plugin.json) | 由插件新建独立进程，指定会话 UUID 并核对返回事件 | [stream-json 适配器](../../integrations/claude-code/provider/provider.py)只向原进程发送输入，不接管外部终端。 |
 
+Windows 上，Codex 优先使用已安装桌面应用的原生程序，桌面应用不可用时可使用独立 CLI。宿主分别检查历史可读性、当前写入权限和群聊唤醒结果。历史解码失败时保留错误，避免把原对话误认为空白会话。
+
 三个插件都通过[共用的 CLI 适配代码](../../src/oea/plugins/providers/cli.py)把群聊消息交给原会话。新产品可直接继承 `AgentProvider`，自行实现供应商协议。
 
 ### 一条消息如何到达插件
@@ -238,7 +240,8 @@ OEA 为每个项目目录和产品按需启动独立 Python 进程，同一进�
 1. 发送方从 `members.list` 取本群成员 ID，放入 `external_mentions`。注册号用于登录，成员 ID 用于投递。
 2. 宿主保存留言和投递记录。只有明确指定外部成员、`notify_only=false` 且存在有效绑定时，才尝试唤醒。广播、单独引用、仅通知和原键重放都不会启动新回合。
 3. 插件执行 `prepare(thread_id)`。宿主再次核对原登录、群成员资格、项目与插件修订，确认后才调用 `wake(thread_id, message)`。
-4. 插件把请求交给同一原生会话。若原回合忙碌，使用供应商支持的追加接口。无法追加时报告实际错误，禁止另建或改投其他会话。
+4. 插件把请求交给同一原生会话。若当前回合能接受输入，使用供应商支持的追加接口。若正文尚未发出，`prepare` 可返回 `PROVIDER_BUSY`。宿主按顺序等待，回执显示 `WAKE_PENDING`，此时仍能处理确认或停止回合。插件应在恢复空闲时发送 `provider` 事件。
+5. 登录变化、断连或撤权会结束等待。若已发送但无法确认结果，核对原消息的 `WAKE_UNCONFIRMED` 回执及客户端状态，不能自动重发。
 
 `wake` 收到的 `message` 包含以下字段。
 
@@ -251,7 +254,7 @@ OEA 为每个项目目录和产品按需启动独立 Python 进程，同一进�
 
 Agent 决定公开回复时，通过已获准的 OEA 工具调用 `messages.send`，使用原 `board_id`、本次消息 ID 和独立回复键。`reply_to` 只建立引用关系。需要定向通知时另选收件人，单纯告知结果可用 `notify_only=true`。插件不要自动把私聊、执行记录或最终答复发回群聊。
 
-电脑和 Android 根据登记的产品身份显示已启用插件的图标。唤醒与读取历史时保留原生会话 ID 和消息正文。宿主识别出群聊唤醒消息后，在历史条目的 `group_mention` 中提供来源信息，在 `text` 中返回群聊原文。这些[展示字段](../mobile.md#conversation-presentation-in-4121)不授予权限。
+电脑和 Android 根据登记的产品身份显示已启用插件的图标。唤醒与读取历史时保留原生会话 ID 和消息正文。宿主识别出群聊唤醒消息后，在历史条目的 `group_mention` 中提供来源信息，在 `text` 中返回群聊原文。这些[展示字段](../mobile.md#conversation-presentation)不授予权限。
 
 ## 5. 按需加入手机控件和实时更新
 
@@ -265,6 +268,18 @@ Agent 决定公开回复时，通过已获准的 OEA 工具调用 `messages.send
 | `approve` | `approve(thread_id, request_id, allow, session, answers)` 只处理该会话尚未完成的原始请求。`history` 通过 `pending` 提供请求 ID 和问题。 |
 
 耗时任务可以在供应商确认接收后返回当前状态，通过事件持续更新。当前插件传输层单次请求等待 45 秒。超时时先核对原会话，避免重复发起可能已经执行的操作。
+
+### 只读子代理对话
+
+只有能从原生记录核验父子关系的适配器才声明 `children`。使用当前已登录主会话调用 `provider.children`，可传 `parent_id` 查看下一级。用 `provider.child_history` 传入 `child_id` 分页读取。查看子会话不会换号、自动入群或取得写入权。
+
+Codex 按原生父线程标识逐级核对目录与归属。Antigravity、DeepSeek Harness 和 Hermes 只在收到 [ACP 子会话事件](https://agentclientprotocol.com/protocol/v1/subagents)后显示入口，同时检查工作目录和附加目录。远端只显示已确认可公开的回报和下钻入口。子代理尚未回报时，远端仍可查看运行状态。
+
+### 跨机共享
+
+内置的三款对话插件和随 OEA 5.0.1 提供的 DeepSeek Harness、Hermes 2.1.0 插件支持[跨机使用](../api.md#cross-device-conversations)。通过 `peers.list` 的 `supported_providers` 核对当前已启用的适配器。普通第三方插件保持本机使用，沿用同一名称或声明 `protocol: 2` 不会取得共享资格。
+
+运行机负责限制目录、命令和启动模式。业务问题可交给发起方回答，安全操作只允许运行机主人或未限定项目范围的机主手机确认。协作方不能切换到全盘权限、绕过审批或直接更改运行机的配置。
 
 ### 图片与听写
 

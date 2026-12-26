@@ -1,0 +1,165 @@
+package org.oea.mobile
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import org.json.JSONObject
+
+private fun displayField(key: String) = when (key) {
+    "name" -> "名称"
+    "description" -> "描述"
+    "instructions" -> "指令"
+    "provider" -> "第三方工具"
+    "enabled" -> "启用"
+    "model_ref" -> "模型"
+    "archived" -> "归档"
+    "removed" -> "删除"
+    else -> "内容"
+}
+
+private fun displayValue(value: Any?) = when (value) {
+    null, JSONObject.NULL -> "—"
+    true -> "是"
+    false -> "否"
+    is JSONObject -> value.string("system")
+    else -> value.toString()
+}
+
+internal class InboxEntry(row: JSONObject) {
+    val id = row.getString("id")
+    val name = row.string("display_name")
+    val project = row.string("project_id")
+    val title = row.string("title")
+    val token = row.string("dir_token")
+    val status = row.string("status")
+    val kind = row.string("kind")
+    val summary = if (kind != "workspace") row.string("summary") else {
+        val preview = row.optJSONObject("preview")
+        val action = when (preview?.string("kind")) {
+            "command" -> "执行命令"
+            "file" -> "修改文件"
+            "publish" -> "发布文件"
+            "input" -> "向运行中的命令发送输入"
+            else -> "助手正在等待确认"
+        }
+        listOfNotNull(action, preview?.string("target"), preview?.string("detail")).filter { it.isNotBlank() }.joinToString("\n")
+    }
+    val waiting = kind in setOf("approval", "workspace", "provider") && status in setOf("pending", "waiting", "awaiting_approval")
+    val fields = row.optJSONArray("diff")?.let { changes ->
+        List(changes.length()) {
+            val item = changes.getJSONObject(it)
+            Triple(displayField(item.string("field")), displayValue(item.opt("before")), displayValue(item.opt("after")))
+        }
+    }.orEmpty()
+}
+
+@Composable
+internal fun ComputerList(model: ChatModel, enabled: Boolean) {
+    var editing by remember { mutableStateOf<Entry?>(null) }
+    var removing by remember { mutableStateOf<Entry?>(null) }
+    if (model.computers.isEmpty()) return
+    Text("已连接电脑", style = MaterialTheme.typography.titleLarge, fontWeight = titleWeight)
+    for (entry in model.computers) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Text(entry.name, modifier = Modifier.weight(1f))
+            TextButton(onClick = { editing = entry }, enabled = enabled) { Text("备注") }
+            TextButton(onClick = { removing = entry }, enabled = enabled) { Text("移除", color = palette.error) }
+            FilledTonalButton(onClick = { model.selectComputer(entry.id) }, enabled = enabled) { Text("连接") }
+        }
+    }
+    editing?.let { entry ->
+        var name by remember(entry) { mutableStateOf(entry.name) }
+        AlertDialog(onDismissRequest = { editing = null }, title = { Text("电脑备注名") }, text = {
+            OutlinedTextField(name, { if (it.length <= 80) name = it }, singleLine = true)
+        }, confirmButton = {
+            TextButton(onClick = { model.renameComputer(entry.id, name); editing = null }, enabled = name.isNotBlank()) {
+                Text("保存")
+            }
+        })
+    }
+    removing?.let { entry ->
+        AlertDialog(onDismissRequest = { removing = null }, title = { Text("移除「${entry.name}」？") },
+            text = { Text("将清除这台电脑在手机上的配对和草稿。要撤销电脑上的授权，请在电脑上移除此手机。") },
+            confirmButton = { TextButton(onClick = { model.forgetComputer(entry.id); removing = null }) {
+                Text("移除", color = palette.error)
+            } }, dismissButton = { TextButton(onClick = { removing = null }) { Text("取消") } })
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun Inbox(model: ChatModel, close: () -> Unit) {
+    var filter by remember { mutableIntStateOf(0) }
+    ModalBottomSheet(onDismissRequest = close, containerColor = palette.background,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("收件箱", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = titleWeight)
+                TextButton(onClick = model::refreshInbox, enabled = model.screen.online) { Text("刷新") }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("全部", "待我处理", "协作消息").forEachIndexed { index, title ->
+                    FilterChip(filter == index, { filter = index }, { Text(title) })
+                }
+            }
+            model.screen.error?.let { Warning(it, model) }
+            if (model.inboxLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
+            val entries = model.inbox.filter { when (filter) {
+                1 -> it.waiting
+                2 -> it.kind == "message" || it.kind == "notice"
+                else -> true
+            } }
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
+                if (entries.isEmpty()) item { EmptyView("这里还没有消息") }
+                items(entries, key = { it.id }) { item -> DecisionCard(model, item) }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun DecisionCard(model: ChatModel, item: InboxEntry) {
+    val working = item.id in model.deciding
+    val available = model.screen.online && !working
+    val command = item.kind in setOf("workspace", "provider")
+    Surface(shape = cardShape, color = palette.surface,
+        border = if (command && item.waiting) androidx.compose.foundation.BorderStroke(1.dp, Color(0xffde9b28)) else null) {
+        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(item.name, color = palette.primary)
+            if (item.title.isNotBlank()) Text(item.title, fontWeight = titleWeight)
+            if (item.summary.isNotBlank()) Text(item.summary)
+            for ((field, before, after) in item.fields) {
+                Text(field, fontWeight = titleWeight)
+                Text("−  $before", color = palette.error)
+                Text("+  $after", color = palette.tertiary)
+            }
+            if (working) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (item.waiting) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton({ model.decide(item.id, false) }, Modifier.weight(1f), enabled = available) { Text("拒绝") }
+                Button({ model.decide(item.id, true) }, Modifier.weight(1f), enabled = available) {
+                    Text(if (command) "允许本次" else "同意")
+                }
+            } else if (item.status == "unread") {
+                TextButton({ model.decide(item.id, null) }, enabled = available) { Text("标为已读") }
+            } else Text(when (item.status) {
+                "approved", "applied", "completed" -> "已同意"
+                "rejected", "denied" -> "已拒绝"
+                "conflict" -> "内容已变化，请重新核对"
+                "cancelled" -> "已取消"
+                "read" -> "已读"
+                else -> "请刷新查看处理结果"
+            }, color = palette.onSurfaceVariant)
+            if (item.waiting && item.kind == "workspace" && model.canGrantWorkspace) {
+                TextButton(onClick = { model.decide(item.id, true, always = true) }, enabled = available) {
+                    Text("以后自动允许此助手")
+                }
+            }
+        }
+    }
+}

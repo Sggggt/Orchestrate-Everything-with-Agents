@@ -1,7 +1,10 @@
 """Declarative provider discovery. Plugin code is only imported in a worker."""
 
 import json
+import hashlib
 import os
+import shutil
+from functools import lru_cache
 from pathlib import Path
 import struct
 from typing import Literal
@@ -26,6 +29,27 @@ for product, directory in BUNDLED_ROOTS.items():
     if manifest["name"] != "provider-" + product or manifest["extensions"]["org.oea"]["agent_provider"]["id"] != product:
         raise ValueError(f"Invalid bundled provider identity: {product}")
     BUNDLED[manifest["name"]] = manifest
+
+
+def projection_supported(spec, root):
+    """Only packaged adapters or the exact published optional ACP sources can run projected."""
+    if spec.protocol != 2:
+        return False
+    if spec.id in BUNDLED_ROOTS:
+        return root == BUNDLED_ROOTS[spec.id]
+    expected = CATALOG["projection_digests"].get(spec.id)
+    if expected is None:
+        return False
+    fingerprint = hashlib.sha256()
+    for relative in sorted(path.relative_to(root).as_posix() for path in root.rglob("*") if path.is_file()):
+        path = root / relative
+        if path.resolve() != path:
+            return False
+        data = path.read_bytes()
+        if path.suffix in {".py", ".txt", ".json"} or relative == "LICENSE":
+            data = data.replace(b"\r\n", b"\n")
+        fingerprint.update(relative.encode() + b"\0" + hashlib.sha256(data).digest())
+    return fingerprint.hexdigest() == expected
 
 
 class ClientIntegration(BaseModel):
@@ -76,7 +100,7 @@ class ProviderSpec(BaseModel):
     id: str = Field(pattern=r"^[a-z0-9][a-z0-9.-]{0,53}$")
     name: str = Field(min_length=1, max_length=60, pattern=r"^[\w .+-]+$")
     thread_metadata: list[list[str]] = Field(default_factory=list, max_length=8)
-    capabilities: list[Literal["stop", "approve", "controls", "context_window", "images"]] = Field(default_factory=list)
+    capabilities: list[Literal["stop", "approve", "controls", "context_window", "images", "children"]] = Field(default_factory=list)
     launch_modes: list[LaunchMode] = Field(default_factory=list, max_length=12)
     executable: str | None = Field(default=None, pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_.-]*$")
     isolated: bool = False
@@ -139,8 +163,50 @@ def parse(manifest, root=None):
     return spec
 
 
+@lru_cache(maxsize=1)
+def _codex_desktop():
+    """Resolve the current user's registered desktop package without launching PowerShell."""
+    import ctypes as ct
+    api = ct.WinDLL("kernel32")
+    family = "OpenAI.Codex_2p2nqsd0c76g0"
+    count, size = ct.c_uint32(), ct.c_uint32()
+    find = api.GetPackagesByPackageFamily
+    if find(family, ct.byref(count), None, ct.byref(size), None) != 122:  # ERROR_INSUFFICIENT_BUFFER
+        return None
+    names, buffer = (ct.c_wchar_p * count.value)(), ct.create_unicode_buffer(size.value)
+    if find(family, ct.byref(count), names, ct.byref(size), buffer):
+        return None
+    for name in sorted(names[:count.value], key=lambda n: tuple(map(int, n.split("_")[1].split("."))), reverse=True):
+        length = ct.c_uint32()
+        if api.GetPackagePathByFullName(name, ct.byref(length), None) != 122:
+            continue
+        path = ct.create_unicode_buffer(length.value)
+        if not api.GetPackagePathByFullName(name, ct.byref(length), path):
+            binary = Path(path.value) / "app/resources/codex.exe"
+            if binary.is_file():
+                return binary
+    return None
+
+
 def command(spec):
     """Find a native binary without running plugin code, shell shims or project commands."""
+    if os.name == "nt" and spec.id == "codex" and spec.executable == "codex":
+        binary = _codex_desktop()
+        if binary and not binary.is_file():
+            _codex_desktop.cache_clear()
+            binary = _codex_desktop()
+        if binary:
+            return (str(binary),)
+    if spec.id == "deepseek-harness" and not spec.executable:
+        if os.name == "nt":
+            base = os.environ.get("LOCALAPPDATA")
+            if not base or not Path(base).is_absolute():
+                return None
+            app = Path(base) / "Programs/DeepSeek Harness"
+            # An empty tuple asks the signed-off adapter to start its bundled Electron runtime.
+            return () if (app / "DeepSeek Harness.exe").is_file() and (app / "resources/app.asar").is_file() else None
+        executable = shutil.which("dsh")
+        return (executable,) if executable and Path(executable).is_absolute() else None
     if not spec.executable:
         return ()
     paths = [Path(p) for p in os.get_exec_path() if Path(p).is_absolute()]

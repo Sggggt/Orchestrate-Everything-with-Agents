@@ -13,15 +13,31 @@ export function watchEarlier(feed,control,cursor) {
 }
 
 // Use the first visible message rather than the height of the whole feed. The tail can stream during a read.
-export function captureReader(feed,selector){
+export const atLatest=feed=>feed.scrollHeight-feed.clientHeight-feed.scrollTop<=2;
+
+export function captureReader(feed,selector,{prepend=false}={}){
   const edge=feed.getBoundingClientRect().top;
-  const nodes=feed.querySelectorAll(selector);
-  const anchor=Array.from(nodes).find(node=>node.getBoundingClientRect().bottom>edge);
-  const y=anchor?.getBoundingClientRect().top,id=anchor?.dataset.id,oldHeight=feed.scrollHeight;
-  return ()=>{
-    const current=anchor?.isConnected?anchor:id&&Array.from(feed.querySelectorAll(selector)).find(el=>el.dataset.id===id);
-    feed.scrollTop+=current?current.getBoundingClientRect().top-y:feed.scrollHeight-oldHeight;
+  const anchor=Array.from(feed.querySelectorAll(selector)).find(node=>node.getBoundingClientRect().bottom>edge);
+  const key=node=>node?.dataset.id??node?.dataset.entryId;
+  const top=feed.scrollTop,height=feed.scrollHeight,offset=anchor?.getBoundingClientRect().top-edge,id=key(anchor);
+  return (target=feed)=>{
+    const current=anchor?.isConnected&&target===feed?anchor:id&&Array.from(target.querySelectorAll(selector)).find(node=>key(node)===id);
+    if(current)target.scrollTop+=current.getBoundingClientRect().top-target.getBoundingClientRect().top-offset;
+    else target.scrollTop=top+(prepend?target.scrollHeight-height:0);
   };
+}
+
+export function followReader(feed,selector,more=false){
+  if(!more&&atLatest(feed))return (target=feed)=>{target.scrollTop=target.scrollHeight;};
+  return captureReader(feed,selector,{prepend:more});
+}
+
+export function latestButton(feed,button){
+  const update=()=>{button.hidden=atLatest(feed);};
+  button.onclick=()=>{feed.scrollTop=feed.scrollHeight;update();};
+  feed.addEventListener("scroll",update,{passive:true});
+  update();
+  return update;
 }
 
 export function mergeMessages(older,newer){

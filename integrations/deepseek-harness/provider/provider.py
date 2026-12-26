@@ -17,14 +17,15 @@ class Provider(ACP):
 
     def __init__(self, **context):
         super().__init__(**context)
-        if os.name == "nt":
+        self.desktop = not self.executable and os.name == "nt"
+        if self.desktop:
             app = Path(os.environ["LOCALAPPDATA"]) / "Programs" / "DeepSeek Harness"
             exe = app / "DeepSeek Harness.exe"
             require(exe.is_file() and (app / "resources/app.asar").is_file(),
                     "PROVIDER_MISSING", "请安装 DeepSeek Harness 桌面版。")
             cli = app / "resources/app.asar/dsh/node_modules/@deepseek-ai/dsh-desktop-host/lib/cli.js"
             self.executable = [str(exe), "--expose-internals", str(cli)]
-        else:
+        elif not self.executable:
             binary = shutil.which("dsh")
             require(binary and Path(binary).is_absolute(), "PROVIDER_MISSING", "未找到 dsh。")
             self.executable = [binary]
@@ -36,9 +37,11 @@ class Provider(ACP):
 
     async def connect(self):
         # Environment is local to the isolated worker, never the OEA host.
-        if os.name == "nt":
+        if self.desktop:
             os.environ["ELECTRON_RUN_AS_NODE"] = "1"
-        if not self.commands:
+        if self.projected:
+            self.permission = "workspace-write" if self.managed_write else "read-only"
+        elif not self.commands:
             self.permission = "read-only"
         os.environ["DSH_PERMISSION_MODE"] = self.permission
         await super().connect()

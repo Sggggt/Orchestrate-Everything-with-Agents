@@ -91,6 +91,7 @@ private fun PickMembers(members: Boolean, model: ChatModel, enabled: Boolean) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (!members) OutlinedTextField(name, { name = it }, singleLine = true,
             label = { Text("对话名称") }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp))
+        if (members && options.any { !it.available }) Text("对方离线时仍可留言，但暂时无法唤醒。", color = palette.onSurfaceVariant)
         if (options.size > 6 || filter.isNotEmpty()) SearchField(filter) { filter = it }
         LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 420.dp)) {
             items(filtered, key = { it.kind + "/" + it.id }) { row ->
@@ -153,8 +154,8 @@ private fun EditAgent(agent: Item, model: ChatModel, enabled: Boolean) {
             Switch(active, { active = it })
         }
         HorizontalDivider()
-        Text("默认模型", fontWeight = titleWeight, fontSize = 15.sp)
-        Box {
+        if (model.selectsModels) Text("默认模型", fontWeight = titleWeight, fontSize = 15.sp)
+        if (model.selectsModels) Box {
             val value = if (selected.isEmpty()) "未指定模型" else choices.items.find { it.id == selected }?.name
                 ?: agent.defaultModelName
             OutlinedButton(onClick = { expanded = true }, shape = RoundedCornerShape(14.dp),

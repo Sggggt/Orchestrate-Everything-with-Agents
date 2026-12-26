@@ -11,6 +11,7 @@ from typing import Literal
 from pydantic import Field, ValidationError
 
 from oea.collaboration import chat_threads, provider_accounts
+from oea.collaboration.wakes import update_receipt
 from oea.contracts.configuration import Configuration
 from oea.contracts.errors import RuntimeFault, require
 from oea.storage.persistence import encode, new_id, one, rows
@@ -82,6 +83,14 @@ class History(Selection):
     cursor: str | None = None
 
 
+class Children(History):
+    parent_id: str | None = Field(default=None, min_length=1, max_length=256)
+
+
+class ChildHistory(History):
+    child_id: str = Field(min_length=1, max_length=256)
+
+
 class Send(Selection, Write):
     text: str = Field(max_length=65536)
     image_ids: list[str] = Field(default_factory=list, max_length=4)
@@ -103,6 +112,7 @@ OPERATIONS = {"provider.list": Project, "provider.logo": ProductLogo, "provider.
               "provider.logout": Logout,
               "provider.accounts": Accounts, "provider.account_create": CreateAccount,
               "provider.account_rename": RenameAccount, "provider.account_delete": Account, "provider.open": Open,
+              "provider.children": Children, "provider.child_history": ChildHistory,
               "provider.history": History, "provider.send": Send, "provider.stop": Selection,
               "provider.controls": Selection, "provider.configure": Configure,
               "provider.approve": Approve}
@@ -125,6 +135,7 @@ class Providers:
         self.listeners, self.login_listeners = {}, {}
         self.clients, self.watchers, self.writes = {}, {}, {}
         self.wakes, self.paired = set(), set()
+        self.pending_wakes = set()
         self.retiring = set()
         self.finishing = set()
         self.closed = False
@@ -150,6 +161,8 @@ class Providers:
             expired = [self.clients.pop(k) for k in list(self.clients) if k[1] == key]
             self.paired.difference_update(expired)
             await self.close_clients(expired)
+            if self.host.peers.projections.workers:
+                await self.host.peers.projections.revalidate()
 
     def metadata(self):
         return [{"id": entry.spec.id, "name": entry.spec.name, "thread_metadata": entry.spec.thread_metadata}
@@ -283,7 +296,8 @@ class Providers:
             return await self.host.store.call(lambda db: self.listing(db, spec, binding, limited))
         if op == "provider.new":
             require(spec.thread_id or spec.registration_no, "INVALID_REQUEST", "请选择登录账号。")
-        feature = {"provider.stop": "stop", "provider.approve": "approve", "provider.configure": "controls"}.get(op)
+        feature = {"provider.stop": "stop", "provider.approve": "approve", "provider.configure": "controls",
+                   "provider.children": "children", "provider.child_history": "children"}.get(op)
         if op == "provider.send" and spec.image_ids:
             feature = "images"
             require(len(set(spec.image_ids)) == len(spec.image_ids), "INVALID_REQUEST", "请勿重复添加同一张图片。")
@@ -474,6 +488,9 @@ class Providers:
         tid = spec.thread_id
         route = await self.host.store.call(lambda db: self.lookup(db, spec, tid))
         client = self.routed(client, route)
+        if client.projection and op == "provider.approve":
+            require(desktop and not spec.session and not spec.answers, "PERMISSION_DENIED", "Use owner approval")
+            return await self.host.peers.projections.provider_decide(client.worker, spec.request_id, spec.allow)
         async with client.lock(tid):
             if op == "provider.leave":
                 thread = await client.call("resolve", tid)
@@ -504,9 +521,11 @@ class Providers:
                         db, result, client.backlog, spec.cursor if earlier else None))
             else:
                 result = await client.call(op.removeprefix("provider."), tid, **params)
-            if op in ("provider.history", "provider.controls"):
+            if op in ("provider.history", "provider.controls", "provider.children", "provider.child_history"):
                 await self.check(client, spec, route, write=False, history=result if op == "provider.history" else None)
             if op == "provider.history":
+                if client.projection and limited:
+                    result.pop("pending", None)
                 if not desktop:
                     self.selected, self.validated = spec, self.host.changed
                 return {**result, **self.summary(result, route)}
@@ -522,7 +541,7 @@ class Providers:
         require(not client.closed and not self.closed and self.registry.get(spec.provider) is client.registration,
                 "LOGIN_CHANGED", "会话登录或插件已更换。")
 
-    async def send(self, client, spec, route, method, *, image_ids=(), **payload):
+    async def send(self, client, spec, route, method, *, image_ids=(), prepared=False, **payload):
         if image_ids:
             require("images" in client.registration.spec.capabilities, "PROVIDER_UNSUPPORTED", "插件不支持图片。")
             artifacts = self.host.artifacts
@@ -536,7 +555,8 @@ class Providers:
             payload["images"] = await asyncio.to_thread(encode_images)
         # No message crosses the process boundary until the writer has acquired
         # this exact thread and the original login has been checked again.
-        await client.call("prepare", spec.thread_id)
+        if not prepared:
+            await client.call("prepare", spec.thread_id)
         await self.check(client, spec, route, write=True)
         return await client.call(method, spec.thread_id, **payload)
 
@@ -544,6 +564,34 @@ class Providers:
         task = asyncio.create_task(self._wake(target, receipt))
         self.wakes.add(task)
         task.add_done_callback(self.wakes.discard)
+
+    async def schedule_wake(self, gate, target, receipt, attempt, *, external=False, accepted=None):
+        key = receipt["id"], target["member_id"]
+        async def update(status, code=None):
+            await self.host.store.call(lambda db: update_receipt(db, *key, status, code), transaction=True)
+            self.host.notify()
+            if self.host.peers.connections:
+                self.host.peers.chat.changed(receipt["session_id"])
+
+        async def pending():
+            self.pending_wakes.add(key)
+            await update("WAKE_PENDING")
+            if accepted and not accepted.done():
+                accepted.set_result({"status": "WAKE_PENDING"})
+
+        try:
+            result = await gate.deliver(attempt, pending, external=external)
+        except (RuntimeFault, OSError) as exc:
+            if key not in self.pending_wakes:
+                raise
+            await update("WAKE_UNCONFIRMED", getattr(exc, "code", "PROVIDER_DISCONNECTED"))
+            return "WAKE_UNCONFIRMED"
+        else:
+            if key in self.pending_wakes:
+                await update(result)
+            return result
+        finally:
+            self.pending_wakes.discard(key)
 
     async def _wake(self, target, receipt):
         spec = Selection(project_id=target["project_id"], session_id=target["session_id"],
@@ -558,9 +606,20 @@ class Providers:
             message["sender"] = receipt["source"].get("name")
             message["recipient_registration_no"] = target["registration_no"]
             message["consumer_id"] = target["consumer_id"]
-            async with client.lock(spec.thread_id):
-                await self.send(client, spec, target, "wake", message=message,
-                                image_ids=receipt["source"].get("image_ids", ()))
+            gate = client.wake_gate(spec.thread_id)
+            async def attempt():
+                async with client.lock(spec.thread_id):
+                    await self.check(client, spec, target, write=True)
+                    try:
+                        await client.call("prepare", spec.thread_id)
+                    except RuntimeFault as error:
+                        if error.code == "PROVIDER_BUSY":
+                            return "busy"
+                        raise
+                    await self.send(client, spec, target, "wake", prepared=True, message=message,
+                                    image_ids=receipt["source"].get("image_ids", ()))
+                    return "delivered"
+            await self.schedule_wake(gate, target, receipt, attempt, external=client.provider == "codex")
         except RuntimeFault as error:
             # The durable inbox survives failure. Never retry an uncertain provider turn.
             await self.host.store.call(lambda db: chat_threads.unconfirmed(db, target, receipt["id"], error.code),
@@ -578,6 +637,9 @@ class Providers:
                     for signal in self.login_listeners.get(member, ()):
                         signal.set()
                     for client in list(self.clients.values()):
+                        if client.scope == scope and self.pending_wakes:
+                            for gate in client.wake_gates.values():
+                                gate.signal()
                         if (client.worker and member and client.member == member and client.scope == scope
                                 and client.signed_out is None):
                             if not await self.host.store.call(lambda db: one(db,

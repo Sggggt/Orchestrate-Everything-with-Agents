@@ -102,7 +102,7 @@ private fun Pairing(screen: Screen, model: ChatModel, checkUpdate: () -> Unit) {
     }
     fun fill(invite: Invitation?) {
         invitation = invite
-        issue = if (invite == null) "请从电脑端复制完整的 v4 配对信息" else null
+        issue = if (invite == null) "请从电脑端复制完整的手机邀请" else null
         model.errorMessage(null)
     }
     if (scanning) {
@@ -117,11 +117,13 @@ private fun Pairing(screen: Screen, model: ChatModel, checkUpdate: () -> Unit) {
             TextButton(onClick = checkUpdate) { Text("检查更新") }
         }
         Spacer(Modifier.height(24.dp))
+        ComputerList(model, !busy && !parsing)
+        Spacer(Modifier.height(16.dp))
         Text("连接电脑", fontSize = 30.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(18.dp))
         Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface) {
             Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Text("在电脑端打开「连接手机」，开启直连后扫描二维码，或复制并粘贴完整的配对信息。",
+                Text(if (busy) "请在电脑上核对并同意连接。" else "在电脑端打开「已连接设备 → 添加设备 → 添加手机」，扫描二维码，或粘贴完整的配对信息。",
                     color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 24.sp)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     FilledTonalButton(onClick = {

@@ -49,6 +49,10 @@ secrets.enc
 secrets.enc.*.new
 mobile-pair.enc
 mobile-pair.enc.*.new
+peer-keys.enc
+peer-keys.enc.*.new
+peer.key
+peer.key.*.new
 vault.key.*.new
 client-token
 client-token.*.new

@@ -13,11 +13,12 @@ import { showTaskHistory } from "./task-history.mjs";
 import { markdown } from "./markdown.mjs";
 import { pickPath } from "./file-picker.mjs";
 import { addInstance } from "./chat.mjs";
-import { mobileDialog } from "./mobile.mjs";
+import { sharingDialog, decideRequest } from "./peers.mjs";
 
 export { renderConversation,disposeConversation } from "./conversation.mjs";
 export function bindWorkbench(app,root){
   bindProviderTabs(app,root);
+  for(const b of root.querySelectorAll("[data-at-request]"))b.onclick=()=>decideRequest(app,b,b.dataset.atRequest,b.hasAttribute("data-always")?"always":b.hasAttribute("data-approve")?"yes":"no");
   const menu=$(".build-menu",root);
   if(menu)menu.ontoggle=()=>{app.state.buildOpen=menu.open;};
   const quick=$("[data-draft-for]",root);
@@ -34,7 +35,7 @@ export function bindWorkbench(app,root){
     };
   }
   const mobile=$("#mobile-link",root);
-  if(mobile)mobile.onclick=()=>mobileDialog(app.state.projects,app.state.project);
+  if(mobile)mobile.onclick=()=>app.navigate("devices");
   const toggleNavigation=open=>{app.state.mobileNavigationOpen=open;$(".layout")?.classList.toggle("navigation-open",open);$(".mobile-nav-toggle")?.setAttribute("aria-expanded",String(open));if(open)$(".sidebar-brand")?.focus();else $(".mobile-nav-toggle")?.focus();};
   if($(".mobile-nav-toggle",root))$(".mobile-nav-toggle",root).onclick=()=>toggleNavigation(!app.state.mobileNavigationOpen);
   if($(".nav-scrim",root))$(".nav-scrim",root).onclick=()=>toggleNavigation(false);
@@ -150,8 +151,9 @@ export async function openInstance(app,identity,current){
   await app.navigate("conversation");
 }
 function projectSettings(app){
-  const s=app.state,revision=s.project.revision;let folder=s.project.folder;
-  const content=element(`<form><label class="field">${uiText("项目名称", "Project name")}<input id="rename-project" required maxlength="80" value="${escape(s.project.name)}"></label><div class="field"><label for="project-folder">${uiText("原件目录", "Source directory")}</label><div class="input-actions"><input id="project-folder" readonly value="${escape(folder||"")}" ${uiAttr("placeholder", "尚未绑定", "Unbound")}><button type="button" class="icon-btn" id="choose-project-folder" ${uiAttr("title", "选择项目目录", "Choose project directory")} ${uiAttr("aria-label", "选择项目目录", "Choose project directory")}>${icon("folder")}</button></div></div><dl class="v2-kv"><dt>${uiText("数据位置", "Data location")}</dt><dd>${escape(s.status.data_dir)}</dd></dl><div class="inline-actions"><button type="button" class="icon-btn danger-text" id="delete-project" ${uiAttr("title", "永久删除项目", "Permanently delete project")} ${uiAttr("aria-label", "永久删除项目", "Permanently delete project")}>${icon("trash")}</button><button type="submit" class="icon-btn primary" ${uiAttr("title", "保存设置", "Save settings")} ${uiAttr("aria-label", "保存设置", "Save settings")}>${icon("check")}</button></div></form>`),close=modal(uiMessage("项目设置", "Project settings"),content);
+  const s=app.state;let revision=s.project.revision,folder=s.project.folder;
+  const content=element(`<form><label class="field">${uiText("项目名称", "Project name")}<input id="rename-project" required maxlength="80" value="${escape(s.project.name)}"></label><div class="field"><label for="project-folder">${uiText("原件目录", "Source directory")}</label><div class="input-actions"><input id="project-folder" readonly value="${escape(folder||"")}" ${uiAttr("placeholder", "尚未绑定", "Unbound")}><button type="button" class="icon-btn" id="choose-project-folder" ${uiAttr("title", "选择项目目录", "Choose project directory")} ${uiAttr("aria-label", "选择项目目录", "Choose project directory")}>${icon("folder")}</button></div></div><button type="button" class="btn" data-sharing>${icon("desktop")}${uiText("多机协作","Device collaboration")}</button><dl class="v2-kv"><dt>${uiText("数据位置", "Data location")}</dt><dd>${escape(s.status.data_dir)}</dd></dl><div class="inline-actions"><button type="button" class="icon-btn danger-text" id="delete-project" ${uiAttr("title", "永久删除项目", "Permanently delete project")} ${uiAttr("aria-label", "永久删除项目", "Permanently delete project")}>${icon("trash")}</button><button type="submit" class="icon-btn primary" ${uiAttr("title", "保存设置", "Save settings")} ${uiAttr("aria-label", "保存设置", "Save settings")}>${icon("check")}</button></div></form>`),close=modal(uiMessage("项目设置", "Project settings"),content);
+  $("[data-sharing]",content).onclick=()=>sharingDialog(app,s.project,(previous,next)=>{if(previous===revision)revision=next;});
   const choose=$("#choose-project-folder",content);
   choose.onclick=async()=>{choose.disabled=true;try{const picked=await pickPath({mode:"folder",category:"workspace_dir",title:languageLabel("选择项目目录","Choose project directory"),currentValue:folder||""});if(!picked.cancelled){folder=picked.path;$("#project-folder",content).value=folder;}}catch(error){notify(error.message,true);}finally{choose.disabled=false;}};
   content.onsubmit=async event=>{event.preventDefault();try{Object.assign(s.project,await rpc("projects.update",{project_id:s.project.id,name:$("#rename-project",content).value,folder,expected_revision:revision}));close();app.refreshFrame();await app.render();}catch(error){notify(error.message,true);}};

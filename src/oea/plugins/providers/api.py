@@ -54,6 +54,7 @@ class AgentProvider(ABC):
     def __init__(self, *, project, provider, directory, emit, executable):
         self.project, self.provider, self.directory = project, provider, directory
         self.emit, self.executable, self.commands = emit, executable, False
+        self.projected = self.projected_commands = self.managed_write = False
 
     @abstractmethod
     async def new(self, context_window=None, *, launch_mode=None):
@@ -88,7 +89,7 @@ class AgentProvider(ABC):
 
     async def handle(self, method, params):
         if method in {"new", "resolve", "resume", "prepare", "history", "send", "wake", "controls",
-                      "configure", "approve", "stop"}:
+                      "configure", "approve", "stop", "children", "child_history"}:
             operation = getattr(self, method, None)
             if operation:
                 return await operation(**params)

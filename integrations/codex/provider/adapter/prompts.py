@@ -85,7 +85,7 @@ def permission(request, method, params, changes, commands):
                               "required": True, "choices": choices, "secret": bool(q.get("isSecret")),
                               "other": bool(q.get("isOther"))})
         if questions and len({q["id"] for q in questions}) == len(questions):
-            return Prompt(request, "Codex 需要你的回答", {}, {"answers": {}}, questions=questions)
+            return Prompt(request, "Codex 需要你的回答", {}, {"answers": {}}, questions=questions, business_input=True)
     elif method in ("item/commandExecution/requestApproval", "item/fileChange/requestApproval"):
         target = params.get("command") or changes.get(params.get("itemId")) or params.get("grantRoot")
         if params.get("networkApprovalContext"):

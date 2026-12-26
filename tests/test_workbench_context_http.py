@@ -4,7 +4,6 @@ import json
 import hashlib
 from contextlib import closing
 from pathlib import Path
-import shutil
 import sqlite3
 import tempfile
 import unittest
@@ -124,29 +123,30 @@ class WorkbenchContextHTTPTests(unittest.IsolatedAsyncioTestCase):
         source.mkdir()
         await self.close_host()
         try:
-            shutil.copy2(self.root / "oea.sqlite", source / "oea.sqlite")
             archived = Path(__file__).parents[1].joinpath("src/oea/migration/schema-v8-r13.sql").read_text(encoding="utf-8")
             with closing(sqlite3.connect(source / "oea.sqlite")) as db, db:
-                db.execute("DROP INDEX conversation_action_position")
-                db.execute("DROP INDEX external_member_accounts")
-                for table in ("provider_messages", "provider_conversations",
-                              "workspace_file_drafts", "workspace_file_reads", "workspace_file_events"):
-                    db.execute("DROP TABLE " + table)
-                db.execute("ALTER TABLE external_accounts DROP COLUMN created_project")
-                db.execute("ALTER TABLE external_accounts DROP COLUMN deleted_at")
-                db.execute("DROP TABLE input_request_reads")
-                db.execute("UPDATE metadata SET value='13' WHERE key='schema_revision'")
-                db.execute("UPDATE metadata SET value=? WHERE key='schema_sha256'", (hashlib.sha256(archived.encode()).hexdigest(),))
+                db.executescript(archived)
+                db.executemany("INSERT INTO metadata VALUES(?,?)", [
+                    ("protocol_version", "8.0"), ("schema_revision", "13"),
+                    ("schema_sha256", hashlib.sha256(archived.encode()).hexdigest())])
+                db.execute("ATTACH DATABASE ? AS populated", (str(self.root / "oea.sqlite"),))
+                # Copy only the fields that existed in revision 13, preserving row positions.
                 names = [row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name!='metadata' ORDER BY name")]
-                original = {name: db.execute('SELECT * FROM "' + name + '" ORDER BY rowid').fetchall() for name in names}
+                original = {}
+                for name in names:
+                    columns = ",".join(f'"{row[1]}"' for row in db.execute(f'PRAGMA main.table_info("{name}")'))
+                    db.execute(f'INSERT INTO main."{name}" (rowid,{columns}) SELECT rowid,{columns} FROM populated."{name}"')
+                    original[name] = columns, db.execute(f'SELECT {columns} FROM populated."{name}" ORDER BY rowid').fetchall()
+                for table in ("runs", "workflow_runs"):
+                    db.execute(f"UPDATE {table} SET execution_version='8.0'")
             original_bytes = (source / "oea.sqlite").read_bytes()
-            target = self.root.parent / "revision14"
+            target = self.root.parent / "upgraded"
             report = upgrade_state(source, target=target, apply=True)
             self.assertTrue(report["applied"])
             self.assertEqual((source / "oea.sqlite").read_bytes(), original_bytes)
             with closing(sqlite3.connect(target / "oea.sqlite")) as db:
-                for name, records in original.items():
-                    self.assertEqual(db.execute('SELECT * FROM "' + name + '" ORDER BY rowid').fetchall(), records, name)
+                for name, (columns, records) in original.items():
+                    self.assertEqual(db.execute(f'SELECT {columns} FROM "{name}" ORDER BY rowid').fetchall(), records, name)
                 self.assertEqual(db.execute("SELECT COUNT(*) FROM input_request_reads").fetchone()[0], 0)
                 self.assertEqual(db.execute("SELECT state FROM runs WHERE id=?", (run["id"],)).fetchone()[0], "waiting")
                 self.assertEqual(db.execute("PRAGMA foreign_key_check").fetchall(), [])

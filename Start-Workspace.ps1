@@ -47,7 +47,7 @@ try {
     Stop-Launcher "Cannot run OEA Python '$Python'. Run Install-OEA.cmd to prepare the managed runtime. $($_.Exception.Message)"
 }
 try { $oeaValidation = ([string]($oeaValidated | Select-Object -Last 1)) | ConvertFrom-Json }
-catch { Stop-Launcher "Python '$Python' could not validate the OEA installation. See docs/getting-started.md and check that OEA 4 is installed in this environment." }
+catch { Stop-Launcher "Python '$Python' could not validate the OEA installation. See docs/getting-started.md and check that OEA 5 is installed in this environment." }
 if ($oeaValidationExitCode -ne 0) {
     $oeaReason = [string]$oeaValidation.error
     if ($oeaValidationExitCode -eq 2) {

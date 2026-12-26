@@ -48,6 +48,7 @@ internal class HostTicket private constructor(
     val payload: String, val mode: String, private val urls: List<String>,
     private val id: ByteArray, private val relay: String?, private val addresses: List<String>
 ) {
+    val computerId = id.hex()
     val display get() = when (mode) {
         "disabled" -> "仅直连"
         "custom" -> "自建中继"

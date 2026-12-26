@@ -49,6 +49,8 @@ class Thread:
         event = {"kind": "provider", "project_id": self.client.project,
                  "provider": self.client.provider, "thread_id": self.id}
         if not delta:
+            if not self.running:
+                event["turn_idle"] = True
             await self.client.emit(event)
             return
         if not self.live:
@@ -138,6 +140,7 @@ class Thread:
 
 
 class CLIProvider(AgentProvider):
+    action = None  # Adapters with a custom launcher have no ACP subcommand.
     native_id_field = "id"  # Installed v1 adapters use the original wire key.
     controls_type = BaseControls
     chunked_messages = False
@@ -249,6 +252,14 @@ class CLIProvider(AgentProvider):
         thread = self.threads.get(thread_id)
         require(thread and thread.loaded and self.rpc and not self.rpc.reader.done(),
                 "PROVIDER_DISCONNECTED", "对话已断开，请核对客户端。")
+        if self.projected and self.action == "acp" and text.lstrip().startswith("/"):
+            # ACP commands travel in session/prompt. Match an actual advertised command,
+            # never a substring in prose, a file path, or a Markdown code block.
+            name = text.split(maxsplit=1)[0].casefold()
+            if name in {"/mode", "/permission", "/permissions", "/sandbox", "/turbo", "/yolo",
+                        "/settings", "/config", "/mcp", "/login", "/logout", "/resume", "/fork", "/new"}:
+                require(not any(item["id"].casefold() == name for item in thread.controls.commands),
+                        "PERMISSION_DENIED", "The running computer controls session settings")
         return await self.submit(thread, text, images)
 
     async def wake(self, thread_id, message, images=()):

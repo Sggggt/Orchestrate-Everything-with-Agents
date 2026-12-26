@@ -1,4 +1,5 @@
-import { watchEarlier, captureReader, mergeMessages } from "./history-window.mjs";
+import { childPanel } from "./subagents.mjs";
+import { watchEarlier, followReader, atLatest, latestButton, mergeMessages } from "./history-window.mjs";
 import { $, element, escape, icon, notify } from "./ui.mjs";
 import { uiText, uiAttr, label } from "./preferences.mjs";
 import { markdown } from "./markdown.mjs";
@@ -10,7 +11,7 @@ const settings=[
   ["permission","权限","Permissions","shield"],["approval","审批","Approval","check"],["window","上下文窗口","Context window","grid"]
 ];
 
-function messageRow(item,product,project){
+export function messageRow(item,product,project){
   if(item.role==="activity"){
     return element(`<details class="native-activity" data-state="${escape(item.state)}">
       <summary>${icon(item.kind==="command"?"terminal":"sliders")}<span>${escape(item.title)}</span>
@@ -30,7 +31,7 @@ function messageRow(item,product,project){
   </article>`);
 }
 
-function drawApproval(pane,request,submit){
+export function drawApproval(pane,request,submit){
   if(!request){pane.replaceChildren();delete pane.dataset.request;return;}
   if(pane.dataset.request===request.id)return;
   pane.dataset.request=request.id;
@@ -83,6 +84,7 @@ export function renderProviderThread(app,root){
     <button class="icon-btn" data-back ${uiAttr("aria-label","返回对话列表","Back to conversations")}>${icon("chevron")}</button>
     ${productIcon(product)}<div class="native-title"><strong>${escape(thread.title)}</strong>
       <small>${escape(product.name)} · ${thread.managed?uiText("OEA 创建","Created in OEA"):uiText("外部接入","External")}</small></div>
+    <button class="btn" type="button" data-children hidden></button>
     <button class="native-id" data-copy title="${escape(thread.id)}" ${uiAttr("aria-label","复制原生会话 ID","Copy native conversation ID")}>
       ${escape(thread.id.slice(-8))}${icon("copy")}</button>
     <button class="btn" data-logout ${archived?"disabled":""}>${uiText("登出","Sign out")}</button>
@@ -94,7 +96,7 @@ export function renderProviderThread(app,root){
       <p>${uiText("今天想完成什么？","What would you like to work on?")}</p></div>
     <div class="native-log" role="log"></div><div class="native-live"></div>
   </div></div>
-  <div class="native-bottom"><div class="native-column">
+  <div class="native-bottom"><button class="btn child-jump" type="button" hidden>${uiText("回到最新","Jump to latest")}</button><div class="native-column">
     <div class="native-approval"></div>
     <div role="status" class="native-status">${uiText("正在连接…","Connecting…")}</div>
     <form class="native-composer">
@@ -107,9 +109,12 @@ export function renderProviderThread(app,root){
     <div class="native-hint"><span data-notice></span><span data-usage></span></div>
   </div></div>`;
   const find=q=>$(q,root),form=find(".native-composer"),editor=find("textarea"),send=find(".native-send");
+  const children=supports("children")?childPanel({button:find("[data-children]"),call,
+    renderRow:item=>messageRow(item,product,project)}):null;
   const stop=find("[data-stop]"),leave=find("[data-leave]"),signOut=find("[data-logout]");
   const feed=find(".native-scroll"),log=find(".native-log"),status=find("[role=status]"),live=find(".native-live");
   const options=find(".native-controls"),notice=find("[data-notice]"),earlier=find("[data-earlier]");
+  const updateLatest=latestButton(feed,find(".child-jump"));
   const approval=find(".native-approval");
   const canEdit=()=>active&&!locked&&!draft.sending&&!changing&&!releasing;
   let photos;
@@ -192,9 +197,9 @@ export function renderProviderThread(app,root){
     for(const item of items){
       const old=existing.get(item.id);
       let node=old;
-      if(!node||node._item.text!==item.text||node._item.state!==item.state||node._item.title!==item.title){
+      if(!node||node._item.text!==item.text||node._item.state!==item.state||node._item.title!==item.title||String(node._item.child_ids)!==String(item.child_ids)){
         node=messageRow(item,product,project);
-        node.dataset.id=item.id;node._item=item;
+        node.dataset.id=item.id;node._item=item;children?.decorate(node,item);
         if(old?.open)node.open=true;
         if(old===next){next=old.nextSibling;old.replaceWith(node);continue;}
         old?.remove();
@@ -211,9 +216,7 @@ export function renderProviderThread(app,root){
     try{
       const page=await call("history",more?{cursor}:{});
       if(!active||releasing)return;
-      const height=feed.scrollHeight;
-      const restore=more?captureReader(feed,".native-log > [data-id]"):null;
-      const bottom=height-feed.scrollTop-feed.clientHeight<72;
+      const restore=followReader(feed,".native-log > [data-id]",more);
       const start=page.items.length?items.findIndex(row=>row.id===page.items[0].id):-1;
       if(more){items=mergeMessages(page.items,items);cursor=page.cursor===cursor?null:page.cursor;}
       else{
@@ -223,7 +226,7 @@ export function renderProviderThread(app,root){
       earlier.hidden=cursor==null;
       running=["running","waiting"].includes(page.state);
       locked=archived||!!page.read_only;
-      const first=!connected;
+      const first=!tab.painted;tab.painted=true;
       connected=true;
       const changed=stage!==page.state;
       stage=page.state;
@@ -232,6 +235,7 @@ export function renderProviderThread(app,root){
       status.classList.toggle("running",running);
       find(".native-start").hidden=!!(items.length||page.live||running);
       renderItems();
+      children?.update(items);
       if(live._text!==page.live){
         live._text=page.live;
         live.replaceChildren();
@@ -243,9 +247,9 @@ export function renderProviderThread(app,root){
       drawApproval(approval,!locked&&supports("approve")?page.pending:null,async args=>{
         await call("approve",args);await refresh();
       });
-      if(more)restore();
-      else if(first&&tab.scroll!=null)feed.scrollTop=tab.scroll;
-      else if(first||bottom)feed.scrollTop=feed.scrollHeight;
+      if(first)feed.scrollTop=tab.scroll??feed.scrollHeight;
+      else restore();
+      updateLatest();
       if(first||changed&&!running)reloadSettings();
       paint();
     }catch(err){
@@ -297,13 +301,19 @@ export function renderProviderThread(app,root){
   signOut.onclick=()=>release("logout");
   leave.onclick=()=>release("leave");
   app.disposeProvider=()=>{
-    active=false;stream?.close();
-    tab.scroll=feed.scrollHeight-feed.scrollTop-feed.clientHeight<72?null:feed.scrollTop;
+    active=false;stream?.close();children?.close();tab.painted=false;
+    tab.scroll=atLatest(feed)?null:feed.scrollTop;
     app.disposeProvider=null;app.onProviderChange=null;
   };
   app.onProviderChange=()=>refresh();
   stream=new EventSource("/api/ui/conversation/events?"+new URLSearchParams(scope));
-  stream.onmessage=()=>refresh();
+  stream.onmessage=event=>{
+    if(children){
+      children.refresh();
+      if(event.data?.includes("child_id"))children.update(items,true);
+    }
+    refresh();
+  };
   stream.onerror=()=>refresh();
   refresh();
 }

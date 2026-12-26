@@ -7,6 +7,8 @@ from pathlib import Path
 from oea import __version__
 from oea.contracts.errors import RuntimeFault, require
 from oea.plugins.providers.cli import CLIProvider, Thread, identity, messages
+from oea.plugins.providers.projection import elicitation, mcp_server
+from oea.plugins.providers.acp_children import ACPChildren
 from oea.plugins.providers.activity import activity, joined, plan_text
 from oea.storage.persistence import encode
 from .activity import acp_tool
@@ -14,7 +16,7 @@ from .options import Controls, acp_options
 from .prompts import permission
 
 
-class ACP(CLIProvider):
+class ACP(ACPChildren, CLIProvider):
     action = "acp"
     jsonrpc = True
     controls_type = Controls
@@ -27,6 +29,8 @@ class ACP(CLIProvider):
         self.binding = Path(self.runtime.name) / "native-id"
 
     def session_options(self):
+        if self.projected:
+            return {"cwd": str(self.directory), "mcpServers": [mcp_server(self.provider)]}
         # The model never supplies a thread ID to the OEA control tools.
         return {"cwd": str(self.directory), "mcpServers": [{
             "name": "oea_chat", "command": sys.executable, "env": [],
@@ -43,13 +47,23 @@ class ACP(CLIProvider):
         return RuntimeFault("PROVIDER_ERROR", "原客户端未完成操作，请检查连接、模型和会话状态。")
 
     async def initialize(self, rpc):
-        hello = await rpc.request("initialize", {"protocolVersion": 1, "clientCapabilities": {},
+        hello = await rpc.request("initialize", {"protocolVersion": 1, "clientCapabilities":
+            {"subagents": {}, "elicitation": {"form": {}}} if self.projected else {"subagents": {}},
             "clientInfo": {"name": "oea", "version": __version__}})
         require(hello.get("protocolVersion") == 1, "PROVIDER_UNSUPPORTED", "需要 ACP 1 客户端。")
         self.capabilities = hello.get("agentCapabilities", {})
 
-    def attach(self, thread, result):
-        self.binding.write_text(thread.id, encoding="utf-8")
+    async def attach(self, thread, result):
+        if self.projected:
+            mode = (result.get("modes") or {}).get("currentModeId")
+            require(mode in (None, "default", "plan"), "PERMISSION_DENIED", "Unavailable permission mode")
+            for setting in result.get("configOptions") or ():
+                if setting["id"] == "edit_approval_policy" and setting["currentValue"] != "ask":
+                    await self.rpc.request("session/set_config_option", {
+                        "sessionId": thread.id, "configId": setting["id"], "value": "ask"})
+                    setting["currentValue"] = "ask"
+        else:
+            self.binding.write_text(thread.id, encoding="utf-8")
         thread.controls.options = acp_options(result, self.commands)
         thread.loaded = thread.inspected = True
         thread.close_activities("unknown")
@@ -66,7 +80,7 @@ class ACP(CLIProvider):
             thread = self.threads[tid] = Thread(self, tid)
             if tid in self.initial_commands:
                 await self.acp_update(thread, self.initial_commands[tid])
-            return self.attach(thread, result)
+            return await self.attach(thread, result)
         finally:
             self.opening -= 1
             self.initial_commands.clear()
@@ -91,10 +105,10 @@ class ACP(CLIProvider):
         thread.close_activities("unknown")
         result = await self.rpc.request(self.restore_method, {"sessionId": thread.id, **self.session_options()})
         require(result.get("sessionId", thread.id) == thread.id, "LOGIN_CHANGED", "当前原生会话已变更。")
-        self.attach(thread, result)
+        await self.attach(thread, result)
 
     async def prepare(self, thread_id):
-        require(self.commands, "PERMISSION_DENIED", "电脑未授权命令执行，目前仅可读取历史。")
+        require(self.commands or self.projected_commands, "PERMISSION_DENIED", "电脑未授权命令执行，目前仅可读取历史。")
         require(not (await self.native_thread(thread_id)).running, "PROVIDER_BUSY", "请等待原会话回合结束。")
         return await super().prepare(thread_id)
 
@@ -124,8 +138,11 @@ class ACP(CLIProvider):
             await self.emit({"kind": "provider.transcript", "thread_id": thread.id, "items": items})
 
     async def submit(self, thread, text, images=()):
-        require(self.commands and not self.closed, "PERMISSION_DENIED", "电脑端授权已撤销。")
+        require((self.commands or self.projected_commands) and not self.closed, "PERMISSION_DENIED", "电脑端授权已撤销。")
         require(not thread.running, "PROVIDER_BUSY", "请等待当前回合结束。")
+        mode = thread.controls.options.get("permission")
+        require(not self.projected or not mode or mode[1]["value"] == "ask",
+                "PERMISSION_DENIED", "Unavailable permission mode")
         blocks = [{"type": "text", "text": text}] if text.strip() else []
         if images:
             require(self.capabilities.get("promptCapabilities", {}).get("image"),
@@ -174,7 +191,8 @@ class ACP(CLIProvider):
             try:
                 await self.rpc.write({"method": "session/cancel", "params": {"sessionId": thread.id}})
                 for prompt in list(thread.pending.values()):
-                    await self.rpc.write({"id": prompt.request, "result": {"outcome": {"outcome": "cancelled"}}})
+                    cancelled = {"action": "cancel"} if prompt.business_input else {"outcome": {"outcome": "cancelled"}}
+                    await self.rpc.write({"id": prompt.request, "result": cancelled})
             except RuntimeFault:
                 thread.stopping = False
                 raise
@@ -185,8 +203,10 @@ class ACP(CLIProvider):
         return {"state": thread.state}
 
     async def requested(self, thread, request, method, params):
+        if method == "elicitation/create":
+            return await elicitation(self, thread, request, params)
         active = (method == "session/request_permission" and thread and thread.running and not thread.stopping)
-        if active and self.commands:
+        if active and (self.commands or self.projected_commands):
             try:
                 if not params["toolCall"].get("title"):
                     tool = params["toolCall"]
@@ -215,6 +235,8 @@ class ACP(CLIProvider):
         thread = self.threads.get(params.get("sessionId"))
         if "id" in packet:
             await self.requested(thread, packet["id"], method, params)
+        elif method == "session/update" and await self.child_update(params["sessionId"], params["update"], acp_tool):
+            return
         elif not thread and self.opening and method == "session/update" and (
                 params["update"]["sessionUpdate"] == "available_commands_update"):
             # An ACP peer may send its command list in the same read as the new-session reply.

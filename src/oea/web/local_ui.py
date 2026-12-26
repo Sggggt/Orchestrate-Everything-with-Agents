@@ -141,6 +141,16 @@ def router():
                     providers.listeners.pop(key, None)
         return StreamingResponse(changes(), media_type="text/event-stream")
 
+    @api.get("/peer-events")
+    async def peer_events(request: Request):
+        host = request.app.state.host
+        async def changes():
+            while not host.closing:
+                signal = host.peers.changed
+                yield "data: changed\n\n"
+                await signal.wait()
+        return StreamingResponse(changes(), media_type="text/event-stream")
+
     @api.get("/mobile/clients")
     async def local_clients(request: Request):
         page = await asyncio.to_thread(request.app.state.host.providers.available, True)

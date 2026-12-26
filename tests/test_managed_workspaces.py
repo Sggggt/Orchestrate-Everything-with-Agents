@@ -8,6 +8,7 @@ import sqlite3
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from uuid import uuid4
 
 from pydantic import ValidationError
@@ -121,6 +122,7 @@ class ManagedWorkspaceTests(unittest.IsolatedAsyncioTestCase):
 
     @unittest.skipUnless(os.environ.get("OEA_TEST_NATIVE_COMPONENT"), "Native component required")
     async def test_workspace_removed_between_native_commands(self):
+        self.enterContext(patch("oea.workspace.native.executable", return_value=Path(os.environ["OEA_TEST_NATIVE_COMPONENT"])))
         settings = Workspace().resolved()
         paths = WorkspacePaths.prepare(settings, self.used, "next", self.state)
         env = ExecutionEnvironment(paths, settings)

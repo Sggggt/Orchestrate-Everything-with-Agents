@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "provider-codex",
-  "version": "4.12.1",
+  "version": "5.0.1",
   "description": "Group mentions and signed-in conversations through the Codex CLI.",
   "extensions": {
     "org.oea": {
@@ -23,7 +23,8 @@
           "approve",
           "stop",
           "context_window",
-          "images"
+          "images",
+          "children"
         ],
         "executable": "codex",
         "windows_npm": "@openai/codex/node_modules/@openai/codex-win32-*/vendor/*/codex",

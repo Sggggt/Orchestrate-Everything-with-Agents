@@ -80,6 +80,7 @@ class HTTPTests(unittest.IsolatedAsyncioTestCase):
         sent = await self.client.call("messages.send", {"spec": {"board_id": board, "content": "Offline delivery",
             "external_mentions": [member["id"]], "idempotency_key": "offline"}})
         self.assertIsNone(sent["deliveries"][0]["run_id"])
+        self.assertEqual(sent["deliveries"][0]["status"], "queued_offline")
         async with PlatformClient(self.client.url, self.app.state.token, transport=self.transport,
                                   consumer_id="next-chat", agent_name="Codex") as peer:
             accounts = await peer.call("external_agents.list")
@@ -91,8 +92,8 @@ class HTTPTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await peer.call("members.join", scope))["id"], member["id"])
             await peer.call("members.leave", scope)
         listed = await self.client.call("members.list", scope)
-        self.assertEqual(len(listed["items"]), 2)
-        self.assertFalse(next(row for row in listed["items"] if row["id"] == member["id"])["can_notify"])
+        self.assertEqual(len(listed["items"]), 1)
+        self.assertNotIn(member["id"], [row["id"] for row in listed["items"]])
         rejected = await self.client.call("messages.send", {"spec": {"board_id": board, "content": "After exit",
             "external_mentions": [member["id"]], "idempotency_key": "after-exit"}})
         self.assertEqual(rejected["deliveries"], [])
@@ -253,7 +254,7 @@ class HTTPTests(unittest.IsolatedAsyncioTestCase):
         async with httpx.AsyncClient(transport=self.transport, base_url=self.client.url) as browser:
             ticket = parse_qs(urlsplit(await self.client.browser_url()).fragment)["oea-login"][0]
             await browser.post("/api/browser-login/redeem", json={"ticket": ticket})
-            body = {"protocol_version": "8.0", "operation": "messages.send", "params": params("browser"), "request_id": "browser-send"}
+            body = {"protocol_version": "9.0", "operation": "messages.send", "params": params("browser"), "request_id": "browser-send"}
             sent = (await browser.post("/api/rpc", json=body)).json()["result"]
             self.assertEqual(sent["source"], {"kind": "user", "name": "user"})
             replay = (await browser.post("/api/rpc", json=body)).json()["result"]

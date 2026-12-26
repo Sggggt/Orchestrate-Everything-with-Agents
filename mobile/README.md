@@ -1,23 +1,23 @@
-# OEA for Android 4.12.1 (experimental)
+# OEA for Android 5.0.1 (experimental)
 
 Start Agent work on the computer, follow the response from your phone and answer a question without reopening the desktop workbench. The native app uses Chinese controls. [中文使用指南](../docs/user-guide.zh-CN.md#android-手机直连)
 
-**The computer authorizes one phone for all ordinary projects or a selection of projects.** With a restricted pairing, global Agent settings are read-only. Project selection controls access to OEA records. It does not change the filesystem grants of the selected project’s tools or third-party clients. This includes sending work, editing basic Agent settings and operating available third-party conversations. Application conversations and internal workflow executions remain isolated.
+**Choose the phone’s role before pairing.** **My phone** can access private projects and the approval inbox. If you limit it to selected projects, it cannot access other computers’ projects, direct messages or computer-wide approvals. **Teammate’s phone** follows each project’s sharing settings. Project selection does not change tool filesystem permissions. Application conversations and private workflows remain isolated.
 
 ## Install
 
-Choose the wheel and signed APK from [OEA 4.12.1](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v4.12.1). Verify both files against [`SHA256SUMS`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.12.1/SHA256SUMS). For a source build, use the same revision for the [Host](../docs/native/README.md#build-and-package) and the [app](#build).
+Choose the wheel and signed APK from [OEA 5.0.1](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v5.0.1). Verify both files against [`SHA256SUMS`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.0.1/SHA256SUMS). For a source build, use the same revision for the [Host](../docs/native/README.md#build-and-package) and the [app](#build).
 
-[Install the Host](../docs/getting-started.md#quick-install) with the `web` extra and install [oea-mobile.apk](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.12.1/oea-mobile.apk) on Android 10 or later. Run `oea start` to launch (or reuse) the Host and open the workbench, or start the Host with `oea serve` and open the workbench with `oea open` in another terminal.
+[Install the Host](../docs/getting-started.md#quick-install) with the `web` extra and install [oea-mobile.apk](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.0.1/oea-mobile.apk) on Android 10 or later. Run `oea start` to launch (or reuse) the Host and open the workbench, or start the Host with `oea serve` and open the workbench with `oea open` in another terminal.
 
 After upgrading from 4.7.x, pair again. Android checks the app’s signing identity and version code. The app removes saved pairings from protocols 2 and 3 and prompts for a fresh invitation.
 
 ## Connect
 
-1. On the computer, choose **Connect phone → Automatic → Start link**. Keep the computer awake.
+1. Open **Connected devices → Add device → Add phone** on the computer. Choose the role and connection mode, then **Create one-time invitation**. Keep the computer awake.
 2. On the phone, tap **扫码配对** and scan the QR code. To pair without a camera, choose **Copy invitation** on the computer, transfer the entire invitation privately and tap **粘贴配对信息** on the phone.
-3. Check that both screens show the same six digits, then tap **加密连接**. The digits alone cannot locate the computer. Keep the invitation private. It expires after five minutes or five unsuccessful proof attempts. Successful pairing consumes it.
-4. To end access, choose **Stop link and revoke pairing** on the computer or **断开连接** on the connected phone. Closing the browser dialog leaves access active. If you clear a pairing offline, stop the link on the computer as well.
+3. Check that both screens show the same six digits, then tap **加密连接** and choose **Approve** on the computer. The digits alone cannot locate the computer. Keep the invitation private. It expires after five minutes or five unsuccessful proof attempts. Successful pairing consumes it.
+4. To revoke access, choose **Remove device** on the computer or **断开连接** on the connected phone. If you clear a pairing offline, remove the device on the computer as well.
 
 ### Connection modes
 
@@ -31,7 +31,7 @@ All three modes use end-to-end encrypted iroh QUIC. The computer displays **Dire
 
 ### Remember this computer
 
-**记住此电脑** is on by default. Android encrypts the phone’s endpoint key, device token, Host ticket, relay settings and recent project and session selection with an Android Keystore key. The app’s no-backup directory holds the encrypted record. Drafts and transcripts stay in phone memory. By default the Host forgets the pairing on exit. To reconnect after a restart, also enable **Remember this device across Host restarts** on the computer before scanning. The Host encrypts the endpoint key, phone identity, token digest and selected scope locally. Stopping the link or disconnecting online revokes the pairing. Management credentials stay on the computer.
+**记住此电脑** is on by default. Android encrypts the phone’s endpoint key, device token, Host ticket, relay settings and recent project and session selection with an Android Keystore key. The app’s no-backup directory holds the encrypted record. Drafts and transcripts stay in phone memory. The Host saves the pairing locally. Use **Remove device** to revoke it. Management credentials stay on the computer.
 
 ## Work from a phone
 
@@ -88,7 +88,7 @@ Antigravity reports the standard session modes through ACP. With command access 
 
 ## Build
 
-The Android package is `org.oea.mobile` with `versionName` 4.12.1 and `versionCode` 41301. Use JDK 21, Gradle 8.14.3 and Android SDK Platform 36. Set `ANDROID_HOME`. Copy the mobile source directory to an empty external build directory and set `GRADLE_USER_HOME` outside the checkout. Run these commands in the copy.
+The Android package is `org.oea.mobile` with `versionName` 5.0.1 and `versionCode` 50001. Use JDK 21, Gradle 8.14.3 and Android SDK Platform 36. Set `ANDROID_HOME`. Copy the mobile source directory to an empty external build directory and set `GRADLE_USER_HOME` outside the checkout. Run these commands in the copy.
 
 ```sh
 gradle :app:assembleDebug
@@ -101,7 +101,7 @@ The app uses Kotlin, Jetpack Compose Material 3, CameraX and [ZXing Core](https:
 
 ## Direct link v4
 
-The experimental [direct-link protocol 4](../docs/mobile.md) runs independently of control protocol 8.0, OAP 1.0 and state schema 17. The Host verifies project ownership and permissions. The phone can neither set arbitrary working directories nor forward control RPC calls.
+The experimental [direct-link protocol 4](../docs/mobile.md) runs independently of control protocol 9.0, OAP 1.0 and state schema 18. The Host verifies project ownership and permissions. The phone can neither set arbitrary working directories nor forward control RPC calls.
 
 ## Updates
 

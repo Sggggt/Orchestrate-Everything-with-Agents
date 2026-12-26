@@ -24,6 +24,8 @@ The Host reads declarations and communicates with each provider worker over OEA 
 
 [Agent Provider v2](agent-providers.md) connects group mentions, the desktop workbench and Android to native conversations. The bundled Codex, Antigravity and Claude Code plugins and installed third-party adapters share the plugin lifecycle. Disabling or replacing a provider closes its workers and invalidates existing routes. A provider can declare isolated launch modes for new conversations. The workbench lists client installers only for trusted bundles with a client integration declaration. A client-side OEA MCP integration supplies the native identity for an external login and the tools to reply.
 
+For [cross-device conversations](../api.md#cross-device-conversations), OEA 5.0.1 also recognizes the [official Harness and Hermes 2.1.0 packages](../../integrations/README.md#conversation-providers). The `supported_providers` field in `peers.list` identifies eligible registrations. Each provider starts private. A client login, an enabled plugin and a sharing grant are separate requirements.
+
 ## Official creation guidance
 
 The bundled Agent Factory 1.3.5 and Plugin Creator 1.3.6 ship with OEA. They use the Host’s current operations and tool schemas. OEA assigns private workspaces on first use. Leave `workspace.work` out of generated declarations. Specify business directory grants separately. The Codex and Antigravity client integrations have independent installation paths and follow the product version.

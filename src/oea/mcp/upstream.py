@@ -16,8 +16,6 @@ from jsonschema.exceptions import SchemaError
 
 from oea.contracts.configuration import Configuration, Model
 from oea.contracts.errors import RuntimeFault, require
-from oea.mcp.clients import TOML, client_candidates, import_client
-from oea.plugins.providers.catalog import CATALOG
 from oea.storage.persistence import encode, event, new_id, now_ms, one, rows
 from oea.tools.contracts import ToolSpec
 from oea.interfaces.registry import operation_context
@@ -168,6 +166,7 @@ class UpstreamMCP:
         self.retiring, self.retirement, self.retirement_dirty = set(), None, False
         self.discovering, self.calling = {}, {}
         # Retain the published protocol-8 SDK method names from the trusted distribution.
+        from oea.mcp.clients import TOML
         setattr(self, TOML["preview"], self.toml_candidates)
         setattr(self, TOML["import"], self.import_toml)
 
@@ -260,15 +259,18 @@ class UpstreamMCP:
         if re.fullmatch(r"[a-z][a-z0-9_-]{0,63}", name):
             return name
         label = re.sub(r"[^a-z0-9_-]", "-", name.lower()).strip("-")[:44]
+        from oea.plugins.providers.catalog import CATALOG
         return CATALOG["legacy_server_prefix"] + label + "-" + hashlib.sha256(name.encode("utf-8")).hexdigest()[:8]
 
     async def toml_candidates(self, config_path: Path, *, cursor: int = 0, limit: int = 25):
         """Preview an explicit local TOML file without connecting or returning credentials."""
+        from oea.mcp.clients import TOML, client_candidates
         page = await client_candidates(self.host, config_path, format=TOML["format"], cursor=cursor, limit=limit)
         return {"items": page["items"], "cursor": page["cursor"]}
 
     async def import_toml(self, config_path: Path, server_names: tuple[str, ...]):
         """Import selected business registrations without connecting."""
+        from oea.mcp.clients import TOML, import_client
         return await import_client(self.host, config_path, server_names, format=TOML["format"])
 
     async def register_directory(self, directory: Path):

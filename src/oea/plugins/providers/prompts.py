@@ -15,10 +15,11 @@ class Prompt:
     session: dict | None = None
     questions: list = field(default_factory=list)
     properties: dict = field(default_factory=dict)
+    business_input: bool = False
 
     def view(self, token):
         return {"id": token, "prompt": self.prompt, "questions": self.questions,
-                "session": self.session is not None}
+                "session": self.session is not None, **({"business_input": True} if self.business_input else {})}
 
     def reply(self, allow, session, answers):
         require(not session or (allow and self.session is not None),

@@ -113,7 +113,7 @@ class MessageSpec(Configuration):
 
 class AgentDescriptor(Configuration):
     agent_id: str
-    protocol_version: Literal["8.0"] = "8.0"
+    protocol_version: Literal["9.0"] = "9.0"
     supports_cancel: bool = False
     supports_probe: bool = False
     supports_suspend: bool = False

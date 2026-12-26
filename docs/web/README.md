@@ -21,9 +21,9 @@ In **Group chat → Other agents**, choose a provider and open a signed-in conve
 
 Use the image button, paste or drop in an Agent conversation, a group or an image-capable provider chat. The browser uses the existing artifact upload endpoint. Click a sent thumbnail to view the image and click again to switch to actual size. Uploaded images remain session artifacts even if removed from a draft.
 
-The toolbar’s **Connect phone** dialog starts and inspects an [experimental Android connection](../../mobile/README.md) through authenticated local `POST` and `GET` requests to `/api/ui/mobile`. The browser follows status at `/api/ui/mobile/{id}/events` and revokes the pairing with `DELETE /api/ui/mobile/{id}`. Closing the dialog leaves the link active.
+**Connected devices** uses the [peer operations](../api.md#cross-device-conversations) for computer and phone invitations, confirmation and revocation. The browser listens for changes at `/api/ui/peer-events`. The separate local mobile-link API exposes `POST` and `GET` at `/api/ui/mobile`, events at `/api/ui/mobile/{id}/events` and revocation at `DELETE /api/ui/mobile/{id}`.
 
-The dialog defaults to **Automatic**. Send `{"relay_mode":"default","relay_urls":[]}` to use public discovery and relays, or `{"relay_mode":"disabled","relay_urls":[]}` for **Direct only**. **Custom relay** accepts one to three distinct HTTPS origins, for example `{"relay_mode":"custom","relay_urls":["https://relay.example.com"]}`. The phone receives the selected policy in the invitation.
+The default connection mode is **Automatic**. **Local network only** disables public discovery and relays. **Custom relay** accepts one to three distinct HTTPS origins. The phone receives the selected policy in the invitation.
 
 The request accepts optional `project_ids` (omit for all ordinary projects) and `remember` (default false). The workbench can retry a failed restore at `POST /api/ui/mobile/restore` or remove that saved pairing at `DELETE /api/ui/mobile/saved`. The read-only `GET /api/ui/mobile/clients` reports detected provider executables without signing in.
 

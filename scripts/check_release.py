@@ -28,7 +28,7 @@ PRIVATE_ROOTS = {
     "profiles", "notes", "plans", "handoffs",
 }
 RUNTIME_FILES = {
-    "client-token", "client.json", "runtime-config.json", "secrets.enc", "mobile-pair.enc",
+    "client-token", "client.json", "runtime-config.json", "secrets.enc", "mobile-pair.enc", "peer-keys.enc", "peer.key",
     "vault.key", "host.lock",
 }
 ARTIFACT_PATTERNS = (

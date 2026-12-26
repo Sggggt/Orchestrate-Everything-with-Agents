@@ -19,14 +19,14 @@ class Connection:
         self.counter = 0
         self.pending = {}
 
-    async def open(self, directory, argv):
+    async def open(self, directory, argv, *, env=None):
         loop = asyncio.get_running_loop()
         try:
             # On Windows a CLI helper can inherit stdout past the server's exit.
             # Keep the transport so we can close our end without waiting on that helper.
             self.transport, protocol = await loop.subprocess_exec(
                 lambda: asyncio.subprocess.SubprocessStreamProtocol(32 * 1024 * 1024, loop),
-                *argv, cwd=directory, stderr=asyncio.subprocess.DEVNULL,
+                *argv, cwd=directory, env=env, stderr=asyncio.subprocess.DEVNULL,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             self.process = asyncio.subprocess.Process(self.transport, protocol, loop)
         except (OSError, NotImplementedError):

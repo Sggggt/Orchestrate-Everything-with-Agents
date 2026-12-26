@@ -77,7 +77,7 @@ print(json.dumps({'version':oea.__version__,'metadata_version':version('orchestr
     if args.native:
         environment["OEA_TEST_NATIVE_COMPONENT"] = installed["binary"]
         environment["OEA_TEST_NATIVE_NETWORK_ALLOW"] = "1"
-        cases.append("test_native_sandbox")
+        cases += ["test_native_sandbox", "test_peer_workspace", "test_peer_scope"]
     run("-m", "unittest", *cases, "-v")
     print(f"Installed wheel checks passed: {expected}; native execution requested: {args.native}")
 

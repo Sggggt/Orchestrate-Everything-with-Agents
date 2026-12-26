@@ -118,6 +118,7 @@ class ExternalAgents:
         await self.host.store.call(reset, transaction=True)
 
     async def native_caller(self, operation, product, tid):
+        self.host.peers.projections.guard_native(operation, tid)
         # A resumed native thread can reply using its current group identity.
         # A new MCP connection cannot release a desktop login it does not own.
         if operation == "external_agents.disconnect" or not operation.startswith(

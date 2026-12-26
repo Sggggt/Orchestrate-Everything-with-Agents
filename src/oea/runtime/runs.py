@@ -21,7 +21,7 @@ from oea.contracts.errors import RuntimeFault, require
 from oea.storage.persistence import encode, event, new_id, now_ms, one, rows
 from oea.runtime.attention import NEEDS_ATTENTION, execution_attention
 
-RUN_VIEW_COLUMNS = ("id", "instance_id", "root_run_id", "root_workflow_run_id", "parent_run_id", "workflow_run_id", "budget_id", "state", "model_role", "execution_version", "cancel_requested_at", "stopped_at", "created_at", "updated_at")
+RUN_VIEW_COLUMNS = ("id", "origin_peer_id", "instance_id", "root_run_id", "root_workflow_run_id", "parent_run_id", "workflow_run_id", "budget_id", "state", "model_role", "execution_version", "cancel_requested_at", "stopped_at", "created_at", "updated_at")
 RUN_VIEW_SELECT = ",".join("r." + column for column in RUN_VIEW_COLUMNS) + ",r.error_json,r.wait_json,r.display_json,r.handled_at,r.result_json IS NOT NULL AS result_available"
 
 
@@ -90,6 +90,9 @@ class Runs:
             require(architecture is None, "MANAGER_ARCHITECTURE_FIXED", "OEA owns the manager architecture")
             snapshot = manager_snapshot(snapshot)
         scope = self.host.applications.scope(db, instance["session_id"])
+        if definition.remote_workspace:
+            require(scope.source == "platform" and not definition.execution.program and instance["role"] == "main",
+                    "PERMISSION_DENIED", "Remote workspaces require a platform model Agent")
         if scope.source == "application":
             from oea.applications.execution import assemble
             require(instance["role"] == "main" and not any((spec.parent_run_id, spec.budget_id, workflow_run_id, source_message_id, model_probe, architecture)),
@@ -202,7 +205,14 @@ class Runs:
         db.execute("INSERT INTO runs(id,instance_id,root_run_id,root_workflow_run_id,parent_run_id,workflow_run_id,budget_id,state,input_json,idempotency_key,input_hash,model_role,created_at,updated_at,config_json,source_message_id) VALUES(?,?,?,?,?,?,?,'accepted',?,?,?,?,?,?,?,?)",
                    (identity, spec.instance_id, root_run_id, root_workflow_run_id, spec.parent_run_id, workflow_run_id, budget_id,
                     encode(self.host.redact(spec.input)), spec.idempotency_key, fingerprint, instance["role"], now_ms(), now_ms(), snapshot.model_dump_json(), source_message_id))
-        db.execute("UPDATE runs SET execution_version=? WHERE id=?", (PROTOCOL_VERSION, identity))
+        origin_peer_id = input_origin.get("peer_id")
+        if scope.source == "platform" and caller.get("origin_peer_id"):
+            from oea.peer.store import device, project as peer_project
+            origin_peer_id = caller["origin_peer_id"]
+            remote = device(db, origin_peer_id)
+            peer_project(db, remote, instance["project_id"])
+            input_origin.update(name=remote["display_name"], peer_id=origin_peer_id)
+        db.execute("UPDATE runs SET execution_version=?,origin_peer_id=? WHERE id=?", (PROTOCOL_VERSION, origin_peer_id, identity))
         event(db, "run.accepted", project_id=instance["project_id"], session_id=instance["session_id"], instance_id=instance["id"], run_id=identity,
               data={"root_run_id": root_run_id, "root_workflow_run_id": root_workflow_run_id, "workflow_run_id": workflow_run_id, "budget_id": budget_id,
                     **({"purpose": "model_probe"} if model_probe else {})})

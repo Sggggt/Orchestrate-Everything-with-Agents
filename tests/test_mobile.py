@@ -18,7 +18,7 @@ from oea.web.mobile_iroh import ALPN, Listen, _IrohStream
 from test_mobile_auth import ClientAuth
 
 
-class MobileTest(unittest.IsolatedAsyncioTestCase):
+class MobileClient:
     async def asyncSetUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -52,7 +52,26 @@ class MobileTest(unittest.IsolatedAsyncioTestCase):
         port = next(s.rsplit(":", 1)[1] for s in sockets if not s.startswith("["))
         self.addr = iroh.EndpointAddr(addr.id(), None, ["127.0.0.1:" + port])
 
-    async def connect(self, *, pair=None, token=None, version=4, substitute=False, phone=None):
+    async def proof_reply(self, stream, phone, approve):
+        reply = asyncio.create_task(self.read(stream))
+        try:
+            while not reply.done():
+                state = await self.host.registry.call("peers.list", user_initiated=True)
+                pending = next((row for row in state["pending"] if row["peer_id"] == str(phone.id())), None)
+                if pending:
+                    self.assertEqual(pending["kind"], "mobile")
+                    self.assertNotIn(str(phone.id()), {row["peer_id"] for row in state["items"]})
+                    await self.host.registry.call("peers.confirm", {"request_id": pending["request_id"],
+                                                                   "approve": approve}, user_initiated=True)
+                    break
+                await asyncio.wait([reply], timeout=0.025)
+            return await reply
+        finally:
+            if not reply.done():
+                reply.cancel()
+                await asyncio.gather(reply, return_exceptions=True)
+
+    async def connect(self, *, pair=None, token=None, version=4, substitute=False, phone=None, approve=True):
         phone = phone or self.phone
         connection = await asyncio.wait_for(phone.connect(self.addr, ALPN), 8)
         w = _IrohStream(connection, await connection.open_bi())
@@ -75,7 +94,7 @@ class MobileTest(unittest.IsolatedAsyncioTestCase):
         else:
             proof = await asyncio.to_thread(auth.prove, hello["challenge"])
         await send({"type": "proof", "rid": rid, "sid": sid, "proof": proof})
-        proof = await self.read(w)
+        proof = await self.proof_reply(w, phone, approve) if pair is not None else await self.read(w)
         if proof["type"] == "denied":
             return None, w
         auth.verify(proof["response"])
@@ -99,6 +118,8 @@ class MobileTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(frame["id"], identity)
                 return frame
 
+
+class MobileTest(MobileClient, unittest.IsolatedAsyncioTestCase):
     async def test_pair_host_and_switch_projects_without_repairing(self):
         await self.start()
         self.assertEqual(self.link["state"], "pairing")
@@ -111,6 +132,9 @@ class MobileTest(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(bad)
         rogue, _ = await self.connect(pair=code, substitute=True)
         self.assertEqual((await self.read(rogue))["type"], "denied")
+        self.assertIsNone((await self.host.registry.call("peers.list"))["invitation"])
+        await self.start()
+        code = self.link["code"]
         r, w = await self.connect(pair=code)
         self.assertEqual((await self.read(r))["type"], "ready")
         rejected, _ = await self.connect(pair=code)
@@ -158,9 +182,13 @@ class MobileTest(unittest.IsolatedAsyncioTestCase):
         await self.start()
         r, w = await self.connect(pair=self.link["code"])
         self.assertEqual((await self.read(r))["type"], "ready")
-        path = self.host.root / "mobile-pair.enc"
-        self.assertNotIn(self.token.encode(), path.read_bytes())
-        await self.app.state.mobile.stop(shutdown=True)
+        path = self.host.root / "peer-keys.enc"
+        self.assertFalse((self.host.root / "mobile-pair.enc").exists())
+        self.assertFalse(self.token.encode() in path.read_bytes())
+        w.close()
+        await w.connection.closed()
+        await self.host.peers.close()
+        await asyncio.sleep(0)
         await self.app.state.mobile.restore()
         self.assertFalse(self.app.state.mobile.restore_error)
         r, w = await self.connect()
@@ -170,7 +198,8 @@ class MobileTest(unittest.IsolatedAsyncioTestCase):
         for method in ("sessions", "provider.list"):
             self.assertEqual((await self.rpc(r, w, method, project_id="other"))["code"], "PERMISSION_DENIED")
         self.assertEqual((await self.rpc(r, w, "disconnect"))["result"], {"stopped": True})
-        self.assertFalse(path.exists())
+        state = await self.host.registry.call("peers.list", user_initiated=True)
+        self.assertNotIn(str(self.phone.id()), {p["peer_id"] for p in state["items"] if p["state"] == "active"})
 
     async def test_archive_does_not_revoke_host_and_phone_can_disconnect(self):
         for override in ({"mode": "direct"}, {"relay_mode": "unknown"}, {"relay_mode": "custom"},
@@ -228,7 +257,7 @@ class MobileTest(unittest.IsolatedAsyncioTestCase):
         previous = self.addr.id()
         with patch("oea.web.mobile.PAIR_SECONDS", 0.1):
             await self.start()
-        self.assertNotEqual(previous, self.addr.id())
+        self.assertEqual(previous, self.addr.id())
         link = self.app.state.mobile.link
         if link.server:
             await asyncio.wait_for(link.changed.wait(), 3)

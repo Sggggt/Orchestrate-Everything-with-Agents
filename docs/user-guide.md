@@ -4,7 +4,9 @@ English · [简体中文](user-guide.zh-CN.md) · [Documentation](README.md)
 
 Use the [experimental Android workbench](#android) to follow tasks from your phone.
 
-This guide describes OEA 4.12.1 for local conversations, tools, collaboration and workflows. Control protocol is 8.0, OAP is 1.0 and state schema is revision 17. Browser labels appear alongside English descriptions. Use the matching source or installed-package version when following the SDK and MCP examples.
+Start with [device pairing, sharing and approvals](peer-ui.md). New projects default to sharing with paired peers. Choose **Private** when creating a project to keep it off other devices. [Offline conversion](migration/README.md#peer-collaboration-in-500) makes all existing projects private.
+
+This guide describes OEA 5.0.1 for local conversations, tools, collaboration and workflows. Control protocol is 9.0, OAP is 1.0 and state schema is revision 18. Browser labels appear alongside English descriptions. Use the matching source or installed-package version when following the SDK and MCP examples.
 
 
 The overview instance picker and instance management show only instances from the selected session, including when loading more entries. Workflow instances belong to their engine-owned sessions and remain available in the workflow interface.
@@ -12,13 +14,13 @@ The overview instance picker and instance management show only instances from th
 <a id="android"></a>
 ## Android workbench (experimental)
 
-[Download the signed Android 4.12.1 APK](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.12.1/oea-mobile.apk). Starting with 4.8.0, the app checks on launch and when you return on another day. To check manually, tap **检查更新** on the pairing screen or in the overflow menu. Tap **下载更新**, then **安装更新** and confirm in Android. Allow OEA as an installation source if prompted. Update the computer separately.
+[Download the signed Android 5.0.1 APK](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.0.1/oea-mobile.apk). Starting with 4.8.0, the app checks on launch and when you return on another day. To check manually, tap **检查更新** on the pairing screen or in the overflow menu. Tap **下载更新**, then **安装更新** and confirm in Android. Allow OEA as an installation source if prompted. Update the computer separately.
 
-[Install OEA 4.12.1](getting-started.md#quick-install) with the `web` extra on the computer. On Android 10 or later, install the matching signed APK. Check both downloads against the same release’s `SHA256SUMS`. Pair again after upgrading from 4.7.x. The phone controls are in Chinese.
+[Install OEA 5.0.1](getting-started.md#quick-install) with the `web` extra on the computer. On Android 10 or later, install the matching signed APK. Check both downloads against the same release’s `SHA256SUMS`. Pair again after upgrading from 4.7.x. The phone controls are in Chinese.
 
-1. On the computer, choose **Connect phone → Automatic → Start link** in the workbench toolbar.
-2. On the phone, tap **扫码配对** to scan the QR code. Alternatively, choose **Copy invitation** on the computer, transfer the complete invitation privately and tap **粘贴配对信息**. Check that both screens show the same six digits, then tap **加密连接**. The invitation works once and expires after five minutes or five failed attempts.
-3. Select the authorized projects before pairing. Global Agent settings are read-only on restricted pairings. Tap the project name to switch projects. Open a session and choose **协作群聊** for group chat. Select recipients with **@**. Choose **仅通知** to notify without asking an idle Agent to start work. A reply links messages. Explicit recipients determine delivery.
+1. On the computer, choose **Connected devices → Add device → Add phone**. Choose **My phone** (optionally limited to selected projects) or **Teammate’s phone** (shared projects only). Create a one-time invitation.
+2. On the phone, tap **扫码配对** and scan the QR code, or use **Copy invitation** and paste it privately with **粘贴配对信息**. Compare the six digits, tap **加密连接** and select **Approve** on the computer within five minutes.
+3. Global Agent settings are read-only on restricted pairings. Tap the project name to switch projects. Open a session and choose **协作群聊** for group chat. Select recipients with **@**. Choose **仅通知** to notify without asking an idle Agent to start work. A reply links messages. Explicit recipients determine delivery.
 4. Open an instance or tap **新建对话** and choose an Agent. Follow live output, answer an input request or request a stop. Switch between recent conversations without cancelling other tasks. Archived sessions are read-only. Application conversations and private workflow executions stay isolated.
 5. Use **Agent 设置** to change the name, description, availability or default model. Changes apply to subsequent work. If someone edited the same Agent, refresh before saving again.
 
@@ -38,7 +40,7 @@ On desktop open **Home → Other agents**. **Created in OEA** lists the current 
 
 Choose **Home → Other agents** or **Group chat → Other agents** on desktop or **其他 Agent** on Android. The list follows the enabled [conversation plugins](plugins/agent-providers.md) on the computer. For **Codex**, **Antigravity** and **Claude Code**, bind a folder to the project and sign in to the corresponding official CLI on the computer. Select a project session before choosing the product. Claude Code uses a dedicated new CLI session. See [conversation controls](../mobile/README.md#conversation-controls) for permissions. Saved conversations remain listed after logout and Host restarts. Open a signed-in conversation directly. Select a group registration only when creating a conversation or signing back in. Offline membership elsewhere leaves the number available. Choose a group under **Conversations in other chats** to read its own saved history. **登出** releases the current login and keeps the conversation, membership and offline inbox. On the user's request the Agent can call `external_agents.logout` for its own login. **账号管理** lets you create, rename or delete registrations. Deleting a signed-out registration preserves history. Independent desktop windows remain under their original client’s control. Antigravity ACP excludes App and IDE histories. By default a directed group request can wake the conversation signed in to that registration number through an enabled provider. Choose **Notify only** to deliver without waking. See [provider setup](../mobile/README.md#provider-setup) and [MCP and Skill plugins](mcp.md).
 
-**记住此电脑** is enabled by default. Android Keystore protects pairing details and your recent project and session. Drafts and transcripts stay in phone memory. Switching apps keeps the same live connection. A transport interruption triggers reconnection. See [conversation controls](../mobile/README.md#conversation-controls) for queued follow-ups, activity groups and permission modes. Choose **Stop link and revoke pairing** on the computer or **断开连接** on the connected phone. Offline removal requires stopping the link on the computer. Ending the link closes its provider processes. Accepted OEA runs retain their own lifecycle. Temporary pairings end on Host exit. Enable device retention on the computer as well to reconnect after a restart. [Connection guide](../mobile/README.md) · [Direct-link protocol 4](mobile.md)
+**记住此电脑** is enabled by default. Android Keystore protects pairing details and your recent project and session. Drafts and transcripts stay in phone memory. Switching apps keeps the same live connection. A transport interruption triggers reconnection. See [conversation controls](../mobile/README.md#conversation-controls) for queued follow-ups, activity groups and permission modes. Choose **Remove device** on the computer or **断开连接** on the connected phone. Offline removal requires stopping the link on the computer. Ending the link closes its provider processes. Accepted OEA runs retain their own lifecycle. [Connection guide](../mobile/README.md) · [Direct-link protocol 4](mobile.md)
 
 ## Contents
 
@@ -435,7 +437,7 @@ Connect with `PlatformClient.from_data_dir()` to manage the running main host. T
 
 Use `arun` / `astream` and asynchronous context managers in an application that already has an event loop. Keep a client and Agent on their original event loop. New Python function implementations must be registered in the host process before a remote binding can use them.
 
-For executable examples and advanced lifecycle, stream and recovery contracts, see [Python SDK](sdk.md), [model Agent example](../examples/model_agent.py) and [process Agent example](../examples/integration_agent.py). Process Agents implement OEA's protocol-8 UTF-8 JSONL protocol; an arbitrary console script is not automatically an OEA Agent.
+For executable examples and advanced lifecycle, stream and recovery contracts, see [Python SDK](sdk.md), [model Agent example](../examples/model_agent.py) and [process Agent example](../examples/integration_agent.py). Process Agents implement OEA's [UTF-8 JSONL protocol](stdio/README.md); an arbitrary console script is not automatically an OEA Agent.
 
 ### External application access
 
@@ -501,7 +503,7 @@ With the host stopped, activate its Python environment and install the new match
 
 ### State upgrades and migration
 
-OEA 4.12.1 uses control protocol 8.0 and state schema 17. Upgrading from 4.12.0 requires no conversion. Schema 17 records the third-party conversation directory and account status. For earlier databases, stop the Host and follow the [offline upgrade instructions](migration/README.md#third-party-conversations-in-4102) to check the version, backup and upgrade target. Original identities, history, receipts, artifacts, checkpoints, credentials and budgets are retained. Retired manager business checkpoints remain on hold for review.
+OEA 5.0.1 uses control protocol 9.0 and state schema 18. Stop the Host before upgrading from 4.x. Follow the [offline upgrade instructions](migration/README.md#peer-collaboration-in-500) to check the version, backup and target. Migrated projects start private. Original identities, history, receipts, artifacts, checkpoints, credentials and budgets are retained. Retired manager business checkpoints remain on hold for review.
 
 Inspect protocol-2 state with `oea upgrade-state --data-dir SOURCE`, then convert with `--target NEW_TARGET --apply`. Old graphs and unknown effects remain for review and are not replayed. Other supported legacy formats use `oea migrate`, also into a separate new target.
 

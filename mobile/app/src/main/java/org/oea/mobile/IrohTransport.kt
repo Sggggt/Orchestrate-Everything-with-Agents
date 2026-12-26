@@ -84,6 +84,14 @@ internal class IrohTransport private constructor(private val input: RecvStream, 
         require(ready.opt("type") == "ready" && ready.opt("version") == LINK_VERSION)
         peer.imageUpload = ready.optBoolean("image_upload")
         peer.chatControls = ready.optBoolean("chat_controls")
+        peer.canManageInbox = ready.optBoolean("can_manage_inbox")
+        peer.canApproveProvider = ready.optBoolean("can_approve_provider")
+        peer.canGrantWorkspace = ready.optBoolean("can_grant_workspace")
+        peer.canManageSessions = ready.optBoolean("can_manage_sessions", true)
+        peer.canManageProviders = ready.optBoolean("can_manage_providers", true)
+        peer.canUseSharedTools = ready.optBoolean("can_use_shared_tools")
+        peer.canSelectModels = ready.optBoolean("can_select_models", true)
+        peer.canProxyPeers = ready.optBoolean("can_proxy_peers")
         peer.providerEpoch = ready.string("provider_epoch")
         return ready.getString("host")
     }
@@ -133,7 +141,7 @@ internal class IrohTransport private constructor(private val input: RecvStream, 
                         stream.send().use { output ->
                             val wire = IrohTransport(input, output)
                             val host = try {
-                                withTimeoutOrNull(20_000) {
+                                withTimeoutOrNull(if (peer.code != null) 320_000L else 20_000L) {
                                     wire.authenticate(peer, hostId, phoneId)
                                 } ?: throw SocketTimeoutException()
                             } catch (_: IllegalArgumentException) {

@@ -2,6 +2,7 @@
 
 import importlib.util
 import json
+import os
 from pathlib import Path
 import sqlite3
 import sys
@@ -11,6 +12,8 @@ from unittest.mock import AsyncMock, patch
 from zipfile import ZipFile
 
 from oea import RuntimeFault, __version__
+from oea.plugins.providers import catalog
+from oea.plugins.providers.client import Registration
 from oea.runtime.host import Host
 from scripts.build_agent_plugins import build, build_archive
 
@@ -24,6 +27,32 @@ def load_entry(path, name):
 
 
 class OptionalAgentPlugins(unittest.IsolatedAsyncioTestCase):
+    @unittest.skipUnless(os.name == "nt", "Windows desktop discovery")
+    def test_windows_provider_discovery_uses_installed_runtime(self):
+        package = self.root / "package"
+        archive, = (self.output / "packages").glob("provider-deepseek-harness-*.zip")
+        with ZipFile(archive) as zipped:
+            zipped.extractall(package)
+        spec = catalog.parse(json.loads((package / "plugin.json").read_text("utf-8")), package)
+        registration = Registration(spec, package, 1)
+        app = self.root / "Programs/DeepSeek Harness"
+        (app / "resources").mkdir(parents=True)
+        with patch.dict(os.environ, LOCALAPPDATA=str(self.root)):
+            self.assertFalse(registration.available(self.root, True)["available"])
+            (app / "DeepSeek Harness.exe").touch()
+            self.assertFalse(registration.available(self.root, True)["available"])
+            (app / "resources/app.asar").touch()
+            self.assertTrue(registration.available(self.root, True)["available"])
+        client = catalog.parse(catalog.BUNDLED["provider-codex"])
+        desktop = self.root / "desktop.exe"
+        desktop.touch()
+        standalone = self.root / "codex.exe"
+        standalone.touch()
+        with patch.dict(os.environ, PATH=str(self.root)), patch.object(catalog, "_codex_desktop", return_value=desktop):
+            self.assertEqual(catalog.command(client), (str(desktop),))
+        with patch.dict(os.environ, PATH=str(self.root)), patch.object(catalog, "_codex_desktop", return_value=None):
+            self.assertEqual(catalog.command(client), (str(standalone),))
+
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.output = self.root / "plugins"
@@ -51,10 +80,18 @@ class OptionalAgentPlugins(unittest.IsolatedAsyncioTestCase):
             result = await host.plugins.install(str(archive), "install-" + product)
             self.assertTrue(result["enabled"])
             entry = host.providers.registry[product]
+            self.assertTrue(entry.projectable)
             plugin = load_entry(entry.root / "provider.py", "oea_provider")
             self.assertTrue(entry.spec.isolated)
             self.assertTrue(issubclass(plugin.Provider, plugin.ACP))
             self.assertTrue((entry.root / "adapter/bridge.py").is_file())
+            from oea.plugins.providers.catalog import projection_supported
+            altered = self.root / ("changed-" + product)
+            with ZipFile(archive) as package:
+                package.extractall(altered)
+            with (altered / "adapter/acp.py").open("a", encoding="utf-8") as stream:
+                stream.write("\n# Different adapter\n")
+            self.assertFalse(projection_supported(entry.spec, altered))
         self.assertEqual(claude, host.providers.registry["claude-code"])
 
     async def test_hermes_checks_cwd_before_reopening_an_unlisted_empty_session(self):

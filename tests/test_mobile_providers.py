@@ -65,6 +65,14 @@ def peer(acp):
                 for key, levels in (("base", ["low"]), ("advanced", ["low", "high"]))]})
         elif method == "thread/unsubscribe":
             send(id=rid, result={"status": "unsubscribed"})
+        elif method == "thread/list" and params.get("sourceKinds"):
+            assert params["sourceKinds"] == ["subAgentThreadSpawn"] and params["cwd"] == folder
+            entries = []
+            for prefix, owner, cwd in (("child", tid, folder), ("nested", "child:" + tid, folder),
+                                       ("other", "different", folder), ("outside", tid, str(Path(folder).parent))):
+                entries.append({"id": prefix + ":" + tid, "cwd": cwd, "agentNickname": prefix,
+                                "status": {"type": "active"}, "parentThreadId": owner})
+            send(id=rid, result={"data": entries})
         elif method in ("session/list", "thread/list"):
             field = "sessionId" if acp else "id"
             batch = [{field: key, "cwd": folder} for key in ("past", "busy", "external", "moved", "review")]
@@ -72,6 +80,22 @@ def peer(acp):
             send(id=rid, result={"sessions" if acp else "data": batch})
         elif method in ("thread/read", "thread/resume", "thread/start"):
             tid = params.get("threadId", secrets.token_hex(8))
+            if ":" in tid:
+                assert method == "thread/read" and params["includeTurns"] is False
+                prefix, root = tid.split(":", 1)
+                owner = {"nested": "child:" + root, "cycle": tid, "fork": None}.get(prefix, root)
+                thread = {"id": tid, "agentNickname": prefix, "status": {"type": "active"},
+                          "cwd": str(Path(folder).parent) if prefix == "outside" else folder}
+                if prefix == "child":
+                    thread["source"] = {"subAgent": {"thread_spawn": {"parent_thread_id": owner, "depth": 1}}}
+                elif prefix in {"fork", "ambiguous"}:
+                    thread["forkedFromId"] = root
+                    if prefix == "ambiguous":
+                        thread["parentThreadId"] = root
+                else:
+                    thread["parentThreadId"] = owner
+                send(id=rid, result={"thread": thread})
+                continue
             if method != "thread/read":
                 assert params["approvalsReviewer"] == "user" and params["sandbox"] == "read-only"
                 assert tid not in ("busy", "moved", "external")
@@ -79,6 +103,31 @@ def peer(acp):
                                            "status": {"type": "notLoaded"}}})
         elif method == "thread/turns/list":
             first = not params.get("cursor")
+            target = params["threadId"]
+            if target == "outside" and params.get("itemsView") == "notLoaded":
+                assert params["limit"] == 1
+                active = not Path("ready").exists()
+                send(id=rid, result={"data": [{"id": "one", "status": "interrupted" if active else "completed",
+                                              "itemsView": "notLoaded", "completedAt": None if active else 1, "items": []}]})
+                continue
+            if target == "unreadable":
+                send(id=rid, result={"data": [{"id": "legacy", "status": "completed", "items": []}]})
+                continue
+            if ":" in target:
+                if first:
+                    send(method="item/agentMessage/delta", params={"threadId": target, "itemId": "live", "delta": "progress"})
+                send(id=rid, result={"data": [{"id": "step", "status": "inProgress", "items": [
+                    {"id": "input", "type": "userMessage", "content": [{"type": "text", "text": "private input"}]},
+                    {"id": "cmd", "type": "commandExecution", "command": "private command", "status": "completed"},
+                    {"id": "draft", "type": "agentMessage", "text": "private draft", "phase": "commentary"},
+                    {"id": "reply", "type": "agentMessage", "text": "report" if first else "earlier", "phase": "final_answer"}
+                ]}], "nextCursor": "previous" if first else None})
+                continue
+            if target == "family":
+                send(id=rid, result={"data": [{"id": "turn", "status": "completed", "items": [
+                    {"type": "collabAgentToolCall", "tool": "spawnAgent", "senderThreadId": target, "id": "call",
+                     "receiverThreadIds": ["child:family"], "agentsStates": {}, "status": "completed"}]}]})
+                continue
             if tid == "review":
                 send(id=rid, result={"data": [{"id": "old", "status": "completed", "items": [
                     {"type": "reasoning", "id": "summary", "summary": ["visible"], "content": ["private"]},
@@ -165,6 +214,11 @@ def peer(acp):
             send(method="turn/started", params={"threadId": tid, "turn": {"id": "turn"}})
             if params["input"][0]["text"].startswith("OEA group mention"):
                 complete("handled " + tid)
+                continue
+            if params["input"][0]["text"] == "check projected workspace":
+                assert params["sandboxPolicy"] == {"type": "workspaceWrite", "writableRoots": [folder],
+                    "networkAccess": False, "excludeTmpdirEnvVar": True, "excludeSlashTmp": True}
+                complete("workspace verified")
                 continue
             if params["input"][0]["text"] == "start":
                 send(method="item/started", params={**turn, "item": {
@@ -280,6 +334,10 @@ def peer(acp):
 
 if __name__ == "__main__" and sys.argv[1:2] == ["peer"]:
     if sys.argv[2] == "claude-code":
+        if "--strict-mcp-config" in sys.argv:
+            assert "--restricted" not in sys.argv and "--safe-mode" in sys.argv
+            assert sys.argv[sys.argv.index("--tools") + 1] == "Read,Glob,Grep"
+            assert sys.argv[sys.argv.index("--permission-mode") + 1] == "dontAsk"
         flag = "--resume" if "--resume" in sys.argv else "--session-id"
         tid = sys.argv[sys.argv.index(flag) + 1]
         for line in sys.stdin:
@@ -349,6 +407,115 @@ class MobileProvidersTest(unittest.IsolatedAsyncioTestCase):
                      if b["scope"] == "session")
         return await self.host.messages.send_public(MessageSpec(board_id=board["id"], content="Please review",
             idempotency_key=key, external_mentions=[member, member], **values), lambda db: None)
+
+    async def test_incompatible_cli_never_displays_saved_turns_as_a_new_conversation(self):
+        await self.login("unreadable")
+        with self.assertRaises(RuntimeFault) as caught:
+            await self.call("history", thread_id="unreadable")
+        self.assertEqual(caught.exception.code, "PROVIDER_UNSUPPORTED")
+
+    async def test_external_codex_waits_for_the_original_writer(self):
+        member = await self.login("outside")
+        first = await self.mention(member["id"], "deferred")
+        async with asyncio.timeout(8):
+            while not self.providers.pending_wakes:
+                await asyncio.sleep(.01)
+        folder = Path((await self.host.projects.get("a"))["folder"])
+        (folder / "ready").touch()
+        await asyncio.wait_for(asyncio.gather(*self.providers.wakes), 8)
+        final = await self.host.messages.get(first["id"], project_id="a")
+        self.assertEqual(final["issues"], [])
+        page = await self.state({"provider": "codex", "thread_id": "outside"}, "idle")
+        self.assertEqual(sum("handled outside" in r["text"] for r in page["items"]), 1)
+
+    async def test_waiting_mention_cannot_follow_a_replaced_login(self):
+        member = await self.login("busy", consumer="same", connection="old")
+        first = await self.mention(member["id"], "before")
+        async with asyncio.timeout(6):
+            while not self.providers.pending_wakes:
+                await asyncio.sleep(.01)
+        await self.host.registry.call("external_agents.login", {"registration_no": member["registration_no"]},
+            consumer_id="same", connection_id="new", agent_name="codex", provider_thread_id="review")
+        await asyncio.wait_for(asyncio.gather(*self.providers.wakes), 5)
+        final = await self.host.messages.get(first["id"], project_id="a")
+        self.assertEqual(final["issues"][0]["code"], "LOGIN_CHANGED")
+        self.assertFalse(self.providers.pending_wakes)
+
+    async def test_busy_wake_preserves_order_without_locking_history_or_replaying(self):
+        member = await self.login("past", provider="antigravity")
+        await self.call("history", provider="antigravity", thread_id="past")
+        client = next(c for c in self.providers.clients.values() if c.provider == "antigravity")
+        real_call, sent = client.call, []
+        busy = True
+
+        async def call(method, tid, **params):
+            if method == "prepare" and busy:
+                raise RuntimeFault("PROVIDER_BUSY", "Awaiting a decision")
+            if method == "wake":
+                sent.append(params["message"]["id"])
+                return {"state": "running"}
+            return await real_call(method, tid, **params)
+
+        with patch.object(client, "call", call):
+            original = await self.mention(member["id"], "one")
+            second = await self.mention(member["id"], "two")
+            async with asyncio.timeout(5):
+                while len(self.providers.pending_wakes) != 2:
+                    await asyncio.sleep(.01)
+            await self.call("history", provider="antigravity", thread_id="past")
+            replay = await self.mention(member["id"], "one")
+            self.assertEqual(replay["issues"][0]["reason"], "WAKE_PENDING")
+            self.assertFalse(sent)
+            busy = False
+            await client.receive({"method": "event", "params": {"kind": "provider", "thread_id": "past", "turn_idle": True}})
+            await asyncio.wait_for(asyncio.gather(*self.providers.wakes), 5)
+            self.assertEqual(sent, [original["id"], second["id"]])
+            self.assertEqual((await self.mention(member["id"], "two"))["issues"], [])
+            self.assertEqual(len(sent), 2)
+
+    async def test_busy_after_dispatch_is_not_retried(self):
+        member = await self.login("past")
+        await self.call("history", thread_id="past")
+        client = next(c for c in self.providers.clients.values() if c.provider == "codex")
+        real_call, calls = client.call, []
+        async def call(method, tid, **params):
+            if method == "wake":
+                calls.append(tid)
+                raise RuntimeFault("PROVIDER_BUSY", "Writer changed")
+            return await real_call(method, tid, **params)
+        with patch.object(client, "call", call):
+            await self.mention(member["id"], "attempt")
+            await asyncio.wait_for(asyncio.gather(*self.providers.wakes), 5)
+            self.assertEqual(calls, ["past"])
+            self.assertFalse(self.providers.pending_wakes)
+            self.assertEqual((await self.mention(member["id"], "attempt"))["issues"][0]["reason"], "WAKE_UNCONFIRMED")
+
+    async def test_child_reader_checks_lineage_folder_and_group_without_opening_another_login(self):
+        await self.login("family")
+        scope = {"thread_id": "family"}
+        parent = await self.call("history", **scope)
+        self.assertEqual(parent["items"][0]["child_ids"], ["child:family"])
+        active = await self.host.members.list(self.sessions["a"], "a")
+        child, = (await self.call("children", **scope))["items"]
+        self.assertEqual((child["id"], child["state"]), ("child:family", "running"))
+        nested, = (await self.call("children", **scope, parent_id=child["id"]))["items"]
+        self.assertEqual(nested["parent_id"], child["id"])
+        page = await self.call("child_history", **scope, child_id=nested["id"])
+        self.assertTrue(page["read_only"])
+        self.assertEqual(page["live"], "progress")
+        self.assertTrue(any(item.get("kind") == "command" for item in page["items"]))
+        self.assertTrue(any(event.get("thread_id") == "family" and event.get("child_id") == nested["id"]
+                            for event in self.received))
+        previous = await self.call("child_history", **scope, child_id=nested["id"], cursor=page["cursor"])
+        self.assertEqual(previous["items"][-1]["text"], "earlier")
+        for target in ("family", "unrelated", "outside:family", "child:foreign", "cycle:family", "fork:family", "ambiguous:family"):
+            with self.subTest(target=target), self.assertRaises(RuntimeFault):
+                await self.call("child_history", **scope, child_id=target)
+        with self.assertRaises(RuntimeFault):
+            await self.call("child_history", project_id="b", **scope, child_id=child["id"])
+        self.assertEqual(active, await self.host.members.list(self.sessions["a"], "a"))
+        with self.assertRaises(RuntimeFault):
+            await self.call("send", thread_id=child["id"], text="No implicit child login")
 
 
     async def test_account_management_sign_out_and_reopen(self):

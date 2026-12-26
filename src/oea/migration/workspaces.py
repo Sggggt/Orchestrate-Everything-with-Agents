@@ -8,7 +8,7 @@ import sqlite3
 import tempfile
 
 from oea.contracts.errors import require
-from oea.migration.shared_files import inspect, schema
+from oea.migration.peers import inspect, schema
 from oea.migration.source import file_sha256, offline_source
 from oea.migration.state import protect_storage, upgrade_snapshot
 from oea.storage.persistence import encode
@@ -113,7 +113,7 @@ def migrate_workspaces(data_dir=None, *, backup_dir=None, apply=False):
 
     def report(db, source):
         revision = db.execute("SELECT value FROM metadata WHERE key='schema_revision'").fetchone()
-        require(revision and revision[0] == "17",
+        require(revision and revision[0] == "18",
                 "SCHEMA_MISMATCH", "Run upgrade-state before migrating workspaces")
         value = inspect(db, source)
         plan.extend(_plan(db, source))

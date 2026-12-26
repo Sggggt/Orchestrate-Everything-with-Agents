@@ -1,4 +1,4 @@
-# 协议 8 约定
+# 协议 9 约定
 
 共享注册表是参数、默认值、Schema 和错误的唯一来源。platform_guide 查看一个 area/action，platform_call 执行一个 operation；两者都使用稳定 consumer_id。
 
@@ -14,13 +14,13 @@
 
 未发布文件可通过 artifacts.candidates 查看补丁回执或按需观察本次输出目录；artifacts.candidate 可复核当前来源版本。候选、明确发布与业务验收是不同事实；来源变化后只复核关联结论，不重放原写入。
 
-## 外部群聊成员（控制协议 8.0）
+## 外部群聊成员（控制协议 9.0）
 
-成员操作为 members.join/leave/list/inbox/mark_read。外部会话 consumer_id 稳定，显式加入指定群聊。messages.send 的 external_mentions 与内部收件字段并存；用户直接阅读群聊，不设置用户提及目标；回执按 kind 区分 instance/external。外部投递无 run_id，保存、投递、已读和业务完成分别判断。参数通过 platform_guide 查询当前动作，不猜名称或复制旧 schema。
+成员操作为 members.join/leave/list/inbox/mark_read。外部会话 consumer_id 稳定，显式加入指定群聊。messages.send 的 external_mentions 与内部收件字段并存；用户直接阅读群聊，不设置用户提及目标；回执中的 kind 区分 instance、external、remote_user、remote_agent、remote_provider。离线成员的投递状态为 queued_offline，离群后新投递返回 NOT_DELIVERED。外部投递无 run_id，保存、投递、已读和业务完成分别判断。参数通过 platform_guide 查询当前动作，不猜名称或复制旧 schema。
 
 ## 持久外部账号
 
-external_agents.list/login/register/logout/disconnect 管理通信身份。优先已有空闲号，只有被占且无空闲号才注册。当前号继续用；子 Agent 不抢父号。registration_no 持久保存于.oea，登录绑定SDK/MCP连接及consumer_id，不增加权限。成员列表包含已退出历史，按账号显示可编辑名称和注册号，不按对话拆项。
+external_agents.list/login/register/logout/disconnect 管理通信身份。优先已有空闲号，只有被占且无空闲号才注册。当前号继续用；子 Agent 不抢父号。registration_no 持久保存于.oea，登录绑定SDK/MCP连接及consumer_id，不增加权限。成员列表只显示仍在群内的账号，离群后保留历史消息，按账号显示可编辑名称和注册号，不按对话拆项。
 
 电脑和手机直接打开已登录的会话，只有新建和重新登录时才选择注册号。工作台用 provider.logout 释放所选会话的登录。Agent 按用户指示用 external_agents.logout 登出自己，保留成员资格和历史。历史目录与登录占用分开，注销账号会离群并保留既有消息。控制 MCP 不提供这些工作台操作。
 

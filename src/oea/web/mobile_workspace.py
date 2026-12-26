@@ -169,17 +169,24 @@ def message_view(row):
     if source.get("registration_no"):
         name += f" #{source['registration_no']}"
     return fields(row, "id", "position", "reply_to") | {
+        "source_kind": source["kind"],
+        **{k: source[k] for k in ("instance_id", "agent_id", "member_id", "registration_no") if source.get(k)},
+        **({"provider": source["product"]} if source.get("product") else {}),
         **({"product": source["product"]} if source["kind"] == "external" and source.get("product") else {}),
         **({"image_ids": source["image_ids"]} if source.get("image_ids") else {}),
-        "name": name, "user": source["kind"] == "user", "text": row["content"],
+        **({"peer_id": source["peer_id"], "member_id": source["member_id"]} if source.get("peer_id") else {}),
+        "name": name, "user": source["kind"] in {"user", "remote_user"}, "text": row["content"],
         "time": row["created_at"], "delivered": len(row["deliveries"]),
         "wake_unconfirmed": sum(issue["reason"] == "WAKE_UNCONFIRMED" for issue in row["issues"]),
+        "wake_pending": sum(issue["reason"] == "WAKE_PENDING" for issue in row["issues"]),
         "read": sum(item["read_at"] is not None for item in row["deliveries"])}
 
 
 def issue_text(issue):
     if issue["field"] == "reply_to":
         return "引用的消息不在当前群聊中，已保留正文。"
+    if issue["reason"] == "WAKE_PENDING":
+        return "已送达，等待对话空闲。"
     if issue["reason"] == "WAKE_UNCONFIRMED":
         return "消息已送达，未能确认对话唤醒。"
     if issue["reason"] == "WORK_NOT_ACCEPTED":
@@ -192,6 +199,7 @@ class Workspace:
     def __init__(self, host, consumer_id, emit, active, *, projects=None):
         self.host, self.consumer_id = host, consumer_id
         self.projects = projects
+        self.peer_id = None
         self.emit, self.active = emit, active
         self.closed = False
         self.subscription = None
@@ -203,17 +211,23 @@ class Workspace:
 
     async def _operation(self, operation, **params):
         self._authorize()
-        return await self.host.registry.call(operation, params, consumer_id=self.consumer_id, user_initiated=True)
+        return await self.host.registry.call(operation, params, consumer_id=self.consumer_id, user_initiated=True, origin_peer_id=self.peer_id)
 
     def _session(self, db, request, *, write=False):
         self._authorize()
         session = self.host.members.scope(db, request.session_id, request.project_id)
+        if self.peer_id:
+            from oea.peer.store import device, project, require_host_session
+            project(db, device(db, self.peer_id), request.project_id)
+            require_host_session(db, request.session_id)
         require(session["archived"] != 2, "SESSION_DELETED", "会话已删除。")
         require(not write or not session["archived"], "SESSION_ARCHIVED", "归档会话仅供查看。")
         return session
 
     def _board(self, db, request, *, write=False):
         session = self._session(db, request, write=write)
+        if self.peer_id:
+            self.host.peers.chat.member(db, self.peer_id, request.session_id)
         # Match the desktop composer, never a project board or private inbox.
         board = one(db, "SELECT id FROM boards WHERE project_id=? AND session_id=? "
                     "AND scope='session' ORDER BY rowid LIMIT 1", (request.project_id, request.session_id))
@@ -229,6 +243,9 @@ class Workspace:
             AND i.workflow_run_id IS NULL AND json_extract(a.config_json,'$.archived_enabled') IS NULL""",
             (request.project_id, request.session_id, request.instance_id))
         require(instance, "PERMISSION_DENIED", "对话不属于当前会话或已移除。")
+        if self.peer_id:
+            agent = self.host.definitions.get(instance["agent_id"])
+            require(agent and not agent.remote_workspace, "NOT_FOUND", "Conversation unavailable")
         return instance
 
     async def _platform_runs(self, identities):
@@ -253,6 +270,8 @@ class Workspace:
             raise RuntimeFault("INVALID_REQUEST", "操作参数无效，请检查输入。") from None
         if isinstance(request, (Message, Submit, Reply)):
             require(request.text.strip() or (isinstance(request, (Message, Submit)) and request.image_ids), "INVALID_REQUEST", "请输入消息正文。")
+        if self.peer_id and (op in {"members", "chat", "chat.send"} or op == "watch" and request.group):
+            await self.host.peers.chat.change(request.project_id, request.session_id, self.peer_id, first_access=True)
         result = await self._dispatch(op, request)
         self._authorize()
         return self.host.redact(result)
@@ -369,12 +388,22 @@ class Workspace:
         elif op in {"agents", "sessions"}:
             params["project_id"] = request.project_id
         page = await self._operation(op + ".list", **params)
+        if self.peer_id and op == "sessions":
+            hidden = await self.host.store.call(lambda db: {row["session_id"] for row in rows(db,
+                """SELECT i.session_id FROM remote_agent_rooms r JOIN instances i ON i.id=r.instance_id
+                   WHERE i.project_id=? AND i.session_id IN (SELECT value FROM json_each(?))""",
+                (request.project_id, encode([r["id"] for r in page["items"]])))})
+            page["items"] = [row for row in page["items"] if row["id"] not in hidden]
         if op == "instances":
             visible = await self._platform_runs({row["active_run_id"] for row in page["items"] if row["active_run_id"]})
         items = []
         for row in page["items"]:
             if op == "agents":
+                if self.peer_id and row["definition"].get("remote_workspace"):
+                    continue
                 item = agent_view(row)
+                if self.peer_id and row["definition"]["project_id"] == request.project_id:
+                    item["instructions"] = {"system": row["definition"].get("instructions", {}).get("system", "")}
                 if request.archived:
                     item["archived"] = True
                 if row["definition"]["project_id"] is None:
@@ -383,6 +412,8 @@ class Workspace:
             elif op == "sessions":
                 item = session_view(row)
             elif op == "instances":
+                if self.peer_id and (agent := self.host.definitions.get(row["agent_id"])) and agent.remote_workspace:
+                    continue
                 item = fields(row, "id", "name", "agent_id", "role")
                 if row["active_run_id"] in visible:
                     item["active_run_id"] = row["active_run_id"]
@@ -401,8 +432,14 @@ class Workspace:
 
         def accept(db):
             self._authorize()
+            if self.peer_id:
+                from oea.peer.store import device, project
+                project(db, device(db, self.peer_id), request.project_id)
             if isinstance(request, NewInstance):
                 self._session(db, request, write=True)
+                if self.peer_id:
+                    agent = self.host.definitions.get(request.agent_id)
+                    require(agent and not agent.remote_workspace, "NOT_FOUND", "Agent unavailable")
             prior = one(db, "SELECT input_hash,result_json FROM plugin_intents "
                         "WHERE project_id=? AND consumer_id=? AND idempotency_key=?", owner)
             if prior:
@@ -444,6 +481,8 @@ class Workspace:
 
     async def _members(self, request):
         session = await self.host.store.call(lambda db: self._session(db, request))
+        if self.peer_id:
+            await self.host.store.call(lambda db: self.host.peers.chat.member(db, self.peer_id, request.session_id))
         # Even cursors continue the instance directory. Odd cursors continue
         # the external member directory without loading either list in full.
         position, external = divmod(request.cursor or 0, 2)
@@ -452,7 +491,7 @@ class Workspace:
             page = await self._operation("instances.list", session_id=request.session_id, cursor=position, limit=PAGE_SIZE)
             for row in page["items"]:
                 definition = self.host.definitions.get(row["agent_id"])
-                if not definition:
+                if not definition or self.peer_id and definition.remote_workspace:
                     continue
                 manager = row["role"] == "manager"
                 if manager and (session["mode"] != "collaborative" or not definition.manager):
@@ -467,6 +506,9 @@ class Workspace:
         page = await self._operation("members.list", project_id=request.project_id, session_id=request.session_id,
                                      cursor=position, limit=PAGE_SIZE)
         for row in page["items"]:
+            if row.get("peer_id"):
+                items.append(dict(row, available=row["logged_in"] and not session["archived"]))
+                continue
             items.append({"kind": "external", "id": row["id"], "name": f"{row['name']} #{row['registration_no']}",
                           "provider": row.get("provider"),
                           "available": row["can_notify"] and row["logged_in"] and not session["archived"]})
@@ -494,8 +536,17 @@ class Workspace:
         spec = MessageSpec(board_id=board_id, content=request.text or "[图片]", image_ids=request.image_ids, idempotency_key=self._key(request),
             mentions=request.mentions, agent_mentions=request.agent_mentions, external_mentions=request.external_mentions,
             reply_to=request.reply_to, notify_only=request.notify_only)
-        receipt = await self.host.messages.send_public(spec, lambda db: self._session(db, request, write=True))
-        return {"id": receipt["id"], "delivered": len(receipt["deliveries"]),
+        if self.peer_id:
+            receipt = await self.host.peers.chat.send_as(self.peer_id, None, spec)
+        else:
+            receipt = await self.host.messages.send_public(spec, lambda db: self._session(db, request, write=True))
+        projected = {}
+        if self.peer_id:
+            projected = {"deliveries": [{k: row.get(k) for k in ("kind", "instance_id", "member_id", "status", "read_at")}
+                                        for row in receipt["deliveries"]],
+                         "diagnostics": [issue["reason"] for issue in receipt["issues"]]}
+        return {"id": receipt["id"], **projected,
+                "delivered": sum(row.get("status") != "queued_offline" for row in receipt["deliveries"]),
                 "issues": [issue_text(issue) for issue in receipt["issues"]]}
 
     def _current_run(self, db, instance):
@@ -613,7 +664,10 @@ class Workspace:
         async with self.watch_lock:
             if request:
                 def snapshot(db):
-                    board, session = self._board(db, request)
+                    if not self.peer_id or request.group and not request.instance_id:
+                        board, session = self._board(db, request)
+                    else:
+                        board, session = None, self._session(db, request)
                     run = self._current_run(db, self._instance(db, request)) if request.instance_id else None
                     cursor = one(db, "SELECT COALESCE(MAX(position),0) AS pos FROM events")["pos"]
                     return session_view(session), (board, run, cursor)

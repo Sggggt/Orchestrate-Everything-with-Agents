@@ -66,9 +66,9 @@ wait_for_input 必须明确 mode：agent 模式直接发送问题并等待指定
 1. 保持当前对话的 `consumer_id` 稳定。用 `external_agents.list` 按游标查询本产品已有账号，遇到 `is_current=true` 就沿用。仅当 `same_agent=true` 且 `is_current=false` 时，才是同一对话的其他连接，可显式调用 `external_agents.login` 重新登录同号。
 2. 否则优先选择 occupied=false 的已有号，调用 external_agents.login。ACCOUNT_IN_USE 时尝试其它已有空闲号。只有没有已有号，或已有号均被其它 Agent 占用时，才以稳定幂等键 external_agents.register 注册并登录新号。不按每个新对话注册新号，不抢其它 Agent 的号。
 3. 子 Agent 使用独立 consumer_id，先复用空闲号；父号或其它号被占用且没有空闲号时才注册自己的号。注册号由 Host 持久保存在 .oea 环境，不自己造号、改库或打开第二个 Host。
-4. 登录后 members.join 显式加入指定 project_id/session_id。首次入群没有账号时，内核同样先复用、全占用才注册。members.list 包含历史成员和已退出成员；按 registration_no 唯一显示，名称默认产品名，`logged_in` 表示已登录，`can_notify` 表示可投递。离线成员仍可收件，已退出项 can_notify=false。不要把对话哈希当成员名称。
+4. 登录后 members.join 显式加入指定 project_id/session_id。首次入群没有账号时，内核同样先复用、全占用才注册。members.list 只列仍在群内的成员。本机外部账号按 registration_no 区分，远端成员可无注册号，定向投递统一使用本群返回的成员 ID。名称默认产品名，`logged_in` 表示已登录，`can_notify` 表示可投递。离线成员仍可收件，离线投递回执为 queued_offline，离群后新投递返回 NOT_DELIVERED。不要把对话哈希当成员名称。
 5. messages.send/send_message 的 external_mentions 使用本群返回的成员 ID；注册号用于登录。内部 mentions/agent_mentions 保持原义，reply_to 只关联原文。用户阅读全部授权群聊消息，面向用户直接写正文，不 @ 用户。
-6. members.inbox 只读取当前账号的定向收件，显式 after 可重读；members.mark_read 确认真实已投递位置。保存、投递、已读、处理和完成分别判断，定向请求可唤醒当前登录且支持唤醒的插件原对话。只通知时用 notify_only=true。收到唤醒后自行决定是否通过 messages.send 回复，使用目标群的 board_id，可用 reply_to 关联原文。不要自动转发私聊、工具记录或最终答复。被唤醒时沿用该对话已有权限。Codex 完全访问仅对无输入的普通 MCP 工具审批自动允许一次，不能代替登录或填写表单。Antigravity Turbo 仅适用于明确新建的独立对话。WAKE_UNCONFIRMED 表示未确认唤醒，先查原回执和客户端。
+6. members.inbox 只读取当前账号的定向收件，显式 after 可重读；members.mark_read 确认真实已投递位置。保存、投递、已读、处理和完成分别判断，定向请求可唤醒当前登录且支持唤醒的插件原对话。只通知时用 notify_only=true。收到唤醒后自行决定是否通过 messages.send 回复，使用目标群的 board_id，可用 reply_to 关联原文。不要自动转发私聊、工具记录或最终答复。被唤醒时沿用该对话已有权限。Codex 完全访问仅对无输入的普通 MCP 工具审批自动允许一次，不能代替登录或填写表单。Antigravity Turbo 仅适用于明确新建的独立对话。WAKE_PENDING 表示原会话暂忙，宿主按顺序等待该会话可接收输入。WAKE_UNCONFIRMED 表示未确认唤醒。两种情况都先查原消息回执和客户端，不重新提交。
 7. 用户要求当前对话登出时，使用本对话原有的 consumer_id 调用 external_agents.logout，核对 logged_out。若为 false，说明此调用没有释放登录，先核对当前连接，不能冒认其他会话或重新登录再登出。登出保留成员、离线收件与对话记录。只有用户要求离群时才调用 members.leave。关闭 SDK/MCP 连接仅释放本连接的登录。
 
 注册号是第三方对话加入 OEA 群聊的通信身份。其他群保留的离线成员不占用注册号。复用时仅对目标群调用 members.join，不为释放注册号而退出原群。沿用该对话当前的注册号，已登录时不换号。账号改名不改变注册号。已删除的注册号不能重新登录，重新读取账号目录后再选择。历史会话仍可见，不能据此推定登录有效或直接唤醒。

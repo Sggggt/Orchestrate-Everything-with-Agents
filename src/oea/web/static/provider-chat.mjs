@@ -1,3 +1,4 @@
+import { projectedDirectory } from "./peer-provider.mjs";
 import { $, element, escape, icon, notify } from "./ui.mjs";
 import { uiText, label, uiAttr } from "./preferences.mjs";
 import { providerCall as call, productIcon, openProvider, showProviders, closeProvider } from "./provider-tabs.mjs";
@@ -64,6 +65,7 @@ export function renderProviderDirectory(app,root){
     }
     for(const button of root.querySelectorAll("[data-filter]"))button.onclick=()=>filter(button.dataset.filter);
     filter(s.providerSource||"managed");
+    projectedDirectory(app,root);
   }
   function threadRow(product,thread){
     const status=thread.logged_in?uiText("已登录","Signed in"):uiText("历史","History");

@@ -16,7 +16,13 @@ export function mentionTargets({session,agents,instances,externalMembers=[]}) {
   const managers=session.mode==="collaborative"?available.filter(instance=>instance.role==="manager"&&definitions.get(instance.agent_id).manager):[];
   const targets=[
     ...externalMembers.filter(member=>member.session_id===session.id).map(member=>{
-      const left=member.left_at!=null;
+      const left=member.left_at!=null||member.status==="left";
+      if(member.peer_id){
+        const disabled=left||member.status==="offline"||member.logged_in===false||member.can_notify===false;
+        return {value:"external:"+member.id,label:member.name+(disabled?label("（离线）"," (offline)"):""),
+          title:member.display_name||member.name,device:member,disabled,mentionNames:[member.name],
+          kind:"desktop",category:label("协作成员","Team members")};
+      }
       const offline=!left&&member.logged_in===false;
       const status=left?label("（已退出）"," (left)"):offline?label("（离线）"," (offline)"):"";
       return {value:"external:"+member.id,label:member.name+" #"+member.registration_no+status,provider:member.provider,

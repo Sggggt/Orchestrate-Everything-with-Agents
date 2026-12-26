@@ -10,7 +10,7 @@ def public_text(content):
                     if isinstance(item, dict) and item.get("type") in ("text", "inputText", "outputText")))
 
 
-def codex_activity(turn, item, *, final=True):
+def codex_activity(turn, item, *, final=True, thread_id=None):
     key, kind = f"{turn}-{item['id']}", item["type"]
     state = {"inProgress": "running", "failed": "failed", "declined": "interrupted",
              "cancelled": "interrupted", "interrupted": "interrupted"}.get(
@@ -28,9 +28,16 @@ def codex_activity(turn, item, *, final=True):
         category, title = "tool", f"{item['server']} · {item['tool']}"
         result = item.get("result") or {}
         body = joined(public_text(result.get("content")), (item.get("error") or {}).get("message"))
+    elif kind == "subAgentActivity":
+        child = item["agentThreadId"]
+        return dict(activity(key, "tool", "Agent", "", state, item.get("startedAtMs")), child_ids=[child])
     elif kind in ("dynamicToolCall", "collabAgentToolCall"):
         category, title = "tool", item["tool"]
         body = public_text(item.get("contentItems"))
+        if (kind == "collabAgentToolCall" and title == "spawnAgent" and item.get("senderThreadId") == thread_id
+                and item.get("receiverThreadIds")):
+            return dict(activity(key, category, "Agent", body, state, item.get("startedAtMs")),
+                        child_ids=item["receiverThreadIds"])
     elif kind == "webSearch":
         category, title, body = "tool", "搜索网页", item.get("query") or ""
     elif kind in ("imageView", "imageGeneration"):

@@ -14,7 +14,7 @@
 
 ## 下载发行包
 
-下载 [4.12.1 可选插件包](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.12.1/OEA-client-plugins-4.12.1.zip)，按 [SHA256SUMS](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v4.12.1/SHA256SUMS) 核验后解压。将 `packages/` 下对应的 ZIP 导入 OEA，将 `clients/` 下的插件安装到原生客户端。两个可选对话插件的版本仍为 2.0.0，已有 v2 登记可继续使用。升级 v1 插件时选择「更新插件」，然后重新登录原对话，历史记录保留。
+下载 [OEA-client-plugins-5.0.1.zip](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.0.1/OEA-client-plugins-5.0.1.zip)，核对同版 [SHA256SUMS](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.0.1/SHA256SUMS) 后解压。把 `packages/` 下选用的对话插件 ZIP 导入 OEA，把 `clients/` 下的客户端插件装到对应原生客户端。安装对话插件后即可在 OEA 中使用，独立客户端调用 OEA 时再安装客户端插件。
 
 ## 从源码构建
 
@@ -28,8 +28,10 @@ python -B scripts/build_agent_plugins.py --output ../oea-plugins
 
 ## 安装对话插件
 
-1. 在电脑上启动带 MCP 支持的 OEA 4.12.1，在原生客户端配置好模型。Harness 在 Windows 上使用当前用户的默认桌面安装位置，其他系统需要能从 PATH 找到 `dsh`。Hermes 需要支持 ACP 的 `hermes` 可执行文件。Claude Code 需要本机 CLI。
-2. 在工作台「构建 → 插件」中按需导入 `packages/provider-deepseek-harness-2.0.0.zip` 或 `packages/provider-hermes-2.0.0.zip` 并确认启用。已有同名登记时使用「更新插件」。Claude Code 对话插件已随宿主提供。
+OEA 5.0.1 内置 Codex、Antigravity 和 Claude Code 对话插件。DeepSeek Harness 和 Hermes 的跨机共享需要本版附带的 **2.1.0** 对话插件。已有 2.0.0 插件可继续在本机使用。更新插件会结束当前登录，保留会话记录，更新后请重新登录。宿主会核对插件包内容，自定义或修改过的适配器只在本机使用。详见[跨机对话](../docs/api.md#cross-device-conversations)和[手机确认](../docs/mobile.md#provider-operations)。
+
+1. 在电脑上启动带 MCP 支持的 OEA 5.0.1，在原生客户端配置好模型。Harness 在 Windows 上使用当前用户的默认桌面安装位置，其他系统需要能从 PATH 找到 `dsh`。Hermes 需要支持 ACP 的 `hermes` 可执行文件。Claude Code 需要本机 CLI。
+2. 在工作台「构建 → 插件」中按需导入 `packages/provider-deepseek-harness-2.1.0.zip` 或 `packages/provider-hermes-2.1.0.zip` 并确认启用。已有同名登记时使用「更新插件」。Claude Code 对话插件已随宿主提供。
 3. 为项目绑定本地目录。在电脑端群聊或已配对手机中打开「其他 Agent」，选择产品，新建对话并选择空闲注册号。在群聊中定向提及该注册号并选择「请求处理」即可唤醒会话。登出会释放注册号，历史会话继续留在列表中。
 
 ACP 插件以电脑当前用户身份运行，发送消息需要宿主允许命令执行。原生工具权限仍然生效。Harness 默认选择 `deepseek-flash`，其 ACP 恢复接口不回放旧消息，私聊展示记录由 OEA 保存。Hermes 沿用当前模型设置并从原生会话回放历史。图片支持和可选设置取决于客户端及模型。
@@ -42,4 +44,4 @@ ACP 插件以电脑当前用户身份运行，发送消息需要宿主允许命�
 - **Hermes Agent** 用 `hermes config path` 确认当前配置目录，把 `clients/hermes/oea` 复制到该目录的 `plugins` 下，运行 `hermes plugins enable oea` 后打开新会话。
 - **Claude Code** 运行 `claude plugin validate ./clients/claude-code/oea --strict` 校验插件，再运行 `claude --plugin-dir ./clients/claude-code/oea` 为本次会话加载插件。详见 [Claude Code 插件说明](https://code.claude.com/docs/en/plugins/manifest-reference)。
 
-让客户端用 `platform_guide` 查询 `host.status`，再用 `platform_call` 调用该操作，确认返回控制协议 8.0。需要群聊精确唤醒时，请从 OEA 创建对话。ACP 会话的 [MCP 连接](acp/bridge.py)会将原生会话标识传给宿主，独立客户端连接不会猜测当前桌面窗口。私聊内容只有在 Agent 主动向群聊发送消息时才会公开。
+让客户端用 `platform_guide` 查询 `host.status`，再用 `platform_call` 调用该操作，确认返回控制协议 9.0。需要群聊精确唤醒时，请从 OEA 创建对话。ACP 会话的 [MCP 连接](acp/bridge.py)会将原生会话标识传给宿主，独立客户端连接不会猜测当前桌面窗口。私聊内容只有在 Agent 主动向群聊发送消息时才会公开。

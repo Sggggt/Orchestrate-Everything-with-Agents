@@ -3,6 +3,7 @@
 import asyncio
 import importlib.util
 import json
+import os
 from pathlib import Path
 import sys
 
@@ -24,6 +25,8 @@ async def emit(event):
 async def dispatch(plugin, packet):
     try:
         plugin.commands = packet["params"].pop("_commands")
+        plugin.projected_commands = packet["params"].pop("_projected_commands", False)
+        plugin.managed_write = packet["params"].pop("_managed_write", False)
         result = await plugin.handle(packet["method"], packet["params"])
         write({"id": packet["id"], "result": result})
     except RuntimeFault as error:
@@ -46,6 +49,7 @@ async def serve():
     settings = first["params"]
     settings["directory"] = Path(settings["directory"])
     plugin = module.Provider(**settings, emit=emit)
+    plugin.projected = bool(os.environ.get("OEA_PROJECTED_PROVIDER"))
     write({"id": first["id"], "result": {"protocol": protocol}})
     pending = set()
     try:

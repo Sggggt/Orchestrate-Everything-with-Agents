@@ -1,3 +1,4 @@
+import { deviceBadge } from "./peer-ui.mjs";
 import { escape, icon, controlProtocol } from "./ui.mjs";
 import { label, uiText, uiAttr } from "./preferences.mjs";
 
@@ -25,7 +26,7 @@ export function providerTabs(s) {
     const {product,thread}=tab,active=tab===s.providerTab&&s.page==="provider";
     return `<div class="browser-tab provider-tab ${active?"active":""}">
       <button class="split" data-provider-tab="${i}" ${active?'aria-current="page"':""} title="${escape(product.name+" · "+thread.title+" · "+thread.id)}">
-        ${productIcon(product)}<span class="tab-name">${escape(thread.title)}</span>
+        ${product.device?deviceBadge(product.device):productIcon(product)}<span class="tab-name">${escape(thread.title)}</span>
       </button><button class="tab-close" data-close-provider="${i}" ${uiAttr("aria-label","关闭 {0} 标签","Close {0} tab",thread.title)}>×</button></div>`;
   }).join("");
 }

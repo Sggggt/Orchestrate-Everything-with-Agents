@@ -59,7 +59,8 @@ DESCRIPTIONS = {
 
 
 class LocalTool:
-    def __init__(self, name, *, resolve_run, publish, commands_enabled=False, file_writes=None, image_artifact=None, sessions=None, changes=None):
+    def __init__(self, name, *, resolve_run, publish, commands_enabled=False, file_writes=None, image_artifact=None, sessions=None, changes=None, remote=None):
+        self.remote = remote
         self.name, self.resolve_run, self.publish = name, resolve_run, publish
         self.changes = changes
         self.commands_enabled, self.image_artifact, self.sessions = commands_enabled, image_artifact, sessions
@@ -75,6 +76,8 @@ class LocalTool:
         self.changes.commit_effects(db, receipt, effects)
 
     async def invoke(self, request):
+        if self.remote and (adapter := self.remote(request["run_id"])):
+            return await adapter.invoke(self.name, request)
         paths, settings = await self.resolve_run(request["run_id"])
         args = request["arguments"]
         try:

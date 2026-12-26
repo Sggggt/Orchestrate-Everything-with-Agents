@@ -23,7 +23,7 @@ from oea.workspace.environment import ExecutionEnvironment, WorkspacePaths
 PROGRAM = '''import json,os,sys,time
 from pathlib import Path
 describe=json.loads(sys.stdin.readline())
-print(json.dumps({'jsonrpc':'2.0','id':describe['id'],'result':{'agent_id':sys.argv[1],'protocol_version':'8.0'}}),flush=True)
+print(json.dumps({'jsonrpc':'2.0','id':describe['id'],'result':{'agent_id':sys.argv[1],'protocol_version':'9.0'}}),flush=True)
 execute=json.loads(sys.stdin.readline())['params']['input']
 target,ready,release=map(Path,(execute['target'],execute['ready'],execute['release']))
 if not execute.get('skip_write'): target.write_text('before',encoding='utf-8')

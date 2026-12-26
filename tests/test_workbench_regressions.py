@@ -102,7 +102,12 @@ class WorkbenchBoundaryTests(unittest.IsolatedAsyncioTestCase):
         (source / "material.txt").write_text("synthetic material", encoding="utf-8")
         with closing(sqlite3.connect(source / "oea.sqlite")) as db, db:
             db.execute("UPDATE metadata SET value=? WHERE key='schema_sha256'", (PRE_GLOBAL_CAPABILITIES_SCHEMA,))
-        with patch("oea.migration.upgrade.shutil.copyfile", side_effect=OSError("simulated copy failure")):
+        with patch("oea.migration.state.shutil.copy", side_effect=OSError("simulated copy failure")):
+            with self.assertRaises(OSError):
+                upgrade_state(source, target=target, apply=True)
+        self.assertFalse((target / "oea.sqlite").exists())
+        target = self.root / "unverified-copy"
+        with patch("oea.migration.state.verify_files", side_effect=OSError("simulated verification failure")):
             with self.assertRaises(OSError):
                 upgrade_state(source, target=target, apply=True)
         with closing(sqlite3.connect(target / "oea.sqlite")) as db:

@@ -1,9 +1,10 @@
 import { label as languageLabel, uiText, uiAttr, LocalizedMessage, setMessage, controls } from "./preferences.mjs";
 import { animate, reducedMotion, MODAL_IN_EASE, EXIT_EASE } from "./motion.mjs";
-export const controlProtocol="8.0";
+export const controlProtocol="9.0";
 export const $=(selector,root=document)=>root.querySelector(selector);
 export const escape=(value="")=>String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
 const paths = {
+  desktop: "M3 3h18v13H3z M12 16v5 M7 21h10",
   phone: "M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Z M11 18h2",
   more: "M4 12h1 M11.5 12h1 M19 12h1",
   layers: "m12 3 9 5-9 5-9-5z M3 12l9 5 9-5 M3 16l9 5 9-5",
@@ -98,11 +99,11 @@ const workspaceMessages={
   WORKSPACE_UNSAFE:"工作区路径不属于可操作的托管目录，未处理该目录。",
   WORKSPACE_CLEANUP_PENDING:"删除已登记，部分工作区文件未能清理。请关闭占用文件的程序后重试。"
 };
-export async function rpc(operation,params={}) {
+export async function rpc(operation,params={},signal) {
   const consumer=consumerId();
   let response;
-  try {response=await fetch("/api/rpc",{method:"POST",headers:{"Content-Type":"application/json","X-OEA-Protocol-Version":controlProtocol,"X-OEA-Consumer-ID":consumer},body:JSON.stringify({protocol_version:controlProtocol,operation,params,request_id:crypto.randomUUID()})});}
-  catch {throw new Error(languageLabel("连接中断。请先查询原回执，再继续原工作。","Connection lost. Check the original receipt before resuming."));}
+  try {response=await fetch("/api/rpc",{signal,method:"POST",headers:{"Content-Type":"application/json","X-OEA-Protocol-Version":controlProtocol,"X-OEA-Consumer-ID":consumer},body:JSON.stringify({protocol_version:controlProtocol,operation,params,request_id:crypto.randomUUID()})});}
+  catch (error) {if(signal?.aborted)throw error;throw new Error(languageLabel("连接中断。请先查询原回执，再继续原工作。","Connection lost. Check the original receipt before resuming."));}
   const body=await response.json(); if(body.error){const detail=body.error.details?.errors?.map(item=>item.path.join(".")+": "+item.message).join("\n");const message=workspaceMessages[body.error.code];throw Object.assign(new Error((message?languageLabel(message,body.error.safe_message):body.error.safe_message)+(detail?"\n"+detail:"")),body.error);} if(!response.ok)throw new Error(languageLabel("本地服务暂不可用","The local service is unavailable.")); return body.result;
 }
 export function element(html) {const template=document.createElement("template");template.innerHTML=html.trim();return template.content.firstElementChild;}

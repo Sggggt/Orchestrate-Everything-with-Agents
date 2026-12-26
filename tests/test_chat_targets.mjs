@@ -25,6 +25,21 @@ test("direct choices contain only usable ordinary instances",()=>{
   assert.deepEqual(mentionTargets(current).map(item=>item.value),["busy-worker","ordinary-only"]);
 });
 
+test("remote group members keep their device identity and use member IDs for delivery",()=>{
+  const current=state();
+  current.externalMembers=["online","offline","left"].map((status,i)=>({
+    kind:"remote_agent",name:"Assistant",peer_id:"device-"+i,id:"remote-"+i,
+    session_id:current.session.id,registration_no:null,can_notify:true,status,
+  }));
+  const members=mentionTargets(current).filter(row=>row.device);
+  assert.deepEqual(members.map(row=>row.disabled),[false,true,true]);
+  assert.ok(members.every(row=>!row.label.includes("null")));
+  assert.equal(members[0].device.peer_id,"device-0");
+  const plan=deliveryPlan([members[0].value],false,null);
+  assert.deepEqual(plan.spec.external_mentions,["remote-0"]);
+  assert.deepEqual(plan.spec.mentions,[]);
+});
+
 test("disabling an Agent or removing its manager immediately removes the corresponding choices",()=>{
   const current=state();current.agents[0].definition.manager=null;
   assert.equal(mentionTargets(current).some(item=>item.category==="manager"),false);

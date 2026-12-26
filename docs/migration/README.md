@@ -1,10 +1,34 @@
-# Offline migration to protocol 8
+# Offline migration to protocol 9
+
+## Peer collaboration in 5.0.0
+
+OEA 5.0.0 and 5.0.1 require control protocol 9.0 and state schema 18. A 4.12.1 Host uses protocol 8.0 and schema 17. Stop the Host and its clients, keep the old installation available and use the matching 5.0.0 tools to inspect the stopped directory.
+
+```sh
+oea upgrade-state --data-dir STATE_DIRECTORY --in-place
+```
+
+Review the result and choose **one** upgrade method. To preserve the source and create an independent database, use a new target outside the source tree.
+
+```sh
+oea upgrade-state --data-dir STATE_DIRECTORY --target NEW_STATE_DIRECTORY --apply
+```
+
+To keep the original location, supply a new backup directory on local storage, separate from the Host data.
+
+```sh
+oea upgrade-state --data-dir STATE_DIRECTORY --in-place --backup-dir NEW_BACKUP_DIRECTORY --apply
+```
+
+Check the upgraded directory with the inspection command. It should report schema 18 and `changed: false`. Start only the selected Host and reconnect matching clients. Check project visibility and remembered phones before inviting collaborators. **Every existing project becomes private**, including archived projects. New projects default to sharing with paired peers. Approval for asset changes starts enabled. Review sharing for each project individually.
+
+The upgrade preserves historical messages and deliveries, budgets, workspaces and execution receipts. It does not replay work. Keep encrypted device records together with their backup. The Host stores endpoint keys and outgoing credentials in `peer-keys.enc`, separately from the model vault. SQLite records only public device identity, routing information, grants and inbound credential digests. To roll back before accepting new work, stop the upgraded Host and use the original installation with the untouched source or verified backup. Never overwrite newer work with an old snapshot.
 
 ## Private workspaces
 
 Starting with 4.8.1, OEA assigns private workspaces under the active Host data directory. Remove `workspace.work` from new declarations and TOML files. Keep business directories in the existing project, reference and write-grant settings.
 
-For existing state, stop the Host and finish any required schema upgrade to revision 17. Inspect private bindings before starting the new Host. Choose an absent backup directory outside the data directory and outside any migrated workspace.
+For existing state, stop the Host and finish any required schema upgrade to revision 18. Inspect private bindings before starting the new Host. Choose an absent backup directory outside the data directory and outside any migrated workspace.
 
 ```sh
 oea migrate-workspaces --data-dir STATE_DIRECTORY
@@ -15,7 +39,7 @@ The first command inspects only. The second verifies the backup, copies and hash
 
 ## Schema upgrades
 
-Offline conversion reads a stopped source. OEA 4.12.1 uses control protocol 8.0 and state schema 17. Protocol-four and newer state can use a separate target or the backed-up [in-place upgrade to schema 17](#environment-permissions-in-460). Earlier formats use a separate target. Normal startup accepts only the current protocol and schema; it never migrates a database or selects an old execution path.
+Offline conversion reads a stopped source. OEA 5.0.1 uses control protocol 9.0 and state schema 18. Protocol-four and newer state can use a separate target or the backed-up [in-place upgrade to schema 18](#peer-collaboration-in-500). Earlier formats use a separate target. Normal startup accepts only the current protocol and schema; it never migrates a database or selects an old execution path.
 
 ```console
 oea migrate --source /path/to/old-state
@@ -73,7 +97,7 @@ OEA 3.4.7 uses state schema revision 5 to record instance removal while retainin
 
 ## OEA 4.0 API Box upgrade
 
-OEA 4.0 introduced control protocol 4.0 and schema revision 6. The current conversion chain first imports the API Box, then produces protocol 8.0 and schema 17, including the later environment-permission and managed-file transitions. Main, summary and manager model settings and credentials remain distinct. Definitions retain model references; original Run configurations and receipts are archived. Compatible ordinary graph positions require explicit continuation. Retired manager and older unsupported execution versions remain readable, without replay.
+OEA 4.0 introduced control protocol 4.0 and schema revision 6. The current conversion chain first imports the API Box, then produces protocol 9.0 and schema 18, including the later environment-permission and managed-file transitions. Main, summary and manager model settings and credentials remain distinct. Definitions retain model references; original Run configurations and receipts are archived. Compatible ordinary graph positions require explicit continuation. Retired manager and older unsupported execution versions remain readable, without replay.
 
 Conversion verifies record counts, references, artifact hashes, credentials and source stability before marking the new target usable. Only credentials without retained references are removed from the new vault; MCP credentials, pending actions and source backups remain. Budgets and usage are unchanged. After verifying the target, update the matching runtime, switch the data entry explicitly and reconnect control MCP clients. A source checkout is not a published installation package.
 
@@ -136,7 +160,7 @@ Stop the Host, inspect `oea upgrade-state --data-dir STATE_DIRECTORY --in-place`
 
 ## Environment permissions in 4.6.0
 
-OEA 4.12.1 uses control protocol 8.0 and state schema 17. Its schema-15 environment transition remains part of the offline chain. The offline upgrade fills missing legacy workspace fields with `read_scope="configured"` and `environment_mode="isolated"`, preserving explicit network settings and Agent network inheritance. Old configurations and accepted Run snapshots do not gain host filesystem or development-environment access. Project defaults, Agent/instance/Run configuration, configuration archives and application grants are normalized; directory bindings, business inputs, immutable graphs, plugin packages, identities, budgets and original action receipts remain intact.
+OEA 5.0.1 uses control protocol 9.0 and state schema 18. Its schema-15 environment transition remains part of the offline chain. The offline upgrade fills missing legacy workspace fields with `read_scope="configured"` and `environment_mode="isolated"`, preserving explicit network settings and Agent network inheritance. Old configurations and accepted Run snapshots do not gain host filesystem or development-environment access. Project defaults, Agent/instance/Run configuration, configuration archives and application grants are normalized; directory bindings, business inputs, immutable graphs, plugin packages, identities, budgets and original action receipts remain intact.
 
 Stop the Host, inspect `oea upgrade-state --data-dir STATE_DIRECTORY --in-place`, then supply a new `--backup-dir` and `--apply`. Alternatively choose a new `--target`. Normal startup never performs this migration. New ordinary platform configurations use host defaults; legacy configurations require an explicit edit to opt in. Application grants remain isolated.
 

@@ -1,4 +1,4 @@
-import { watchEarlier } from "./history-window.mjs";
+import { watchEarlier, atLatest, followReader } from "./history-window.mjs";
 import { conversationLabel } from "./chat-targets.mjs";
 import { $, dateMarkup, escape, icon, rpc, element, modal, notify, badge } from "./ui.mjs";
 import { message as uiMessage, uiText, label as languageLabel, uiAttr } from "./preferences.mjs";
@@ -29,7 +29,7 @@ export async function applyModelChoice(app,{instance,agent,model,agentDefault=fa
 }
 const historyPageSize=100;
 let active=null;
-export const nearBottom=feed=>feed.scrollHeight-feed.scrollTop-feed.clientHeight<90;
+export const nearBottom=atLatest;
 export function mergeEntries(current,incoming){return [...new Map([...current,...incoming].map(entry=>[entry.id,entry])).values()].sort((a,b)=>a.position-b.position);}
 
 export async function completeMessageText(entry,read){
@@ -91,6 +91,7 @@ export function contextMeterHTML(usage){
 
 export function conversationWaitLabel(run){
   if(run?.state!=="waiting")return "";
+  if(run.wait?.kind==="confirmation"&&run.wait?.peer_id)return languageLabel("等待对方确认此操作","Waiting for host confirmation");
   if(run.wait?.kind==="input")return run.wait.mode==="agent"?languageLabel("等待回复中", "Awaiting reply"):languageLabel("等待你回复", "Awaiting your reply");
   return ({runs:languageLabel("等待子任务完成", "Waiting for subtasks"),confirmation:languageLabel("等待核对确认", "Awaiting review"),context:languageLabel("等待上下文恢复", "Waiting for context recovery")})[run.wait?.kind]||languageLabel("等待中", "Waiting");
 }
@@ -180,15 +181,14 @@ export async function renderConversation(app,root){
     inspectEnvironment();
   }
   await app.paintConversationInput();
-  function preserveScroll(update,prepend=false,force=false){
-    const follow=nearBottom(feed),anchor=[...container.children].find(node=>node.getBoundingClientRect().bottom>feed.getBoundingClientRect().top),top=anchor?.getBoundingClientRect().top,oldHeight=feed.scrollHeight;
+  function preserveScroll(update,prepend=false){
+    const restore=first?null:followReader(feed,"[data-entry-id]",prepend);
     update();
-    if(first||(force||follow)&&!prepend){feed.scrollTop=feed.scrollHeight;first=false;jump.hidden=true;}
-    else if(anchor?.isConnected)feed.scrollTop+=anchor.getBoundingClientRect().top-top;
-    else if(prepend)feed.scrollTop+=feed.scrollHeight-oldHeight;
+    if(first){feed.scrollTop=feed.scrollHeight;first=false;}
+    else restore();
     jump.hidden=nearBottom(feed);
   }
-  function draw({prepend=false,force=false,updateRun=false}={}){
+  function draw({prepend=false,updateRun=false}={}){
     preserveScroll(()=>{
       const items=conversationItems(entries),keys=new Set();let cursor=container.firstElementChild;
       for(const item of items){
@@ -204,7 +204,7 @@ export async function renderConversation(app,root){
       if(items.length)container.querySelector(".conversation-empty")?.remove();
       $("#older-conversation",root).hidden=before==null;
       if(updateRun){drawState();drawLive();}
-    },prepend,force);
+    },prepend);
     bindReceipts();
   }
   function bindReceipts(){
@@ -252,7 +252,7 @@ export async function renderConversation(app,root){
       if(running||latest?.state==="completed"){liveValue=null;live.innerHTML="";}
       if(running)stream=observeRun({runId:running.id,projectId,listeners:app.runListeners,readResponse:params=>rpc("runs.response",params),onSync:queueRefresh,onChange:value=>{
         if(!current())return;
-        liveValue=value;preserveScroll(drawLive,false,true);
+        liveValue=value;preserveScroll(drawLive);
       }});
     }
   }
@@ -303,10 +303,9 @@ export async function renderConversation(app,root){
     if(!current())return;if(instance.draft){draw({updateRun:true});return;}if(loading){again=true;return;}loading=true;
     try{do{again=false;const [page,recent]=await Promise.all([readNewHistory(entries.at(-1)?.position),rpc("runs.list",{session_id:sessionId,project_id:projectId,instance_id:instance.id,limit:25})]);if(!current())return;
       contextUsage=page.context_usage;
-      const changed=page.items.length>0;
       if(!entries.length)before=page.cursor;entries=mergeEntries(entries,page.items);
       if(!runs.length)runCursor=recent.cursor;runs=[...new Map([...runs,...recent.items].map(run=>[run.id,run])).values()].sort((a,b)=>b.position-a.position);
-      draw({force:changed,updateRun:true});await markRead();
+      draw({updateRun:true});await markRead();
     }while(again);}finally{loading=false;}
   }
   async function markRead(){

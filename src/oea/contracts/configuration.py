@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from pydantic.json_schema import SkipJsonSchema
 
-PROTOCOL_VERSION = "8.0"
+PROTOCOL_VERSION = "9.0"
 MANAGER_TOOL_NAMES = frozenset({
     "agent_cards", "list_instances", "create_instance", "assign_work", "inspect_work", "wait_for_runs",
     "list_members", "list_boards", "read_messages", "send_message", "request_cancel", "report_issue",
@@ -175,6 +175,18 @@ class ProjectWorkspace(Configuration):
     network: Literal["deny", "allow"] = "allow"
 
 
+ProjectVisibility = Literal["shared", "private"]
+
+
+class ProjectSpec(Configuration):
+    """Flat projects.create parameters. Sharing policies are owner settings."""
+    name: str
+    folder: Path | None = None
+    project_id: str | None = None
+    workspace: ProjectWorkspace | None = None
+    visibility: ProjectVisibility = "shared"
+
+
 class Workspace(ProjectWorkspace):
     inherit_project: bool = True
     project: Path | None = None
@@ -311,6 +323,7 @@ class Manager(Configuration):
 
 
 class AgentDefinition(Configuration):
+    remote_workspace: bool = Field(default=False, exclude_if=lambda value: not value, json_schema_extra={"readOnly": True})
     id: str = Field(pattern=r"^[a-z][a-z0-9_-]{0,63}$")
     name: str = Field(min_length=1, max_length=80)
     project_id: str | None = None

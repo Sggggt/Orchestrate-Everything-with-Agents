@@ -135,6 +135,7 @@ class RunContext:
         self.definition: AgentDefinition = definition
         self.policy = UsePolicy.model_validate_json(run.get("policy_json", "{}"))
         self.paths, self.resumption = paths, resumption
+        self.remote = None
         self.deadline = deadline
         self.loaded_skills = {}
         self.loaded_tools = None
@@ -197,7 +198,7 @@ class RunContext:
                  if name in (*current.tools.local, *current.tools.functions)
                  and name not in {"plugin_options", "create_agent", "build_plugin"}
                  and not isinstance(self.host.tools.providers.get(name), UpstreamTool)
-                 and (name not in {"exec_command", "write_stdin"} or self.host.tools.providers[name].commands_enabled)]
+                 and (name not in {"exec_command", "write_stdin"} or (self.remote.description["commands_enabled"] if self.remote else self.host.tools.providers[name].commands_enabled))]
         if self.scope.source == "application":
             names = [name for name in names if name not in COORDINATION_TOOLS]
         elif self.scope.source == "workflow":
@@ -308,6 +309,8 @@ class RunContext:
         return selected
 
     def coordination_tools(self):
+        if self.remote and self.remote.room:
+            return {"send_message"}
         if self.scope.source == "application":
             return set()
         if self.scope.source == "workflow":
@@ -370,7 +373,11 @@ class RunContext:
             self.assigned_artifacts = await self.host.store.call(lambda db: rows(db, "SELECT a.id,a.name,a.bytes,a.media_type,a.origin,a.sha256 FROM run_artifacts g JOIN artifacts a ON a.id=g.artifact_id WHERE g.run_id=? ORDER BY a.rowid", (self.run["id"],)))
         if self.assigned_artifacts:
             run_facts.append("Assigned source artifacts (read text with read_artifact; references grant no additional tool authority):\n" + encode(self.assigned_artifacts))
-        if self.instance["role"] != "manager" and (business or self.definition.execution.program):
+        if self.remote:
+            run_facts.append("Execution environment on the project host: " + encode(self.remote.description))
+            if self.remote.room:
+                run_facts.append("Use send_message for public group replies on board " + self.remote.room["board_id"])
+        elif self.instance["role"] != "manager" and (business or self.definition.execution.program):
             paths, workspace = await self.host.resolve_workspace(self.run["id"])
             run_facts.append("Configured execution boundary: " + encode({"sandbox": workspace.sandbox, "network": workspace.network, "read_scope": workspace.read_scope, "write_scope":workspace.write_scope, "environment_mode": workspace.environment_mode, "shared_changes":workspace.shared_changes,
                 "paths": paths.as_dict()}))
@@ -725,7 +732,10 @@ class RunContext:
                 await self.host.contexts.tool_result(self.run, self.instance, self.definition.context, call, value,
                     action_key=action_key, error=error, on_insert=observation, identity=key)
             if call["function"]["name"] == "view_image" and value.get("image") and value.get("artifact") and not value.get("isError"):
-                images.append({"type": "oea_image", "artifact_id": value["artifact"]["id"]})
+                image = {"type": "oea_image", "artifact_id": value["artifact"]["id"]}
+                if self.remote:
+                    image["remote"] = value["artifact"]
+                images.append(image)
             if value.get("wait"):
                 require(not waiting, "INVALID_REQUEST", "Only one wait is allowed at a graph boundary")
                 waiting = Wait.model_validate(value["wait"]).model_dump(mode="json")
@@ -744,6 +754,10 @@ class RunContext:
             scope = node_scope.get() or {"run_id": self.run["id"]}
             token = node_scope.set({**scope, "policy": narrow_policy(self.policy, UsePolicy.model_validate(projection["node_policy"]))})
         try:
+            if self.remote and name in self.definition.tools.local:
+                await self.host.authorize(self.run["id"], name)
+                self.host.tools.prepare(name, arguments)
+                await self.remote.prepare(name, arguments, key)
             return await self.host.tools.invoke(self.run["id"], name, arguments, key,
                 contract_hash=projection.get("tool_contracts", {}).get(name), model_step=projection.get("model_step"))
         finally:
@@ -767,6 +781,10 @@ class RunContext:
                 # User input is explicitly assigned. Tool evidence still requires its current grant.
                 if not part.get("upload"):
                     await self.host.authorize(self.run["id"], "view_image")
+                if identity not in encoded and part.get("remote") and self.remote:
+                    artifact = part["remote"]
+                    require(artifact["id"] == identity and not part.get("upload"), "PERMISSION_DENIED", "Invalid image")
+                    encoded[identity] = await self.remote.image(artifact)
                 if identity not in encoded:
                     artifact = await self.host.artifacts.authorize_for_run(self, identity)
                     if part.get("upload"):

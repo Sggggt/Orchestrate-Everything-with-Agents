@@ -2,11 +2,13 @@
 
 [Install and pair](../mobile/README.md) · [中文指南](user-guide.zh-CN.md#android-手机直连) · [Web management routes](web/README.md#management-interface-adapters)
 
-OEA 4.12.1 pairs one Android client with a running Host. Both devices must use protocol 4. Pair again after upgrading from 4.7.x. A pairing covers all ordinary projects by default. A limited pairing covers selected project identities and their sessions. Global Agent settings are then read-only. Archived sessions are read-only. Application data and private workflow execution remain outside this scope. Control protocol 8.0 and OAP 1.0 are unchanged. Upgrade existing state offline to schema 17.
+[Connected devices](peer-ui.md) pairs personal and teammate phones using mobile protocol 4. An owner phone can access private projects. Restricting it to selected projects hides other computers’ projects, non-project messages and computer-wide approvals. A teammate’s phone follows each project’s sharing settings.
+
+Both devices must use protocol 4. Pair again after upgrading from 4.7.x. Restricted owner phones have read-only global Agent settings. Archived sessions are read-only. Application data and private workflow execution stay outside this scope. OEA 5.0.1 uses control protocol 9.0, OAP 1.0 and state schema 18.
 
 ## Pairing and transport
 
-The authenticated browser starts a link. The Host generates a fresh Ed25519 endpoint key for each new link. Both peers use [iroh](https://github.com/n0-computer/iroh-ffi) with ALPN `oea/mobile/4`. The phone opens one reliable, ordered, bidirectional QUIC stream. All modes use end-to-end encryption, including when a relay forwards packets.
+An invitation from **Connected devices** uses the [Host’s shared endpoint](peer/README.md). Check the six digits and approve the phone on the inviting computer. Both peers use [iroh](https://github.com/n0-computer/iroh-ffi) with ALPN `oea/mobile/4`. The phone opens one reliable, ordered, bidirectional QUIC stream. All modes use end-to-end encryption, including when a relay forwards packets.
 
 | `relay_mode` | `relay_urls` | Endpoint configuration |
 | --- | --- | --- |
@@ -34,12 +36,12 @@ Both peers filter loopback, unspecified, link-local, multicast and `198.18.0.0/1
 
 ### Authentication
 
-The phone connects to the Host ID from the ticket. After pairing, the Host rejects any other phone endpoint ID before reading an application frame. Each handshake uses the ASCII context `OEA4/iroh/{kind}/{host_id}/{phone_id}/{rid}/{sid}`. The endpoint IDs are the two authenticated 32-byte public keys. The request ID `rid` and session ID `sid` are fresh 16-byte random values. All four IDs use lowercase hexadecimal.
+The phone connects to the Host ID from the ticket. The Host checks a returning phone against its pairing. Each handshake uses the ASCII context `OEA4/iroh/{kind}/{host_id}/{phone_id}/{rid}/{sid}`. The endpoint IDs are the two authenticated 32-byte public keys. The request ID `rid` and session ID `sid` are fresh 16-byte random values. All four IDs use lowercase hexadecimal.
 
 1. The phone sends `hello` with `version` 4 and `rid`. The Host replies with `challenge`, echoing `rid` and adding `sid`. A `challenge` object carries a fresh 32-byte salt and, for first pairing, `B`.
 2. The phone sends `proof` with both request and session IDs. For `kind=pair`, the peers use SRP-6a with the RFC 5054 3072-bit group and SHA-256. The proof contains `A` and `M1`. The PIN never enters discovery or handshake frames. For `kind=resume`, the proof contains only `M1`. Both peers use HMAC-SHA256 keyed by SHA-256 of the device token’s ASCII text.
 3. The Host returns `verified` with the same IDs and `response.M2`. After verifying it, the phone sends `version` 4 and a `box` holding its random 32-byte token encoded as 64 lowercase hex digits. HKDF-SHA256 derives the AES-256-GCM key from the session secret, salt and context. The authenticated label is `device`. See the [Host](../src/oea/web/mobile_auth.py) and [phone](../mobile/app/src/main/java/org/oea/mobile/PairAuth.kt) implementations.
-4. On pairing the Host retains the phone endpoint ID and token digest in memory. On resume it checks the digest. A successful connection replaces the previous stream and receives `ready` with `version` and `host`. Rejection may return `denied` or close the connection.
+4. After confirmation the Host associates the phone endpoint ID and token digest with the approved device. On resume it checks the digest. A successful connection replaces the previous stream and receives `ready` with `version` and `host`. Rejection may return `denied` or close the connection.
 
 If the user enables **记住此电脑**, Android encrypts the endpoint secret, token, ticket payload and recent project and session selection with an Android Keystore key. The PIN is never saved. The app clears saved protocol 2 and 3 pairings on upgrade.
 
@@ -49,7 +51,7 @@ Send one UTF-8 JSON object per line. Limit requests to 512 KiB, responses to 32 
 
 A temporary disconnect leaves the pairing active. The phone watches the default network and retries interrupted connections with increasing delays up to eight seconds. After six consecutive failures it reports offline. A connected Android client uses a connected-device foreground service to keep the same endpoint, subscription and heartbeat across app switches. Returning to the foreground reuses a live connection. The service ends on disconnection, revocation, removal of the app task or retry exhaustion. Network loss or OS process termination can still require reconnection.
 
-The connected phone can revoke the link with `disconnect` and empty arguments. The computer can revoke it independently. A `revoked` frame ends authorization. Host exit ends temporary pairings. When the computer opts into retention, the Host stores the endpoint key and bind address, mobile endpoint ID, token digest, link ID and project scope in an encrypted local record. It reuses the original endpoint after restart without reopening initial pairing. An explicit revocation deletes the record. A restored pairing does not restore provider processes or their in-memory write receipts. The phone compares `provider_epoch` from `ready` and never repeats a pending provider submission across a process change.
+The connected phone can revoke the link with `disconnect` and empty arguments. The computer can revoke it independently. A `revoked` frame ends authorization. For devices paired through **Connected devices**, use **Remove device** to revoke access. In the separate local mobile-link API, Host exit ends temporary pairings. When the computer opts into retention, the Host stores the endpoint key and bind address, mobile endpoint ID, token digest, link ID and project scope in an encrypted local record. It reuses the original endpoint after restart without reopening initial pairing. An explicit revocation deletes the record. A restored pairing does not restore provider processes or their in-memory write receipts. The phone compares `provider_epoch` from `ready` and never repeats a pending provider submission across a process change.
 
 ## Calls and replies
 
@@ -88,6 +90,10 @@ Use `members` to map each available target into the correct recipient array. Ord
 
 ## Provider operations
 
+In 5.0 the `ready.can_approve_provider` capability is true only for an owner phone with access to all ordinary projects. A `peer_changed` event signals the owner to refresh `peers.hosted_providers`. Answer one security prompt with `peers.provider_decide`, the original `dir_token`, `request_id` and a Boolean `allow`. A project-limited owner phone and a collaborator phone have no access to those operations. Collaborators answer business questions in the originating conversation.
+
+When the provider exposes `children`, call `provider.children` on the selected thread and `provider.child_history` with the chosen `child_id`. A collaborator phone uses `shared.children` and `shared.child_history` in its bound session. [Child views](plugins/agent-providers.md#child-conversations) are read-only.
+
 Use matching app and Host versions. Protocol 4 retains the existing pairing and transport. Since 4.10.3, signed-in conversations open directly with `provider.history`. Prompt for a registration only when creating or signing back in.
 
 Every provider operation includes `project_id`. Use the `provider` ID from the current catalog for all operations except `provider.list`. Include the selected platform `session_id` for all operations except `provider.list` and `provider.logo`. The Host supplies the project’s bound working directory. Each [provider plugin](plugins/agent-providers.md) owns its client calls. The device cannot set paths, process arguments or credentials.
@@ -95,7 +101,7 @@ Every provider operation includes `project_id`. Use the `provider` ID from the c
 | Operation | Additional fields | Result or behavior |
 | --- | --- | --- |
 | `provider.list` | None | Enabled plugin IDs, display names, optional `logo_revision`, directory and client availability, setup details, capabilities and eligible `launch_modes` |
-| `provider.logo` | `revision` | Base64 PNG in `png` for the enabled product and current revision. See [conversation presentation](#conversation-presentation-in-4121). |
+| `provider.logo` | `revision` | Base64 PNG in `png` for the enabled product and current revision. See [conversation presentation](#conversation-presentation). |
 | `provider.threads` | None | Conversations previously bound in this group and project folder, with last registration, `logged_in`, `login_id` and `updated_at`. `other_chats` lists authorized groups with saved records, their counts and registration numbers |
 | `provider.accounts` | `thread_id?` | Product accounts with availability, reason, occupancy and current selection |
 | `provider.account_create` | `name`, `key` | Create a free OEA registration |
@@ -138,7 +144,7 @@ The [link handler](../src/oea/web/mobile.py), [workbench adapter](../src/oea/web
 
 The app reads the [public update manifest](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/latest/download/oea-android.json) independently of the paired Host. Schema 1 includes `package`, `version`, `versionCode` and `sha256`. The app constructs the HTTPS release URL using the version and fixed repository. The [stable APK link](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/latest/download/oea-mobile.apk) supports manual installation. No project, conversation, pairing or API credentials are sent in the update check. See [on-device installation](../mobile/README.md#updates).
 
-## Conversation presentation in 4.12.1
+## Conversation presentation
 
 The direct-link protocol stays at 4. An enabled product in a `provider.list` response can include `logo_revision`. Use `provider.logo` with `project_id`, `provider` and that `revision` to obtain a Base64 PNG in `png` over the existing paired link. Never fetch a desktop loopback URL from the phone. Use a generic icon for an older Host or a missing revision. A project change drops cached product images.
 

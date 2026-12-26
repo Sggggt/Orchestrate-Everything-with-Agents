@@ -84,7 +84,7 @@ class Messages:
             return candidates[0]["id"], None
         return None, "RECIPIENT_AMBIGUOUS"
 
-    def _send(self, db, spec, *, source_run_id=None, unavailable_refs=()):
+    def _send(self, db, spec, *, source_run_id=None, unavailable_refs=(), remote=None):
         board = need(db, "boards", spec.board_id)
         source = None
         if source_run_id:
@@ -113,14 +113,23 @@ class Messages:
         origin = ({"kind": "user", "name": "user"} if context.get("user_initiated") else {
             "kind": "external", "name": self.host.redact(context.get("agent_name") or "External Agent"), "consumer_id": context.get("consumer_id")}) if not source else {
             "kind": "instance", "instance_id": source[1]["id"], "name": source[1]["name"], "agent_id": source[1]["agent_id"], "run_id": source[0]["id"]}
+        if remote:
+            origin = remote
         if origin["kind"] == "external" and origin.get("consumer_id"):
             account = ExternalAgents.logged_in(db, required=board["scope"] == "session", session_id=board["session_id"])
             if account:
                 origin.update(registration_no=account["registration_no"], product=account["product"], name=account["name"])
             if board["scope"] == "session":
-                member = one(db, "SELECT id FROM external_members WHERE session_id=? AND registration_no=? AND is_alias=0 AND left_at IS NULL", (board["session_id"], account["registration_no"]))
+                member = one(db, """SELECT m.id,c.id AS conversation FROM external_members m
+                    LEFT JOIN chat_threads t ON t.member_id=m.id
+                    LEFT JOIN provider_conversations c ON c.provider=t.provider AND c.session_id=m.session_id
+                       AND c.folder=t.folder AND c.thread_id=t.thread_id AND c.registration_no=m.registration_no
+                    WHERE m.session_id=? AND m.registration_no=? AND m.is_alias=0 AND m.left_at IS NULL""",
+                    (board["session_id"], account["registration_no"]))
                 require(member is not None, "EXTERNAL_MEMBER_REQUIRED", "Explicitly join this chat with members.join before sending")
                 origin["member_id"] = member["id"]
+                if member["conversation"] is not None:
+                    origin["provider_conversation"] = member["conversation"]
         if spec.image_ids:
             require(not source and board["scope"] == "session" and len(set(spec.image_ids)) == len(spec.image_ids)
                     and not set(spec.image_ids).intersection(spec.artifact_ids)
@@ -131,6 +140,9 @@ class Messages:
         db.execute("INSERT INTO messages(id,project_id,session_id,board_id,source_json,body,root_run_id,root_workflow_run_id,idempotency_key,input_hash,created_at,notify_only) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
             (identity, board["project_id"], board["session_id"], board["id"], encode(origin), self.host.redact(spec.content),
              source[0]["root_run_id"] if source else None, source[0]["root_workflow_run_id"] if source else None, spec.idempotency_key, fingerprint, now_ms(), int(spec.notify_only)))
+        if remote:
+            db.execute("UPDATE messages SET origin_peer_id=?,origin_member_id=? WHERE id=?",
+                       (remote["peer_id"], remote["member_id"], identity))
         # The outer envelope has been accepted. Optional references and mentions
         # report their own failures without losing the original body.
         issues, accepted_refs, accepted_artifacts = [], [], []
@@ -193,17 +205,26 @@ class Messages:
                 self._start_recipient(db, identity, target, source, accepted_artifacts, issues)
         participant_count, participant_ids = 0, set()
         for target in dict.fromkeys(spec.external_mentions):
-            recipient = one(db, "SELECT m.id,m.name FROM external_members m JOIN external_members target ON target.registration_no=m.registration_no AND target.session_id=m.session_id WHERE target.id=? AND m.session_id=? AND m.is_alias=0 AND m.left_at IS NULL", (target, board["session_id"]))
+            recipient = one(db, """SELECT m.id,m.name,l.registration_no IS NOT NULL AS online
+                FROM external_members m
+                JOIN external_members target ON target.registration_no=m.registration_no AND target.session_id=m.session_id
+                LEFT JOIN chat_logins l ON l.registration_no=m.registration_no
+                    AND (l.bound_session IS NULL OR l.bound_session=m.session_id)
+                WHERE target.id=? AND m.session_id=? AND m.is_alias=0 AND m.left_at IS NULL""",
+                (target, board["session_id"]))
+            if not recipient:
+                recipient = self.host.peers.chat.recipient(db, board, target)
             if board["scope"] != "session" or source and source[1]["purpose"] != "work" or not recipient:
                 issues.append({"field": "external_mentions", "target": target, "reason": "NOT_DELIVERED"})
                 continue
             if recipient["id"] in participant_ids:
                 continue
             participant_ids.add(recipient["id"])
-            db.execute("INSERT INTO participant_deliveries(message_id,member_id,kind,name,delivered_at) VALUES(?,?,?,?,?)",
-                       (identity, recipient["id"], "external", recipient["name"], now_ms()))
+            db.execute("INSERT INTO participant_deliveries(message_id,member_id,kind,name,delivered_at,status) VALUES(?,?,?,?,?,?)",
+                       (identity, recipient["id"], recipient.get("member_kind", "external"), recipient["name"], now_ms(),
+                        "delivered" if recipient["online"] else "queued_offline"))
             participant_count += 1
-        if origin["kind"] == "user" and targets:
+        if origin["kind"] in {"user", "remote_user"} and targets:
             db.executemany("UPDATE instances SET human_participated=1 WHERE id=? AND purpose='work'", ((target,) for target in targets))
         self.host.inputs.receive(db, need(db, "messages", identity))
         db.execute("UPDATE messages SET issues_json=? WHERE id=?", (encode(issues), identity))
@@ -281,7 +302,11 @@ class Messages:
 
     def receipt(self, db, row):
         identity = row["id"]
-        return self._view(row) | {"deliveries": [value | {"kind": "instance"} for value in rows(db, "SELECT d.*,i.name AS instance_name FROM deliveries d JOIN instances i ON i.id=d.instance_id WHERE d.message_id=? ORDER BY d.rowid", (identity,))]
+        view = self._view(row)
+        for issue in view["issues"]:
+            if issue["reason"] == "WAKE_PENDING" and (identity, issue["target"]) not in self.host.providers.pending_wakes:
+                issue.update(reason="WAKE_UNCONFIRMED", code="LOGIN_CHANGED")
+        return view | {"deliveries": [value | {"kind": "instance"} for value in rows(db, "SELECT d.*,i.name AS instance_name FROM deliveries d JOIN instances i ON i.id=d.instance_id WHERE d.message_id=? ORDER BY d.rowid", (identity,))]
             + [value | {"instance_id": None, "run_id": None} for value in rows(db, "SELECT d.*,e.registration_no FROM participant_deliveries d LEFT JOIN external_members e ON e.id=d.member_id WHERE d.message_id=? ORDER BY d.rowid", (identity,))],
             "context_refs": [item["source_id"] for item in rows(db, "SELECT source_id FROM message_context_refs WHERE message_id=?", (identity,))],
             "artifact_ids": [item["artifact_id"] for item in rows(db, "SELECT artifact_id FROM message_artifacts WHERE message_id=?", (identity,))]}
@@ -312,9 +337,9 @@ class Messages:
 
     async def _accept(self, spec, *, source_run_id=None, action_id=None, unavailable_refs=(), check_scope=None):
         def accept(db):
-            if check_scope:
-                check_scope(db)
-            row, reused = self._send(db, spec, source_run_id=source_run_id, unavailable_refs=unavailable_refs)
+            checked = check_scope(db) if check_scope else None
+            remote = checked if isinstance(checked, dict) and checked.get("peer_id") else None
+            row, reused = self._send(db, spec, source_run_id=source_run_id, unavailable_refs=unavailable_refs, remote=remote)
             receipt = self.receipt(db, row) | {"reused": reused}
             if action_id:
                 receipt = self.host.tools.commit_owned(db, action_id, source_run_id, receipt)
@@ -328,6 +353,10 @@ class Messages:
         for delivery in receipt["deliveries"]:
             if delivery["run_id"]:
                 self.host.launch(delivery["run_id"])
+        if not receipt["reused"] and receipt.get("session_id"):
+            self.host.peers.chat.changed(receipt["session_id"])
+            if spec.external_mentions and not spec.notify_only:
+                await self.host.peers.chat.deliver(receipt)
         await self.host.inputs.ready(message_id=receipt["id"])
         self.host.notify()
         return receipt

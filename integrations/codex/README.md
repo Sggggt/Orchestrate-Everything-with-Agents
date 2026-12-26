@@ -16,4 +16,4 @@ This plugin uses the [documented Codex plugin format, cache layout and plugin ac
 
 The workbench MCP page also offers **Install client plugin**. Its install icon calls the same installer; confirmed replacement creates backups. Close the client before replacing an occupied plugin, then reload it after installation.
 
-To use Codex conversations on Android, sign in to the Codex CLI on the computer and bind a directory to the OEA project. The phone connects through Codex App Server. Pairing is managed in the OEA workbench. The control MCP has no device management tools.
+Sign in to Codex on the computer. On Windows, OEA looks for the installed desktop app first and can use a standalone CLI. On Linux, install the CLI on the Host. Bind a directory to your OEA project and pair the phone in the workbench. The phone connects to the OEA Host, which uses Codex App Server to open the conversation. Discover [device and sharing operations](../../docs/peer/README.md) with `platform_guide` in the `peers` area of the control MCP.

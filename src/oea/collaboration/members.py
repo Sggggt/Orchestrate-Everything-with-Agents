@@ -23,19 +23,33 @@ class Members:
         return {key: row[key] for key in ("id", "session_id", "name", "joined_at", "left_at", "registration_no")} | {
             "kind": "external", "can_notify": row["left_at"] is None, "can_assign": False}
 
-    @staticmethod
-    def page(db, session_id, project_id, cursor=0, limit=25):
+    def page(self, db, session_id, project_id, cursor=0, limit=25):
         Members.scope(db, session_id, project_id)
         require(0 <= cursor < 2**63 and 1 <= limit <= 100, "INVALID_REQUEST", "Read a bounded member page")
-        values = rows(db, """SELECT m.*,a.product_key AS provider,l.registration_no IS NOT NULL AS logged_in FROM external_members m
-                       LEFT JOIN external_accounts a ON a.registration_no=m.registration_no
-                       LEFT JOIN chat_logins l ON l.registration_no=m.registration_no
-                           AND (l.bound_session IS NULL OR l.bound_session=m.session_id)
-                       WHERE m.session_id=? AND m.is_alias=0 AND m.position>? ORDER BY m.position LIMIT ?""",
-                      (session_id, cursor, limit + 1))
-        return {"items": [Members.view(row) | {"logged_in": bool(row["logged_in"]), "provider": row["provider"]}
-                          for row in values[:limit]],
-                "cursor": values[limit - 1]["position"] if len(values) > limit else None}
+        # Reserve the upper half of the safe integer range for remote rows.
+        split = 1 << 51
+        items = []
+        if cursor < split:
+            values = rows(db, """SELECT m.*,a.product_key AS provider,l.registration_no IS NOT NULL AS logged_in FROM external_members m
+                           LEFT JOIN external_accounts a ON a.registration_no=m.registration_no
+                           LEFT JOIN chat_logins l ON l.registration_no=m.registration_no
+                               AND (l.bound_session IS NULL OR l.bound_session=m.session_id)
+                           WHERE m.session_id=? AND m.is_alias=0 AND m.left_at IS NULL AND m.position>? ORDER BY m.position LIMIT ?""",
+                          (session_id, cursor, limit + 1))
+            items = [(row["position"], Members.view(row) | {"logged_in": bool(row["logged_in"]), "provider": row["provider"],
+                      "status": "online" if row["logged_in"] else "offline"}) for row in values]
+        if len(items) <= limit:
+            for row in rows(db, """SELECT m.rowid AS pos,m.*,l.state FROM remote_session_members m
+                                  LEFT JOIN remote_provider_links l ON l.remote_peer_id=m.peer_id AND l.remote_dir_token=m.remote_ref_id
+                                  WHERE m.session_id=? AND m.left_at IS NULL AND m.rowid>? ORDER BY m.rowid LIMIT ?""",
+                            (session_id, max(cursor-split, 0), limit+1-len(items))):
+                online = self.host.peers.online(row["peer_id"]) and (
+                    row["member_kind"] != "remote_provider" or row["state"] == "active")
+                items.append((split+row["pos"], {"id": row["id"], "kind": row["member_kind"], "peer_id": row["peer_id"],
+                    "session_id": session_id, "name": row["display_name"], "display_name": row["display_name"],
+                    "joined_at": row["joined_at"], "left_at": None, "registration_no": None, "provider": row["product"],
+                    "can_assign": False, "can_notify": True, "logged_in": online, "status": "online" if online else "offline"}))
+        return {"items": [entry for _,entry in items[:limit]], "cursor": items[limit-1][0] if len(items)>limit else None}
 
     async def list(self, session_id: str, project_id: str, cursor: int = 0, limit: int = 25):
         """List joined external chat members; names grant no authority."""

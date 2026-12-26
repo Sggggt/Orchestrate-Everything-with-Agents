@@ -39,6 +39,10 @@ def create_server(data_dir=None, *, client_factory=None):
             initialized = context.session.client_params
             name = os.environ.get("OEA_CLIENT_PRODUCT") or (initialized.clientInfo.name if initialized else None)
             tid = conversation_id(getattr(client, "agent_providers", ()), name, getattr(context.request_context, "meta", None))
+            route = os.environ.get("OEA_PROJECTED_PROVIDER")
+            if route:
+                return await client.call("peers.projected_mcp", {"route": route, "operation": operation, "params": params},
+                                         consumer_id=consumer_id, agent_name=name, provider_thread_id=tid)
             return await client.call(operation, params, compact=True, consumer_id=consumer_id, agent_name=name,
                                      **({"provider_thread_id": tid} if tid else {}))
         except RuntimeFault as error:
