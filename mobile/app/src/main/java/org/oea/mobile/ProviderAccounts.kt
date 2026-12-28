@@ -44,8 +44,8 @@ internal fun ColumnScope.AccountPicker(panel: Panel.Accounts, model: ChatModel, 
     }
     val action = when {
         panel.manage -> "注册号用于让对话加入 OEA 群聊"
-        panel.thread != null -> "打开对话 · ${panel.thread.id.takeLast(6)}"
-        else -> "新建${panel.mode?.name.orEmpty()}对话并加入群聊"
+        panel.thread != null -> "加入群聊 · ${panel.thread.id.takeLast(6)}"
+        else -> "选择账号加入当前群聊"
     }
     Text("${state.route.providerName} · $action", color = palette.onSurfaceVariant)
     Row(verticalAlignment = Alignment.CenterVertically) {

@@ -56,7 +56,8 @@ class RenameAccount(Account, CreateAccount):
     pass
 
 
-class Open(Account):
+class Open(Write):
+    registration_no: int | None = Field(None, gt=0, lt=2**63)
     thread_id: str = Field(min_length=1)
 
 
@@ -72,6 +73,10 @@ class Selection(Scope):
     login_id: str | None = Field(None, min_length=1)
     registration_no: int | None = Field(None, gt=0, lt=2**63)
     thread_id: str = Field(min_length=1)
+
+
+class Join(Open):
+    login_id: str = Field(min_length=1)
 
 
 class Logout(Selection):
@@ -109,7 +114,7 @@ class Approve(Selection):
 
 
 OPERATIONS = {"provider.list": Project, "provider.logo": ProductLogo, "provider.home": ChatScope, "provider.threads": Scope, "provider.leave": Selection, "provider.new": New,
-              "provider.logout": Logout,
+              "provider.logout": Logout, "provider.join": Join,
               "provider.accounts": Accounts, "provider.account_create": CreateAccount,
               "provider.account_rename": RenameAccount, "provider.account_delete": Account, "provider.open": Open,
               "provider.children": Children, "provider.child_history": ChildHistory,
@@ -180,6 +185,9 @@ class Providers:
         return data
 
     async def emit(self, event):
+        if event["kind"] == "provider.usage":
+            await self.host.usage.capture(event)
+            return
         if event["kind"] == "provider.transcript":
             await self.host.store.call(lambda db: chat_threads.record(db, self.host.redact(event)), transaction=True)
             return
@@ -294,8 +302,6 @@ class Providers:
             return await self.host.store.call(lambda db: provider_accounts.choices(db, spec, limited))
         if op == "provider.threads":
             return await self.host.store.call(lambda db: self.listing(db, spec, binding, limited))
-        if op == "provider.new":
-            require(spec.thread_id or spec.registration_no, "INVALID_REQUEST", "请选择登录账号。")
         feature = {"provider.stop": "stop", "provider.approve": "approve", "provider.configure": "controls",
                    "provider.children": "children", "provider.child_history": "children"}.get(op)
         if op == "provider.send" and spec.image_ids:
@@ -337,12 +343,14 @@ class Providers:
     def summary(self, thread, route):
         number = route["registration_no"]
         spec = self.registry[route["provider"]].spec
-        label = f"{route['name']} #{number}"
+        label = f"{route['name']} #{number}" if number else f"{spec.name} · {route['thread_id'][-6:]}"
         if route["launch_mode"]:
             label += " · " + next(mode.name for mode in spec.launch_modes if mode.id == route["launch_mode"])
         return {"id": route["thread_id"], "state": thread.get("state", "idle"),
                 "provider": route["provider"], "managed": bool(route["managed"]),
-                "title": label, "registration_no": number, "logged_in": bool(route["route"]),
+                "title": label, "registration_no": number, "logged_in": bool(route["route"] and number),
+                "joined": bool(route["route"] and number), "last_registration_no": route.get("last_registration_no", number),
+                "conversation_key": hashlib.sha256(route["worker"].encode()).hexdigest() if route.get("worker") else None,
                 "login_id": route["route"]}
 
     def join(self, db, spec, client, tid, owner, limited, launch_mode=None):
@@ -351,6 +359,9 @@ class Providers:
                 and owner in (self.owner, self.desktop) and binding["folder"] == str(client.directory)
                 and binding["created_at"] == client.scope[1],
                 "PROJECT_UNAVAILABLE", "项目目录已更换。")
+        if not spec.registration_no:
+            chat_threads.private(db, spec, owner, client, tid, launch_mode)
+            return self.lookup(db, spec, tid)
         account = provider_accounts.free(db, spec, limited)
         accounts = self.host.external_agents
         accounts.claim(db, account, new_id("conversation"), owner, restore=False)
@@ -370,10 +381,11 @@ class Providers:
         return values[0]
 
     def conversations(self, db, spec, binding, provider=None):
-        entries = rows(db, """SELECT c.thread_id,c.registration_no,c.provider,c.managed,c.updated_at,a.name,t.launch_mode,t.route
-            FROM provider_conversations c JOIN external_accounts a USING(registration_no)
-            LEFT JOIN external_members m ON m.session_id=c.session_id AND m.registration_no=c.registration_no AND m.is_alias=0
-            LEFT JOIN chat_threads t ON t.member_id=m.id AND t.thread_id=c.thread_id AND t.provider=c.provider
+        entries = rows(db, """SELECT c.thread_id,CASE WHEN t.route IS NULL THEN c.registration_no ELSE t.registration_no END AS registration_no,
+            c.registration_no AS last_registration_no,c.provider,c.managed,c.updated_at,a.name,t.launch_mode,t.route,t.worker
+            FROM provider_conversations c LEFT JOIN external_accounts a USING(registration_no)
+            LEFT JOIN chat_threads t ON t.session_id=c.session_id AND t.folder=c.folder
+                AND t.thread_id=c.thread_id AND t.provider=c.provider
             WHERE c.session_id=? AND c.folder=? AND (? IS NULL OR c.provider=?)
             ORDER BY t.route IS NOT NULL DESC,c.updated_at DESC,c.id DESC""",
             (spec.session_id, binding["folder"], provider, provider))
@@ -383,7 +395,7 @@ class Providers:
     def listing(self, db, spec, binding, limited):
         # Navigation only. Thread IDs, login handles and messages stay in their original chat.
         groups = rows(db, """SELECT p.id AS project_id,p.name AS project,s.id AS session_id,s.name AS chat,
-                COUNT(*) AS total, json_group_array(DISTINCT c.registration_no) AS numbers
+                COUNT(*) AS total, json_group_array(DISTINCT c.registration_no) FILTER (WHERE c.registration_no IS NOT NULL) AS numbers
             FROM provider_conversations c JOIN sessions s ON s.id=c.session_id
             JOIN projects p ON p.id=s.project_id AND p.folder=c.folder
             WHERE c.provider=? AND s.source='platform' AND s.archived=0 AND s.id<>?
@@ -397,7 +409,8 @@ class Providers:
 
     def select(self, db, spec, client, limited):
         if isinstance(spec, New):
-            provider_accounts.free(db, spec, limited)
+            if spec.registration_no:
+                provider_accounts.free(db, spec, limited)
             return None
         saved = one(db, """SELECT c.*, (SELECT MAX(position) FROM provider_messages WHERE conversation_id=c.id) AS last
             FROM provider_conversations c WHERE session_id=? AND provider=? AND folder=? AND thread_id=?""",
@@ -405,14 +418,30 @@ class Providers:
         require(saved, "NOT_FOUND", "当前群聊没有这条对话记录。")
         active = chat_threads.routes(db, spec.project_id, spec.session_id, spec.provider, spec.thread_id)
         if active:
-            require(active[0]["registration_no"] == spec.registration_no,
+            require(not spec.registration_no or not active[0]["registration_no"] or active[0]["registration_no"] == spec.registration_no,
                     "LOGIN_CHANGED", "此对话已登录，换用其他注册号前请先登出。")
             return active[0]
         self.project(db, spec, write=True)
         require(not one(db, "SELECT 1 FROM chat_threads WHERE provider=? AND thread_id=?",
                         (spec.provider, spec.thread_id)), "ACCOUNT_IN_USE", "此对话正在其他群聊中使用。")
-        provider_accounts.free(db, spec, limited)
+        if spec.registration_no:
+            provider_accounts.free(db, spec, limited)
         return saved
+
+    def join_private(self, db, spec, client, limited):
+        self.project(db, spec, write=True)
+        route = self.lookup(db, spec.model_copy(update={"registration_no": None}), spec.thread_id)
+        require(route["owner"] in (self.desktop, self.owner) and not route["member_id"]
+                and route["worker"] == client.worker, "LOGIN_CHANGED", "请刷新当前对话。")
+        if not spec.registration_no:
+            product = client.registration.spec.name
+            number = provider_accounts.manage(self.host, db, "provider.account_create",
+                CreateAccount(project_id=spec.project_id, session_id=spec.session_id, provider=spec.provider,
+                              key=spec.key, name=product), limited, product)
+            spec = spec.model_copy(update=number)
+        db.execute("DELETE FROM chat_threads WHERE route=?", (route["route"],))
+        return self.join(db, spec.model_copy(update={"login_id": None}), client, spec.thread_id,
+                         route["owner"], limited, route["launch_mode"])
 
     async def logout(self, spec, limited):
         # Releasing a chat identity must work even if the native client is unavailable.
@@ -453,12 +482,24 @@ class Providers:
             return self.summary(created, route)
 
     async def perform(self, client, op, spec, desktop, limited):
+        if op == "provider.join":
+            route = await self.host.store.call(lambda db: self.lookup(
+                db, spec.model_copy(update={"registration_no": None}), spec.thread_id))
+            client = self.routed(client, route)
+            async with client.lock(spec.thread_id):
+                route = await self.host.store.call(lambda db: self.join_private(db, spec, client, limited), transaction=True)
+                client.member = route["member_id"]
+                self.host.notify()
+                return self.summary({}, route)
         if op in ("provider.open", "provider.new"):
             if op == "provider.new" and spec.thread_id:
                 return await self.replace_empty(client, spec)
             owner = self.desktop if desktop else self.owner
             saved = await self.host.store.call(lambda db: self.select(db, spec, client, limited))
             if saved and saved.get("route"):
+                if spec.registration_no and not saved["member_id"]:
+                    return await self.perform(client, "provider.join", Join(**spec.model_dump(), login_id=saved["route"]),
+                                              desktop, limited)
                 return self.summary({}, saved)
             mode = None if saved else spec.launch_mode
             if mode or desktop or client.registration.spec.isolated:
@@ -481,7 +522,7 @@ class Providers:
                 self.host.notify()
                 return self.summary(created, route)
             finally:
-                if client.worker and not client.member:
+                if client.worker and not client.thread_id:
                     await self.retire(client)
         if op == "provider.send":
             require(spec.text.strip() or spec.image_ids, "INVALID_REQUEST", "请输入消息。")
@@ -498,9 +539,17 @@ class Providers:
                 def leave(db):
                     self.lookup(db, spec, tid, route["route"])
                     member = one(db, "SELECT * FROM external_members WHERE id=?", (route["member_id"],))
-                    return self.host.members.leave_account(db, member)
+                    require(member, "NOT_FOUND", "当前对话尚未入群。")
+                    result = self.host.members.leave_account(db, member)
+                    if route["owner"] in (self.owner, self.desktop) and (
+                            not route["launch_mode"] or self.host.tools.providers["exec_command"].commands_enabled):
+                        chat_threads.private(db, spec, route["owner"], client, tid, route["launch_mode"])
+                        result["thread"] = self.summary(thread, self.lookup(db, Selection(
+                            project_id=spec.project_id, session_id=spec.session_id, provider=spec.provider, thread_id=tid), tid))
+                    return result
                 result = await self.host.store.call(leave, transaction=True)
-                if client.worker:
+                client.member = None
+                if client.worker and "thread" not in result:
                     await self.retire(client)
                 self.host.notify()
                 return result
@@ -522,7 +571,7 @@ class Providers:
             else:
                 result = await client.call(op.removeprefix("provider."), tid, **params)
             if op in ("provider.history", "provider.controls", "provider.children", "provider.child_history"):
-                await self.check(client, spec, route, write=False, history=result if op == "provider.history" else None)
+                await self.check(client, spec, route, write=False, history=result if op == "provider.history" else None, limited=limited)
             if op == "provider.history":
                 if client.projection and limited:
                     result.pop("pending", None)
@@ -531,12 +580,13 @@ class Providers:
                 return {**result, **self.summary(result, route)}
             return result
 
-    async def check(self, client, spec, route, *, write, history=None, mention=None):
+    async def check(self, client, spec, route, *, write, history=None, mention=None, limited=False):
         def current(db):
             self.project(db, spec, write=write)
             self.lookup(db, spec, spec.thread_id, route["route"])
             if history is not None:
                 chat_threads.present_mentions(db, history, spec.project_id, spec.session_id)
+                history["usage_summary"] = self.host.usage.conversation(db, route, limited, client.usage_account)
             return not mention or unread(db, mention, route["member_id"])
         ready = await self.host.store.call(current)
         require(not client.closed and not self.closed and self.registry.get(spec.provider) is client.registration,
@@ -689,7 +739,10 @@ class Providers:
         self.output = self.selected = None
         if self.closed:
             return
-        await self.host.store.call(lambda db: chat_threads.release(db, "l.connection_id=?", (self.owner,)), transaction=True)
+        def release_phone(db):
+            chat_threads.release(db, "l.connection_id=?", (self.owner,))
+            db.execute("DELETE FROM chat_threads WHERE owner=?", (self.owner,))
+        await self.host.store.call(release_phone, transaction=True)
         self.host.notify()
         self.owner = new_id("mobile")
         clients = [self.clients.pop(k) for k in list(self.clients) if self.clients[k] in self.paired]

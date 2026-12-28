@@ -1,8 +1,8 @@
 {
   "providers": ["antigravity", "claude-code", "codex"],
   "projection_digests": {
-    "hermes": "6b7a8eefffec7d1537af21b4dfa16dc7dcad8b5823d86e3d9bec634c8a23af15",
-    "deepseek-harness": "8768072eceaa342d9a678f472da2572f5d83e1f18463eb373cbf838de0ab5059"
+    "hermes": "67fe30ba8d3f3f5b66b6a5447e3a25e49bc73e0cfea31badd1cb6a1aa8218abd",
+    "deepseek-harness": "6ee546f62bcadfb450e45fc091581d7f6ba71ddc2e9503e4c01b13d5d9852718"
   },
   "legacy_identities": [
     {"match": "claude code", "key": "claude code", "name": "Claude Code"}

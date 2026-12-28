@@ -1,4 +1,4 @@
-"""Host-lifetime routes from an active group login to a native CLI conversation."""
+"""Live native conversations, optionally linked to a group identity."""
 
 import json
 
@@ -61,9 +61,11 @@ def initialize(db):
     # in the same transaction as logout, replacement, leave or project removal.
     db.execute("""
         CREATE TEMP TABLE chat_threads(
-            member_id TEXT PRIMARY KEY, registration_no INTEGER NOT NULL,
-            provider TEXT NOT NULL, thread_id TEXT NOT NULL, route TEXT NOT NULL UNIQUE,
-            owner TEXT, folder TEXT NOT NULL, worker TEXT, launch_mode TEXT);
+            member_id TEXT UNIQUE, registration_no INTEGER,
+            provider TEXT NOT NULL, thread_id TEXT NOT NULL, route TEXT PRIMARY KEY,
+            owner TEXT, folder TEXT NOT NULL, worker TEXT, launch_mode TEXT,
+            session_id TEXT NOT NULL, UNIQUE(session_id,provider,folder,thread_id),
+            CHECK ((member_id IS NULL) = (registration_no IS NULL)));
         CREATE INDEX temp.chat_thread_identity ON chat_threads(provider,thread_id);
         CREATE INDEX temp.chat_thread_account ON chat_threads(registration_no);
         -- A native login only activates the selected groups. Other retained
@@ -90,12 +92,16 @@ def initialize(db):
                 AND connection_id=(SELECT owner FROM chat_threads WHERE member_id=OLD.id);
             DELETE FROM chat_threads WHERE member_id=OLD.id;
         END;
+        CREATE TEMP TRIGGER forget_conversation AFTER DELETE ON main.provider_conversations BEGIN
+            DELETE FROM chat_threads WHERE session_id=OLD.session_id AND provider=OLD.provider
+                AND folder=OLD.folder AND thread_id=OLD.thread_id;
+        END;
         CREATE TEMP TRIGGER forget_folder AFTER UPDATE OF folder ON main.projects
             WHEN OLD.folder IS NOT NEW.folder BEGIN
             DELETE FROM external_account_logins WHERE registration_no IN (
                 SELECT t.registration_no FROM chat_threads t JOIN external_members m ON m.id=t.member_id
                 WHERE m.project_id=OLD.id AND t.owner IS NOT NULL);
-            DELETE FROM chat_threads WHERE member_id IN (SELECT id FROM external_members WHERE project_id=OLD.id);
+            DELETE FROM chat_threads WHERE session_id IN (SELECT id FROM sessions WHERE project_id=OLD.id);
         END;
     """)
 
@@ -107,7 +113,7 @@ def bind(db, account, *, member_id=None, owner=None, tid=None, worker=None, laun
                           ("provider-" + product, product)):
         return
     number = account["registration_no"]
-    conflict = one(db, "SELECT 1 FROM chat_threads WHERE provider=? AND thread_id=? AND registration_no<>?",
+    conflict = one(db, "SELECT 1 FROM chat_threads WHERE provider=? AND thread_id=? AND registration_no IS NOT ?",
                    (product, tid, number))
     require(not conflict, "ACCOUNT_IN_USE", "This native conversation already has a group account")
     members = rows(db, """SELECT m.id,m.project_id,m.session_id,p.folder,t.thread_id
@@ -122,8 +128,8 @@ def bind(db, account, *, member_id=None, owner=None, tid=None, worker=None, laun
         if member["thread_id"]:
             require(member["thread_id"] == tid, "ACCOUNT_IN_USE", "Log in explicitly to change conversations")
             continue
-        db.execute("INSERT INTO chat_threads VALUES(?,?,?,?,?,?,?,?,?)",
-                   (member["id"], number, product, tid, new_id("route"), owner, member["folder"], worker, launch_mode))
+        db.execute("INSERT INTO chat_threads VALUES(?,?,?,?,?,?,?,?,?,?)",
+                   (member["id"], number, product, tid, new_id("route"), owner, member["folder"], worker, launch_mode, member["session_id"]))
         db.execute("""INSERT INTO provider_conversations
             (session_id,provider,folder,thread_id,registration_no,managed,updated_at) VALUES(?,?,?,?,?,?,?)
             ON CONFLICT(session_id,provider,folder,thread_id) DO UPDATE SET
@@ -132,10 +138,25 @@ def bind(db, account, *, member_id=None, owner=None, tid=None, worker=None, laun
         changed(db, member)
 
 
+def private(db, spec, owner, client, tid, launch_mode):
+    folder = str(client.directory)
+    require(not one(db, "SELECT 1 FROM chat_threads WHERE provider=? AND thread_id=?",
+                    (spec.provider, tid)), "LOGIN_CHANGED", "这段对话已打开，请刷新。")
+    db.execute("""INSERT INTO provider_conversations(session_id,provider,folder,thread_id,managed,updated_at)
+        VALUES(?,?,?,?,1,?) ON CONFLICT(session_id,provider,folder,thread_id)
+        DO UPDATE SET updated_at=excluded.updated_at""",
+        (spec.session_id, spec.provider, folder, tid, now_ms()))
+    db.execute("""INSERT INTO chat_threads(provider,thread_id,route,owner,folder,worker,launch_mode,session_id)
+                  VALUES(?,?,?,?,?,?,?,?)""",
+               (spec.provider, tid, new_id("route"), owner, folder, client.worker, launch_mode, spec.session_id))
+    event(db, "provider.changed", project_id=spec.project_id, session_id=spec.session_id,
+          data={"provider": spec.provider})
+
+
 def record(db, event):
-    """Only the joined worker can append private display messages. Never broadcast them."""
-    conversation = one(db, """SELECT c.id FROM chat_threads t JOIN external_members m ON t.member_id=m.id
-        JOIN provider_conversations c ON c.session_id=m.session_id AND c.provider=t.provider
+    """Only the bound worker can append private display messages. Never broadcast them."""
+    conversation = one(db, """SELECT c.id FROM chat_threads t
+        JOIN provider_conversations c ON c.session_id=t.session_id AND c.provider=t.provider
         AND c.folder=t.folder AND c.thread_id=t.thread_id
         WHERE t.worker=? AND t.thread_id=?""", (event["worker"], event["thread_id"]))
     if conversation:
@@ -173,14 +194,16 @@ def release(db, clause, params):
 
 
 def routes(db, project, session, provider, thread_id=None):
-    return rows(db, """SELECT t.*,l.consumer_id,a.name,c.managed FROM chat_threads t JOIN external_accounts a USING(registration_no)
-        JOIN external_account_logins l USING(registration_no)
-        JOIN external_members m ON m.id=t.member_id AND m.registration_no=t.registration_no
-        JOIN projects p ON p.id=m.project_id AND p.folder=t.folder
-        JOIN sessions s ON s.id=m.session_id AND s.source='platform' AND s.archived<>2
-        JOIN provider_conversations c ON c.session_id=m.session_id AND c.provider=t.provider
+    return rows(db, """SELECT t.*,l.consumer_id,a.name,c.managed,c.id AS conversation_id,c.registration_no AS last_registration_no
+        FROM chat_threads t JOIN sessions s ON s.id=t.session_id AND s.source='platform' AND s.archived<>2
+        JOIN projects p ON p.id=s.project_id AND p.folder=t.folder
+        JOIN provider_conversations c ON c.session_id=t.session_id AND c.provider=t.provider
             AND c.folder=t.folder AND c.thread_id=t.thread_id
-        WHERE m.project_id=? AND m.session_id=? AND m.left_at IS NULL AND t.provider=?
+        LEFT JOIN external_members m ON m.id=t.member_id AND m.session_id=t.session_id
+            AND m.registration_no=t.registration_no AND m.left_at IS NULL
+        LEFT JOIN external_accounts a ON a.registration_no=m.registration_no
+        LEFT JOIN external_account_logins l ON l.registration_no=m.registration_no
+        WHERE s.project_id=? AND t.session_id=? AND t.provider=? AND (t.member_id IS NULL OR l.consumer_id IS NOT NULL)
         AND (? IS NULL OR t.thread_id=?) ORDER BY t.registration_no""",
         (project, session, provider, thread_id, thread_id))
 

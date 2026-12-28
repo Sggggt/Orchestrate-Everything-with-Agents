@@ -43,6 +43,7 @@ class Client:
         self.scope, self.worker, self.emit = scope, worker, emit
         self.project, _, self.directory = scope
         self.member = None
+        self.usage_account = None
         self.thread_id = None
         self.signed_out = None
         self.backlog = None
@@ -77,6 +78,12 @@ class Client:
             # A retiring worker's events do not belong to a subsequent login.
             if event.get("kind") == "provider":
                 self.signed_out.set()
+            return
+        if (not self.closed and packet["method"] == "event" and isinstance(event, dict)
+                and event.get("kind") == "provider.usage"):
+            if event.get("account"):
+                self.usage_account = event["account"]
+            await self.emit({**event, "worker": self.worker, "provider": self.provider, "project_id": self.project})
             return
         if (not self.closed and self.worker and packet["method"] == "event" and isinstance(event, dict)
                 and event.get("kind") == "provider.transcript"):

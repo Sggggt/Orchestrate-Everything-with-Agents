@@ -4,7 +4,7 @@
 
 [Connected devices](peer-ui.md) pairs personal and teammate phones using mobile protocol 4. An owner phone can access private projects. Restricting it to selected projects hides other computers’ projects, non-project messages and computer-wide approvals. A teammate’s phone follows each project’s sharing settings.
 
-Both devices must use protocol 4. Pair again after upgrading from 4.7.x. Restricted owner phones have read-only global Agent settings. Archived sessions are read-only. Application data and private workflow execution stay outside this scope. OEA 5.0.2 uses control protocol 9.0, OAP 1.0 and state schema 18.
+Both devices must use protocol 4. Pair again after upgrading from 4.7.x. Restricted owner phones have read-only global Agent settings. Archived sessions are read-only. Application data and private workflow execution stay outside this scope. OEA 5.0.3 uses control protocol 9.0, OAP 1.0 and state schema 19.
 
 ## Pairing and transport
 
@@ -107,7 +107,7 @@ In 5.0 the `ready.can_approve_provider` capability is true only for an owner pho
 
 When the provider exposes `children`, call `provider.children` on the selected thread and `provider.child_history` with the chosen `child_id`. A collaborator phone uses `shared.children` and `shared.child_history` in its bound session. [Child views](plugins/agent-providers.md#child-conversations) are read-only.
 
-Use matching app and Host versions. Protocol 4 retains the existing pairing and transport. Since 4.10.3, signed-in conversations open directly with `provider.history`. Prompt for a registration only when creating or signing back in.
+Use matching app and Host versions. Protocol 4 retains the existing pairing and transport. Since 4.10.3, signed-in conversations open directly with `provider.history`. Create and resume private conversations without a registration. Group membership is optional.
 
 Every provider operation includes `project_id`. Use the `provider` ID from the current catalog for all operations except `provider.list`. Include the selected platform `session_id` for all operations except `provider.list` and `provider.logo`. The Host supplies the project’s bound working directory. Each [provider plugin](plugins/agent-providers.md) owns its client calls. The device cannot set paths, process arguments or credentials.
 
@@ -115,16 +115,17 @@ Every provider operation includes `project_id`. Use the `provider` ID from the c
 | --- | --- | --- |
 | `provider.list` | None | Enabled plugin IDs, display names, optional `logo_revision`, directory and client availability, setup details, capabilities and eligible `launch_modes` |
 | `provider.logo` | `revision` | Base64 PNG in `png` for the enabled product and current revision. See [conversation presentation](#conversation-presentation). |
-| `provider.threads` | None | Conversations previously bound in this group and project folder, with last registration, `logged_in`, `login_id` and `updated_at`. `other_chats` lists authorized groups with saved records, their counts and registration numbers |
+| `provider.threads` | None | Private and joined conversations in this session and project folder, with last registration, `logged_in`, `login_id` and `updated_at`. `other_chats` lists authorized groups with saved records, their counts and registration numbers |
 | `provider.accounts` | `thread_id?` | Product accounts with availability, reason, occupancy and current selection |
 | `provider.account_create` | `name`, `key` | Create a free OEA registration |
 | `provider.account_rename` | `registration_no`, `name`, `key` | Edit the display name |
 | `provider.account_delete` | `registration_no`, `key` | Retire a signed-out account and leave its groups, retaining historical records |
-| `provider.open` | `thread_id`, `registration_no`, `key` | Bind a free registration to a signed-out conversation. A different active registration causes `LOGIN_CHANGED` |
-| `provider.new` | `registration_no`, `key`, `context_window?`, `thread_id?`, `launch_mode?` | Create a thread and sign it in to the group. Supply the existing empty mobile Codex thread only to replace its window while retaining the account. |
+| `provider.join` | `thread_id`, `login_id`, `key`, `registration_no?` | Join the current group using the chosen free registration or create a new identity. Keep the returned route. |
+| `provider.open` | `thread_id`, `registration_no?`, `key` | Reopen the saved conversation. Supplying a registration also requests membership. A different active registration causes `LOGIN_CHANGED` |
+| `provider.new` | `registration_no?`, `key`, `context_window?`, `thread_id?`, `launch_mode?` | Create a private thread. Only join if a registration is specified. Supply the existing empty mobile Codex thread only to replace its window while retaining the account. |
 | `provider.logout` | `thread_id`, `registration_no`, `login_id` | Release this login, preserving history, membership and offline delivery. No CLI login or account is removed. |
-| `provider.leave` | `thread_id` | Leave the group and release a workbench-managed login |
-| `provider.history` | `thread_id`, `cursor?` | Messages, status, `read_only`, available live text, `context_usage` and pending approval |
+| `provider.leave` | `thread_id` | Leave the group. A managed conversation returns a private `thread` with a new route. |
+| `provider.history` | `thread_id`, `cursor?` | Messages, status, `read_only`, available live text, `context_usage`, `usage_summary` and pending approval |
 | `provider.controls` | `thread_id` | Current model, reasoning effort, permission and supported choices for this conversation |
 | `provider.configure` | `thread_id`, `option`, `value` | Change one option on an idle, editable thread. Refresh settings after an uncertain result. |
 | `provider.send` | `thread_id`, `text`, `image_ids?`, `key` | Start or steer a supported turn |
@@ -133,9 +134,9 @@ Every provider operation includes `project_id`. Use the `provider` ID from the c
 
 `provider.accounts` returns `current`, `occupied`, `available` and `reason` for each registration. Only a current login occupies a number. Offline memberships in other groups do not prevent reuse. Reasons distinguish `this_chat`, `other_login`, `external` and `bound`. Authorized users see the project and chat in `location` for another active group. Sign out before changing a conversation’s registration. Deletion requires a signed-out account with no pending reply requests. It preserves group history. Account names are editable and registration numbers are stable.
 
-To view a group in `other_chats`, open its `project_id` and `session_id` and request `provider.threads` there. These shortcuts omit native thread IDs, login handles and messages. Limited pairings see only groups in the selected project. Use only thread IDs returned for this group and provider. A login ID identifies one active binding and is null after sign-out. Opening a signed-in conversation requires no account change. Include `login_id` and `registration_no` on subsequent thread requests so stale views cannot send after a switch. A limited pairing manages only accounts local to the selected project. The Host rechecks the login for history, controls, commands and approvals. Leaving a group or changing logins invalidates the old selection. A phone disconnect preserves the login until the pairing is revoked or the Host exits. Ordinary OEA runs keep their own lifecycle. See [provider support and desktop limits](../mobile/README.md#provider-setup).
+To view a group in `other_chats`, open its `project_id` and `session_id` and request `provider.threads` there. These shortcuts omit native thread IDs, login handles and messages. Limited pairings see only groups in the selected project. Use only thread IDs returned for this group and provider. An active private thread also has a `login_id`. Use this route on subsequent thread requests. Include `registration_no` when joined. After joining or leaving, use the new route returned by the Host. Signing out releases the login. A limited pairing manages only accounts local to the selected project. The Host rechecks the login for history, controls, commands and approvals. Leaving a group or changing logins invalidates the old selection. A phone disconnect preserves the login until the pairing is revoked or the Host exits. Ordinary OEA runs keep their own lifecycle. See [provider support and desktop limits](../mobile/README.md#provider-setup).
 
-For a new isolated conversation, pass a declared `launch_mode` ID with the selected registration, normal scope and write key. The Host checks command authorization, routes this login to a dedicated worker and retires it on exit. Existing thread IDs, numeric context windows and arbitrary process arguments cannot be combined with this mode. Providers own each option’s name, description, elevation indicator and native behavior. With no advertised modes the mobile client omits the field. The standard creation path remains unchanged. Android keeps queued follow-ups in memory and pauses dispatch on a conversation change, disconnection or stop. A background transition alone leaves the queue active.
+For a new isolated conversation, pass a declared `launch_mode` ID with the normal scope and write key. The Host checks command authorization, routes this login to a dedicated worker and retires it on exit. Existing thread IDs, numeric context windows and arbitrary process arguments cannot be combined with this mode. Providers own each option’s name, description, elevation indicator and native behavior. With no advertised modes the mobile client omits the field. The standard creation path remains unchanged. Android keeps queued follow-ups in memory and pauses dispatch on a conversation change, disconnection or stop. A background transition alone leaves the queue active.
 
 In Codex full access, the adapter accepts only explicit field-free MCP tool approval forms for the active conversation and turn, once per invocation. Login URLs, questions, permission grants and ordinary forms retain interactive handling. No grant is persisted for later turns.
 
@@ -162,3 +163,7 @@ The app reads the [public update manifest](https://github.com/Sggggt/Orchestrate
 The direct-link protocol stays at 4. An enabled product in a `provider.list` response can include `logo_revision`. Use `provider.logo` with `project_id`, `provider` and that `revision` to obtain a Base64 PNG in `png` over the existing paired link. Never fetch a desktop loopback URL from the phone. Use a generic icon for an older Host or a missing revision. A project change drops cached product images.
 
 A group message can carry `product` separately from the sender's display name. External mention choices carry `provider`. Native history may include `group_mention` with `sender`, `product`, `user` and `recipient`. Its `text` is the original group body. These fields are presentation hints and convey no authority. Both clients preserve the user's reading position when earlier rows arrive. The phone requests up to 100 conversation rows per page, subject to response size limits. Directory pagination remains separate.
+
+### Usage views
+
+When the ready frame advertises `usage_center`, a personal phone can request `usage.summary`. Limited pairings supply an authorized `project_id`. Full personal pairings also support `usage.settings` and `usage.configure`. See the [usage contract](budgets/README.md#usage-center).

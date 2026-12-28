@@ -191,9 +191,10 @@ CREATE TABLE provider_conversations(
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
     provider TEXT NOT NULL, folder TEXT NOT NULL, thread_id TEXT NOT NULL,
-    registration_no INTEGER NOT NULL REFERENCES external_accounts(registration_no),
+    registration_no INTEGER REFERENCES external_accounts(registration_no),
     managed INTEGER NOT NULL, updated_at INTEGER NOT NULL,
     UNIQUE(session_id,provider,folder,thread_id));
+CREATE INDEX provider_conversation_origin ON provider_conversations(provider,thread_id);
 CREATE TABLE provider_messages(
     position INTEGER PRIMARY KEY AUTOINCREMENT,
     conversation_id INTEGER NOT NULL REFERENCES provider_conversations(id) ON DELETE CASCADE,
@@ -435,3 +436,28 @@ CREATE TABLE peer_pending_cleanups (
   created_at INTEGER NOT NULL,
   UNIQUE (peer_id, idempotency_key)
 );
+
+CREATE TABLE usage_preferences(
+    name TEXT PRIMARY KEY, value_json TEXT NOT NULL);
+CREATE TABLE usage_peers(
+    peer_id TEXT PRIMARY KEY REFERENCES peers(peer_id) ON DELETE CASCADE);
+CREATE TABLE usage_files(
+    provider TEXT NOT NULL, source TEXT NOT NULL, cursor_json TEXT NOT NULL,
+    PRIMARY KEY(provider,source));
+CREATE TABLE provider_usage(
+    provider TEXT NOT NULL, record_id TEXT NOT NULL, thread_id TEXT NOT NULL,
+    conversation_id INTEGER REFERENCES provider_conversations(id) ON DELETE CASCADE,
+    observed_at INTEGER NOT NULL, model TEXT NOT NULL, billing TEXT NOT NULL,
+    input_tokens INTEGER, output_tokens INTEGER, cache_read INTEGER, cache_write INTEGER,
+    amount_micros INTEGER, currency TEXT, amount_kind TEXT, imported INTEGER NOT NULL, basis TEXT NOT NULL, captured_at INTEGER NOT NULL,
+    PRIMARY KEY(provider,record_id));
+CREATE INDEX provider_usage_thread ON provider_usage(provider,thread_id,basis,captured_at);
+CREATE INDEX provider_usage_time ON provider_usage(observed_at);
+CREATE INDEX provider_usage_conversation ON provider_usage(conversation_id);
+CREATE INDEX usage_time ON usage(created_at) WHERE kind='model';
+CREATE TABLE provider_limits(
+    provider TEXT NOT NULL, account TEXT NOT NULL, measured_at INTEGER NOT NULL,
+    windows_json TEXT NOT NULL, imported INTEGER NOT NULL, PRIMARY KEY(provider,account));
+CREATE TABLE usage_covered(
+    record_id TEXT PRIMARY KEY, provider TEXT NOT NULL, owner_record TEXT NOT NULL,
+    FOREIGN KEY(provider,owner_record) REFERENCES provider_usage(provider,record_id) ON DELETE CASCADE);

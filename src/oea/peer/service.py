@@ -290,6 +290,7 @@ class Peers:
         return public_device(row)
 
     async def disconnect(self, peer_id, *, revoke=False):
+        self.host.usage.forget(peer_id)
         await self.workspace.stop(peer_id)
         await self.projections.revalidate()
         if self.network:
@@ -399,6 +400,7 @@ class Peers:
                                                     if cap in {"children", "stop", "images"}]}
                                   for p in self.host.providers.metadata()
                                   if self.projections.supported(p["id"]) and can_use_provider(db, peer, p["id"])],
+                    "shares_usage": bool(one(db, "SELECT 1 FROM usage_peers WHERE peer_id=?", (peer_id,))),
                     "epoch": self.epoch, "seq": sequence}
         return await self.store.call(read, transaction="read")
 
@@ -436,6 +438,9 @@ class Peers:
         await self.store.call(write, transaction=True)
         if sequence != connection.catalog_sequence or self.connections.get(peer_id) is not connection:
             return
+        connection.shares_usage = data.get("shares_usage") is True
+        if not connection.shares_usage:
+            self.host.usage.forget(peer_id)
         connection.providers = data["providers"]
         connection.epoch = data["epoch"]
         self.notify()
@@ -479,6 +484,8 @@ class Peers:
         return result
 
     async def dispatch(self, peer_id, operation, params, key):
+        if operation == "usage.read":
+            return await self.host.usage.shared(peer_id, params)
         if operation == "messages.open_target":
             return await self.chat.resolve(peer_id, params["project_id"], params["session_id"], params["message_id"])
         if operation == "group.join":

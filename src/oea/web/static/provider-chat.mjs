@@ -38,7 +38,7 @@ export function renderProviderDirectory(app,root){
     root.innerHTML=`<header class="provider-heading"><h1>${uiText("其他 Agent","Other agents")}</h1>
       <button class="btn" data-refresh>${uiText("刷新","Refresh")}</button></header>
       <div class="provider-products"></div>
-      <header class="provider-heading"><h2>${uiText("本群对话","Group conversations")}</h2>
+      <header class="provider-heading"><h2>${uiText("当前会话的对话","Conversations here")}</h2>
       <div class="provider-filters"><button data-filter="managed">${uiText("OEA 创建","Created in OEA")}</button>
       <button data-filter="external">${uiText("外部接入","External")}</button></div></header>
       <div class="provider-recent"></div>`;
@@ -68,17 +68,18 @@ export function renderProviderDirectory(app,root){
     projectedDirectory(app,root);
   }
   function threadRow(product,thread){
-    const status=thread.logged_in?uiText("已登录","Signed in"):uiText("历史","History");
+    const status=thread.logged_in?uiText("已入群","In group"):thread.login_id?uiText("私聊","Private"):uiText("历史","History");
     const source=thread.managed?uiText("OEA 创建","Created in OEA"):uiText("外部接入","External");
     const opened=s.providerTabs?.some(t=>t.product.id===product.id&&t.thread.id===thread.id);
     const row=element(`<div class="provider-entry">
-      <button class="provider-row" ${!product.available||archived&&!thread.logged_in?"disabled":""} title="${escape(product.name+" · "+thread.id)}">
+      <button class="provider-row" ${!product.available||archived&&!thread.login_id?"disabled":""} title="${escape(product.name+" · "+thread.id)}">
         ${productIcon(product)}<span><strong>${escape(thread.title)}</strong>
         <small>${escape(product.name)} · ${source} · ${escape(thread.id.slice(-8))}</small></span>
         <small class="provider-date">${escape(new Date(thread.updated_at).toLocaleString())}</small>
-        <small class="${thread.logged_in?"online":""}">${opened&&thread.logged_in?uiText("已打开","Open"):status}</small>${icon("chevron")}
+        <small class="${thread.logged_in?"online":""}">${opened&&thread.login_id?uiText("已打开","Open"):status}</small>${icon("chevron")}
       </button></div>`);
-    $("button",row).onclick=()=>thread.logged_in?openProvider(app,product,thread):accounts(product,thread).catch(error);
+    $("button",row).onclick=event=>thread.login_id?openProvider(app,product,thread):
+      start(product,event.currentTarget,{thread_id:thread.id});
     if(thread.logged_in&&!archived){
       const exit=element(`<button class="btn" data-logout>${uiText("登出","Sign out")}</button>`);
       exit.onclick=async()=>{
@@ -97,6 +98,14 @@ export function renderProviderDirectory(app,root){
     }
     return row;
   }
+  async function start(product,button,options={}){
+    button.disabled=true;
+    const intent=button.dataset.intent??=key();
+    try{
+      const thread=await call(options.thread_id?"open":"new",{project_id,session_id,provider:product.id,key:intent,...options});
+      if(active)await openProvider(app,product,thread);
+    }catch(err){button.disabled=false;error(err);}
+  }
   async function threads(product){
     s.providerFilter=product.id;
     const ticket=reset("threads");
@@ -107,17 +116,28 @@ export function renderProviderDirectory(app,root){
       <button class="btn" data-manage>${uiText("账号管理","Manage accounts")}</button>
       <button class="btn primary" data-new ${archived||!product.available?"disabled":""}>${uiText("新建对话","New conversation")}</button></div>`;
     $("[data-products]",root).onclick=()=>list().catch(error);
-    $("[data-manage]",root).onclick=()=>accounts(product,null,true).catch(error);
-    $("[data-new]",root).onclick=()=>accounts(product).catch(error);
+    $("[data-manage]",root).onclick=()=>accounts(product).catch(error);
+    const create=$("[data-new]",root);
+    create.onclick=()=>start(product,create);
+    if(product.launch_modes?.length&&!create.disabled){
+      const launch=element(`<select class="provider-launch" ${uiAttr("aria-label","启动权限","Launch permissions")}>
+        <option value="">${label("默认权限","Default permissions")}</option>
+        ${product.launch_modes.map(m=>`<option value="${escape(m.id)}">${escape(m.name)}</option>`).join("")}</select>`);
+      const detail=element('<p class="provider-empty" hidden></p>');
+      create.before(launch);root.append(detail);
+      launch.onchange=()=>{detail.textContent=product.launch_modes.find(m=>m.id===launch.value)?.description||"";
+        detail.hidden=!detail.textContent;delete create.dataset.intent;};
+      create.onclick=()=>start(product,create,launch.value?{launch_mode:launch.value}:{});
+    }
     if(!product.available)root.append(element(`<p>${escape(product.detail)}</p>`));
     for(const thread of items)root.append(threadRow(product,thread));
-    if(!items.length)root.append(element(`<p class="provider-empty">${uiText("本群暂无对话。离线注册号可用于新建对话。","No conversations here. You can reuse a signed-out registration for a new conversation.")}</p>`));
+    if(!items.length)root.append(element(`<p class="provider-empty">${uiText("新建对话后可以直接私聊，需要协作时再加入群聊。","Start a private conversation and join the group when needed.")}</p>`));
     if(other_chats.length)root.append(element(`<h2>${uiText("其他群聊中的对话","Conversations in other chats")}</h2>`));
     for(const group of other_chats){
       const numbers=group.numbers.map(n=>"#"+n).join(" · ");
       const link=element(`<button class="provider-row">
         <strong>${escape(group.project)} / ${escape(group.chat)}</strong>
-        <small>${escape(numbers)} · ${uiText("{0} 条对话","{0} conversations",group.total)}</small>
+        <small>${numbers?escape(numbers)+" · ":""}${uiText("{0} 条对话","{0} conversations",group.total)}</small>
         ${icon("chevron")}</button>`);
       link.onclick=async()=>{
         try{
@@ -135,21 +155,19 @@ export function renderProviderDirectory(app,root){
       root.append(link);
     }
   }
-  async function accounts(product,thread=null,manage=false){
+  async function accounts(product){
     const ticket=reset('accounts');
     const scope={project_id,session_id,provider:product.id};
-    const target=thread?{...scope,thread_id:thread.id}:scope;
-    const reload=()=>accounts(product,thread,manage).catch(error);
-    const {items}=await call("accounts",target);
+
+    const reload=()=>accounts(product).catch(error);
+    const {items}=await call("accounts",scope);
     if(ticket!==generation)return;
-    const heading=manage?uiText("账号管理","Manage accounts"):uiText("选择账号","Choose account");
+    const heading=uiText("群聊账号","Group accounts");
     root.innerHTML=`<div class="provider-actions"><button class="btn" data-back>${uiText("对话列表","Conversations")}</button>
       <strong>${escape(product.name)} · ${heading}</strong>
       <button class="btn" data-refresh>${uiText("刷新","Refresh")}</button>
       <button class="btn primary" data-add ${archived?"disabled":""}>${uiText("新增账号","Add account")}</button></div>
-      <small>${manage?uiText("注册号用于让第三方对话加入 OEA 群聊。","A registration lets a conversation join an OEA group chat."):
-        thread?uiText("为历史对话选择群聊注册号 · {0}","Choose a group registration for conversation · {0}",thread.id.slice(-6)):
-        uiText("选择账号，新建对话并加入当前群聊。","Choose an account to start a conversation and join this chat.")}</small>
+      <small>${uiText("群聊账号仅用于加入群聊，私聊无需绑定。","Group accounts are optional for private conversations.")}</small>
       <div data-editor hidden></div>`;
     $("[data-back]",root).onclick=()=>threads(product).catch(error);
     $("[data-refresh]",root).onclick=reload;
@@ -161,22 +179,12 @@ export function renderProviderDirectory(app,root){
       try{
         const result=await call(action,{...args,key:key()});
         if(ticket!==generation)return;
-        if(action==="open"||action==="new")await openProvider(app,product,result);
-        else await reload();
+        await reload();
       }catch(err){
         if(ticket!==generation)return;
         error(err);
         buttons.forEach(btn=>btn.disabled=false);
-        if(action==="open"||action==="new")await reload();
       }
-    }
-    let launch;
-    if(!manage&&!thread&&product.launch_modes?.length){
-      launch=element(`<label class="provider-launch">${uiText("启动权限","Launch permissions")}<select>
-        <option value="">${label("默认","Default")}</option>
-        ${product.launch_modes.map(m=>`<option value="${escape(m.id)}">${escape(m.name)}</option>`).join("")}</select><small></small></label>`);
-      $("select",launch).onchange=e=>$("small",launch).textContent=product.launch_modes.find(m=>m.id===e.target.value)?.description||"";
-      root.append(launch);
     }
     function edit(account,remove=false){
       editor.hidden=false;
@@ -199,7 +207,6 @@ export function renderProviderDirectory(app,root){
     if(!items.length)root.append(element(`<p>${uiText("暂无账号。请先新增账号。","Add an account to get started.")}</p>`));
     for(const entry of items){
       const number=entry.registration_no;
-      const available=entry.available&&(!archived||entry.current);
       const status=entry.current?uiText("当前注册号","Current registration"):
         entry.reason==="this_chat"?uiText("本群已有对话登录","Signed in to this chat"):
         entry.reason==="other_login"?uiText("已登录 · {0} / {1}","Signed in · {0} / {1}",entry.location.project,entry.location.chat):
@@ -209,15 +216,11 @@ export function renderProviderDirectory(app,root){
         archived?uiText("已归档","Archived"):uiText("可用","Available");
       const name=`<strong>${escape(entry.name)} #${number}</strong><small>${status}</small>`;
       const row=element(`<div class="provider-actions">
-        ${manage?`<div class="provider-row">${name}</div>`:
-          `<button class="provider-row" data-choose ${available?"":"disabled"}>${name}${available?icon("chevron"):""}</button>`}
-        ${manage?`<button class="btn" data-edit ${archived?"disabled":""}>${uiText("编辑","Edit")}</button>
-        <button class="btn" data-remove ${archived||entry.occupied?"disabled":""}>${uiText("删除","Delete")}</button>`:""}</div>`);
-      if(!manage)$("[data-choose]",row).onclick=()=>submit(thread?"open":"new",{...target,registration_no:number,...(launch&&$("select",launch).value?{launch_mode:$("select",launch).value}:{})});
-      else{
-        $("[data-edit]",row).onclick=()=>edit(entry);
-        $("[data-remove]",row).onclick=()=>edit(entry,true);
-      }
+        <div class="provider-row">${name}</div>
+        <button class="btn" data-edit ${archived?"disabled":""}>${uiText("编辑","Edit")}</button>
+        <button class="btn" data-remove ${archived||entry.occupied?"disabled":""}>${uiText("删除","Delete")}</button></div>`);
+      $("[data-edit]",row).onclick=()=>edit(entry);
+      $("[data-remove]",row).onclick=()=>edit(entry,true);
       root.append(row);
     }
   }

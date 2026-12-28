@@ -97,7 +97,7 @@ class PhoneRoleTests(MobileClient, PeerCase):
         session = await caller.sessions.create("local")
         await call(self.host, "peers.set_provider_sharing", provider_id="codex", visibility="shared",
                    share_scope="selected_peers", peer_ids=[aid])
-        link = await call(caller, "peers.project_provider", provider_id="codex", project_id="local",
+        link = await call(caller, "peers.project_provider", private=False, provider_id="codex", project_id="local",
                           peer_id=bid, session_id=session["id"], idempotency_key=secrets.token_hex(16))
         limited = await self.pair_phone("owner", ["p"])
         peer = await self.pair_phone("peer")

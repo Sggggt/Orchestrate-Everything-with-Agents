@@ -137,6 +137,7 @@ internal fun ProviderStatus(model: ChatModel, enabled: Boolean) {
             CircularProgressIndicator(Modifier.size(13.dp), strokeWidth = 2.dp)
             Text("执行中", Modifier.padding(horizontal = 7.dp), fontSize = 13.sp, color = palette.onSurfaceVariant)
         }
+        state.usage?.let { UsageIndicator(it) }
         val usage = state.feed.usage
         val capacity = usage.limit ?: settings.capacity
         if (usage.used != null && capacity != null && capacity > 0) {

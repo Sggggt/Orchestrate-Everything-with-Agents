@@ -189,8 +189,8 @@ bindings and graph checkpoints. Earlier protocol transitions retain their own
 documented recovery restrictions. The source is never rewritten in place.
 This transition rotates the local control credential in the upgraded target;
 model credentials remain unchanged. Connect clients to that target and reopen
-the browser through `oea open` or the Windows launcher. Upgrades from 4.x to OEA 5.0.2
-follow the [schema revision 18 offline procedure](../migration/README.md#peer-collaboration-in-500)
+the browser through `oea open` or the Windows launcher. Upgrades from 4.x to OEA 5.0.3
+follow the [schema revision 19 offline procedure](../migration/README.md#peer-collaboration-in-500)
 for supported older state, preserving application identities and OAP 1.0 isolation.
 The schema-15 environment transition does not grant application calls host defaults;
 schema 16 adds managed-file evidence without adding tools to existing grants.

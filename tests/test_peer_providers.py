@@ -28,12 +28,35 @@ class ProviderProjectionTests(PeerCase):
         self.key = secrets.token_hex(16)
 
     async def create(self):
-        return await call(self.a, "peers.project_provider", provider_id="codex", peer_id=self.bid,
+        return await call(self.a, "peers.project_provider", private=False, provider_id="codex", peer_id=self.bid,
                           project_id="p", session_id=self.session, idempotency_key=self.key)
 
     async def share_tool(self, enabled=True):
         await call(self.b, "peers.set_provider_sharing", provider_id="codex",
                    visibility="shared" if enabled else "private", share_scope="selected_peers", peer_ids=[self.aid])
+
+    async def test_private_projection_and_usage_are_separate_grants(self):
+        await self.share_tool()
+        link = await call(self.a, "peers.project_provider", provider_id="codex", peer_id=self.bid,
+                          project_id="p", session_id=self.session, idempotency_key=self.key)
+        self.assertFalse(link["joined"])
+        self.assertEqual((await self.a.members.list(self.session, "p"))["items"], [])
+        query = {"days": 7, "offset": 0}
+        with self.assertRaises(RuntimeFault):
+            await self.a.peers.request(self.bid, "usage.read", query)
+        await call(self.b, "usage.configure", peer_id=self.aid, shared=True)
+        await eventually(lambda: call(self.a, "usage.summary"), lambda x: len(x["devices"]) == 2)
+        await call(self.b, "usage.configure", peer_id=self.aid, shared=False)
+        page = await eventually(lambda: call(self.a, "usage.summary"), lambda x: len(x["devices"]) == 1)
+        self.assertEqual(page["devices"][0]["id"], "local")
+        for action in ("join", "leave"):
+            args = dict(link_id=link["id"], action=action, idempotency_key=secrets.token_hex(16))
+            result = await call(self.a, "peers.provider_action", **args)
+            self.assertEqual(result["joined"], action == "join")
+            self.assertEqual(result, await call(self.a, "peers.provider_action", **args))
+        self.assertEqual((await self.a.members.list(self.session, "p"))["items"], [])
+        page = await call(self.a, "peers.provider_action", link_id=link["id"], action="history")
+        self.assertIn("items", page)
 
     async def test_projected_stdio_mcp_is_bound_to_its_group_and_revoked_with_the_worker(self):
         import uvicorn
@@ -129,7 +152,7 @@ class ProviderProjectionTests(PeerCase):
         group = (await self.b.sessions.create("work"))["id"]
         await self.share_tool()
         await self.catalog(self.a, "work")
-        params = {"provider_id": "codex", "project_id": "work", "session_id": group}
+        params = {"provider_id": "codex", "project_id": "work", "session_id": group, "private": False}
         async def request():
             return await self.a.peers.request(self.bid, "provider.new", params, self.key)
         pending = await request()

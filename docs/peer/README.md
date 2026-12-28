@@ -20,8 +20,8 @@ connections. Revocation discards credentials. Unblocking requires fresh pairing.
 
 ## Project and tool access
 
-New projects default to shared. The offline schema 17 to 18 upgrade makes
-existing projects private. Use `peers.sharing` to obtain the current revision
+New projects default to shared. The [offline upgrade](../migration/README.md#peer-collaboration-in-500) to schema 19 makes
+projects from 4.x private and preserves the sharing settings of schema 18. Use `peers.sharing` to obtain the current revision
 before calling `peers.set_sharing`. Shared projects can include every paired
 device, only selected devices, or every device except those excluded.
 `peers.provider_sharing` and `peers.set_provider_sharing` manage independent
@@ -87,6 +87,13 @@ The bundled Codex, Antigravity and Claude Code adapters support sharing.
 DeepSeek Harness and Hermes use the
 [optional provider packages](../../integrations/README.md#conversation-providers).
 The host checks the installed adapter before offering it for sharing.
+New conversations start privately. Joining and leaving a group are explicit
+[provider operations](../api.md#cross-device-conversations).
+
+Computer-wide [usage sharing](../budgets/README.md#device-sharing) is
+independent of project and provider access. Each computer grants access to
+specific peers with `usage.configure`. The receiving computer requests only
+the granting computer's local totals over `usage.read`.
 
 The projected MCP connection can read its own directed inbox and acknowledge
 deliveries in the selected group. It cannot select another group or act for

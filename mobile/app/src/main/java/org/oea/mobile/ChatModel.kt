@@ -40,6 +40,8 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
     val managesSessions get() = peer?.canManageSessions == true && route.project?.computer == null
     val canGrantWorkspace get() = peer?.canGrantWorkspace == true
     val canLeaveGroup get() = route.page == Page.Group && !managesSessions && !route.archived
+    val usageAccess get() = peer?.usageCenter == true && route.project?.computer == null
+    val fullUsage get() = usageAccess && peer?.canProxyPeers == true
     val managesProviders get() = peer?.canManageProviders == true && route.project?.computer == null && !route.linked
     val sharedTools get() = peer?.canUseSharedTools == true && route.project?.computer == null
     val selectsModels get() = peer?.canSelectModels == true && route.project?.computer == null
@@ -237,6 +239,10 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
         providerEpoch = epoch
         screen = screen.copy(phase = Phase.Online, host = computer.name,
             error = screen.error?.takeUnless { it == CONNECTION_ERROR })
+        if (route.page == Page.Usage) {
+            screen = screen.copy(usage = null, usageSettings = null)
+            if (!usageAccess || !fullUsage && route.project == null) screen = screen.copy(route = Route())
+        }
         if (restarted || !computer.canManageProviders && route.page == Page.Providers) {
             followUps.clear()
             // Provider receipts belong to the previous process. Never repeat an uncertain submission.
@@ -314,6 +320,8 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
         val frame = JSONObject().put("id", id).put("op", op).put("args", args)
         if (op.startsWith("provider.") && (sharedTools || route.linked)) {
             val action = when (op) {
+                "provider.join" -> "shared.join"
+                "provider.leave" -> "shared.leave"
                 "provider.history" -> "shared.history"
                 "provider.children" -> "shared.children"
                 "provider.child_history" -> "shared.child_history"
@@ -470,6 +478,7 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
                 refresh()
                 return errorMessage("模型已在其他客户端更改，请重新选择")
             }
+            if (op == "usage.summary") screen = screen.copy(usage = null)
             if (op == route.source || op == "provider.list") {
                 screen = screen.copy(loading = false)
                 refreshAgain = false
@@ -479,6 +488,13 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
             errorMessage(if (route == call.route) message else "「${call.route.title}」$message")
         } else {
             val result = frame.getJSONObject("result")
+            if (!call.write && call.route.page == Page.Thread && call.route.target?.loginId != route.target?.loginId) {
+                if (call.frame.string("op") == "provider.history") {
+                    screen = screen.copy(loading = false)
+                    refresh()
+                }
+                return
+            }
             if (call.frame.string("op") == "shared.history" || route.linked && result.has("pending")) {
                 result.put("pending", result.optJSONArray("pending")?.optJSONObject(0))
                 if (result.optBoolean("waiting_for_owner")) result.put("detail", "正在等待对方电脑确认安全操作")
@@ -722,6 +738,7 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
 
     fun refresh(more: Boolean = false) {
         if (!screen.online) return
+        if (route.page == Page.Usage) return loadUsage(screen.days)
         if (route.remoteOffline && (screen.loaded || route.page == Page.Dialogs || route.page == Page.Agent)) return
         if (screen.loading) {
             if (!more) refreshAgain = true
@@ -762,7 +779,8 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
                     result.optJSONObject("model")?.let(Controls::agent)
                 } else null
                 screen.copy(route = current, recent = history, feed = next, loading = false, loaded = true,
-                    controls = controls ?: screen.controls)
+                    usage = result.optJSONObject("usage_summary") ?: screen.usage,
+                    joined = result.optBoolean("joined", screen.joined), controls = controls ?: screen.controls)
             } else {
                 val initial = if (cursor == null) emptyList() else screen.directory.items
                 val groups = result.optJSONArray("other_chats")?.let { rows ->
@@ -919,11 +937,11 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
         complete: (JSONObject, Boolean) -> Unit
     ) {
         if (busy || !screen.online || (route.archived && op != "provider.open") || screen.feed.task.readOnly &&
-            op !in setOf("provider.leave", "provider.logout", "provider.new") && !op.startsWith("provider.account_")) return
+            op !in setOf("provider.leave", "provider.logout", "provider.new", "provider.join", "provider.open") && !op.startsWith("provider.account_")) return
         val origin = route
         errorMessage(null)
         request(op, args, write = true, keyed = keyed) { result ->
-            val same = route.identity() == origin.identity()
+            val same = route.identity() == origin.identity() && route.target?.loginId == origin.target?.loginId
             complete(result, same)
             if (!same && (route == origin.back() || route.page == Page.Projects)) invalidate()
         }
@@ -983,18 +1001,78 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
     fun createProvider(mode: Choice? = null) {
         if (route.provider == null || (mode != null && (screen.panel != Panel.Launch(mode) ||
                 screen.providerInfo?.launchModes?.contains(mode) != true))) return
-        panel(Panel.Accounts(mode = mode))
+        val base = route.copy(page = Page.Providers, target = null)
+        write("provider.new", base.args().put("launch_mode", mode?.id)) { result, same ->
+            if (same) open(base.open(Entry(result))) else notice("已新建私聊")
+        }
+    }
+
+    fun reopenProvider(entry: Entry) {
+        val base = route
+        if (entry.loginId != null) return open(base.open(entry))
+        write("provider.open", base.args().put("thread_id", entry.id)) { result, same ->
+            if (same) open(base.open(Entry(result)))
+        }
     }
 
     fun chooseAccount(account: ProviderAccount) {
-        val picker = screen.panel as? Panel.Accounts ?: return
-        if (!account.available || picker.manage) return
-        val list = route.copy(page = Page.Providers, target = null)
-        val args = list.args().put("registration_no", account.number)
-            .put("launch_mode", picker.mode?.id).put("thread_id", picker.thread?.id)
-        write(if (picker.thread == null) "provider.new" else "provider.open", args) { result, same ->
-            val next = list.open(Entry(result))
-            if (same) open(next) else notice("已打开「${next.title}」")
+        if (account.available && (screen.panel as? Panel.Accounts)?.manage == false) joinPrivate(account.number)
+    }
+
+    fun joinGroup(manual: Boolean = false) {
+        val target = route.target ?: return
+        if (sharedTools || route.linked) return joinPrivate(null)
+        if (manual) return panel(Panel.Accounts(thread = target))
+        val origin = route
+        request("provider.accounts", route.copy(target = null).args().put("thread_id", target.id)) { result ->
+            if (route != origin || screen.joined) return@request
+            val choices = result.rows(::ProviderAccount).filter { it.available }
+            when {
+                choices.any { it.number == target.lastRegistration } -> joinPrivate(target.lastRegistration)
+                choices.isEmpty() && target.lastRegistration == null -> joinPrivate(null)
+                else -> panel(Panel.Accounts(thread = target))
+            }
+        }
+    }
+
+    private fun joinPrivate(number: Long?) {
+        val args = route.args().put("registration_no", number)
+        write("provider.join", args, keyed = !sharedTools && !route.linked) { result, same ->
+            if (same) {
+                val next = if (result.has("login_id")) route.copy(target = Entry(result)) else route
+                screen = screen.copy(route = next, joined = true, panel = null)
+                notice("已加入当前群聊")
+                refresh()
+            }
+        }
+    }
+
+    fun loadUsage(days: Int, force: Boolean = false) {
+        if (!usageAccess || route.page != Page.Usage || !screen.online) return
+        val args = JSONObject().put("days", days).put("refresh", force)
+            .put("offset", java.util.TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 60000)
+        if (!fullUsage) args.put("project_id", route.project?.id ?: return)
+        screen = screen.copy(loading = true, days = days, error = null, usage = if (days == screen.days) screen.usage else null)
+        request("usage.summary", args) { result ->
+            if (route.page == Page.Usage && screen.days == days)
+                screen = screen.copy(usage = result, loading = false, loaded = true)
+        }
+    }
+
+    fun usageSettings(close: Boolean = false) {
+        if (close) { screen = screen.copy(usageSettings = null); return }
+        if (fullUsage && screen.online) request("usage.settings", JSONObject()) {
+            if (route.page == Page.Usage) screen = screen.copy(usageSettings = it)
+        }
+    }
+
+    fun configureUsage(args: JSONObject) {
+        if (!fullUsage || !screen.online || busy) return
+        request("usage.configure", args, write = true) {
+            if (route.page == Page.Usage) {
+                screen = screen.copy(usageSettings = it)
+                loadUsage(screen.days, true)
+            }
         }
     }
 
@@ -1119,10 +1197,16 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun leaveGroup() {
-        val key = route.identity()
-        write("provider.leave", route.args(), keyed = false) { _, same ->
-            followUps.remove(key)
-            if (same) open(route.copy(page = Page.Providers, target = null))
+        write("provider.leave", route.args(), keyed = false) { result, same ->
+            if (same) {
+                val thread = result.optJSONObject("thread")
+                if (thread == null && !route.linked && !sharedTools) open(route.back())
+                else {
+                    val next = if (thread != null) route.copy(target = Entry(thread)) else route
+                    screen = screen.copy(route = next, joined = false, panel = null)
+                    refresh()
+                }
+            }
             notice("已退出群聊")
         }
     }

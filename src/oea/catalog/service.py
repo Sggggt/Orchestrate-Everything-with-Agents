@@ -728,7 +728,7 @@ class Instances:
         return {**self.view(row), "removed_at": row["removed_at"], "workspace": json.loads(row["workspace_json"])}
 
     async def history(self, instance_id: str, project_id: str, *, before: int | None = None, after: int | None = None,
-                      limit: int = 25, message_page: bool = False):
+                      limit: int = 25, message_page: bool = False, include_usage: bool = False):
         """Read conversation previews, optionally counting visible messages instead of activity."""
         from oea.context.store import ARCHITECTURE_INSTRUCTION, CONVERSATION
         require((before is None or type(before) is int and 0 < before < 2**63)
@@ -803,7 +803,10 @@ class Instances:
                 reported = latest["reported_input"]
                 usage.update(input_tokens=reported if reported is not None else projection.get("input_tokens"),
                     input_limit_tokens=projection.get("budget_tokens"), context_window_tokens=request.get("model", {}).get("context_window_tokens"), estimated=reported is None)
-            return {"items": values, "cursor": cursor, "context_usage": usage}
+            result = {"items": values, "cursor": cursor, "context_usage": usage}
+            if include_usage and not before:
+                result["usage_summary"] = self.host.usage.instance(db, project_id, instance_id)
+            return result
         return await self.host.store.call(read, transaction="read")
 
     async def message(self, instance_id: str, project_id: str, entry_id: str, *, offset: int = 0, limit: int = 65536):

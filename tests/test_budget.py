@@ -46,6 +46,19 @@ class BudgetTests(unittest.IsolatedAsyncioTestCase):
     async def settle(self, identity, raw):
         await self.host.store.call(lambda db: self.host.budgets.settle(db, identity, raw), transaction=True)
 
+    async def test_workbench_uses_settled_direct_records_and_the_original_price(self):
+        await self.reserve("completed")
+        await self.reserve("open", run=1)
+        await self.settle("completed", {"prompt_tokens": 1000, "prompt_tokens_details": {"cached_tokens": 900},
+                                        "completion_tokens": 100})
+        await self.host.usage.configure(model="fixture", rates={"input": 100, "output": 100, "read": 5})
+        page = await self.host.usage.summary()
+        entry, = page["devices"][0]["items"]
+        self.assertEqual((entry["amount_micros"], entry["cache_read"], entry["count"]), (390, 900, 1))
+        for index, run in enumerate(self.runs):
+            view = await self.host.instances.history(run["instance_id"], "p", include_usage=True)
+            self.assertEqual(view["usage_summary"]["items"], [dict(entry, bucket=0)] if index == 0 else [])
+
     async def test_cache_read_and_reasoning_are_not_charged_twice(self):
         await self.reserve("one")
         raw = {"prompt_tokens": 1000, "prompt_tokens_details": {"cached_tokens": 900},

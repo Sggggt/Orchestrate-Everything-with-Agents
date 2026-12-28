@@ -112,6 +112,8 @@ class Host:
         self.registry = OperationRegistry(authorize=self.access.guard, native_caller=self.external_agents.native_caller)
         from oea.peer.service import Peers
         self.peers = Peers(self)
+        from oea.budgets.dashboard import UsageCenter
+        self.usage = UsageCenter(self)
         self.file_writes = FileWrites()
         self.saver_scope = self.saver = self.graph = None
         for name in ("plugin_options", "create_agent", "build_plugin"):
@@ -819,6 +821,7 @@ class Host:
             return
         self.closing = True
         await self.peers.close()
+        await self.usage.close()
         await self.providers.close()
         await self.artifacts.aclose()
         await self.dependencies.aclose()

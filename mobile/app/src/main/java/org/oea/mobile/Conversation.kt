@@ -333,6 +333,7 @@ private fun Composer(model: ChatModel, group: Boolean, enabled: Boolean) {
             }
         }
         if (native) ProviderStatus(model, enabled)
+        else if (model.screen.route.page == Page.Agent) model.screen.usage?.let { UsageIndicator(it) }
     }
 }
 

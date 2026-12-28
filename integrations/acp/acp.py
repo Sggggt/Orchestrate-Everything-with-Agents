@@ -251,6 +251,13 @@ class ACP(ACPChildren, CLIProvider):
         replay = not thread.loaded and not thread.running
         if kind == "usage_update":
             thread.controls.token_usage(update["used"], update["size"])
+            cost = update.get("cost")
+            if isinstance(cost, dict) and cost.get("amount") is not None:
+                model = thread.controls.options.get("model")
+                await self.emit({"kind": "provider.usage", "thread_id": thread.id,
+                                 "record": [thread.id, "session"], "usage": {}, "billing": "unknown",
+                                 "model": model[1].get("value") if model else None,
+                                 "amount": cost["amount"], "currency": cost.get("currency")})
             await thread.changed()
         elif kind == "config_option_update":
             thread.controls.options = acp_options(update, self.commands)

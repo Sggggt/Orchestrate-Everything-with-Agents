@@ -7,7 +7,7 @@ import shutil
 from typing import Literal
 
 from oea.collaboration import chat_threads, provider_accounts
-from oea.collaboration.providers import New, CreateAccount, directory
+from oea.collaboration.providers import New, Join, Selection, CreateAccount, directory
 from oea.contracts.errors import RuntimeFault, require
 from oea.collaboration.wakes import WakeGate, unread
 from oea.peer.mcp_proxy import Proxy
@@ -18,9 +18,9 @@ from oea.plugins.providers.client import Client
 from oea.storage.persistence import encode, event, new_id, now_ms, one, rows
 
 
-Action = Literal["history", "children", "child_history", "send", "stop", "resume", "logout", "answer", "delete"]
+Action = Literal["join", "leave", "history", "children", "child_history", "send", "stop", "resume", "logout", "answer", "delete"]
 READ = {"children", "child_history", "history"}
-FIELDS = {"children": {"parent_id", "cursor"}, "child_history": {"child_id", "cursor"},
+FIELDS = {"join": set(), "leave": set(), "children": {"parent_id", "cursor"}, "child_history": {"child_id", "cursor"},
           "history": {"cursor"}, "send": {"text"}, "stop": set(), "resume": set(),
           "logout": set(), "delete": set(), "answer": {"request_id", "answers"},
           "wake": {"origin_peer_id", "message"}}
@@ -111,6 +111,7 @@ class Projections:
                     if error.code not in {"NOT_FOUND", "PERMISSION_DENIED", "LOGIN_CHANGED", "SESSION_ARCHIVED"}:
                         raise
                 stale.append(worker.worker)
+                db.execute("DELETE FROM chat_threads WHERE worker=? AND member_id IS NULL", (worker.worker,))
                 if worker.member:
                     chat_threads.release(db, "l.registration_no IN (SELECT registration_no FROM chat_threads WHERE worker=?)",
                                          (worker.worker,))
@@ -127,7 +128,7 @@ class Projections:
         worker = self.workers.pop(token, None)
         if worker:
             self.routes.pop(worker.projection, None)
-            if worker.member:
+            if (worker.scope, worker.provider, token) in self.host.providers.clients:
                 self.host.providers.clients.pop((worker.scope, worker.provider, worker.worker), None)
             elif worker.project in self.service.connections and not self.host.closing:
                 self.service.network.task(self.service.connections[worker.project].call(
@@ -212,23 +213,44 @@ class Projections:
         require(board, "NOT_FOUND", "Group unavailable")
         return current, board["id"]
 
+    @staticmethod
+    def membership(db, link, join):
+        pid, sid = link["local_project_id"], link["local_session_id"]
+        peer, token = link["remote_peer_id"], link["remote_dir_token"]
+        previous = one(db, """SELECT id,left_at FROM remote_session_members WHERE session_id=? AND peer_id=?
+                           AND member_kind='remote_provider' AND remote_ref_id=?""", (sid, peer, token))
+        if bool(previous and previous["left_at"] is None) == join:
+            return
+        member = previous["id"] if previous else new_id("remote")
+        if join:
+            db.execute("""INSERT INTO remote_session_members(id,project_id,session_id,peer_id,member_kind,
+                       remote_ref_id,display_name,product,joined_at) VALUES(?,?,?,?,'remote_provider',?,?,?,?)
+                       ON CONFLICT(id) DO UPDATE SET left_at=NULL,joined_at=excluded.joined_at""",
+                       (member, pid, sid, peer, token, link["display_name"], link["remote_provider"], now_ms()))
+        else:
+            db.execute("UPDATE remote_session_members SET left_at=? WHERE id=?", (now_ms(), member))
+        event(db, "member.joined" if join else "member.left", project_id=pid, session_id=sid, data={"member_id": member})
+
     def summary(self, link):
         return {"id": link["id"], "project_id": link["local_project_id"], "session_id": link["local_session_id"],
                 "peer_id": link["remote_peer_id"], "provider_id": link["remote_provider"],
-                "display_name": link["display_name"], "state": link["state"],
+                "display_name": link["display_name"], "state": link["state"], "joined": bool(link.get("joined")),
                 "online": self.service.online(link["remote_peer_id"]) and link["state"] == "active"}
 
     async def projected_providers(self, project_id: str, session_id: str):
         def read(db):
             self.host.members.scope(db, session_id, project_id)
-            return rows(db, """SELECT * FROM remote_provider_links WHERE local_project_id=?
-                            AND local_session_id=? ORDER BY created_at""", (project_id, session_id))
+            return rows(db, """SELECT l.*, EXISTS(SELECT 1 FROM remote_session_members m
+                WHERE m.peer_id=l.remote_peer_id AND m.session_id=l.local_session_id AND m.member_kind='remote_provider'
+                AND m.remote_ref_id=l.remote_dir_token AND m.left_at IS NULL) AS joined
+                FROM remote_provider_links l WHERE local_project_id=? AND local_session_id=? ORDER BY created_at""", (project_id, session_id))
         return {"items": [self.summary(row) for row in await self.store.call(read)]}
 
-    async def project_provider(self, peer_id: str, provider_id: str, project_id: str, session_id: str, idempotency_key: str):
-        """Invite a shared provider into a local group without synchronizing its source tree."""
+    async def project_provider(self, peer_id: str, provider_id: str, project_id: str, session_id: str, idempotency_key: str,
+                               private: bool = True):
+        """Open a shared provider in the current session, with optional explicit group membership."""
         _, board = await self.store.call(lambda db: self.group(db, peer_id, project_id, session_id))
-        params = {"project_id": project_id, "session_id": session_id, "provider_id": provider_id, "board_id": board}
+        params = {"project_id": project_id, "session_id": session_id, "provider_id": provider_id, "board_id": board, "private": private}
         result = await self.service.request(peer_id, "provider.project", params, idempotency_key)
         token, tid = result["dir_token"], result["thread_id"]
 
@@ -240,18 +262,22 @@ class Projections:
                 require((prior["local_project_id"], prior["local_session_id"], prior["remote_provider"],
                          prior["remote_thread_id"]) == (project_id, session_id, provider_id, tid),
                         "IDEMPOTENCY_CONFLICT", "Projection changed")
+                prior["joined"] = bool(one(db, """SELECT 1 FROM remote_session_members WHERE peer_id=?
+                    AND session_id=? AND remote_ref_id=? AND member_kind='remote_provider' AND left_at IS NULL""",
+                    (peer_id, session_id, token)))
                 return prior
-            link, member, stamp = new_id("projection"), new_id("remote"), now_ms()
+            link, stamp = new_id("projection"), now_ms()
             name = result["display_name"]
             db.execute("""INSERT INTO remote_provider_links(id,local_project_id,local_session_id,remote_peer_id,
                        remote_provider,remote_thread_id,remote_dir_token,display_name,state,created_at)
                        VALUES(?,?,?,?,?,?,?,?,'active',?)""", (link, project_id, session_id, peer_id,
                        provider_id, tid, token, name, stamp))
-            db.execute("""INSERT INTO remote_session_members(id,project_id,session_id,peer_id,member_kind,
-                       remote_ref_id,display_name,product,joined_at) VALUES(?,?,?,?,'remote_provider',?,?,?,?)""",
-                       (member, project_id, session_id, peer_id, token, name, provider_id, stamp))
-            event(db, "member.joined", project_id=project_id, session_id=session_id, data={"member_id": member})
-            return one(db, "SELECT * FROM remote_provider_links WHERE id=?", (link,))
+            saved = one(db, "SELECT * FROM remote_provider_links WHERE id=?", (link,))
+            if not private:
+                self.membership(db, saved, True)
+            else:
+                event(db, "provider.changed", project_id=project_id, session_id=session_id, data={"provider": provider_id})
+            return dict(saved, joined=not private)
         link = await self.store.call(save, transaction=True)
         self.host.notify()
         self.service.chat.changed(session_id)
@@ -265,12 +291,34 @@ class Projections:
         if action == "delete":
             return await self.remove(link_id, idempotency_key)
         def lookup(db):
-            link = one(db, "SELECT * FROM remote_provider_links WHERE id=?", (link_id,))
+            link = one(db, """SELECT l.*, EXISTS(SELECT 1 FROM remote_session_members m
+                WHERE m.peer_id=l.remote_peer_id AND m.session_id=l.local_session_id AND m.member_kind='remote_provider'
+                AND m.remote_ref_id=l.remote_dir_token AND m.left_at IS NULL) AS joined
+                FROM remote_provider_links l WHERE id=?""", (link_id,))
             require(link, "NOT_FOUND", "Conversation unavailable")
             self.group(db, link["remote_peer_id"], link["local_project_id"], link["local_session_id"],
                        write=action not in READ)
             require(link["state"] == "active" or action == "resume", "NOT_FOUND", "Conversation signed out")
             return link
+        if action in ("join", "leave"):
+            if action == "leave":
+                link = await self.store.call(lookup)
+                page = await self.service.request(link["remote_peer_id"], "provider.history",
+                                                  {"dir_token": link["remote_dir_token"]})
+                require(page.get("state") not in ("running", "waiting"), "PROVIDER_BUSY", "请先结束当前回合。")
+            def change(db):
+                link = lookup(db)
+                prior = receipt(db, link["remote_peer_id"], "link." + action, idempotency_key, {"id": link_id})
+                if prior:
+                    return prior
+                self.membership(db, link, action == "join")
+                result = self.summary(dict(link, joined=action == "join"))
+                record(db, link["remote_peer_id"], "link." + action, idempotency_key, {"id": link_id}, result)
+                return result
+            result = await self.store.call(change, transaction=True)
+            self.host.notify()
+            self.service.chat.changed(result["session_id"])
+            return result
         link = await self.store.call(lookup)
         result = await self.service.request(link["remote_peer_id"], "provider." + action,
             dict(params, dir_token=link["remote_dir_token"]), idempotency_key)
@@ -279,7 +327,9 @@ class Projections:
                 ("signed_out" if action == "logout" else "active", link_id)))
             self.service.notify()
         else:
-            await self.store.call(lookup)
+            current = await self.store.call(lookup)
+            if action == "history":
+                result["joined"] = bool(current["joined"])
         return result
 
     async def wake(self, member, receipt, origin_peer_id):
@@ -395,7 +445,8 @@ class Projections:
 
     async def new_local(self, owner, params, key):
         """The caller is a collaborator of a project and provider on this Host."""
-        check_fields(params, {"project_id", "session_id", "provider_id"})
+        check_fields(params, {"project_id", "session_id", "provider_id", "private"})
+        require(type(params.get("private", True)) is bool, "INVALID_REQUEST", "Invalid membership option")
         def begin(db):
             plugin, current, board = self.check_local(db, owner, params)
             prior = receipt(db, owner, "provider.new", key, params)
@@ -443,14 +494,18 @@ class Projections:
                 result["request_id"] = payload["provider_request"]
             def save(db):
                 self.check_local(db, owner, payload)
-                account = provider_accounts.manage(self.host, db, "provider.account_create", CreateAccount(
-                    project_id=spec.project_id, session_id=spec.session_id, provider=spec.provider, key=key, name=name),
-                    True, name)
-                target = providers.join(db, spec.model_copy(update=account), worker, worker.thread_id, providers.desktop, True)
+                selection = spec
+                if not payload.get("private", True):
+                    account = provider_accounts.manage(self.host, db, "provider.account_create", CreateAccount(
+                        project_id=spec.project_id, session_id=spec.session_id, provider=spec.provider, key=key, name=name),
+                        True, name)
+                    selection = spec.model_copy(update=account)
+                target = providers.join(db, selection, worker, worker.thread_id, providers.desktop, True)
+                result["joined"] = bool(target["member_id"])
                 db.execute("""INSERT INTO hosted_provider_projections(dir_token,owner_peer_id,remote_project_id,
                     remote_session_id,remote_board_id,remote_consumer_id,provider,thread_id,managed_dir,local_project_id,created_at)
                     VALUES(?,?,?,?,?,?,?,?,?,?,?)""", (token, owner, spec.project_id, spec.session_id, payload["board_id"],
-                    target["consumer_id"], spec.provider, worker.thread_id, str(worker.directory), spec.project_id, now_ms()))
+                    target["consumer_id"] or new_id("provider"), spec.provider, worker.thread_id, str(worker.directory), spec.project_id, now_ms()))
                 self.finish(db, owner, "provider.new", key, result)
                 return target["member_id"]
             worker.member = await self.store.call(save, transaction=True)
@@ -467,9 +522,9 @@ class Projections:
         self.registration(db, owner, row["provider"])
         if row["local_project_id"]:
             self.group(db, owner, row["local_project_id"], row["remote_session_id"], write=action not in READ)
-            thread = one(db, "SELECT member_id FROM chat_threads WHERE worker=? AND thread_id=?", (token, row["thread_id"]))
+            thread = one(db, "SELECT member_id,route,registration_no FROM chat_threads WHERE worker=? AND thread_id=?", (token, row["thread_id"]))
             require(thread, "LOGIN_CHANGED", "Conversation unavailable")
-            row["member_id"] = thread["member_id"]
+            row.update(thread)
         require(row["state"] == "active" or action == "resume" and row["state"] == "signed_out",
                 "NOT_FOUND", "Conversation unavailable")
         return row
@@ -485,6 +540,8 @@ class Projections:
         if token not in self.workers:
             route = secrets.token_hex(24)
             async def emit(event):
+                if event.get("kind") == "provider.usage":
+                    await self.host.usage.capture(event)
                 if event.get("kind") == "provider":
                     self.service.notify()
                     if owner in self.service.connections:
@@ -502,7 +559,7 @@ class Projections:
         return worker
 
     async def create(self, owner, params, key):
-        check_fields(params, {"provider_id", "project_id", "session_id", "board_id"})
+        check_fields(params, {"provider_id", "project_id", "session_id", "board_id", "private"})
         provider = params["provider_id"]
         def begin(db):
             require(device(db, owner)["kind"] == "desktop", "NOT_FOUND", "Provider unavailable")
@@ -608,12 +665,41 @@ class Projections:
         row = await self.store.call(check)
         registration = self.host.providers.registry[row["provider"]]
         if row["local_project_id"]:
-            require(action in READ | {"send", "stop", "answer"}, "PERMISSION_DENIED", "Operation unavailable")
+            require(action in READ | {"send", "stop", "answer", "join", "leave"}, "PERMISSION_DENIED", "Operation unavailable")
             worker = self.workers.get(token)
             require(worker and not worker.closed, "LOGIN_CHANGED", "Conversation unavailable")
         else:
             worker = self.worker(peer_id, token, registration, row["thread_id"])
         tid = row["thread_id"]
+        if action in ("join", "leave"):
+            require(row["local_project_id"], "PERMISSION_DENIED", "Use the project host for membership")
+            async with worker.lock(tid):
+                if action == "leave":
+                    page = await worker.call("history", tid)
+                    require(page.get("state") not in ("running", "waiting"), "PROVIDER_BUSY", "请先结束当前回合。")
+                def membership(db):
+                    current = check(db)
+                    previous = receipt(db, peer_id, operation, key, params)
+                    if previous:
+                        return previous
+                    providers = self.host.providers
+                    scope = dict(project_id=row["local_project_id"], session_id=row["remote_session_id"],
+                                 provider=row["provider"], thread_id=tid, login_id=current["route"])
+                    if action == "join" and not current["member_id"]:
+                        bound = providers.join_private(db, Join(**scope, key=key), worker, True)
+                        db.execute("UPDATE hosted_provider_projections SET remote_consumer_id=? WHERE dir_token=?",
+                                   (bound["consumer_id"], token))
+                    elif action == "leave" and current["member_id"]:
+                        self.host.members.leave_account(db, one(db, "SELECT * FROM external_members WHERE id=?",
+                                                                 (current["member_id"],)))
+                        chat_threads.private(db, Selection(**scope), providers.desktop, worker, tid, None)
+                    result = {"joined": action == "join"}
+                    record(db, peer_id, operation, key, params, result)
+                    return result
+                result = await self.store.call(membership, transaction=True)
+                worker.member = (await self.store.call(check))["member_id"]
+                self.host.notify()
+                return result
         async with worker.lock(tid):
             if action in READ:
                 if action != "history":
@@ -621,7 +707,9 @@ class Projections:
                 query = {k: v for k, v in params.items() if k != "dir_token"}
                 page = await worker.call(action, tid, **query)
                 await self.store.call(check)
-                return public_history(page) if action == "history" else public_children(action, page)
+                if action == "history":
+                    return dict(public_history(page), joined=bool(row["member_id"])) if row["local_project_id"] else public_history(page)
+                return public_children(action, page)
             if action == "wake":
                 previous = await self.store.call(lambda db: receipt(db, peer_id, operation, key, params))
                 if previous:

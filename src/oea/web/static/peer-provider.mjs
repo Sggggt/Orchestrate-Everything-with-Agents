@@ -68,6 +68,7 @@ export function renderProjection(app,root){
     <div class="peer-row">${deviceBadge(link)}<h1>${e(tab.product.name)}</h1>
     <button class="btn" data-children hidden></button>
     <button class="btn" data-refresh>${icon("refresh")}${t("刷新","Refresh")}</button>
+    <button class="btn" data-membership></button>
     <button class="btn" data-login ${archived?"disabled":""}>${link.state==="signed_out"?t("重新登录","Sign in"):t("登出","Sign out")}</button>
     <button class="btn danger-text" data-remove ${archived?"disabled":""}>${t("删除对话","Delete conversation")}</button></div>
     <p>${explain()}</p><div data-state></div>
@@ -94,6 +95,12 @@ export function renderProjection(app,root){
     submit.disabled=stop.disabled=true;
     if(!device||["blocked","revoked"].includes(device.state)||online&&!s.peerCatalog.providers.some(p=>p.peer_id===link.peer_id&&p.provider_id===link.provider_id))return closeProvider(app,tab,{directory:true});
     status.innerHTML=online?"":`<div class="peer-banner">${t("对方已离线 · 当前显示上次内容（只读）","Offline · Showing last synced view (Read-only)")}</div>`;
+    const membership=$("[data-membership]",root);
+    membership.innerHTML=link.joined?t("退出群聊","Leave group"):t("加入群聊","Join group");
+    membership.disabled=archived||!online||link.state!=="active";
+    membership.onclick=()=>action(membership,async()=>{
+      Object.assign(link,await operation(link,link.joined?"leave":"join"));await load();
+    },null);
     $("[data-login]",root).disabled=archived||!online;
     if(link.state==="signed_out"){
       feed.replaceChildren();tab.history=null;approval.hidden=true;
@@ -105,6 +112,10 @@ export function renderProjection(app,root){
         const history=await operation(link,"history",{},null,signal);
         if(signal.aborted)return;
         tab.history=history;
+        if(typeof history.joined==="boolean"){
+          link.joined=history.joined;
+          membership.innerHTML=link.joined?t("退出群聊","Leave group"):t("加入群聊","Join group");
+        }
         if(history.waiting_for_owner)status.innerHTML=`<div class="peer-banner">${t("正在等待对方电脑确认安全操作","Waiting for the host device to approve a local action")}</div>`;
         const pending=history.pending?.find(item=>item.questions?.length);
         approval.hidden=!pending;

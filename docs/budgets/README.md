@@ -25,3 +25,35 @@ Direct usage does not grow with sibling work. Reports include scope, child-work 
 Raw usage, normalization revision and price snapshots remain in the original call's `usage_measurements`. A zero from local pre-send rejection is local accounting, not a provider report. Attempts record send, response, completed generation and failure separately; terminal state does not establish unknown historical facts.
 
 Output-token caps are optional and default to no configured task cap. Model and task limits already saved remain effective. An unbounded provider generation is tracked as an unknown allowance, rather than fabricated as a known zero. Actual output is settled from the original provider receipt; a hard cost budget requires a valid bounded reservation before dispatch.
+
+## Usage center
+
+Open **Usage** in the workbench or on a personal phone. Click a device row to filter, then select **All computers** to return. Choose today, 7, 30 or 90 days. Daily views use the requesting device's UTC offset. Today uses hourly buckets. Incoming, outgoing and cached tokens are shown separately in model details. Cache reads stay inside input totals.
+
+The center reads settled OEA model attempts, including their original prices. Reservations, unresolved calls and local task budgets remain in the run ledger. Grouped work and child runs are counted at the individual call, never by summing overlapping budget views. Application runs are excluded.
+
+### Provider data
+
+Enable each source under **Usage settings**. The Host reads supported local history incrementally. It retains usage facts and offsets without importing chat text into the dashboard. Turning a source off removes its imported metrics. Keep a tool enabled in Plugins to collect new data.
+
+| Source | Coverage |
+| --- | --- |
+| [Codex](https://developers.openai.com/codex/app-server/) | App Server usage and account windows when available. Reads session and archive records under the configured Codex home. |
+| [Claude Code](https://code.claude.com/docs/en/agent-sdk/cost-tracking) | Assistant message usage and reported limits. Reads project and child transcripts under the Claude config directory. |
+| [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) | Recognized assistant events in session logs, including compressed logs. |
+| [Hermes](https://github.com/NousResearch/hermes-agent) | Per-model session totals in a read-only local database, grouped by session start time. |
+| Antigravity | Live cost when the ACP client reports it. The context meter cannot identify subscription limits or reconstruct older spending. |
+
+Availability depends on the tool version, login and native retention. A client may expose only part of a period. Unknown payment types are excluded from API and subscription totals until classified. Choose a billing type for otherwise unclassified records. Unknown prices retain token counts. Reported charges, configured rates and equivalents have separate labels. Each currency has its own totals.
+
+Display estimates use the exact model or a recognized dated alias. The built-in USD price table uses standard rates from the [OpenAI model catalog](https://developers.openai.com/api/docs/models), including [GPT-5.4](https://developers.openai.com/api/docs/models/gpt-5.4) and [GPT-5.5](https://developers.openai.com/api/docs/models/gpt-5.5), and [Claude pricing](https://platform.claude.com/docs/en/about-claude/pricing). Claude cache writes use the five-minute rate. [DeepSeek](https://api-docs.deepseek.com/quick_start/pricing) estimates use peak rates, so off-peak costs can be lower. Special tiers, regional pricing and provider discounts can change the bill. Set custom prices per million tokens or restore automatic prices. Display preferences do not change the original budget ledger.
+
+### Device sharing
+
+On the computer that runs the tools, open **Usage settings** and choose which connected computers may read its usage totals. The permission is separate from project and tool sharing. Each computer reports only its own work. A full personal phone can view its Host's combined totals. Restricted personal phones see only attributable usage in authorized projects. A collaborator's phone cannot read host-wide totals. Subscription limits belong to the account. The same identifiable account appears once across computers even while its local spend is filtered.
+
+### Shared operations
+
+- `usage.summary` accepts `days` (1, 7, 30 or 90), `offset` (minutes east of UTC), optional `project_id` and `refresh`. Each device returns `items`, `limits` and a timestamp. Amounts are integer millionths of the indicated currency.
+- `usage.settings` reads local source choices, device grants, built-in prices and overrides.
+- `usage.configure` changes one setting. Send `provider` with `enabled` or `billing`, `peer_id` with `shared`, or `model` with `rates` containing `currency`, `input`, `output` and optional `read` and `write`. Omit rates to clear the override.

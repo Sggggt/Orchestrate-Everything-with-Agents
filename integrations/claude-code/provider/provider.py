@@ -195,6 +195,8 @@ class Provider(CLIProvider):
         if text.strip():
             blocks.append({"type": "text", "text": text})
         thread.running, thread.state, thread.detail = True, "running", ""
+        self.responses = {}
+        self.usage_turn = identity()
         await self.record(messages("user", text or "[图片]", image_ids=[i["artifact_id"] for i in images]))
         thread.title = thread.title or text[:120] or "图片"
         try:
@@ -290,6 +292,18 @@ class Provider(CLIProvider):
     async def receive(self, packet):
         thread = self.thread
         kind = packet["type"]
+        if kind == "rate_limit_event":
+            info = packet.get("rate_limit_info") or {}
+            period = {"five_hour": 300, "seven_day": 10080}.get(info.get("rateLimitType"))
+            used = info.get("utilization")
+            if period and isinstance(used, (int, float)):
+                if getattr(self, "billing", "unknown") == "unknown":
+                    self.billing = "subscription"
+                self.limits = getattr(self, "limits", {})
+                self.limits[str(period)] = {"usedPercent": used * 100, "windowDurationMins": period,
+                                           "resetsAt": info.get("resetsAt")}
+                await self.emit({"kind": "provider.usage", "limits": self.limits})
+            return
         if kind in {"control_request", "control_cancel_request"}:
             require(packet.get("session_id", thread.id) == thread.id, "LOGIN_CHANGED", "会话身份已更换。")
             if kind == "control_request":
@@ -305,11 +319,18 @@ class Provider(CLIProvider):
         require(packet.get("session_id") == thread.id, "LOGIN_CHANGED", "Claude Code 会话身份已更换。")
         if not thread.running:
             return
+        if kind == "system":
+            source = packet.get("apiKeySource")
+            if source in ("user", "project", "org", "apiKeyHelper", "environment", "env"):
+                self.billing = "api"
         if kind == "stream_event":
             delta = packet["event"].get("delta", {})
             if delta.get("type") == "text_delta":
                 await thread.changed(delta["text"])
         elif kind == "assistant":
+            message = packet["message"]
+            if message.get("id") and not packet.get("parent_tool_use_id"):
+                self.responses[message["id"]] = message.get("model", self.model)
             # Replace partial deltas with the final, public text once per message.
             thread.live.clear()
             for part in packet["message"]["content"]:
@@ -319,6 +340,15 @@ class Provider(CLIProvider):
                     await thread.progress(activity(part["id"], "tool", part["name"], state="requested"))
             await thread.changed()
         elif kind == "result":
+            # Streaming results cover this turn. modelUsage and total_cost_usd include
+            # previous turns and restored history. Per-step output can be a placeholder.
+            if packet.get("usage"):
+                models = set(self.responses.values())
+                model = next(iter(models)) if len(models) == 1 else self.model if not models else ""
+                await self.emit({"kind": "provider.usage", "thread_id": thread.id,
+                                 "record": packet.get("uuid") or self.usage_turn, "covered": list(self.responses),
+                                 "model": model, "usage": packet["usage"],
+                                 "billing": getattr(self, "billing", "unknown")})
             if packet.get("is_error") or packet.get("subtype") != "success":
                 await thread.finish("interrupted" if thread.stopping else "failed",
                                     "请检查 Claude Code 登录、模型与权限。")

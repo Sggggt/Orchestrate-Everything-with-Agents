@@ -27,6 +27,7 @@ internal class Peer(
     var name by mutableStateOf(name)
     var imageUpload = false
     var chatControls = false
+    var usageCenter = false
     var providerEpoch = ""
     var canManageInbox = false
     var canApproveProvider = false

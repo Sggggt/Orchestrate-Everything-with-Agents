@@ -28,7 +28,7 @@ internal fun Options(panel: Panel, model: ChatModel) {
             title = { Text("新建 ${panel.mode.name} 对话？") },
             text = {
                 Column {
-                    Text("将启动独立的 ${state.route.providerName} 进程并登录当前群聊。${panel.mode.description}")
+                    Text("将启动独立的 ${state.route.providerName} 进程，开启私聊。${panel.mode.description}")
                     state.error?.let { Warning(it, model) }
                 }
             }, confirmButton = {

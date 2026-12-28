@@ -217,6 +217,9 @@ def peer(acp):
                     "networkAccess": False, "excludeTmpdirEnvVar": True, "excludeSlashTmp": True}
                 complete("workspace verified")
                 continue
+            if params["input"][0]["text"] == "private":
+                complete("private response")
+                continue
             if params["input"][0]["text"] == "start":
                 send(method="item/started", params={**turn, "item": {
                     "id": "unfinished", "type": "commandExecution", "command": "test"}})
@@ -517,13 +520,38 @@ class MobileProvidersTest(unittest.IsolatedAsyncioTestCase):
             await self.call("send", thread_id=child["id"], text="No implicit child login")
 
 
+    async def test_private_thread_joins_once_and_survives_leave(self):
+        scope = dict(provider="codex", project_id="a", session_id=self.sessions["a"])
+        async def desktop(action, **data):
+            return await self.providers.call("provider." + action, {**scope, **data}, desktop=True)
+        thread = await desktop("new", key=secrets.token_hex(16))
+        target = dict(thread_id=thread["id"], login_id=thread["login_id"])
+        self.assertIsNone(thread["registration_no"])
+        self.assertFalse(thread["joined"])
+        self.assertEqual((await desktop("accounts"))["items"], [])
+        self.assertEqual((await self.host.members.list(**{k:v for k,v in scope.items() if k != "provider"}))["items"], [])
+        await desktop("send", **target, text="private", key=secrets.token_hex(16))
+        original = await self.state({"thread_id": thread["id"]}, "idle")
+        key = secrets.token_hex(16)
+        joined = await desktop("join", **target, key=key)
+        self.assertTrue(joined["joined"])
+        self.assertEqual(joined, await desktop("join", **target, key=key))
+        with self.assertRaises(RuntimeFault):
+            await desktop("join", **target, key=secrets.token_hex(16))
+        self.assertEqual(len((await desktop("accounts"))["items"]), 1)
+        result = await desktop("leave", thread_id=thread["id"], login_id=joined["login_id"])
+        private = result["thread"]
+        self.assertEqual(private["id"], thread["id"])
+        self.assertFalse(private["joined"])
+        self.assertEqual(private["last_registration_no"], joined["registration_no"])
+        self.assertEqual((await desktop("history", thread_id=thread["id"], login_id=private["login_id"]))["items"],
+                         original["items"])
+
     async def test_account_management_sign_out_and_reopen(self):
         scope = dict(provider="codex", project_id="a", session_id=self.sessions["a"])
         async def desktop(action, **data):
             return await self.providers.call("provider." + action, {**scope, **data}, desktop=True)
 
-        with self.assertRaises(RuntimeFault):
-            await desktop("new", key=secrets.token_hex(16))
         key = secrets.token_hex(16)
         first = await desktop("account_create", key=key, name="One")
         self.assertEqual(first, await desktop("account_create", key=key, name="One"))
@@ -811,7 +839,7 @@ class MobileProvidersTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual((await self.call("history", **thread))["id"], created["id"])
                 self.providers.output = self.receive
                 if product == "claude-code":
-                    await self.call("leave", **thread)
+                    await self.call("logout", **thread, **account, login_id=created["login_id"])
                     await self.call("open", **thread, **account)
                     saved = await self.call("history", **thread)
                     self.assertEqual(saved["items"], again["items"])

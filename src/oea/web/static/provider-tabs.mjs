@@ -50,7 +50,7 @@ export function openProvider(app,product,thread) {
     tab={};
     tabs.push(tab);
   }
-  if(tab.thread?.login_id!==thread.login_id){
+  if(!tab.draft||tab.thread.login_id!==thread.login_id&&(!thread.conversation_key||thread.conversation_key!==tab.thread.conversation_key)){
     tab.draft={text:"",images:[],key:crypto.randomUUID()};
     tab.scroll=null;
   }

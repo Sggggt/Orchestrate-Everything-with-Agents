@@ -181,7 +181,7 @@ export function renderShared(app,root){
             group?query("members.list",scope):null]);
         if(signal.aborted)return;
         Object.assign(thread,{messages:history.items,members:members?.items||[],run:history.run,
-          locked:false,pendingForm:history.pending?.[0],waiting:history.waiting_for_owner,live:history.live});
+          locked:false,joined:history.joined,pendingForm:history.pending?.[0],waiting:history.waiting_for_owner,live:history.live});
       }catch(error){
         if(!["NOT_FOUND","PERMISSION_DENIED"].includes(error.code))throw error;
         thread.locked=true;
@@ -217,10 +217,16 @@ export function renderShared(app,root){
         ${pending.map(row=>`<div class="peer-banner peer-row" data-lock data-pending="${e(row.request_id)}">
           ${t("已提交，等待对方同意","Submitted, waiting for approval")}
           <button class="btn" data-cancel ${disabled}>${t("取消申请","Cancel request")}</button></div>`).join("")}
+        ${provider&&!thread.locked&&!session.archived?`<button class="btn" data-membership ${disabled}>${thread.joined?t("退出群聊","Leave group"):t("加入群聊","Join group")}</button>`:""}
         <div data-remote-chat></div>
       </div>
     </div>`;
     $("[data-new-session]",host).onclick=()=>startConversation(p,cache,null,refresh);
+    const membership=$("[data-membership]",host);
+    if(membership)membership.onclick=()=>action(membership,async()=>{
+      await request(p,thread.joined?"provider.leave":"provider.join",{dir_token:provider.dir_token},key());
+      refresh();
+    },null);
     const create=$("[data-new-thread]",host);
     if(create)create.onclick=()=>startConversation(p,cache,session,refresh);
     $("[data-archive-view]",host).onclick=()=>{cache.archived=!cache.archived;refresh();};

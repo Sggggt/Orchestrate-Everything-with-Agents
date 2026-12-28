@@ -84,6 +84,7 @@ internal class IrohTransport private constructor(private val input: RecvStream, 
         require(ready.opt("type") == "ready" && ready.opt("version") == LINK_VERSION)
         peer.imageUpload = ready.optBoolean("image_upload")
         peer.chatControls = ready.optBoolean("chat_controls")
+        peer.usageCenter = ready.optBoolean("usage_center")
         peer.canManageInbox = ready.optBoolean("can_manage_inbox")
         peer.canApproveProvider = ready.optBoolean("can_approve_provider")
         peer.canGrantWorkspace = ready.optBoolean("can_grant_workspace")

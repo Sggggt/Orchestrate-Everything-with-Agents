@@ -12,6 +12,7 @@ import { pickPath } from "./file-picker.mjs";
 import { renderSettings,selectSettingsAgent } from "./settings.mjs";
 import { bindWorkbench,renderAgentCatalog,renderArtifactsPage,renderConversation,disposeConversation,openInstance,openAgent } from "./workbench-pages.mjs";
 import { renderPlugins,pluginTabs } from "./plugin-settings.mjs";
+import { renderUsage } from "./usage.mjs";
 import { renderBox } from "./api-box.mjs";
 import { manageApplications } from "./application-settings.mjs";
 
@@ -29,7 +30,7 @@ function canvasRoute(){if(!location.hash.startsWith("#agent-canvas?"))return nul
 const initialCanvas=canvasRoute();
 function locationPage(){
   const [hash,tab,id]=location.hash.slice(1).split("/");
-  const page=({inbox:"inbox",devices:"devices",workspace:"overview",settings:"agent-settings",agents:"agents",plugins:"plugins","api-box":"api-box",workflows:"workflows",applications:"applications"})[hash]||"overview";
+  const page=({usage:"usage",inbox:"inbox",devices:"devices",workspace:"overview",settings:"agent-settings",agents:"agents",plugins:"plugins","api-box":"api-box",workflows:"workflows",applications:"applications"})[hash]||"overview";
   return {page,pluginTab:Object.hasOwn(pluginTabs,tab)?tab:"installed",pluginId:page==="plugins"&&tab==="installed"&&id?id:null};
 }
 export const app={state:{canvasRoute:initialCanvas,...locationPage(),...(initialCanvas?{page:"agent-canvas"}:{}),projects:[],agents:[],instances:[],sessions:[],project:null,session:null,schema:null,status:null,epoch:0,openTabs:[],selectedInstance:null,runs:[],attentionRuns:[],artifacts:[],summary:{},unread:null,mcp:[],skills:[]},rpc};
@@ -144,7 +145,7 @@ app.navigate = async (page, { fromHistory = false, canvasRoute: nextCanvas = nul
     if (page === "agent-canvas") app.updateCanvasRoute();
     else if (!fromHistory) {
       const hash = page === "plugins" ? pluginHash(pluginTab, app.state.pluginId) : workspacePages.has(page) ? "#workspace" : page === "agent-settings" ? "#settings" : "#" + page;
-      const method = !replace && hash !== location.hash && (page === "plugins" || page === "api-box") ? "pushState" : "replaceState";
+      const method = !replace && hash !== location.hash && (page === "plugins" || page === "api-box" || page === "usage") ? "pushState" : "replaceState";
       const origin = app.state.pluginId && location.hash === "#plugins/installed" ? { pluginList: true } : null;
       history[method](origin, "", hash);
     }
@@ -182,6 +183,7 @@ app.render=async()=>{
   const s=app.state,root=$("#page");root.className="";root.dataset.view=s.page;
   if(s.page!=="conversation")disposeConversation();
   if(["inbox","devices","shared"].includes(s.page))return renderPeers(app,root);
+  if(s.page==="usage")return renderUsage(app,root);
   if(s.page==="api-box")return renderBox(app,root);
   if(s.page==="plugins")return renderPlugins(app,root);
   if(!s.project){root.innerHTML=empty(uiMessage("创建你的第一个项目", "Create your first project"),"",`<button class="btn primary" data-action="new-project">${uiText("新建项目", "New project")}</button>`);bindWorkbench(app,root);return;}
@@ -293,7 +295,7 @@ async function scheduleRefresh(fact){
   if(fact.kind.startsWith("workflow.")){app.onWorkflowEvent?.(fact);app.onWorkflowRunEvent?.(fact);return;}
   if(!["message.","member.","run.","instance.","session.","artifact."].some(prefix=>fact.kind.startsWith(prefix)))return;
   if(fact.kind.startsWith("session."))sessionsChanged=true;
-  if(fact.kind==="member.login_changed"||fact.kind==="member.left")app.onProviderChange?.();
+  if(fact.kind==="provider.changed"||fact.kind==="member.login_changed"||fact.kind==="member.left")app.onProviderChange?.();
   const s=app.state;
   if(fact.session_id===s.session?.id){
     if(fact.kind==="instance.created"||fact.kind==="instance.removed")instancesChanged=true;

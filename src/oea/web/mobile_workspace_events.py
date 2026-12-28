@@ -160,7 +160,7 @@ class Subscription:
                 areas.add("history")
         if event["session_id"] != self.session_id:
             return
-        if kind in {"member.left", "member.joined", "member.login_changed", "member.account_changed"}:
+        if kind in {"member.left", "member.joined", "member.login_changed", "member.account_changed", "provider.changed"}:
             areas.add("provider.threads")
         if self.board and (event["board_id"] == self.board or kind.startswith(("member.", "message.wake_"))):
             areas.add("chat")

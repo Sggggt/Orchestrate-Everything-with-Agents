@@ -1,3 +1,4 @@
+import { usageHint } from "./usage.mjs";
 import { watchEarlier, atLatest, followReader } from "./history-window.mjs";
 import { conversationLabel } from "./chat-targets.mjs";
 import { $, dateMarkup, escape, icon, rpc, element, modal, notify, badge } from "./ui.mjs";
@@ -120,9 +121,9 @@ export async function renderConversation(app,root){
     draft.text=[draft.text,instance.note].filter(Boolean).join("\n");
     draft.key=crypto.randomUUID();delete instance.note;
   }
-  root.innerHTML=`<div class="chat-layout"><section class="chat-panel"><header class="chat-header">${avatar(s,instance.agent_id,true)}<div class="chat-identity"><h2>${instance.draft?uiText("新对话","New conversation"):escape(conversationLabel(instance.name))}</h2></div><div class="chat-header-actions"><button type="button" class="environment-status" data-environment hidden></button><button class="icon-btn" id="conversation-settings" ${uiAttr("title", "配置 Agent", "Configure agent")} ${uiAttr("aria-label", "配置 Agent", "Configure agent")}>${icon("settings")}</button><span id="conversation-state"></span><button class="icon-btn" id="instance-inspector" ${uiAttr("aria-label", "切换任务记录", "Toggle task history")} aria-expanded="false">${icon("panel")}</button></div></header><div class="conversation transcript" ${uiAttr("aria-label", "对话记录", "Conversation history")}><div class="transcript-inner"><button class="btn small load-more" id="older-conversation" hidden>${uiText("加载更早的消息", "Load earlier messages")}</button><div id="conversation-entries"></div><div id="conversation-live" aria-live="off"></div><div id="conversation-notice"></div></div></div><div class="composer-area"><button class="conversation-jump" id="conversation-latest" hidden>${icon("arrow")} ${uiText("回到最新", "Jump to latest")}</button><div data-input-panel></div><form id="composer" class="composer"><textarea id="chat-input" ${uiAttr("aria-label","发送给 {0} 的消息","Message to {0}",instance.name)} ${uiAttr("placeholder", "输入消息…", "Write a message…")} rows="2">${escape(draft.text)}</textarea><div class="composer-footer"><div class="composer-tools"><button type="button" class="icon-btn" id="conversation-upload" ${uiAttr("title", "上传文件", "Upload file")} ${uiAttr("aria-label", "上传文件", "Upload file")}>${icon("plus")}</button><span id="composer-status"></span></div>${requiresModel()?'<span class="context-meter-wrap"></span>':""}${selectable?`<button type="button" class="btn composer-model" data-choose-model ${uiAttr("aria-label", "选择下次任务的模型", "Select model for the next task")}></button>`:'<span class="composer-model"></span>'}<button class="composer-send" type="submit" ${uiAttr("aria-label", "发送消息", "Send message")}>${icon("arrow")}</button><button class="composer-stop" type="button" id="conversation-stop" ${uiAttr("aria-label", "请求停止当前工作", "Stop current work")} hidden><span></span></button></div></form></div></section><aside class="inspector" ${uiAttr("aria-label", "任务记录", "Task history")}><div class="inspector-section"><h3>${uiText("任务记录", "Task history")}</h3><div id="conversation-runs"></div><button class="text-link" id="older-runs" hidden>${uiText("更多任务", "More tasks")}</button></div><details class="inspector-section"><summary>${uiText("执行上下文", "Execution context")}</summary><dl class="v2-kv"><dt>${uiText("实例", "Instance")}</dt><dd>${escape(instance.id)}</dd><dt>${uiText("最近任务的模型", "Last task model")}</dt><dd data-run-model>${uiText("暂无记录", "No records yet")}</dd></dl></details></aside></div>`;
+  root.innerHTML=`<div class="chat-layout"><section class="chat-panel"><header class="chat-header">${avatar(s,instance.agent_id,true)}<div class="chat-identity"><h2>${instance.draft?uiText("新对话","New conversation"):escape(conversationLabel(instance.name))}</h2></div><div class="chat-header-actions"><button type="button" class="environment-status" data-environment hidden></button><button class="icon-btn" id="conversation-settings" ${uiAttr("title", "配置 Agent", "Configure agent")} ${uiAttr("aria-label", "配置 Agent", "Configure agent")}>${icon("settings")}</button><span id="conversation-state"></span><button class="icon-btn" id="instance-inspector" ${uiAttr("aria-label", "切换任务记录", "Toggle task history")} aria-expanded="false">${icon("panel")}</button></div></header><div class="conversation transcript" ${uiAttr("aria-label", "对话记录", "Conversation history")}><div class="transcript-inner"><button class="btn small load-more" id="older-conversation" hidden>${uiText("加载更早的消息", "Load earlier messages")}</button><div id="conversation-entries"></div><div id="conversation-live" aria-live="off"></div><div id="conversation-notice"></div></div></div><div class="composer-area"><button class="conversation-jump" id="conversation-latest" hidden>${icon("arrow")} ${uiText("回到最新", "Jump to latest")}</button><div data-input-panel></div><form id="composer" class="composer"><textarea id="chat-input" ${uiAttr("aria-label","发送给 {0} 的消息","Message to {0}",instance.name)} ${uiAttr("placeholder", "输入消息…", "Write a message…")} rows="2">${escape(draft.text)}</textarea><div class="composer-footer"><div class="composer-tools"><button type="button" class="icon-btn" id="conversation-upload" ${uiAttr("title", "上传文件", "Upload file")} ${uiAttr("aria-label", "上传文件", "Upload file")}>${icon("plus")}</button><span id="composer-status"></span></div>${requiresModel()?'<span data-api-usage></span><span class="context-meter-wrap"></span>':""}${selectable?`<button type="button" class="btn composer-model" data-choose-model ${uiAttr("aria-label", "选择下次任务的模型", "Select model for the next task")}></button>`:'<span class="composer-model"></span>'}<button class="composer-send" type="submit" ${uiAttr("aria-label", "发送消息", "Send message")}>${icon("arrow")}</button><button class="composer-stop" type="button" id="conversation-stop" ${uiAttr("aria-label", "请求停止当前工作", "Stop current work")} hidden><span></span></button></div></form></div></section><aside class="inspector" ${uiAttr("aria-label", "任务记录", "Task history")}><div class="inspector-section"><h3>${uiText("任务记录", "Task history")}</h3><div id="conversation-runs"></div><button class="text-link" id="older-runs" hidden>${uiText("更多任务", "More tasks")}</button></div><details class="inspector-section"><summary>${uiText("执行上下文", "Execution context")}</summary><dl class="v2-kv"><dt>${uiText("实例", "Instance")}</dt><dd>${escape(instance.id)}</dd><dt>${uiText("最近任务的模型", "Last task model")}</dt><dd data-run-model>${uiText("暂无记录", "No records yet")}</dd></dl></details></aside></div>`;
   const feed=$(".transcript",root),editor=$("#chat-input",root),container=$("#conversation-entries",root),live=$("#conversation-live",root),jump=$("#conversation-latest",root);
-  let pendingHuman=false,contextUsage=null,meterMarkup=null;
+  let pendingHuman=false,contextUsage=null,apiUsage=null,meterMarkup=null;
   const photos=attachImages($("#composer",root),editor,$("#conversation-upload",root),draft,projectId,sessionId,paintComposer);
   app.paintConversationInput=async()=>{
     if(s.page!=="conversation"||s.selectedInstance?.id!==instance.id||!root.isConnected)return;
@@ -237,6 +238,7 @@ export async function renderConversation(app,root){
     $(".composer-model",root).textContent=modelLabel();
     const meter=$(".context-meter-wrap",root);
     if(meter){
+      usageHint($("[data-api-usage]",root),apiUsage,modelLabel());
       const markup=contextMeterHTML(contextUsage);
       if(markup!==meterMarkup){meter.innerHTML=markup;meterMarkup=markup;}
     }
@@ -272,7 +274,7 @@ export async function renderConversation(app,root){
   }
   async function readHistory(bounds={}){
     const scope={instance_id:instance.id,project_id:projectId};
-    const page=await rpc("instances.history",{...scope,...bounds,limit:historyPageSize,message_page:true});
+    const page=await rpc("instances.history",{...scope,...bounds,limit:historyPageSize,message_page:true,include_usage:!bounds.before});
     const pending=page.items.filter(entry=>entry.next_offset!=null);
     if(!pending.length||!current())return page;
     const bodies=new Map();
@@ -302,7 +304,7 @@ export async function renderConversation(app,root){
   async function refresh(){
     if(!current())return;if(instance.draft){draw({updateRun:true});return;}if(loading){again=true;return;}loading=true;
     try{do{again=false;const [page,recent]=await Promise.all([readNewHistory(entries.at(-1)?.position),rpc("runs.list",{session_id:sessionId,project_id:projectId,instance_id:instance.id,limit:25})]);if(!current())return;
-      contextUsage=page.context_usage;
+      contextUsage=page.context_usage;apiUsage=page.usage_summary;
       if(!entries.length)before=page.cursor;entries=mergeEntries(entries,page.items);
       if(!runs.length)runCursor=recent.cursor;runs=[...new Map([...runs,...recent.items].map(run=>[run.id,run])).values()].sort((a,b)=>b.position-a.position);
       draw({updateRun:true});await markRead();
@@ -316,8 +318,8 @@ export async function renderConversation(app,root){
   }
   const visible=()=>{if(document.visibilityState==="visible")markRead();};
   document.addEventListener("visibilitychange",visible);document.addEventListener("oea-modal-close",visible);
-  document.addEventListener("oea-language-change",paintComposer);
-  active={root,instanceId:instance.id,removed,refresh,close(){document.removeEventListener("oea-language-change",paintComposer);closed=true;clearTimeout(refreshTimer);stream?.close();document.removeEventListener("visibilitychange",visible);document.removeEventListener("oea-modal-close",visible);}};
+  document.addEventListener("oea-language-change",drawState);
+  active={root,instanceId:instance.id,removed,refresh,close(){document.removeEventListener("oea-language-change",drawState);closed=true;clearTimeout(refreshTimer);stream?.close();document.removeEventListener("visibilitychange",visible);document.removeEventListener("oea-modal-close",visible);}};
   watchEarlier(feed,()=>$("#older-conversation",root),()=>before);
   $("#older-conversation",root).onclick=async event=>{const button=event.currentTarget;button.disabled=true;try{const older=await readHistory({before});if(!current())return;entries=mergeEntries(entries,older.items);before=older.cursor;draw({prepend:true});}catch(error){notify(error.message,true);}finally{button.disabled=false;}};
   $("#older-runs",root).onclick=async event=>{const button=event.currentTarget;button.disabled=true;try{const page=await rpc("runs.list",{session_id:sessionId,project_id:projectId,instance_id:instance.id,cursor:runCursor,limit:25});if(!current())return;runs.push(...page.items);runCursor=page.cursor;drawState();}catch(error){notify(error.message,true);}finally{button.disabled=false;}};

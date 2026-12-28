@@ -69,8 +69,8 @@ class ProjectedAdapterTests(PeerCase, MobileClient):
             await call(self.a, "peers.request", peer_id=self.bid, operation="provider.project",
                        params={**self.scope, "provider_id": provider, "board_id": self.board, "launch_mode": "turbo"},
                        idempotency_key=secrets.token_hex(16))
-        link = await call(self.a, "peers.project_provider", **create)
-        self.assertEqual(await call(self.a, "peers.project_provider", **create), link)
+        link = await call(self.a, "peers.project_provider", private=False, **create)
+        self.assertEqual(await call(self.a, "peers.project_provider", private=False, **create), link)
         worker, = self.b.peers.projections.workers.values()
         self.assertTrue(worker.directory.is_relative_to(self.b.root))
         self.assertTrue(worker.directory.is_dir())

@@ -1,6 +1,9 @@
 """Codex App Server conversation plugin."""
 
+import asyncio
+from contextlib import suppress
 from pathlib import Path
+import hashlib
 
 from oea import __version__
 from oea.contracts.errors import RuntimeFault, require
@@ -34,6 +37,7 @@ class Provider(CLIProvider):
     def __init__(self, **context):
         super().__init__(**context)
         self.child_views = ChildViews(self)
+        self.billing, self.account = "unknown", ""
 
     async def children(self, thread_id, parent_id=None, cursor=None):
         return await self.child_views.children(thread_id, parent_id, cursor)
@@ -54,8 +58,26 @@ class Provider(CLIProvider):
 
     async def initialize(self, rpc):
         params = {"clientInfo": {"name": "oea_mobile", "version": __version__}}
-        await rpc.request("initialize", params)
+        server = await rpc.request("initialize", params)
         await rpc.write({"method": "initialized", "params": {}})
+        if server.get("userAgent"):
+            # Account reads are optional on older app servers and never start a model turn.
+            with suppress(RuntimeFault, TimeoutError):
+                async with asyncio.timeout(2):
+                    account = (await rpc.request("account/read", {"refreshToken": False})).get("account") or {}
+                if account.get("type") == "apiKey":
+                    self.billing = "api"
+                elif account.get("type") == "chatgpt":
+                    self.billing = "subscription"
+                    if account.get("email"):
+                        self.account = hashlib.sha256(("codex:" + account["email"].strip().casefold()).encode()).hexdigest()
+                    async with asyncio.timeout(2):
+                        await self.report_limits(await rpc.request("account/rateLimits/read", {}))
+
+    async def report_limits(self, params):
+        limits = params.get("rateLimits") or {}
+        if limits:
+            await self.emit({"kind": "provider.usage", "limits": limits, "account": self.account})
 
     async def native_thread(self, tid):
         """Validate an exact login before exposing a thread from a different CLI process."""
@@ -298,6 +320,8 @@ class Provider(CLIProvider):
         thread = self.threads.get(params.get("threadId"))
         if "id" in packet:
             await self.requested(thread, packet["id"], method, params)
+        elif method == "account/rateLimits/updated":
+            await self.report_limits(params)
         elif method == "skills/changed":
             self.skills = None
             for current in list(self.threads.values()):
@@ -306,6 +330,10 @@ class Provider(CLIProvider):
         elif thread and method == "thread/tokenUsage/updated":
             usage = params["tokenUsage"]
             thread.controls.token_usage(usage["last"]["totalTokens"], usage.get("modelContextWindow"))
+            total = usage.get("total", {}).get("totalTokens")
+            if total is not None:
+                await self.emit({"kind": "provider.usage", "thread_id": thread.id, "record": [thread.id, total],
+                                 "usage": usage["last"], "model": thread.controls.model, "billing": self.billing})
             await thread.changed()
         elif thread and thread.running:
             await self.codex_update(thread, method, params)

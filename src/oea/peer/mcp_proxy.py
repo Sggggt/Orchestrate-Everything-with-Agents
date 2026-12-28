@@ -52,6 +52,7 @@ class Proxy:
             if not local:
                 return self.scope(db, peer_id, token)
             row = self.projections.hosted(db, peer_id, token)
+            require(row["member_id"], "PERMISSION_DENIED", "Join this group before using group tools")
             return {"project_id": row["local_project_id"], "session_id": row["remote_session_id"],
                     "link_id": token, "board_id": row["remote_board_id"], "member_id": row["member_id"]}
         scope = await self.host.store.call(current)

@@ -593,11 +593,13 @@ class Workspace:
         instance, run = await self.host.store.call(snapshot)
         scope = {"project_id": request.project_id, "instance_id": request.instance_id}
         page = await self._operation("instances.history", **scope, before=request.cursor or None,
-                                     limit=HISTORY_PAGE_SIZE, message_page=True)
+                                     limit=HISTORY_PAGE_SIZE, message_page=True, include_usage=not self.peer_id and not request.cursor)
         visible = await self._platform_runs({row["run_id"] for row in page["items"]})
         result = {"run": run, "cursor": page["cursor"]}
         if not request.cursor:
             result.update(model=self._model(self.host.instances.view(instance)), context_usage=page["context_usage"])
+            if not self.peer_id and "usage_summary" in page:
+                result["usage_summary"] = page["usage_summary"]
         size = 0
         if not request.cursor and run and run["state"] == "running":
             stream = self.host.models.streams.read(run["id"], None, None, None)

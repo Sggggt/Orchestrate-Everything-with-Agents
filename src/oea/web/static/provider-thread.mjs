@@ -1,6 +1,7 @@
+import { usageHint } from "./usage.mjs";
 import { childPanel } from "./subagents.mjs";
 import { watchEarlier, followReader, atLatest, latestButton, mergeMessages } from "./history-window.mjs";
-import { $, element, escape, icon, notify } from "./ui.mjs";
+import { $, element, escape, icon, notify, modal } from "./ui.mjs";
 import { uiText, uiAttr, label } from "./preferences.mjs";
 import { markdown } from "./markdown.mjs";
 import { attachImages, imageLinks, openImage } from "./composer-images.mjs";
@@ -89,6 +90,8 @@ export function renderProviderThread(app,root){
       ${escape(thread.id.slice(-8))}${icon("copy")}</button>
     <button class="btn" data-logout ${archived?"disabled":""}>${uiText("登出","Sign out")}</button>
     <button class="btn" data-leave disabled>${uiText("退出群聊","Leave group")}</button>
+    <button class="btn" data-join hidden>${uiText("加入群聊","Join group")}</button>
+    <button class="icon-btn" data-pick hidden ${uiAttr("aria-label","选择群聊账号","Choose group account")}>${icon("more")}</button>
   </header>
   <div class="native-scroll"><div class="native-column">
     <button class="btn" data-earlier hidden>${uiText("加载更早的消息","Load earlier messages")}</button>
@@ -106,7 +109,7 @@ export function renderProviderThread(app,root){
       <button type="submit" class="native-send" disabled ${uiAttr("aria-label","发送","Send")}>${icon("arrow")}</button>
       </div></div>
     </form>
-    <div class="native-hint"><span data-notice></span><span data-usage></span></div>
+    <div class="native-hint"><span data-notice></span><span data-account-usage></span><span data-usage></span></div>
   </div></div>`;
   const find=q=>$(q,root),form=find(".native-composer"),editor=find("textarea"),send=find(".native-send");
   const children=supports("children")?childPanel({button:find("[data-children]"),call,
@@ -117,11 +120,28 @@ export function renderProviderThread(app,root){
   const updateLatest=latestButton(feed,find(".child-jump"));
   const approval=find(".native-approval");
   const canEdit=()=>active&&!locked&&!draft.sending&&!changing&&!releasing;
-  let photos;
+  let photos,latestPage;
+  function updateHint(){
+    if(!latestPage)return;
+    usageHint(find("[data-account-usage]"),latestPage.usage_summary,product.name);
+    const usage=latestPage.context_usage;
+    find("[data-usage]").textContent=usage?.context_window_tokens?
+      label("上下文 ","Context ")+Math.round(usage.input_tokens/usage.context_window_tokens*100)+"%":"";
+    paint();
+  }
+  document.addEventListener("oea-language-change",updateHint);
   function paint(){
     editor.disabled=!canEdit();
     send.disabled=editor.disabled||draft.uploading||(!draft.text.trim()&&!draft.images.length);
     stop.hidden=!running||!supports("stop")||locked;
+    const joined=!!thread.logged_in,join=find("[data-join]"),pick=find("[data-pick]");
+    leave.hidden=signOut.hidden=!joined;
+    join.hidden=pick.hidden=joined||archived;
+    if(!joined&&thread.last_registration_no){
+      join.dataset.prior=thread.last_registration_no;
+      join.textContent=label("以 #"+thread.last_registration_no+" 加入","Join as #"+thread.last_registration_no);
+    }
+    join.disabled=pick.disabled=locked||draft.sending||releasing||changing;
     leave.disabled=locked||running||draft.sending||releasing||changing;
     signOut.disabled=!connected||archived||draft.sending||releasing||changing;
     for(const select of options.querySelectorAll("select"))select.disabled=!canEdit()||!controls?.editable||running;
@@ -241,9 +261,7 @@ export function renderProviderThread(app,root){
         live.replaceChildren();
         if(page.live)live.append(messageRow({role:"assistant",text:page.live},product,project));
       }
-      const usage=page.context_usage;
-      find("[data-usage]").textContent=usage?.context_window_tokens?
-        label("上下文 ","Context ")+Math.round(usage.input_tokens/usage.context_window_tokens*100)+"%":"";
+      latestPage=page;updateHint();
       drawApproval(approval,!locked&&supports("approve")?page.pending:null,async args=>{
         await call("approve",args);await refresh();
       });
@@ -255,6 +273,11 @@ export function renderProviderThread(app,root){
     }catch(err){
       if(!active||releasing)return;
       locked=true;connected=false;paint();status.textContent=err.message;
+      if(err.code==="LOGIN_CHANGED"){
+        const directory=await providerCall("threads",{project_id:project,session_id:session,provider:product.id}).catch(()=>null);
+        const current=directory?.items.find(t=>t.id===thread.id&&t.login_id&&t.login_id!==thread.login_id);
+        if(active&&current){rebind(current);return;}
+      }
       if(["LOGIN_CHANGED","PLUGIN_DISABLED","NOT_FOUND","SESSION_DELETED","PROJECT_UNAVAILABLE"].includes(err.code)){
         stream?.close();
         closeProvider(app,tab,{directory:true});
@@ -289,18 +312,52 @@ export function renderProviderThread(app,root){
     try{await call("stop");await refresh();}catch(err){notify(err.message,true);}
     finally{stop.disabled=false;}
   };
+  function rebind(next){
+    Object.assign(thread,next);
+    Object.assign(scope,{login_id:next.login_id,registration_no:next.registration_no});
+    find(".native-title strong").textContent=next.title;
+    app.refreshFrame();
+    releasing=false;paint();refresh();
+  }
+  async function join(number){
+    if(!active||releasing)return;
+    releasing=true;paint();
+    try{
+      const next=await call("join",{key:crypto.randomUUID().replaceAll("-",""),registration_no:number??null});
+      if(active)rebind(next);
+    }catch(err){releasing=false;notify(err.message,true);paint();}
+  }
+  async function choose(manual){
+    const {items}=await providerCall("accounts",{project_id:project,session_id:session,provider:product.id,thread_id:thread.id});
+    if(!active||thread.logged_in)return;
+    const free=items.filter(i=>i.available);
+    const prior=free.find(i=>i.registration_no===thread.last_registration_no);
+    if(!manual&&!free.length&&!thread.last_registration_no)return join();
+    if(!manual&&prior&&find("[data-join]").dataset.prior===String(prior.registration_no))return join(prior.registration_no);
+    const body=element(`<div class="provider-chat"><p>${uiText("选择加入当前群聊的身份。私聊记录不会发布到群里。","Choose an identity. Private messages stay private.")}</p>
+      ${items.map(i=>`<button class="provider-row" data-number="${i.registration_no}" ${i.available?"":"disabled"}>
+        <strong>${escape(i.name)} #${i.registration_no}</strong>
+        <small>${i.available?(i===prior?uiText("上次使用","Last used"):""):uiText("使用中","In use")}</small></button>`).join("")}
+      <button class="btn primary" data-number="">${uiText("新建账号并加入","Create account and join")}</button></div>`);
+    const close=modal(label("加入群聊","Join group"),body);
+    for(const btn of body.querySelectorAll("[data-number]"))btn.onclick=()=>{close();join(Number(btn.dataset.number)||null);};
+  }
+  find("[data-join]").onclick=()=>choose(false).catch(err=>notify(err.message,true));
+  find("[data-pick]").onclick=()=>choose(true).catch(err=>notify(err.message,true));
   async function release(action){
     if(releasing)return;
     releasing=true;
     paint();
     try{
-      await call(action);
-      if(active)closeProvider(app,tab,{directory:true});
+      const result=await call(action);
+      if(active&&result.thread)rebind(result.thread);
+      else if(active)closeProvider(app,tab,{directory:true});
     }catch(err){releasing=false;notify(err.message,true);paint();refresh();}
   }
   signOut.onclick=()=>release("logout");
   leave.onclick=()=>release("leave");
   app.disposeProvider=()=>{
+    document.removeEventListener("oea-language-change",updateHint);
     active=false;stream?.close();children?.close();tab.painted=false;
     tab.scroll=atLatest(feed)?null:feed.scrollTop;
     app.disposeProvider=null;app.onProviderChange=null;

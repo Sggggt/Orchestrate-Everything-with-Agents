@@ -326,12 +326,14 @@ class InputRequestTests(unittest.IsolatedAsyncioTestCase):
             db.execute("PRAGMA foreign_keys=OFF")
             db.execute("DROP INDEX conversation_action_position")
             db.execute("DROP INDEX sessions_project_id")
+            db.execute("DROP INDEX usage_time")
             db.execute("ALTER TABLE runs DROP COLUMN origin_peer_id")
             db.execute("ALTER TABLE messages DROP COLUMN origin_peer_id")
             db.execute("ALTER TABLE messages DROP COLUMN origin_member_id")
             for column in ("approval_required", "share_scope", "visibility"):
                 db.execute("ALTER TABLE projects DROP COLUMN " + column)
-            for table in ("project_peer_rules", "peer_settings", "peers", "peer_receipts", "hosted_agent_bindings",
+            for table in ("usage_covered", "usage_preferences", "usage_peers", "usage_files", "provider_usage", "provider_limits",
+                          "project_peer_rules", "peer_settings", "peers", "peer_receipts", "hosted_agent_bindings",
                           "inbox_items", "remote_workspace_approvals", "remote_projects", "remote_agent_bindings",
                           "remote_agent_rooms", "provider_share_policies", "provider_peer_rules", "remote_provider_links",
                           "hosted_provider_projections", "remote_session_members", "remote_cache", "peer_outgoing", "peer_pending_cleanups",

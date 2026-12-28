@@ -102,6 +102,7 @@ internal fun Workbench(state: Screen, model: ChatModel, checkUpdate: () -> Unit)
                             Text("重新加入群聊")
                         }
                     }
+                    route.page == Page.Usage -> UsagePage(state, model)
                     route.isChat -> Conversation(state, model)
                     else -> DirectoryPage(state, model)
                 }
@@ -137,15 +138,21 @@ private fun Header(state: Screen, model: ChatModel, recent: () -> Unit, leave: (
                 listOfNotNull(route.project?.name, route.session?.name).joinToString(" / ") { titleForUi(it) },
                 color = palette.onSurfaceVariant, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+        if (route.page == Page.Thread && !route.archived) {
+            TextButton(onClick = { if (state.joined) model.leaveGroup() else model.joinGroup() },
+                enabled = state.online && !model.busy && (!state.joined || !state.feed.task.running)) {
+                Text(if (state.joined) usageText("退群", "Leave") else usageText("入群", "Join"))
+            }
+        }
         if (model.supportsChildren && state.children.isNotEmpty()) {
             TextButton(onClick = { model.viewChild(state.children.first()) }, enabled = state.online) {
                 Text("子代理 · ${state.children.size}")
             }
         }
-        if (model.inboxAccess) TextButton(onClick = inbox) {
+        if (model.inboxAccess && route.page != Page.Thread) TextButton(onClick = inbox) {
             Text(if (model.unread > 0) "收件箱 · ${model.unread}" else "收件箱")
         }
-        if (state.recent.isNotEmpty()) IconButton(onClick = recent) {
+        if (state.recent.isNotEmpty() && route.page != Page.Thread) IconButton(onClick = recent) {
             Icon(painterResource(R.drawable.history), "最近对话", Modifier.size(22.dp))
         }
         IconButton(onClick = { model.refresh() }, enabled = state.online && !state.loading) {
@@ -177,10 +184,11 @@ private fun Header(state: Screen, model: ChatModel, recent: () -> Unit, leave: (
                             enabled = state.online && !model.busy && !route.archived,
                             onClick = { menu = false; model.panel(Panel.Launch(mode)) })
                     }
-                    if (route.target?.loginId != null) DropdownMenuItem(text = { Text("登出群聊账号") },
+                    if (!state.joined) DropdownMenuItem(text = { Text("选择群聊账号") }, enabled = state.online && !model.busy && !route.archived, onClick = { menu = false; model.joinGroup(true) })
+                    if (state.joined && route.target?.loginId != null) DropdownMenuItem(text = { Text("登出群聊账号") },
                         enabled = state.online && !model.busy && !route.archived,
                         onClick = { menu = false; model.logoutProvider(route.target) })
-                    DropdownMenuItem(text = { Text("退出当前群聊") },
+                    if (state.joined) DropdownMenuItem(text = { Text("退出当前群聊") },
                         enabled = state.online && !model.busy && !state.feed.task.running && !route.archived,
                         onClick = { menu = false; model.leaveGroup() })
                 }
@@ -311,6 +319,12 @@ private fun DirectoryPage(state: Screen, model: ChatModel) {
                 }
             }
         }
+        if (model.usageAccess && (page == Page.Sessions || page == Page.Projects && model.fullUsage)) item {
+            Shortcut(R.drawable.note, usageText("用量中心", "Usage"), enabled = state.online,
+                subtitle = usageText("账号额度 · API 消费 · Token", "Limits · API cost · Tokens")) {
+                model.open(Route(Page.Usage, route.project))
+            }
+        }
         if (page == Page.Projects && model.sharedProjects.isNotEmpty()) {
             item { Text("其他电脑共享的项目", fontWeight = titleWeight) }
             items(model.sharedProjects) { project ->
@@ -360,7 +374,7 @@ private fun DirectoryPage(state: Screen, model: ChatModel) {
         }
         items(rows, key = { it.id }) { row ->
             val stateLabel = when {
-                page == Page.Providers -> if (row.loggedIn) "已登录" else "历史"
+                page == Page.Providers -> if (row.loggedIn) "已入群" else if (row.entry.loginId != null) "私聊" else "历史"
                 row.readOnly -> "全局 · 只读"
                 row.entry.archived -> "已归档"
                 row.globalAgent -> "全局"
@@ -386,9 +400,9 @@ private fun DirectoryPage(state: Screen, model: ChatModel) {
                 archive = if ((page == Page.Settings || page == Page.Sessions && model.managesSessions) && !row.readOnly && state.online)
                     ({ archive = row }) else null, archived = row.entry.archived, enabled = !row.readOnly &&
                     (page != Page.Providers || (state.online && !model.busy && state.providerInfo?.available == true &&
-                        (!route.archived || row.loggedIn)))) {
+                        (!route.archived || row.entry.loginId != null)))) {
                 when {
-                    page == Page.Providers && !row.loggedIn -> model.panel(Panel.Accounts(thread = row.entry))
+                    page == Page.Providers -> model.reopenProvider(row.entry)
                     page != Page.Settings -> model.open(route.open(row.entry))
                     row.entry.archived -> archive = row
                     else -> model.panel(Panel.Settings(row))
@@ -400,7 +414,7 @@ private fun DirectoryPage(state: Screen, model: ChatModel) {
         }
         if (page == Page.Providers && list.otherChats.isNotEmpty() && search.isBlank()) {
             if (rows.isEmpty()) item {
-                Text("本群暂无对话。离线注册号可用于新建对话。", color = palette.onSurfaceVariant)
+                Text("新建后可以直接私聊，需要协作时再加入群聊。", color = palette.onSurfaceVariant)
             }
             item { Text("其他群聊中的对话", fontWeight = titleWeight, modifier = Modifier.padding(top = 12.dp)) }
             items(list.otherChats) { group ->

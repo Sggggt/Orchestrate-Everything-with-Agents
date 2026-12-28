@@ -206,6 +206,8 @@ class Link:
         peer_id = self.paired_endpoint_id
         peers = self.host.peers
         owner = self.spec.role == "owner"
+        if op in {"usage.summary", "usage.settings", "usage.configure"} and owner and self.projects is None:
+            return self.host.redact(await self.host.registry.call(op, args, user_initiated=True))
         if op in {"peers.hosted_providers", "peers.provider_decide"}:
             require(owner and self.projects is None and peer_id, "PERMISSION_DENIED", "Device unavailable")
             if op == "peers.hosted_providers":
@@ -230,7 +232,7 @@ class Link:
         if op in {"peers.catalog", "peers.request", "peers.provider_action"}:
             require(owner and self.projects is None, "PERMISSION_DENIED", "Device unavailable")
             if op == "peers.provider_action":
-                require(args.get("action") in {"history", "send", "stop", "answer", "children", "child_history"},
+                require(args.get("action") in {"history", "send", "stop", "answer", "children", "child_history", "join", "leave"},
                         "PERMISSION_DENIED", "Action unavailable")
             return await self.host.registry.call(op, args, user_initiated=True)
         if self.projects is not None and op not in {"projects", "models"} and not (op == "watch" and not args):
@@ -238,6 +240,8 @@ class Link:
             require(isinstance(pid, str) and pid in self.projects, "PERMISSION_DENIED", "项目未授权给当前手机。")
             row = await self.host.store.call(lambda db: project(db, device(db, peer_id), pid))
             require(row["created_at"] == self.projects[pid], "PERMISSION_DENIED", "项目已更换。")
+        if op == "usage.summary" and owner and self.projects is not None:
+            return self.host.redact(await self.host.registry.call(op, args, user_initiated=True))
         if op == "messages.open_target":
             target = await peers.chat.resolve(None if owner else peer_id, args["project_id"], args["session_id"], args["message_id"])
             if self.projects is not None and target["kind"] == "projected":
@@ -274,7 +278,7 @@ class Link:
         action = request.op.removeprefix("shared.")
         args = request.args.copy()
         pid, sid = args["project_id"], args["session_id"]
-        require(action in {"providers", "new", "send", "history", "answer", "stop", "children", "child_history"},
+        require(action in {"providers", "new", "send", "history", "answer", "stop", "children", "child_history", "join", "leave"},
                 "PERMISSION_DENIED", "Operation unavailable")
         def read(db):
             peers.projections.group(db, peer_id, pid, sid, write=action not in {"providers", "history", "children", "child_history"})
@@ -340,7 +344,7 @@ class Link:
         pending = set()
         try:
             write(writer, {"type": "ready", "version": PROTOCOL, "host": self.name, "chat_controls": True, "image_upload": True,
-                           "provider_epoch": self.provider_epoch, "can_manage_inbox": self.spec.role == "owner",
+                           "provider_epoch": self.provider_epoch, "usage_center": self.spec.role == "owner", "can_manage_inbox": self.spec.role == "owner",
                            "can_approve_provider": self.spec.role == "owner" and self.projects is None,
                            "can_manage_sessions": self.spec.role == "owner",
                            "can_grant_workspace": self.spec.role == "owner" and self.projects is None,

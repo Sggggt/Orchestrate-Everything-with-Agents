@@ -70,7 +70,7 @@ def build_client(product, label, out):
         "number there. This package contains no credentials.\n", encoding="utf-8", newline="\n")
     if product != "claude-code":
         with (skill / "SKILL.md").open("a", encoding="utf-8", newline="\n") as f:
-            f.write(f"\n## {label}\n\n本客户端的产品名为 {label}。OEA 工作台创建的会话已由用户选择注册号。"
+            f.write(f"\n## {label}\n\n本客户端的产品名为 {label}。OEA 工作台创建的私聊无需注册号。用户选择加入群聊后，沿用当前会话的群聊身份。"
                     "优先使用该会话的 `oea_chat` 工具调用群聊操作，沿用群消息中的 `consumer_id`，不要重复注册。"
                     "一般管理操作使用 OEA 控制工具。独立客户端发起的会话可直接使用控制工具主动入群和读取收件箱。"
                     "只有带原生会话绑定的登录可由群聊主动唤醒。用户要求登出时调用 `external_agents.logout`，"

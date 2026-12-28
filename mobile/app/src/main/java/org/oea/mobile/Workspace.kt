@@ -12,7 +12,7 @@ internal inline fun <T> JSONObject.rows(read: (JSONObject) -> T): List<T> {
 }
 
 internal enum class Phase { Restoring, Idle, Connecting, Online, Reconnecting, Offline, Closing }
-internal enum class Page { Projects, Sessions, Dialogs, Group, Agent, Settings, Providers, Thread }
+internal enum class Page { Usage, Projects, Sessions, Dialogs, Group, Agent, Settings, Providers, Thread }
 
 private val generatedSuffix = Regex("""(?i)\s*·\s*[0-9a-f]{8}$""")
 private val opaqueId = Regex("""(?i)\b(?:[a-z][a-z0-9_]*_)?(?:[0-9a-f]{16,}|[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})\b""")
@@ -26,11 +26,12 @@ internal fun titleForUi(raw: String, fallback: String = "对话"): String =
 
 internal data class Entry(val id: String, val name: String, val archived: Boolean = false,
                           val registration: Long? = null, val loginId: String? = null,
-                          val computer: String? = null) {
+                          val computer: String? = null, val lastRegistration: Long? = null, val privateId: String? = null) {
     constructor(row: JSONObject) : this(row.getString("id"), row.string("name").ifBlank {
         row.string("title").ifBlank { "新对话" }
     }, row.optBoolean("archived"), row.optLong("registration_no").takeIf { it > 0 },
-        row.string("login_id").ifBlank { null })
+        row.string("login_id").ifBlank { null }, lastRegistration = row.optLong("last_registration_no").takeIf { it > 0 },
+        privateId = row.string("conversation_key").ifBlank { null })
 
     fun json(): JSONObject = JSONObject().put("id", id).put("name", name).put("archived", archived)
 }
@@ -68,6 +69,7 @@ internal data class Route(
     val remoteOffline get() = project?.computer != null && project.archived
     val archived get() = session?.archived == true || remoteOffline
     val title get() = when (page) {
+        Page.Usage -> usageText("用量中心", "Usage")
         Page.Projects -> "我的项目"
         Page.Sessions -> "会话"
         Page.Dialogs -> titleForUi(session!!.name, "会话")
@@ -79,6 +81,7 @@ internal data class Route(
     val subtitle get() = listOfNotNull(project?.name, session?.name, provider?.let { providerName })
         .joinToString(" / ") { titleForUi(it) }
     val source get() = when (page) {
+        Page.Usage -> "usage.summary"
         Page.Projects -> "projects"
         Page.Sessions -> "sessions"
         Page.Dialogs -> "instances"
@@ -93,6 +96,7 @@ internal data class Route(
         Page.Thread -> copy(page = Page.Providers, target = null)
         Page.Providers -> Route(Page.Dialogs, project, session)
         Page.Dialogs, Page.Settings -> Route(Page.Sessions, project)
+        Page.Usage -> if (project != null) Route(Page.Sessions, project) else Route()
         Page.Sessions, Page.Projects -> Route()
     }
     fun open(entry: Entry) = when (page) {
@@ -114,7 +118,7 @@ internal data class Route(
     }
 
     // Labels and availability may change while a draft or a receipt is outstanding.
-    fun identity() = listOf(page.name, project?.id, session?.id, provider, target?.id, target?.registration?.toString(), target?.loginId, archivedAgents.toString(), project?.computer)
+    fun identity() = listOf(page.name, project?.id, session?.id, provider, target?.id, target?.privateId, archivedAgents.toString(), project?.computer)
 }
 
 internal data class GroupReceipt(
@@ -201,8 +205,9 @@ internal data class ProviderGroup(val project: Entry, val session: Entry, val de
         Entry(row.getString("project_id"), row.getString("project")),
         Entry(row.getString("session_id"), row.getString("chat")),
         row.getJSONArray("numbers").let { numbers ->
-            (0 until numbers.length()).joinToString(" · ") { "#${numbers.getLong(it)}" }
-        } + " · ${row.getInt("total")} 条对话"
+            (0 until numbers.length()).mapNotNull { numbers.optLong(it).takeIf { n -> n > 0 } }
+                .joinToString(" · ") { "#$it" }.let { if (it.isBlank()) "" else "$it · " }
+        } + "${row.getInt("total")} 条对话"
     )
 }
 
@@ -324,6 +329,8 @@ internal data class Screen(
     val feed: Feed = Feed(), val controls: Controls = Controls(), val loaded: Boolean = false, val loading: Boolean = false,
     val picking: Boolean = false, val error: String? = null, val notice: String? = null,
     val tools: List<Entry> = emptyList(), val sharedChats: List<Entry> = emptyList(),
+    val usage: JSONObject? = null, val days: Int = 7, val joined: Boolean = false,
+    val usageSettings: JSONObject? = null,
     val leftGroup: Boolean = false, val contact: Message? = null, val children: List<Child> = emptyList(),
     val childView: ChildView? = null, val sharedChildTools: Set<String> = emptySet()
 ) {

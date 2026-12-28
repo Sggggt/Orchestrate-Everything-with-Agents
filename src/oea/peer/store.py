@@ -172,6 +172,7 @@ def cancel_pending(db, peer_id, project_id=None):
 
 
 def retire(db, peer_id, state):
+    db.execute("DELETE FROM usage_peers WHERE peer_id=?", (peer_id,))
     db.execute("UPDATE peers SET state=?,inbound_token_digest=NULL,allowed_projects_json=NULL,last_ticket_json=NULL WHERE peer_id=?",
                (state, peer_id))
     for table in ("remote_projects", "remote_cache"):

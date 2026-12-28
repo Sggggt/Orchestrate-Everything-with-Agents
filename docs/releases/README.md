@@ -6,6 +6,7 @@ Product versions are independent of control protocol, OAP, state schema, graph f
 
 | Version | Notes |
 | --- | --- |
+| 5.0.3 | [Usage center, private conversations and schema 19](5.0.3.md) |
 | 5.0.2 | [Unread mentions and original-window delivery](5.0.2.md) |
 | 5.0.1 | [Peer collaboration, phone approvals and conversation recovery](5.0.1.md) |
 | 5.0.0 preview | [Device sharing, project privacy and offline migration](5.0.0.md) |

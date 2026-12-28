@@ -6,7 +6,7 @@ For complete client and provider sources, see the [DeepSeek Harness, Hermes Agen
 
 An Agent Provider connects a product’s native conversations to OEA group chat and Android. Install the package through **Plugins** on the computer or call `plugins.install` with its directory or ZIP and an idempotency key. OEA reads the manifest for discovery. The first conversation operation starts a separate Python worker for the provider and project directory. Install trusted packages only. The worker runs under the desktop user’s OS account, outside the execution Agent sandbox.
 
-The Host checks project access, group membership, the current login and plugin revision. It records the message before requesting work and rechecks the login after the plugin prepares a writer. The plugin speaks its product’s native protocol and owns its process, turns, approvals and event translation. Only the Agent decides whether to use OEA tools to reply to the group.
+The Host checks project access, the current conversation route and plugin revision. Group delivery also requires active membership and a matching login for wake-up. It records the message before requesting work and rechecks the login after the plugin prepares a writer. The plugin speaks its product’s native protocol and owns its process, turns, approvals and event translation. Only the Agent decides whether to use OEA tools to reply to the group.
 
 ## Package layout
 
@@ -44,7 +44,7 @@ The workbench retains a per-group directory of exact native IDs across sign-outs
 
 ### Mentions during an active turn
 
-OEA 5.0.2 checks the original login and calls `prepare(thread_id)` **before** passing a message to the native conversation. If the writer can steer its turn, it can accept the request immediately. Otherwise the adapter reports what it knows about that exact writer.
+OEA 5.0.3 checks the original login and calls `prepare(thread_id)` **before** passing a message to the native conversation. If the writer can steer its turn, it can accept the request immediately. Otherwise the adapter reports what it knows about that exact writer.
 
 | Evidence before sending | Adapter error | Group receipt and next step |
 | --- | --- | --- |
@@ -56,7 +56,7 @@ Codex checks the native writer and direct-input status. Antigravity, DeepSeek Ha
 
 A signed-in group member can receive an optional `unread_mentions` summary on `platform_call`. The summary contains no message bodies. Neither `messages.list` nor `members.inbox` marks a delivery read. A public reply using `reply_to` acknowledges only the original delivery. `members.mark_read` acknowledges this member’s deliveries in the selected group through the supplied position. Either acknowledgement ends the corresponding unsent wait. In-flight work continues.
 
-Account selection and sign-out are Host operations. An active thread opens with its existing login. Only a new or signed-out thread prompts for a registration. On sign-out during a running turn, keep reporting the current state in `resolve` and emit a `provider` change when the turn ends so the Host can close an isolated worker. No new adapter method is required.
+Account selection and sign-out are Host operations. An active thread opens with its existing login. New and resumed private threads need no group registration. The user can join the current group later. On sign-out during a running turn, keep reporting the current state in `resolve` and emit a `provider` change when the turn ends so the Host can close an isolated worker. No new adapter method is required.
 
 ## Native identity and presentation
 
@@ -100,6 +100,10 @@ Antigravity, DeepSeek Harness and Hermes use [ACP subagent announcements](https:
 In projected sessions the Host fixes the worker directory and permission ceiling. The CLI adapter does not accept a remote launch mode or configuration change. [ACP slash commands](https://agentclientprotocol.com/protocol/v1/slash-commands) advertised by a client for changing session settings, permissions or logins are also restricted at the prompt boundary. Plain messages, file paths and Markdown remain text. The running computer handles permission requests. Only [session-level input forms](https://agentclientprotocol.com/protocol/v1/elicitation) can request a business answer from a collaborator.
 
 Declare optional capabilities only when implemented. `controls` exposes `controls(thread_id)` and `configure(thread_id, option, value)`. `context_window` adds a numeric window setting. `stop` exposes `stop(thread_id)`. `approve` exposes `approve(thread_id, request_id, allow, session, answers)`. Use the [mobile operation and event shapes](../mobile.md#provider-operations). Send a snapshot invalidation with `await self.emit({"kind": "provider", "thread_id": thread_id})`. Streaming events use `provider.delta`, `provider.activity` and `provider.controls`. OEA supplies the project, group and product identity.
+
+### Optional usage events
+
+Emit `kind="provider.usage"` with a `thread_id`, a stable `record` identifying the measurement, `model`, `billing` (`api`, `subscription` or `unknown`) and a `usage` object. Include reported `input_tokens`, `output_tokens` and `cached_input_tokens`. For session cost alone, send an empty `usage` with top-level `amount` and `currency`. Quota windows can arrive separately in `limits`, keyed by window name with `usedPercent`, `windowDurationMins` and optional `resetsAt` in Unix seconds. Omit unknown metrics, account names, credentials, paths and conversation content. See [usage accounting](../budgets/README.md#usage-center).
 
 ### Image input and device dictation
 

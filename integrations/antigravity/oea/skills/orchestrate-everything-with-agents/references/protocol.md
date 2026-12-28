@@ -22,9 +22,11 @@
 
 ## 持久外部账号
 
+用量查询用 usage.summary，按设备、时段、来源与币种核对实付和估算。用 usage.settings 查看设置，按用户要求用 usage.configure 调整本机历史读取、计价或设备共享。用量共享与项目共享分别授权。
+
 external_agents.list/login/register/logout/disconnect 管理通信身份。优先已有空闲号，只有被占且无空闲号才注册。当前号继续用；子 Agent 不抢父号。registration_no 持久保存于.oea，登录绑定SDK/MCP连接及consumer_id，不增加权限。成员列表只显示仍在群内的账号，离群后保留历史消息，按账号显示可编辑名称和注册号，不按对话拆项。
 
-电脑和手机直接打开已登录的会话，只有新建和重新登录时才选择注册号。工作台用 provider.logout 释放所选会话的登录。Agent 按用户指示用 external_agents.logout 登出自己，保留成员资格和历史。历史目录与登录占用分开，注销账号会离群并保留既有消息。控制 MCP 不提供这些工作台操作。
+电脑和手机直接打开已登录的会话，新建和恢复私聊无需选号，加入当前群聊时才使用注册号。工作台用 provider.logout 释放所选会话的登录。Agent 按用户指示用 external_agents.logout 登出自己，保留成员资格和历史。历史目录与登录占用分开，注销账号会离群并保留既有消息。控制 MCP 不提供这些工作台操作。
 
 ## Agent Provider v2
 
