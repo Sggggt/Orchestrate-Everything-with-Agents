@@ -44,7 +44,7 @@ The workbench retains a per-group directory of exact native IDs across sign-outs
 
 ### Mentions during an active turn
 
-OEA 5.0.3 checks the original login and calls `prepare(thread_id)` **before** passing a message to the native conversation. If the writer can steer its turn, it can accept the request immediately. Otherwise the adapter reports what it knows about that exact writer.
+OEA 5.1.0 checks the original login and calls `prepare(thread_id)` **before** passing a message to the native conversation. If the writer can steer its turn, it can accept the request immediately. Otherwise the adapter reports what it knows about that exact writer.
 
 | Evidence before sending | Adapter error | Group receipt and next step |
 | --- | --- | --- |

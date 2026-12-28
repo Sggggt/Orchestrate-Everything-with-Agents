@@ -84,7 +84,7 @@ export function renderConnectionActions(container, { appRecord, credential, bind
   container.innerHTML = `<div class="result-banner">
       <div class="result-banner-head">${icon("check")}${localizedText(heading)}</div>
       <div class="result-banner-actions">
-        ${iconButton("folder", uiMessage("配置到应用（写入配置文件）","Apply to application (write configuration file)"), { className: "primary", "data-write-app-config": true })}
+        ${iconButton("folder", uiMessage("写入应用配置","Apply to application (write configuration file)"), { className: "primary", "data-write-app-config": true })}
         ${iconButton("download", uiMessage("下载连接配置 JSON","Download connection JSON"), { "data-download-app-config": true })}
       </div>
     </div>
@@ -93,7 +93,7 @@ export function renderConnectionActions(container, { appRecord, credential, bind
       <summary><oea-label data-ui-zh="开发者选项" data-ui-en="Developer options">开发者选项</oea-label></summary>
       <div class="space-before-small preview-card">
         <div class="field-tight field">
-          <label for="oap-dev-token"><oea-label data-ui-zh="接入密钥（Authorization: Bearer）" data-ui-en="Access key (Authorization: Bearer)">接入密钥（Authorization: Bearer）</oea-label></label>
+          <label for="oap-dev-token"><oea-label data-ui-zh="接入密钥" data-ui-en="Access key (Authorization: Bearer)">接入密钥</oea-label></label>
           <div class="path-picker">
             <input id="oap-dev-token" type="text" readonly autocomplete="off" spellcheck="false">
             ${iconButton("copy", uiMessage("复制接入密钥","Copy access key"), { "data-copy-token": true })}
@@ -268,7 +268,7 @@ export async function openApplicationWizard(app, { ensureSchema, onCreated }) {
   const body = $("[data-wizard-body]", content);
   const footer = $("[data-wizard-footer]", content);
 
-  const stepLabels = [uiText("1. 应用名称","1. Application name"), uiText("2. 选择 Agent","2. Select agents"), uiText("3. 可用能力","3. Capabilities"), uiText("4. 连接配置","4. Connection settings")];
+  const stepLabels = [uiText("1. 应用名称","1. Application name"), uiText("2. 选择智能体","2. Select agents"), uiText("3. 可用能力","3. Capabilities"), uiText("4. 连接配置","4. Connection settings")];
 
   function renderStep() {
     stepsBar.innerHTML = stepLabels.map((text, idx) => `<div class="wizard-step ${idx + 1 === step ? "active" : idx + 1 < step ? "done" : ""}">${text}</div>`).join("");
@@ -284,7 +284,7 @@ export async function openApplicationWizard(app, { ensureSchema, onCreated }) {
       for (const card of body.querySelectorAll("[data-kind]")) card.onclick = () => { appKind = card.dataset.kind; renderStep(); };
       const input = $("#wizard-app-name", body);
       input.oninput = () => { appName = input.value; };
-      footer.innerHTML = iconButton("arrow", uiMessage("下一步：选择 Agent","Next: Select agents"), { className: "primary", "data-next": true });
+      footer.innerHTML = iconButton("arrow", uiMessage("下一步","Next"), { className: "primary", "data-next": true });
       $("[data-next]", footer).onclick = () => {
         if (!appName.trim()) { notify(uiMessage("请先填写应用名称","Enter an application name first"), true); input.focus(); return; }
         step = 2; renderStep(); reveal(body, { direction: 1, distance: 14, duration: 220 });
@@ -295,14 +295,14 @@ export async function openApplicationWizard(app, { ensureSchema, onCreated }) {
           <input type="checkbox" data-pick-agent="${escape(agent.id)}" ${chosenAgents.has(agent.id) ? "checked" : ""}>
           <div><strong>${escape(agent.name)}</strong></div>
         </label>`).join("")}</div>`
-        : '<p class="quiet-state"><oea-label data-ui-zh="当前项目暂无 Agent" data-ui-en="No agents in this project">当前项目暂无 Agent</oea-label></p>';
+        : '<p class="quiet-state"><oea-label data-ui-zh="当前项目暂无智能体" data-ui-en="No agents in this project">当前项目暂无智能体</oea-label></p>';
       for (const box of body.querySelectorAll("[data-pick-agent]")) {
         box.onchange = () => {
           box.checked ? chosenAgents.add(box.dataset.pickAgent) : chosenAgents.delete(box.dataset.pickAgent);
           box.closest(".catalog-pick-item").classList.toggle("selected", box.checked);
         };
       }
-      footer.innerHTML = `${iconButton("reply", uiMessage("上一步","Back"), { "data-prev": true })}${iconButton("arrow", chosenAgents.size ? uiMessage("下一步：配置可用能力","Next: Configure capabilities") : uiMessage("下一步：生成连接配置","Next: Generate connection settings"), { className: "primary", "data-next": true })}`;
+      footer.innerHTML = `${iconButton("reply", uiMessage("上一步","Back"), { "data-prev": true })}${iconButton("arrow", uiMessage("下一步","Next"), { className: "primary", "data-next": true })}`;
       $("[data-prev]", footer).onclick = () => { step = 1; renderStep(); reveal(body, { direction: -1, distance: 14, duration: 220 }); };
       $("[data-next]", footer).onclick = async () => {
         if (chosenAgents.size) { step = 3; renderStep(); reveal(body, { direction: 1, distance: 14, duration: 220 }); }
@@ -310,7 +310,7 @@ export async function openApplicationWizard(app, { ensureSchema, onCreated }) {
       };
     } else if (step === 3) {
       body.append(buildCapabilityEditor(grant, { mcpServers: app.state.mcp || [], skills: app.state.skills || [] }));
-      footer.innerHTML = `${iconButton("reply", uiMessage("上一步","Back"), { "data-prev": true })}${iconButton("check", uiMessage("创建并生成连接配置","Create application and generate configuration"), { className: "primary", "data-create": true })}`;
+      footer.innerHTML = `${iconButton("reply", uiMessage("上一步","Back"), { "data-prev": true })}${iconButton("check", uiMessage("完成创建","Create application and generate configuration"), { className: "primary", "data-create": true })}`;
       $("[data-prev]", footer).onclick = () => { step = 2; renderStep(); reveal(body, { direction: -1, distance: 14, duration: 220 }); };
       $("[data-create]", footer).onclick = async () => { await finalizeCreation(); reveal(body, { direction: 1, distance: 14, duration: 220 }); };
     } else {

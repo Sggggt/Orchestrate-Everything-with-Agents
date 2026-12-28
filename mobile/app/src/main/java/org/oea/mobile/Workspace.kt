@@ -28,7 +28,12 @@ internal data class Entry(val id: String, val name: String, val archived: Boolea
                           val registration: Long? = null, val loginId: String? = null,
                           val computer: String? = null, val lastRegistration: Long? = null, val privateId: String? = null) {
     constructor(row: JSONObject) : this(row.getString("id"), row.string("name").ifBlank {
-        row.string("title").ifBlank { "新对话" }
+        val title = row.string("title").ifBlank { "新对话" }
+        if (row.has("conversation_key")) {
+            val suffix = row.getString("id").takeLast(6)
+            val number = row.optLong("registration_no")
+            title.replace(" · $suffix", "").replace(" #$number", "")
+        } else title
     }, row.optBoolean("archived"), row.optLong("registration_no").takeIf { it > 0 },
         row.string("login_id").ifBlank { null }, lastRegistration = row.optLong("last_registration_no").takeIf { it > 0 },
         privateId = row.string("conversation_key").ifBlank { null })
@@ -73,9 +78,9 @@ internal data class Route(
         Page.Projects -> "我的项目"
         Page.Sessions -> "会话"
         Page.Dialogs -> titleForUi(session!!.name, "会话")
-        Page.Group -> "协作群聊"
+        Page.Group -> "群聊"
         Page.Agent, Page.Thread -> titleForUi(target!!.name)
-        Page.Settings -> "Agent 设置"
+        Page.Settings -> "智能体"
         Page.Providers -> providerName
     }
     val subtitle get() = listOfNotNull(project?.name, session?.name, provider?.let { providerName })
@@ -204,10 +209,7 @@ internal data class ProviderGroup(val project: Entry, val session: Entry, val de
     constructor(row: JSONObject) : this(
         Entry(row.getString("project_id"), row.getString("project")),
         Entry(row.getString("session_id"), row.getString("chat")),
-        row.getJSONArray("numbers").let { numbers ->
-            (0 until numbers.length()).mapNotNull { numbers.optLong(it).takeIf { n -> n > 0 } }
-                .joinToString(" · ") { "#$it" }.let { if (it.isBlank()) "" else "$it · " }
-        } + "${row.getInt("total")} 条对话"
+        "${row.getInt("total")} 条对话"
     )
 }
 
@@ -249,7 +251,7 @@ internal data class Controls(
         )
         fun agent(data: JSONObject) = Controls(
             model = Setting(data.string("model_ref"), listOf(Choice(data.string("model_ref"),
-                data.string("model_name").ifBlank { "跟随 Agent" }))),
+                data.string("model_name").ifBlank { "默认模型" }))),
             capacity = data.optLong("window").takeIf { it > 0 }, revision = data.getLong("revision"),
             editable = data.optBoolean("editable")
         )

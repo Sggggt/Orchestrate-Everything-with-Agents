@@ -28,11 +28,11 @@ internal fun Options(panel: Panel, model: ChatModel) {
             title = { Text("新建 ${panel.mode.name} 对话？") },
             text = {
                 Column {
-                    Text("将启动独立的 ${state.route.providerName} 进程，开启私聊。${panel.mode.description}")
+                    Text("${panel.mode.description}")
                     state.error?.let { Warning(it, model) }
                 }
             }, confirmButton = {
-                TextButton(onClick = { model.createProvider(panel.mode) }, enabled = enabled) { Text("新建并开启 ${panel.mode.name}") }
+                TextButton(onClick = { model.createProvider(panel.mode) }, enabled = enabled) { Text("新建对话") }
             }, dismissButton = { TextButton(onClick = ::close) { Text("取消") } })
         return
     }
@@ -51,20 +51,21 @@ internal fun Options(panel: Panel, model: ChatModel) {
         return
     }
     val title = when (panel) {
-        is Panel.Accounts -> if (panel.manage) "账号管理" else "选择账号"
+        is Panel.Accounts -> if (panel.manage) "群聊账号" else "选择账号"
         Panel.Members -> "@ 群聊成员"
-        Panel.NewAgent -> "选择 Agent"
+        Panel.NewAgent -> "选择智能体"
         Panel.Model -> "选择模型"
         Panel.Effort -> "推理强度"
         Panel.Permission -> "权限"
-        Panel.Approval -> "审批方式"
-        Panel.Commands -> "原生命令与技能"
-        Panel.Window -> "上下文窗口"
-        else -> "Agent 设置"
+        Panel.Approval -> "确认方式"
+        Panel.Commands -> "命令和技能"
+        Panel.Window -> "上下文长度"
+        else -> "智能体设置"
     }
     ModalBottomSheet(onDismissRequest = ::close, containerColor = palette.surface,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.fillMaxWidth().imePadding().padding(horizontal = 20.dp).padding(bottom = 12.dp)) {
+        Column(Modifier.fillMaxWidth().imePadding().padding(horizontal = 20.dp).padding(bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(title, Modifier.weight(1f), fontSize = 22.sp, fontWeight = titleWeight)
                 IconButton(onClick = ::close) { Icon(Icons.Rounded.Close, "关闭") }
@@ -91,7 +92,7 @@ private fun PickMembers(members: Boolean, model: ChatModel, enabled: Boolean) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (!members) OutlinedTextField(name, { name = it }, singleLine = true,
             label = { Text("对话名称") }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp))
-        if (members && options.any { !it.available }) Text("对方离线时仍可留言，但暂时无法唤醒。", color = palette.onSurfaceVariant)
+        if (members && options.any { !it.available }) Text("离线成员可收到留言。", color = palette.onSurfaceVariant)
         if (options.size > 6 || filter.isNotEmpty()) SearchField(filter) { filter = it }
         LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 420.dp)) {
             items(filtered, key = { it.kind + "/" + it.id }) { row ->
@@ -104,7 +105,7 @@ private fun PickMembers(members: Boolean, model: ChatModel, enabled: Boolean) {
                     if (row.kind == "external") model.screen.providers.find { it.id == row.providerId }?.let {
                         ProductLogo(it, Modifier.padding(start = 10.dp).size(25.dp))
                     }
-                    Text(titleForUi(row.name, "Agent"), Modifier.weight(1f).padding(start = 12.dp),
+                    Text(titleForUi(row.name, "智能体"), Modifier.weight(1f).padding(start = 12.dp),
                         fontWeight = titleWeight, color = if (row.available) palette.onSurface else palette.onSurfaceVariant)
                     if (!row.available) Text(if (members) "不可用" else "已停用", color = palette.onSurfaceVariant)
                 }
@@ -113,9 +114,9 @@ private fun PickMembers(members: Boolean, model: ChatModel, enabled: Boolean) {
                 MoreButton("加载更多", enabled && !model.screen.picking) { model.loadChoices(true) }
             }
             if (filtered.isEmpty() && !model.screen.picking) item { EmptyView(when {
-                filter.isNotBlank() -> "已加载的列表中没有匹配项"
+                filter.isNotBlank() -> "没有匹配结果"
                 members -> "目前没有可提及的成员"
-                else -> "请先在电脑上添加 Agent"
+                else -> "请先在电脑上添加智能体"
             }) }
         }
         if (model.screen.picking) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -150,7 +151,7 @@ private fun EditAgent(agent: Item, model: ChatModel, enabled: Boolean) {
         OutlinedTextField(description, { description = it }, minLines = 3, maxLines = 8, label = { Text("职责描述") },
             modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("启用 Agent", Modifier.weight(1f))
+            Text("启用智能体", Modifier.weight(1f))
             Switch(active, { active = it })
         }
         HorizontalDivider()
@@ -177,7 +178,7 @@ private fun EditAgent(agent: Item, model: ChatModel, enabled: Boolean) {
         if (model.screen.picking) LinearProgressIndicator(Modifier.fillMaxWidth())
         Button(onClick = { model.save(agent, name, description, active, selected) },
             enabled = enabled && name.isNotBlank() && changed, modifier = Modifier.fillMaxWidth().height(50.dp)) {
-            Text("保存设置")
+            Text("保存")
         }
     }
 }

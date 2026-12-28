@@ -18,16 +18,33 @@ export function productIcon(product) {
     `<span class="provider-initial" aria-hidden="true">${escape([...product.name][0])}</span>`;
 }
 
+// Only remove decorations the Host generated. Keep user-supplied names as entered.
+export function threadName(product,thread) {
+  const raw=thread.title||product.name;
+  const suffix=thread.id?.slice(-6);
+  if(suffix&&raw.startsWith(product.name+" · "+suffix)){
+    const mode=raw.slice(product.name.length+3+suffix.length);
+    return product.name+mode;
+  }
+  const number=thread.registration_no||thread.last_registration_no;
+  return number?raw.replace(" #"+number,""):raw;
+}
+
+export function accountName(entry,items) {
+  const same=items.filter(i=>i.name===entry.name);
+  return same.length>1?entry.name+" · "+entry.registration_no:entry.name;
+}
+
 export function providerTabs(s) {
   if(!s.session)return "";
   const directory=`<button class="browser-tab workspace-tab ${s.page==="providers"?"active":""}" data-provider-home>
-    ${icon("terminal")}<span class="tab-name">${uiText("其他 Agent","Other agents")}</span></button>`;
+    ${icon("terminal")}<span class="tab-name">${uiText("外部智能体","Other agents")}</span></button>`;
   return directory+(s.providerTabs||[]).map((tab,i)=>{
-    const {product,thread}=tab,active=tab===s.providerTab&&s.page==="provider";
+    const {product,thread}=tab,title=threadName(product,thread),active=tab===s.providerTab&&s.page==="provider";
     return `<div class="browser-tab provider-tab ${active?"active":""}">
-      <button class="split" data-provider-tab="${i}" ${active?'aria-current="page"':""} title="${escape(product.name+" · "+thread.title+" · "+thread.id)}">
-        ${product.device?deviceBadge(product.device):productIcon(product)}<span class="tab-name">${escape(thread.title)}</span>
-      </button><button class="tab-close" data-close-provider="${i}" ${uiAttr("aria-label","关闭 {0} 标签","Close {0} tab",thread.title)}>×</button></div>`;
+      <button class="split" data-provider-tab="${i}" ${active?'aria-current="page"':""} title="${escape(title)}">
+        ${product.device?deviceBadge(product.device):productIcon(product)}<span class="tab-name">${escape(title)}</span>
+      </button><button class="tab-close" data-close-provider="${i}" ${uiAttr("aria-label","关闭 {0} 标签","Close {0} tab",title)}>×</button></div>`;
   }).join("");
 }
 

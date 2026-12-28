@@ -127,8 +127,8 @@ export async function manageApplications(app, root) {
             </dl>
           </div>
           <div class="section-heading">
-            <h2><oea-label data-ui-zh="可使用的 Agent" data-ui-en="Available agents">可使用的 Agent</oea-label></h2>
-            ${iconButton("plus", uiMessage("选择可使用的 Agent","Choose available agents"), { className: "primary", "data-bind": true, disabled: selected.removed })}
+            <h2><oea-label data-ui-zh="可用的智能体" data-ui-en="Available agents">可用的智能体</oea-label></h2>
+            ${iconButton("plus", uiMessage("选择可用的智能体","Choose available agents"), { className: "primary", "data-bind": true, disabled: selected.removed })}
           </div>
           <div class="application-bindings">${bindings.map(item => {
             const agentName = app.state.agents.find(row => row.definition.id === item.agent_id)?.definition.name || item.agent_id;
@@ -171,7 +171,7 @@ export async function manageApplications(app, root) {
       draw();
       if (!info) return;
       if (info.status === "verified") notify(uiMessage(`已验证接入（${info.enabled_bindings} 个 Agent）`,`Connection verified (${info.enabled_bindings} agents)`));
-      else if (info.status === "pending_grant") notify(uiMessage("待授权：请先选择 Agent","Authorization required. Choose an agent."), true);
+      else if (info.status === "pending_grant") notify(uiMessage("待授权：请先选择智能体","Authorization required. Choose an agent."), true);
       else if (info.status === "pending_connection") notify(uiMessage("待应用连接","Waiting for application connection"));
       else notify(info.label, true);
     });
@@ -243,20 +243,20 @@ export async function manageApplications(app, root) {
 
     const content = element(`<form>
       <div class="space-after-medium compact-form-grid">
-        <label class="field"><oea-label data-ui-zh="可使用的 Agent" data-ui-en="Available agents">可使用的 Agent</oea-label><select id="binding-agent" ${saved ? "disabled" : ""}>${options.map(agent => `<option value="${escape(agent.id)}" ${agent.id === definition.agent_id ? "selected" : ""}>${escape(agent.name)}</option>`).join("")}</select></label>
+        <label class="field"><oea-label data-ui-zh="可用的智能体" data-ui-en="Available agents">可用的智能体</oea-label><select id="binding-agent" ${saved ? "disabled" : ""}>${options.map(agent => `<option value="${escape(agent.id)}" ${agent.id === definition.agent_id ? "selected" : ""}>${escape(agent.name)}</option>`).join("")}</select></label>
         <div class="field"><label><oea-label data-ui-zh="状态" data-ui-en="Status">状态</oea-label></label><label class="space-before-note permission-toggle"><input type="checkbox" id="binding-enabled" ${definition.enabled ? "checked" : ""}><span><oea-label data-ui-zh="启用" data-ui-en="Enabled">启用</oea-label></span></label></div>
       </div>
       <div data-grant></div>
       <footer class="dialog-footer">${iconButton("check", uiMessage("保存可用能力","Save capabilities"), { type: "submit", className: "primary" })}</footer>
     </form>`);
     $("[data-grant]", content).append(buildCapabilityEditor(definition.grant, { mcpServers: app.state.mcp || [], skills: app.state.skills || [] }));
-    const close = modal(saved ? uiMessage("调整可用能力","Edit capabilities") : uiMessage("选择可使用的 Agent","Choose available agents"), content, { size: "wide" });
+    const close = modal(saved ? uiMessage("调整可用能力","Edit capabilities") : uiMessage("选择可用的智能体","Choose available agents"), content, { size: "wide" });
     content.onsubmit = event => {
       event.preventDefault();
       perform(async () => {
         definition.agent_id = $("#binding-agent", content).value;
         definition.enabled = $("#binding-enabled", content).checked;
-        if (!definition.agent_id) throw new Error(languageLabel("请先在项目中创建一个 Agent","Create an agent in the project first"));
+        if (!definition.agent_id) throw new Error(languageLabel("请先在项目中创建一个智能体","Create an agent in the project first"));
         const button = $('button[type="submit"]', content);
         button.disabled = true;
         try {

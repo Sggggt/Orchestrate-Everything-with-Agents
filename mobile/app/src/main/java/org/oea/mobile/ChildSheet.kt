@@ -29,15 +29,16 @@ internal fun ChildSheet(view: ChildView, model: ChatModel) {
     val state = model.screen
     ModalBottomSheet(onDismissRequest = { model.viewChild(null) }, containerColor = palette.background,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("子代理对话 · 只读查看中", Modifier.weight(1f), fontWeight = titleWeight)
+                Text("子任务 · 只读", Modifier.weight(1f), fontWeight = titleWeight)
                 TextButton({ model.readChild() }, enabled = state.online) { Text("刷新") }
             }
             Row(Modifier.horizontalScroll(rememberScrollState())) {
                 if (view.parents.isEmpty()) for (child in state.children) {
                     FilterChip(view.current.id == child.id, { model.viewChild(child) }, {
                         Text(child.name)
+                        Spacer(Modifier.width(8.dp))
                         TaskState(child.state)
                     }, enabled = state.online)
                     Spacer(Modifier.width(6.dp))
@@ -51,11 +52,11 @@ internal fun ChildSheet(view: ChildView, model: ChatModel) {
             if (view.nested.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState())) {
                 for (child in view.nested) TextButton(
                     { model.viewChild(child, view.parents + view.current) }, enabled = state.online
-                ) { Text("查看下级 · " + child.name) }
+                ) { Text("" + child.name) }
             }
             if (!view.loaded) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (view.loaded && view.messages.isEmpty() && view.live.isBlank()) {
-                EmptyView(if (view.current.state == "running") "子代理正在运行，暂未返回汇报" else "暂无可查看的消息")
+                EmptyView(if (view.current.state == "running") "正在处理…" else "暂无可查看的消息")
             }
             key(view.current.id) {
                 LazyColumn(Modifier.fillMaxWidth().fillMaxHeight(0.75f), reverseLayout = true,

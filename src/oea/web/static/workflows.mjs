@@ -20,7 +20,7 @@ export async function renderWorkflows(app,root) {
         if(control.dataset.action==="wf-back")return await app.navigate("overview");
         if(control.dataset.action==="wf-open-agent"){
           const agent=app.state.agents.find(row=>row.definition.id===control.dataset.id)?.definition;
-          if(!agent)throw new Error(localLabel("Agent 不可用","Agent unavailable"));
+          if(!agent)throw new Error(localLabel("智能体不可用","Agent unavailable"));
           return await app.openAgentCanvas({agent_id:agent.id,...agent.execution.architecture,fromWorkflow:true});
         }
         if(control.dataset.action==="wf-code-graphs"){const graphs=await rpc("executions.graphs");modal(localLabel("Python 代码图", "Python code graphs"),element(`<div>${graphs.map(graph=>`<section><h3>${escape(graph.name)} · ${escape(graph.version)}</h3><pre>${escape(JSON.stringify(graph,null,2))}</pre></section>`).join("")}</div>`));}else await component.action(control.dataset.action,control);}catch(error){notify(error.message,true);}};

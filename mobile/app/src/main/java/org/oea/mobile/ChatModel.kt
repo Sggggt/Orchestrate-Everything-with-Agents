@@ -40,7 +40,7 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
     val managesSessions get() = peer?.canManageSessions == true && route.project?.computer == null
     val canGrantWorkspace get() = peer?.canGrantWorkspace == true
     val canLeaveGroup get() = route.page == Page.Group && !managesSessions && !route.archived
-    val usageAccess get() = peer?.usageCenter == true && route.project?.computer == null
+    val usageAccess get() = peer?.usageCenter == true
     val fullUsage get() = usageAccess && peer?.canProxyPeers == true
     val managesProviders get() = peer?.canManageProviders == true && route.project?.computer == null && !route.linked
     val sharedTools get() = peer?.canUseSharedTools == true && route.project?.computer == null
@@ -255,7 +255,7 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
             }
             if (unknown) errorMessage("电脑已重启，第三方操作结果待核对。请先查看原对话记录。")
         }
-        if (peer?.chatControls != true) notice("电脑端尚未提供对话设置，请更新到支持该功能的构建")
+        if (peer?.chatControls != true) notice("更新电脑端后可使用对话设置")
         rememberHome()
         // Restore only requests with server-side idempotency, including the original key and arguments.
         pending.values.toList().forEach { request ->
@@ -635,13 +635,26 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun openRecent(next: Route) {
+        if (next.page != Page.Thread || next.linked || next.target?.loginId == null) return open(next)
+        if (!screen.online) return
+        val args = next.copy(target = null).args()
+        val origin = route
+        request("provider.threads", args) { reply ->
+            if (origin != route) return@request
+            val current = reply.rows(::Entry).find { it.id == next.target.id }
+            if (current?.loginId != null) open(next.copy(target = current))
+            else open(next.copy(page = Page.Providers, target = null, fromGroup = false))
+        }
+    }
+
     fun open(next: Route) {
         if (!managesProviders && next.page == Page.Providers) return open(Route(Page.Dialogs, next.project, next.session))
         if (screen.phase == Phase.Closing || next == route) return
         runQueue = false
         val unwatch = route.session != null && route.project?.computer == null && next.session == null
         stopReads()
-        val recent = if (next.isChat && next.page != Page.Thread)
+        val recent = if (next.isChat && (next.page != Page.Thread || next.target?.loginId != null))
             (listOf(next) + screen.recent.filter { it.identity() != next.identity() }).take(20) else screen.recent
         val snapshot = savedGroup?.takeIf { it.route.identity() == next.identity() } ?:
             if (next.remoteOffline) sharedSnapshots[next.identity()] else null
@@ -1040,7 +1053,8 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
         write("provider.join", args, keyed = !sharedTools && !route.linked) { result, same ->
             if (same) {
                 val next = if (result.has("login_id")) route.copy(target = Entry(result)) else route
-                screen = screen.copy(route = next, joined = true, panel = null)
+                screen = screen.copy(recent = screen.recent.map { if (it.identity() == route.identity()) next else it },
+                    route = next, joined = true, panel = null)
                 notice("已加入当前群聊")
                 refresh()
             }
@@ -1181,7 +1195,7 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
             followUps.remove(thread.identity())
             if (same) {
                 if (route.page == Page.Thread) open(route.back()) else refresh()
-                notice("已登出，群聊成员和历史对话已保留")
+                notice("已退出账号，仍可离线收信")
             }
         }
     }
@@ -1203,7 +1217,8 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
                 if (thread == null && !route.linked && !sharedTools) open(route.back())
                 else {
                     val next = if (thread != null) route.copy(target = Entry(thread)) else route
-                    screen = screen.copy(route = next, joined = false, panel = null)
+                    screen = screen.copy(recent = screen.recent.map { if (it.identity() == route.identity()) next else it },
+                        route = next, joined = false, panel = null)
                     refresh()
                 }
             }

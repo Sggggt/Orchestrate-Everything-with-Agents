@@ -26,6 +26,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.animation.core.tween
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -53,6 +55,10 @@ internal fun Conversation(state: Screen, model: ChatModel) {
     val bottom by remember { derivedStateOf { !list.canScrollBackward } }
     val references = remember(feed.messages) { if (group) feed.messages.associateBy { it.id } else emptyMap() }
     val latest = feed.messages.lastOrNull()?.id
+    val initialTail = remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(state.loaded, latest) {
+        if (state.loaded && initialTail.value == null) initialTail.value = latest.orEmpty()
+    }
     // The list is reversed. Stable message keys keep the reader anchored while older rows are appended.
     LaunchedEffect(list, route.identity()) {
         var requested: Any? = null
@@ -84,7 +90,7 @@ internal fun Conversation(state: Screen, model: ChatModel) {
                 Box(Modifier.align(Alignment.Center)) {
                     EmptyView(when {
                         route.archived -> "此处暂无消息"
-                        group -> "发一条群聊消息，或点 @ 选择成员"
+                        group -> "输入消息，或 @ 成员"
                         task.running -> "正在处理…"
                         provider -> "想让 ${route.providerName} 做什么？"
                         else -> "发消息给${route.title}"
@@ -92,8 +98,8 @@ internal fun Conversation(state: Screen, model: ChatModel) {
                 }
             }
             LazyColumn(Modifier.fillMaxSize(), state = list, reverseLayout = true,
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 if (feed.live.isNotEmpty()) item("live") {
                     TranscriptMessage(route, Message("", "assistant", "", feed.live), streaming = true)
                 }
@@ -102,12 +108,16 @@ internal fun Conversation(state: Screen, model: ChatModel) {
                 }
                 items(timeline.asReversed(), key = { "message." + it.first().id }) { entries ->
                     val msg = entries.first()
+                    val showArrival = msg.id == latest && initialTail.value != null &&
+                        msg.id != initialTail.value && msg.role !in setOf("activity", "tool")
+                    Column(if (showArrival) Modifier.animateItem(fadeInSpec = tween(130),
+                        placementSpec = null, fadeOutSpec = null) else Modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (provider && msg.isWorkStep) {
                         WorkSteps(route, entries)
                         if (model.supportsChildren) {
                             for (id in entries.flatMap { it.childIds }.distinct()) {
                                 val row = state.children.find { it.id == id } ?: continue
-                                TextButton({ model.viewChild(row) }, enabled = state.online) { Text("查看子代理 · ${row.name}") }
+                                TextButton({ model.viewChild(row) }, enabled = state.online) { Text("子任务 · ${row.name}") }
                             }
                         }
                     }
@@ -117,24 +127,25 @@ internal fun Conversation(state: Screen, model: ChatModel) {
                         reply = if (group && !route.archived) {
                             { model.draft = model.draft.copy(reply = msg) }
                         } else null)
+                    }
                 }
                 if (feed.earlier != null) item("earlier") {
                     FilledTonalButton(onClick = { model.refresh(true) }, enabled = state.online && !state.loading,
                         modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp).heightIn(min = 52.dp)) {
                         Icon(Icons.Rounded.KeyboardArrowUp, null)
-                        Text(if (state.loading) "正在加载…" else "加载更早的消息")
+                        Text(if (state.loading) "正在加载…" else "更早消息")
                     }
                 }
             }
             if (!bottom) SmallFloatingActionButton(
-                onClick = { scope.launch { list.animateScrollToItem(0) } },
+                onClick = { scope.launch { if (list.firstVisibleItemIndex > 5) list.scrollToItem(0) else list.animateScrollToItem(0) } },
                 modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp), shape = CircleShape,
                 containerColor = palette.surface, contentColor = palette.primary
             ) { Icon(Icons.Rounded.KeyboardArrowDown, "回到最新消息") }
         }
         if (route.archived || task.readOnly) {
             if (!group) ComposerControls(model, false, Modifier.fillMaxWidth().padding(horizontal = 16.dp))
-            Text(if (route.remoteOffline) "离线只读" else if (task.readOnly) "对话由其他窗口控制，仅供查看" else "此会话已归档，仅供查看",
+            Text(if (route.remoteOffline) "离线只读" else if (task.readOnly) "对话已在其他窗口打开" else "已归档 · 只读",
                 Modifier.align(Alignment.CenterHorizontally).padding(16.dp),
                 color = palette.onSurfaceVariant, fontSize = 14.sp)
         } else {
@@ -181,13 +192,13 @@ private fun Prompt(task: Task, approval: Boolean, enabled: Boolean, model: ChatM
             Text(if (approval && task.questions.isNotEmpty()) "需要你补充信息" else if (approval) "需要你的确认" else "等待你答复",
                 Modifier.weight(1f), fontWeight = titleWeight, fontSize = 14.sp)
             if (approval && model.screen.providerInfo?.capabilities?.contains("stop") == true) {
-                TextButton(onClick = model::stop, enabled = enabled) { Text("停止回合") }
+                TextButton(onClick = model::stop, enabled = enabled) { Text("停止") }
             }
         }
         Spacer(Modifier.height(5.dp))
         val answers = remember { mutableStateMapOf<String, List<String>>() }
         var session by remember { mutableStateOf(false) }
-        Column(Modifier.heightIn(max = if (approval) 270.dp else 155.dp).verticalScroll(rememberScrollState())) {
+        Column(Modifier.heightIn(max = if (approval) 245.dp else 155.dp).verticalScroll(rememberScrollState())) {
             SelectionContainer { Text(task.prompt, lineHeight = 22.sp, fontSize = 15.sp) }
             for (q in task.questions) key(q.id) {
                 Text(q.label + if (q.required) " *" else "", fontWeight = titleWeight, modifier = Modifier.padding(top = 10.dp))
@@ -218,7 +229,7 @@ private fun Prompt(task: Task, approval: Boolean, enabled: Boolean, model: ChatM
                 Row(Modifier.clickable(enabled = enabled) { session = !session }.padding(vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(session, null)
-                    Text("在当前会话中允许此操作", Modifier.padding(start = 8.dp))
+                    Text("本次会话始终允许", Modifier.padding(start = 8.dp))
                 }
             }
         }
@@ -247,7 +258,8 @@ private fun Composer(model: ChatModel, group: Boolean, enabled: Boolean) {
         native -> "给 ${model.screen.route.providerName} 发消息…"
         else -> "发送消息…"
     }
-    Column(Modifier.fillMaxWidth().background(palette.surface).padding(horizontal = 10.dp, vertical = 8.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)) {
         draft.reply?.let { msg ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("回复${if (msg.role == "user") "自己" else titleForUi(msg.name, "成员")}  ·  ${msg.text}", Modifier.weight(1f),
@@ -258,13 +270,12 @@ private fun Composer(model: ChatModel, group: Boolean, enabled: Boolean) {
                 }
             }
         }
-        if (group) {
+        if (group && draft.mentions.isNotEmpty()) {
             val external = draft.mentions.count { it.kind == "external" }
             val work = draft.mentions.size - external
             val preview = when {
-                draft.mentions.isEmpty() -> "公开留言，不启动任务"
-                draft.notifyOnly -> "仅通知 ${draft.mentions.size} 人，不唤醒对话"
-                work == 0 -> "请求 $external 位外部成员处理，可唤醒已登录的对话"
+                draft.notifyOnly -> "仅通知 ${draft.mentions.size} 人"
+                work == 0 -> "请 $external 位外部成员处理"
                 else -> "请求 $work 位队友处理，可能消耗预算" + if (external > 0) " · 请求 $external 位外部成员处理" else ""
             }
             Text(preview, Modifier.padding(horizontal = 8.dp, vertical = 4.dp), color = palette.onSurfaceVariant, fontSize = 13.sp)
@@ -286,9 +297,10 @@ private fun Composer(model: ChatModel, group: Boolean, enabled: Boolean) {
                 }
             }
         }
-        val shell = if (native) Modifier.border(1.dp, palette.outlineVariant, RoundedCornerShape(22.dp))
-            else Modifier.background(palette.surfaceVariant.copy(alpha = 0.52f), RoundedCornerShape(24.dp))
-        Column(shell.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
+        val shape = RoundedCornerShape(22.dp)
+        Column(Modifier.fillMaxWidth().background(palette.surface, shape)
+            .border(1.dp, palette.outlineVariant, shape).padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)) {
             PhotoStrip(model, enabled)
             key(task.request) {
                 BasicTextField(value = draft.text, onValueChange = { model.draft = draft.copy(text = it) },
@@ -350,17 +362,18 @@ internal fun TranscriptMessage(
         user -> "我"
         msg.name.isNotEmpty() -> titleForUi(msg.name, "成员")
         activity -> when (msg.kind) {
-            "command" -> "命令执行"
-            "tool" -> "工具调用"
+            "command" -> "执行命令"
+            "tool" -> "使用工具"
             "reasoning" -> "思考摘要"
             "plan" -> "计划"
             "file" -> "文件修改"
-            else -> "执行活动"
+            else -> "操作记录"
         }
         route.provider != null -> route.providerName
         else -> route.title
     }
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = if (user) Alignment.End else Alignment.Start) {
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = if (user) Alignment.End else Alignment.Start,
+        verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (activity) {
             val detail = msg.title.ifBlank { if (msg.kind.isBlank()) msg.text.lineSequence().first() else "" }
             Row(Modifier.fillMaxWidth().clickable { expand = !expanded }.heightIn(min = 40.dp),
@@ -397,22 +410,21 @@ internal fun TranscriptMessage(
                 } else if (product != null) ProductLogo(product, Modifier.size(26.dp))
                 if (route.page == Page.Group || msg.groupSender != null) Text(label, Modifier.weight(1f, fill = false), color = palette.onSurfaceVariant,
                     fontWeight = titleWeight, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (streaming) Text(if (route.page == Page.Group) "正在接收…" else "正在生成…", color = palette.primary, fontSize = 14.sp)
+                if (streaming) Text(if (route.page == Page.Group) "正在接收…" else "正在回复…", color = palette.primary, fontSize = 14.sp)
                 else if (msg.time > 0) {
                     val time = remember(msg.time) { SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(msg.time)) }
-                    Text(time, color = palette.onSurfaceVariant, fontSize = 14.sp)
+                    Text(time, color = palette.onSurfaceVariant, fontSize = 12.sp)
                 }
             }
-            Spacer(Modifier.height(4.dp))
         }
         val showBody = !activity || expanded && msg.text.isNotEmpty()
         if (showBody) {
             val body = if (user) Modifier.padding(start = 26.dp)
-                .background(if (route.page == Page.Thread) palette.surfaceVariant.copy(alpha = 0.65f) else palette.primaryContainer,
-                    RoundedCornerShape(18.dp, 4.dp, 18.dp, 18.dp))
+                .background(palette.primaryContainer,
+                    RoundedCornerShape(18.dp, 7.dp, 18.dp, 18.dp))
                 .padding(horizontal = 14.dp, vertical = 10.dp)
             else if (route.page == Page.Group) Modifier
-                .background(palette.surface, RoundedCornerShape(4.dp, 18.dp, 18.dp, 18.dp))
+                .background(palette.surface, RoundedCornerShape(7.dp, 18.dp, 18.dp, 18.dp))
                 .padding(horizontal = 14.dp, vertical = 10.dp)
             else Modifier.fillMaxWidth()
             Column(body, horizontalAlignment = Alignment.Start) {
@@ -433,7 +445,7 @@ internal fun TranscriptMessage(
         }
         if (!streaming && showBody) Row(verticalAlignment = Alignment.CenterVertically) {
             msg.receipt?.let { receipt ->
-                val label = receipt.label(LocalContext.current.resources)
+                val label = receipt.label(LocalResources.current)
                 if (label.isNotEmpty()) Text(label, Modifier.weight(1f, fill = false),
                     color = palette.onSurfaceVariant, fontSize = 14.sp)
             }

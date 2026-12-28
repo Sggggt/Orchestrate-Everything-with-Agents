@@ -9,9 +9,9 @@ const state={page:"overview",agents:[{definition:agent}],instances:[{id:"i",agen
 
 test("unread badges are separate from Agent state and use full aggregate counts",()=>{
  const cards=agentCards(state),frame=shell(state);
- assert.match(cards,/<h3 class="agent-card-name"><span>Worker<\/span><span class="badge/);
+ assert.match(cards,/<h3 class="agent-card-name"><span title="Worker">Worker<\/span><span class="badge/);
  assert.match(cards,/120 条未读消息/);
- assert.match(frame,/101 个实例/);
+ assert.match(frame,/101 个对话/);
  const overviewTab=frame.match(/class="browser-tab workspace-tab [^"]*" data-page="overview"[^>]*>(.*?)<\/button>/s)[1];
  assert.doesNotMatch(overviewTab,/120 条未读消息/);
  assert.doesNotMatch(overviewTab,/3 条未读消息/);
@@ -21,7 +21,7 @@ test("unread badges are separate from Agent state and use full aggregate counts"
 });
 test("message labels use the accepted external name or exact instance identity",()=>{
  assert.equal(messageSource({source:{kind:"external",name:"codex"}},state).name,"codex");
- assert.equal(messageSource({source:{kind:"external"}},state).name,"外部 Agent");
+ assert.equal(messageSource({source:{kind:"external"}},state).name,"外部智能体");
  assert.equal(messageSource({source:{kind:"instance",instance_id:"i"}},state).instanceId,"i");
  assert.equal(messageSource({source:{kind:"manager",instance_id:"i",agent_id:"worker"}},state).agentId,"worker");
 });
@@ -73,21 +73,21 @@ test("conversation status stays with the delivered member and clears on that mem
   }))};
   const visible=markup=>markup.replace(/<[^>]+>/g," ").replace(/\s+/g," ").trim();
   const initial=receiptDetails(receipt);
-  assert.doesNotMatch(initial,/WAKE_|<strong>|回执问题|未送达/);
+  assert.doesNotMatch(initial,/WAKE_|<strong>|送达异常|未送达/);
   assert.match(visible(initial),/已送达 4 .*已读 0 \/4/);
   assert.match(visible(initial),/One #1 已送达 Two #2 已送达收件箱（由原窗口控制） Three #3 已送达 · 等待对话空闲 Four #4 已送达 · 唤醒未确认/);
   assert.deepEqual(recipientLabels(receipt,state),["群聊","@One #1","@Two #2","@Three #3","@Four #4"]);
   receipt.deliveries[1].read_at=1;
   receipt.issues.shift();
   const replied=receiptDetails(receipt);
-  assert.doesNotMatch(replied,/原窗口|回执问题/);
+  assert.doesNotMatch(replied,/原窗口|送达异常/);
   assert.match(visible(replied),/已读 1 \/4.*Two #2 已读 Three #3 已送达 · 等待对话空闲/);
   receipt.deliveries[2].read_at=2;
   receipt.issues.shift();
   receipt.issues.push({field:"external_mentions",target:"missing",reason:"NOT_DELIVERED"});
   const result=deliverySummary(receipt);
   assert.doesNotMatch(result,/原窗口|等待对话空闲/);
-  assert.match(visible(result),/已读 2 \/4.*唤醒未确认 × 1 .*回执问题 1/);
+  assert.match(visible(result),/已读 2 \/4.*唤醒未确认 × 1 .*送达异常 1/);
 });
 
 test("shared group receipts distinguish delivery, offline queues and conversation status in either language",()=>{

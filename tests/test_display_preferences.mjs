@@ -49,7 +49,7 @@ test("workspace localization keeps user names and interpolated values literal", 
     const page = overview(state);
     assert.match(frame, /class="breadcrumb-root">项目设置<\/span>/);
     assert.match(frame, />Workbench<\/oea-label>/);
-    assert.match(page, /<h3 class="agent-card-name"><span>设置<\/span>/);
+    assert.match(page, /<h3 class="agent-card-name"><span title="设置">设置<\/span>/);
     assert.match(page, /aria-label="Configure 设置"/);
     assert.match(page, />Recent tasks<\/oea-label>/);
     const hostileName = '<b title="设置">工作区</b>';

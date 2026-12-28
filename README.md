@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  English · <a href="README.zh-CN.md">简体中文</a> · <a href="docs/user-guide.md">User Guide</a> · <a href="docs/getting-started.md">Quick Start</a> · <a href="https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v5.0.3">Releases</a> · <a href="docs/README.md">Docs</a>
+  English · <a href="README.zh-CN.md">简体中文</a> · <a href="docs/user-guide.md">User Guide</a> · <a href="docs/getting-started.md">Quick Start</a> · <a href="https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v5.1.0">Releases</a> · <a href="docs/README.md">Docs</a>
 </p>
 
 <p align="center">
@@ -22,7 +22,7 @@
 
 **Orchestrate Everything with Agents (`OEA`)** is an open, local-first workbench for AI Agents.
 
-> **New in 5.0.3** · [Usage](docs/budgets/README.md#usage-center) shows subscription limits, API costs and usage by computer. Start private conversations immediately and join a group later. [Upgrade existing data offline](docs/migration/README.md#peer-collaboration-in-500).
+> **Workbench 5.1.0** · See the [desktop and Android navigation guide](docs/releases/5.1.0.md).
 
 > **Device sharing** · [Pair computers and phones](docs/peer-ui.md), delegate work in one group chat and review changes on the project computer or your phone. New projects default to sharing with paired collaborators. Choose **Private** during creation to opt out. [Back up and migrate offline](docs/migration/README.md#peer-collaboration-in-500) before upgrading from 4.x. Projects migrated from 4.x start private. Existing 5.0.x sharing choices are preserved.
 
@@ -52,7 +52,7 @@ Most platforms hard-code support for a handful of products and call it an ecosys
 
 **Built on the same contracts — ready to use today:**
 
-OEA ships built-in adapters for **Codex**, **Antigravity**, and **Claude Code**, plus optional integration packages for **DeepSeek Harness** and **Hermes Agent** ([`OEA-client-plugins-5.0.3.zip`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.0.3/OEA-client-plugins-5.0.3.zip) · [source & build guide](integrations/README.md)). These are examples of the open standard, not its boundary. All five support sharing across devices. Shared conversations use isolated directories on the computer running the tool, where account credentials stay.
+OEA ships built-in adapters for **Codex**, **Antigravity**, and **Claude Code**, plus optional integration packages for **DeepSeek Harness** and **Hermes Agent** ([`OEA-client-plugins-5.1.0.zip`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.1.0/OEA-client-plugins-5.1.0.zip) · [source & build guide](integrations/README.md)). These are examples of the open standard, not its boundary. All five support sharing across devices. Shared conversations use isolated directories on the computer running the tool, where account credentials stay.
 
 <sub>
   <strong>Building your own Agent product?</strong> Ship a standalone adapter package (<code>logo.png</code> + <code>plugin.json</code> + <code>provider.py</code>) and OEA discovers it automatically on desktop and Android — start from the zero-key <a href="examples/provider-example-chat/">example template</a> and the <a href="docs/plugins/agent-providers.md">Agent Provider v2 specification</a>.
@@ -124,7 +124,7 @@ Step away from your desk without opening inbound ports or uploading files to a t
 
 <p align="center">
   <sub>The Android client is experimental. Use the same release on both devices.</sub><br>
-  <a href="https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.0.3/oea-mobile.apk">Download APK</a> · <a href="mobile/README.md#connect">Pair a phone</a> · <a href="mobile/README.md#connection-modes">Connection modes</a> · <a href="mobile/README.md#conversation-controls">Controls</a>
+  <a href="https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.1.0/oea-mobile.apk">Download APK</a> · <a href="mobile/README.md#connect">Pair a phone</a> · <a href="mobile/README.md#connection-modes">Connection modes</a> · <a href="mobile/README.md#conversation-controls">Controls</a>
 </p>
 
 ### 5. White-Box Control When Chat Isn’t Enough
@@ -154,10 +154,10 @@ Start with a conversation. When a task deserves structure, open two full-screen 
 
 ### 1. Start the Local Workbench (Windows x64 / Linux x64, Python 3.12+)
 
-Download the wheel from [Releases](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v5.0.3) and run (use `linux_x86_64` on Linux):
+Download the wheel from [Releases](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v5.1.0) and run (use `linux_x86_64` on Linux):
 
 ```sh
-python -m pip install "./orchestrate_everything_with_agents-5.0.3-py3-none-win_amd64.whl[web,mcp,workbench]"
+python -m pip install "./orchestrate_everything_with_agents-5.1.0-py3-none-win_amd64.whl[web,mcp,workbench]"
 oea start --allow-commands
 ```
 
@@ -166,7 +166,7 @@ oea start --allow-commands
 <details>
 <summary><strong>Checksums, Windows runtime, macOS status &amp; upgrades</strong></summary>
 
-- Verify packages against [`SHA256SUMS`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.0.3/SHA256SUMS).
+- Verify packages against [`SHA256SUMS`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.1.0/SHA256SUMS).
 - Windows wheels bundle the precompiled native sandbox component (no Rust required) and need the [Microsoft Visual C++ v14 x64 Redistributable](docs/getting-started.md#windows-runtime).
 - **macOS:** Native OS sandboxing is not yet supported. Documentation, SDK clients, and external integrations work, while local sandboxed command execution requires Windows x64 or Linux x64.
 - **Upgrading:** Stop the Host and client MCP processes, install the new wheel, refresh integrations, and keep Android on the same version. Check the [offline upgrade guide](docs/getting-started.md#update-tool) when moving from older schemas.
@@ -176,7 +176,7 @@ oea start --allow-commands
 ### 2. Connect Your Tools — or Register Your Own
 
 - **Built-in clients:** Click **Build → Plugins → MCP**, or run `oea install-integration --client codex` / `antigravity`.
-- **Optional integration bundle:** Grab [`OEA-client-plugins-5.0.3.zip`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.0.3/OEA-client-plugins-5.0.3.zip) or build from [`integrations/`](integrations/README.md).
+- **Optional integration bundle:** Grab [`OEA-client-plugins-5.1.0.zip`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.1.0/OEA-client-plugins-5.1.0.zip) or build from [`integrations/`](integrations/README.md).
 - **Custom product:** Follow **[Agent Provider v2](docs/plugins/agent-providers.md)** and start from the zero-key **[template](examples/provider-example-chat/)**.
 - **Phone pairing** · Open **Connected devices → Add device → Add phone**. Choose a role and create an invitation. Scan it, verify the six digits and tap **加密连接** (Connect securely) on the phone. Choose **Approve** on the computer.
 

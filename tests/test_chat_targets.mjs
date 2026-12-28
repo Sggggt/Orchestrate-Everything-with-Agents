@@ -52,7 +52,7 @@ test("external members use product names and registration numbers with disabled 
  const external=mentionTargets(current).filter(item=>item.value.startsWith("external:"));
  assert.deepEqual(external.map(item=>[item.value,item.label]),[["external:a","Codex #1"],["external:b","Codex #2"],["external:left","Other #3（已退出）"]]);
  assert.equal(external.find(item=>item.value==="external:left").disabled,true);
- assert.ok(external.every(item=>item.category==="外部 Agent"&&item.kind!=="terminal"));
+ assert.ok(external.every(item=>item.category==="外部智能体"&&item.kind!=="terminal"));
 });
 
 test("the picker disables signed-out members even when durable delivery is available",()=>{

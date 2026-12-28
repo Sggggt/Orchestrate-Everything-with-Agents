@@ -1,6 +1,7 @@
 package org.oea.mobile
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -19,6 +20,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.FontFamily
@@ -129,7 +132,7 @@ private fun MarkdownTable(table: TableBlock) {
     val rows = remember(table) {
         table.children().flatMap { it.children() }.map { it.children().filterIsInstance<TableCell>().toList() }.toList()
     }
-    if (rows.isEmpty()) return
+    if (rows.isEmpty() || rows.first().isEmpty()) return
     val widths = remember(table) {
         rows.first().indices.map { i ->
             val chars = rows.maxOf { row ->
@@ -142,6 +145,9 @@ private fun MarkdownTable(table: TableBlock) {
         }
     }
     // One scroll container and shared column widths keep the header aligned with every row.
+    BoxWithConstraints(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).border(1.dp, palette.outlineVariant, RoundedCornerShape(12.dp))) {
+    val spare = (maxWidth - widths.fold(0.dp) { total, width -> total + width } - (widths.size + 1).dp)
+        .coerceAtLeast(0.dp) / widths.size
     Column(Modifier.horizontalScroll(rememberScrollState()).background(palette.outlineVariant).padding(1.dp),
         verticalArrangement = Arrangement.spacedBy(1.dp)) {
         rows.forEachIndexed { index, cells ->
@@ -152,7 +158,7 @@ private fun MarkdownTable(table: TableBlock) {
                         index % 2 == 0 -> palette.surfaceVariant
                         else -> palette.surface
                     }
-                    RichText(cell, Modifier.width(widths[i]).fillMaxHeight().background(fill).padding(9.dp),
+                    RichText(cell, Modifier.width(widths[i]+spare).fillMaxHeight().background(fill).padding(11.dp),
                         fontWeight = if (cell.isHeader) titleWeight else null,
                         color = if (cell.isHeader) palette.onPrimaryContainer else palette.onSurface,
                         fontSize = 14.sp, lineHeight = 21.sp, textAlign = when (cell.alignment) {
@@ -164,28 +170,30 @@ private fun MarkdownTable(table: TableBlock) {
             }
         }
     }
+    }
 }
 
 @Composable
 private fun CodeBlock(text: String, language: String) {
-    Column(Modifier.fillMaxWidth().background(palette.background, cardShape).padding(horizontal = 12.dp)) {
+    Column(Modifier.fillMaxWidth().background(palette.surfaceContainerLow, cardShape)
+        .border(1.dp, palette.outlineVariant, cardShape).padding(horizontal = 14.dp, vertical = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(language.ifBlank { "代码" }, Modifier.weight(1f), color = palette.onSurfaceVariant,
                 fontFamily = FontFamily.Monospace, fontSize = 15.sp, maxLines = 1)
             CopyButton(text)
         }
-        Text(text, Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 12.dp),
+        Text(text, Modifier.horizontalScroll(rememberScrollState()).padding(top = 6.dp, bottom = 6.dp),
             fontFamily = FontFamily.Monospace, fontSize = 14.sp, lineHeight = 21.sp)
     }
 }
 
 @Composable
 private fun Blocks(parent: Node) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         for (node in parent.children()) {
             when (node) {
                 is TableBlock -> MarkdownTable(node)
-                is Heading -> RichText(node, fontWeight = titleWeight, fontSize = if (node.level < 3) 20.sp else 17.sp, lineHeight = 27.sp)
+                is Heading -> RichText(node, fontWeight = titleWeight, fontSize = when (node.level) { 1 -> 21.sp; 2 -> 18.sp; else -> 16.sp }, lineHeight = 27.sp)
                 is FencedCodeBlock -> CodeBlock(node.literal.removeSuffix("\n"), node.info.orEmpty())
                 is IndentedCodeBlock -> CodeBlock(node.literal.removeSuffix("\n"), "")
                 is HtmlBlock -> Text(node.literal)

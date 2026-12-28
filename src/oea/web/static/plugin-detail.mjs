@@ -524,7 +524,7 @@ export async function renderPluginDetail(app, root, { buildPlugin }) {
             ${glyph(name, plugin.id === "agent-factory" ? "agents" : "cube", plugin.id === "agent-factory" ? "jade" : "iris")}
             <div>
               <h1>${localizedText(name)}</h1>
-              <small>${plugin.official ? uiText("官方内置 · ","Official · ") : ""}v${escape(plugin.version)}${plugin.description ? " · " + escape(plugin.description) : ""}</small>
+              <small>${plugin.official ? uiText("官方内置 · ","Official · ") : ""}v${escape(plugin.version)}${plugin.description && !provider ? " · " + escape(plugin.description) : ""}</small>
             </div>
           </div>
           <div class="v2-actions">
@@ -538,8 +538,8 @@ export async function renderPluginDetail(app, root, { buildPlugin }) {
         ${issues.length ? `<div class="boundary-note">${icon("info")}<div>${issues.map(issue => `${localizedText(issue.component || issue.field || uiMessage("插件","Plugin"))}：${localizedText(issue.reason === "CONFIGURATION_REQUIRED" ? uiMessage("请在下方填写连接信息后保存","Enter the connection details below and save") : issue.error?.safe_message || issue.error?.code || issue.reason || uiMessage("组件不可用","Component unavailable"))}`).join("；")}</div></div>` : ""}
         ${mcpComponents.length ? '<section class="plugin-settings-section"><h2><oea-label data-ui-zh="连接信息" data-ui-en="Connection details">连接信息</oea-label></h2><div data-inline-connections></div></section>' : ""}
         ${provider ? `<section class="plugin-settings-section"><h2>${uiText("第三方对话","Agent provider")}</h2>
-          <p>${uiText("在群聊中 @ 已登录的 {0} 账号可唤醒对应会话。手机端可在当前群聊中打开或新建对话。",
-            "Mention a signed-in {0} account to wake its conversation. Open or create a conversation from the selected group on Android.",provider.name)}</p></section>` : ""}
+          <p>${uiText("支持与 {0} 私聊，也可在群聊中 @ 它。",
+            "Chat with {0} privately or mention it in a group.",provider.name)}</p></section>` : ""}
         ${skillComponents.length ? `<section class="plugin-settings-section"><h2><oea-label data-ui-zh="包含技能" data-ui-en="Included skills">包含技能</oea-label></h2><ul class="plugin-components">${skillComponents.map(({ component, idx }) => {
           const title = component.definition?.name || component.name || component.skill_id;
           return `<li class="plugin-component">

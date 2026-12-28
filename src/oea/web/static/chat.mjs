@@ -1,3 +1,4 @@
+import { messageArrived } from "./motion.mjs";
 import { memberDialog, groupMembers } from "./peer-project.mjs";
 import { conversationCounts, conversationStatus, conversationStatuses, receiptNotice } from "./chat-receipts.mjs";
 import { action, deviceBadge } from "./peer-ui.mjs";
@@ -44,7 +45,7 @@ export async function renderChat(app,root){
   s.chatProducts=productMap(products.items);
   d.board_id=d.reply?.board_id||general?.id;
   root.className="panel-page collaboration-page";
-  root.innerHTML=`<div class="v2-actions chat-controls">${s.peerList?.items?.length||externalMembers.some(m=>m.peer_id)?`<button class="btn" id="peer-members">${icon("desktop")}${uiText("协作成员","Team members")}</button>`:""}<button id="other-agents" class="btn">${uiText("其他 Agent","Other agents")}</button><label class="sr-only" for="collaboration-mode">${uiText("协作模式", "Collaboration mode")}</label><select id="collaboration-mode"><option value="direct" ${uiOption("直接管理", "Direct management")}>${languageLabel("直接管理", "Direct management")}</option><option value="collaborative" ${uiOption("manager 协作", "Manager coordination")}>${languageLabel("manager 协作", "Manager coordination")}</option></select><button class="icon-btn" id="add-instance" ${uiAttr("title", "添加实例", "Add instance")} ${uiAttr("aria-label", "添加实例", "Add instance")}>${icon("plus")}</button></div><section class="v2-chat"><div id="message-feed" class="conversation group-conversation v2-feed" role="log" ${uiAttr("aria-label", "群聊消息", "Group messages")}></div><button id="new-messages" class="v2-new-messages" hidden></button><form id="group-composer" class="composer v2-composer"><div id="reply-strip"></div>
+  root.innerHTML=`<div class="v2-actions chat-controls">${s.peerList?.items?.length||externalMembers.some(m=>m.peer_id)?`<button class="btn" id="peer-members">${icon("desktop")}${uiText("协作成员","Team members")}</button>`:""}<button id="other-agents" class="btn">${uiText("外部智能体","Other agents")}</button><label class="sr-only" for="collaboration-mode">${uiText("协作模式", "Collaboration mode")}</label><select id="collaboration-mode"><option value="direct" ${uiOption("直接管理", "Direct management")}>${languageLabel("直接管理", "Direct management")}</option><option value="collaborative" ${uiOption("分工协作", "Coordinated")}>${languageLabel("分工协作", "Coordinated")}</option></select><button class="icon-btn" id="add-instance" ${uiAttr("title", "新建对话", "Add instance")} ${uiAttr("aria-label", "新建对话", "Add instance")}>${icon("plus")}</button></div><section class="v2-chat"><div id="message-feed" class="conversation group-conversation v2-feed" role="log" ${uiAttr("aria-label", "群聊消息", "Group messages")}></div><button id="new-messages" class="v2-new-messages" hidden></button><form id="group-composer" class="composer v2-composer"><div id="reply-strip"></div>
     <div id="send-preview" role="status" hidden></div>
     <div id="recipient-chips" ${uiAttr("aria-label", "收件人", "Recipients")}></div>
     <label class="sr-only" for="message-content">${uiText("消息正文", "Message")}</label>
@@ -64,7 +65,7 @@ export async function renderChat(app,root){
   document.addEventListener("visibilitychange",active.onReturn);
   document.addEventListener("visibilitychange",active.onVisible);document.addEventListener("oea-modal-close",active.onVisible);
   $("#collaboration-mode").value=s.session.mode;
-  $("#collaboration-mode").onchange=async event=>{try{s.session=await rpc("sessions.set_mode",{session_id:s.session.id,mode:event.target.value,expected_epoch:s.session.epoch});updateTargets();notify(uiMessage("协作模式已更新，已接受的实例工作保留。", "Collaboration mode updated. Accepted work is preserved."));}catch(error){event.target.value=s.session.mode;notify(error.message,true);}};
+  $("#collaboration-mode").onchange=async event=>{try{s.session=await rpc("sessions.set_mode",{session_id:s.session.id,mode:event.target.value,expected_epoch:s.session.epoch});updateTargets();notify(uiMessage("协作方式已更新。", "Collaboration mode updated. Accepted work is preserved."));}catch(error){event.target.value=s.session.mode;notify(error.message,true);}};
   $("#add-instance").onclick=()=>addInstance(app,{onCreated:()=>renderChat(app,$("#page"))});
   const composer=$("#group-composer"), input=$("#message-content"), picker=$("#message-target"), menu=$("#recipient-menu");
   const notifyOnly=$("#notify-only"), requestWork=$("#request-work"), preview=$("#send-preview");
@@ -96,10 +97,10 @@ export async function renderChat(app,root){
     const others=matches.filter(item=>item.value!=="all"&&!item.value.startsWith("external:"));
     let options=matches.filter(item=>item.value==="all").map(renderTarget).join("");
     if(external.length||!term){
-      options+=`<h3>${languageLabel("外部 Agent","External agents")}</h3>`;
-      options+=external.length?external.map(renderTarget).join(""):`<div class="no-recipients">${languageLabel("尚无外部 Agent 加入本群","No external agents have joined this chat")}</div>`;
+      options+=`<h3>${languageLabel("外部智能体","External agents")}</h3>`;
+      options+=external.length?external.map(renderTarget).join(""):`<div class="no-recipients">${languageLabel("尚无外部智能体 加入本群","No external agents have joined this chat")}</div>`;
       if(external.some(item=>item.disabled))options+=`<p class="no-recipients">${uiText("离线时仍可留言，但暂时无法唤醒对方。","You can leave a message while they’re offline. They can’t respond immediately.")}</p>`;
-      options+=`<button type="button" data-copy-join>${icon("link")}<span>${languageLabel("复制入群指令","Copy join instructions")}</span></button>`;
+      options+=`<button type="button" data-copy-join>${icon("link")}<span>${languageLabel("复制邀请","Copy join instructions")}</span></button>`;
     }
     let group="";
     for(const item of others){if(item.category&&item.category!==group)options+=`<h3>${escape(item.category)}</h3>`;group=item.category;options+=renderTarget(item);}
@@ -187,8 +188,8 @@ export async function renderChat(app,root){
       }
       if(composer.isConnected){
         const counts=conversationCounts(receipt.issues);
-        if(receipt.issues?.some(issue=>issue.reason==="WORK_NOT_ACCEPTED"))notify(uiMessage("消息已保存，部分收件人的工作未接受。请查看消息回执。", "Message saved. Some recipients did not accept work. See the receipt."));
-        else if(counts.issues)notify(uiMessage("消息已保存，请查看回执中的处理结果。", "Message saved. See the receipt for the outcome."));
+        if(receipt.issues?.some(issue=>issue.reason==="WORK_NOT_ACCEPTED"))notify(uiMessage("已保存，部分成员未能接收任务。", "Message saved. Some recipients did not accept work. See the receipt."));
+        else if(counts.issues)notify(uiMessage("已保存，请查看送达详情。", "Message saved. See the receipt for the outcome."));
         else if(receipt.issues?.length)notify(receiptNotice(counts));
         await loadLatest(app);
       }
@@ -209,11 +210,11 @@ export async function renderChat(app,root){
     const {local,external,request}=deliveryPlan(d.recipients,d.notifyOnly,d.reply?.owner);
     const scope=d.reply?.private?uiText("私聊 · {0}","Private · {0}",d.reply.name):uiText("群内可见","Visible to the group");
     const effects=[];
-    if(request)effects.push(uiText("请求 {0} 位本地成员处理，可能启动任务并消耗运行预算","Request work from {0} local members. May start runs and use their budgets.",local));
-    else if(local)effects.push(uiText("仅通知 {0} 位本地成员，不启动任务","Notify {0} local members without starting work",local));
+    if(request)effects.push(uiText("请 {0} 位成员处理，可能产生费用","Request work from {0} local members. May start runs and use their budgets.",local));
+    else if(local)effects.push(uiText("仅通知 {0} 位成员","Notify {0} local members without starting work",local));
     if(external)effects.push(d.notifyOnly
-      ?uiText("仅通知 {0} 位外部成员，不唤醒对话","Notify {0} external members without waking a conversation",external)
-      :uiText("请求 {0} 位外部成员处理，可唤醒已登录的插件对话","Request work from {0} external members. May wake supported signed-in conversations.",external));
+      ?uiText("仅通知 {0} 位外部成员","Notify {0} external members without waking a conversation",external)
+      :uiText("请 {0} 位外部成员处理","Request work from {0} external members. May wake supported signed-in conversations.",external));
     preview.hidden=effects.length===0;
     preview.innerHTML=preview.hidden?"":[scope,...effects].join(" · ");
     $(".send-modes",composer).hidden=!local&&!external;
@@ -270,13 +271,13 @@ export function recipientLabels(message,state){
   if(message.board?.scope==="inbox"&&!recipients.get(message.board.owner_instance_id).name)recipients.get(message.board.owner_instance_id).name=message.board.owner_name;
   const unresolved=(message.issues||[]).filter(issue=>issue.field==="agent_mentions").map(({target,reason})=>{
     const name=state.agents?.find(row=>row.definition.id===target)?.definition.name||target;
-    return `@${name}（${reason==="RECIPIENT_AMBIGUOUS"?languageLabel("请指定实例", "Choose an instance"):reason==="SESSION_REQUIRED"?languageLabel("需指定会话实例", "Choose a session instance"):languageLabel("未送达", "Undelivered")}）`;
+    return `@${name}（${reason==="RECIPIENT_AMBIGUOUS"?languageLabel("请选择对话", "Choose an instance"):reason==="SESSION_REQUIRED"?languageLabel("请选择对话", "Choose a session instance"):languageLabel("未送达", "Undelivered")}）`;
   });
   return [message.board?.scope==="inbox"?languageLabel("私聊", "Private chat"):languageLabel("群聊", "Group chat"),...[...recipients].map(([id,value])=>"@"+(conversationLabel(state.instances.find(item=>item.id===id)?.name||value.name||id))+(value.workIssue?languageLabel(`（未启动 · ${value.workIssue}）`,` (not started · ${value.workIssue})`):value.failed?languageLabel("（未送达）", " (undelivered)"):"")),...unresolved];
 }
 export function messageSource(message,state){
   const source=message.source,instance=state.instances.find(value=>value.id===source.instance_id);
-  const name=source.kind==="external"&&source.registration_no?(source.product||source.name||languageLabel("外部 Agent","External Agent"))+" #"+source.registration_no:source.kind==="user"?languageLabel("你", "You"):source.name||instance?.name||state.agents.find(row=>row.definition.id===source.agent_id)?.definition.name||(source.kind==="external"?languageLabel("外部 Agent","External Agent"):"Agent");
+  const name=source.kind==="external"&&source.registration_no?(source.product||source.name||languageLabel("外部智能体","External Agent"))+" #"+source.registration_no:source.kind==="user"?languageLabel("你", "You"):source.name||instance?.name||state.agents.find(row=>row.definition.id===source.agent_id)?.definition.name||(source.kind==="external"?languageLabel("外部智能体","External Agent"):"Agent");
   return {name:conversationLabel(source.peer_id?source.name||source.display_name||name:name),agentId:source.agent_id||instance?.agent_id,instanceId:source.instance_id,kind:source.kind};
 }
 function deviceInfo(s,source){
@@ -337,15 +338,15 @@ export function deliverySummary(message){
   }
   const counts=conversationCounts(issues);
   status.push(...conversationStatuses(counts));
-  if(counts.issues)status.push(`<strong>${uiText("回执问题 {0}","Receipt issues {0}",counts.issues)}</strong>`);
-  const hints=deliveries.map(item=>[item.instance_name||item.name,item.read_at?new Date(item.read_at).toLocaleString():languageLabel("未读","Unread")].join(" · "));
+  if(counts.issues)status.push(`<strong>${uiText("送达异常 {0}","Receipt issues {0}",counts.issues)}</strong>`);
+  const hints=deliveries.map(item=>[conversationLabel(item.instance_name||item.name),item.read_at?new Date(item.read_at).toLocaleString():languageLabel("未读","Unread")].join(" · "));
   return `<span title="${escape(hints.join("\n"))}">${status.join(" · ")}</span>`;
 }
 export function receiptDetails(receipt){
   const recipients=(receipt.deliveries||[]).filter(d=>d.kind!=="user");
   const outcomes=new Map((receipt.issues||[]).map(issue=>[issue.target,issue.reason]));
   const rows=recipients.map(d=>{
-    const recipient=d.instance_name||d.name||languageLabel("群成员","Group member");
+    const recipient=conversationLabel(d.instance_name||d.name||languageLabel("群成员","Group member"));
     const name=d.registration_no?recipient+" #"+d.registration_no:recipient;
     const reason=outcomes.get(d.member_id||d.instance_id);
     const state=d.status==="queued_offline"?uiText("离线待送达","Queued offline"):
@@ -369,30 +370,68 @@ async function loadLatest(app,jump=true){if(!active||app.state.page!=="chat"||!$
 const starters=[
   ["交叉评审","Review a change","请分别评审当前改动，标明文件、行号和复现条件，再核对彼此的结论。","Review the current changes independently. Cite files, lines and reproduction steps, then compare findings."],
   ["方案比较","Compare designs","请给出两种实现方式，比较成本、风险和可验证的验收条件，最后列出分歧。","Compare two approaches by cost, risk and acceptance checks. List any remaining disagreements."],
-  ["跨客户端协作","Pair clients","请由一位成员梳理当前项目的启动步骤，另一位核对依赖和遗漏，最后给出一份简明指南。","Have one agent outline the startup steps and another check dependencies and gaps. Produce a concise guide."],
+  ["一起协作","Pair clients","请由一位成员梳理当前项目的启动步骤，另一位核对依赖和遗漏，最后给出一份简明指南。","Have one agent outline the startup steps and another check dependencies and gaps. Produce a concise guide."],
   ["离线检查","Offline readiness","请只读检查本地运行需要哪些外部服务，标出断网后仍可用的功能和验证方法。","Identify external dependencies without making changes. List features available offline and how to verify them."],
   ["项目规范","Project conventions","请从项目公开文档提取开发规范，整理成可复用的 Skill 草稿，逐条附上依据。","Turn the public project conventions into a reusable Skill draft and cite the source for each rule."]
 ];
 function starterPanel(){
   return empty(uiMessage("开始协作","Start collaborating"),"",`
     <div class="chat-starters">
-      <p>${uiText("已登录的外部客户端可通过 OEA 插件入群，无需在这里另填模型密钥。","Join through the OEA plugin in a signed-in client without adding a model key here.")}</p>
-      <button class="btn" data-clients>${uiText("检测本机客户端","Check local clients")}</button>
-      <button class="btn primary" data-copy-join>${uiText("复制入群指令","Copy join instructions")}</button>
+      <button class="btn" data-clients>${uiText("检查连接","Check local clients")}</button>
+      <button class="btn primary" data-copy-join>${uiText("复制邀请","Copy join instructions")}</button>
       <p data-detected role="status"></p>
-      <p>${uiText("选一个场景填入草稿，再选择收件人。","Pick a draft to edit, then select recipients.")}</p>
       ${starters.map(([zh,en],i)=>`<button class="btn small" data-starter="${i}">${uiText(zh,en)}</button>`).join("")}
     </div>`);
 }
 async function copyJoin(s){
-  try{await navigator.clipboard.writeText(externalJoinInstruction(s));notify(uiMessage("入群指令已复制，请发给要加入本群的外部 Agent。","Join instructions copied. Send them to the external Agent you want to join."));}
-  catch{notify(uiMessage("未能复制入群指令。","Could not copy the join instructions."),true);}
+  try{await navigator.clipboard.writeText(externalJoinInstruction(s));notify(uiMessage("已复制邀请，发给对方即可。","Join instructions copied. Send them to the external Agent you want to join."));}
+  catch{notify(uiMessage("未能复制邀请。","Could not copy the join instructions."),true);}
 }
 function renderFeed(app,bottom=false){const feed=$("#message-feed");if(!feed||!active)return;const restore=bottom?null:captureReader(feed,".v2-message");const s=app.state;
-  feed.innerHTML=`${active.records.length?`<p><button class="btn" id="older-messages">${uiText("查看更早消息", "View earlier messages")}</button></p>`:starterPanel()}${active.records.map(message=>{const source=message.source,{name}=messageSource(message,s);return `<article data-id="${escape(message.id)}" class="v2-message ${escape(source.kind)}">${sourceAvatar(message,s)}<div class="v2-message-main"><div class="v2-message-meta"><strong>${escape(name)}</strong>${deviceBadge(deviceInfo(s,source),true)}<time>${dateMarkup(message.created_at)}</time></div><div class="message-recipients">${recipientLabels(message,s).map(label=>`<span>${escape(label)}</span>`).join("")}</div>${message.reply_to?`<div class="v2-muted">${uiText("↳ 关联原讨论", "↳ Original discussion")}</div>`:""}<div class="v2-bubble markdown">${imageLinks(source.image_ids,s.project.id)}${markdown(message.content)}</div><div class="v2-message-foot">${deliverySummary(message)}<button data-reply="${escape(message.id)}" ${uiAttr("title", "答复", "Reply")} ${uiAttr("aria-label", "答复", "Reply")}>${icon("reply")}</button><button data-receipt="${escape(message.id)}" ${uiAttr("title", "消息回执", "Message receipt")} ${uiAttr("aria-label", "消息回执", "Message receipt")}>${icon("list")}</button></div></div></article>`;}).join("")}`;
-  for(const button of feed.querySelectorAll("[data-member-peer]")){
-    const row=active.records.find(row=>row.id===button.closest("[data-id]").dataset.id);
-    button.onclick=()=>memberDialog(app,deviceInfo(s,row.source));
+  const latest=active.records.at(-1)?.id??null,prior=active.visibleTail;
+  active.visibleTail=latest;
+  if(!active.records.length){
+    active.rendered=new Map();
+    feed.innerHTML=starterPanel();
+  }else{
+    const old=active.rendered||new Map(), rendered=new Map();
+    if(!old.size)feed.replaceChildren();
+    if(active.hasOlder&&!$("#older-messages",feed)){
+      feed.prepend(element(`<p><button class="btn" id="older-messages">${uiText("更早消息","Earlier messages")}</button></p>`));
+    }
+    let cursor=feed.querySelector("article.v2-message");
+    for(const message of active.records){
+      const {source,id,content}=message;
+      const name=messageSource(message,s).name;
+      const meta=`${sourceAvatar(message,s)}<div class="v2-message-main">
+        <div class="v2-message-meta"><strong>${escape(name)}</strong>${deviceBadge(deviceInfo(s,source),true)}<time>${dateMarkup(message.created_at)}</time></div>
+        <div class="message-recipients">${recipientLabels(message,s).map(label=>`<span>${escape(label)}</span>`).join("")}</div>
+        ${message.reply_to?`<div class="v2-muted">${uiText("↳ 关联原讨论","↳ Original discussion")}</div>`:""}
+        <div class="v2-bubble markdown"></div><div class="v2-message-foot">${deliverySummary(message)}
+        <button data-reply="${escape(id)}" ${uiAttr("title","回复","Reply")} ${uiAttr("aria-label","回复","Reply")}>${icon("reply")}</button>
+        <button data-receipt="${escape(id)}" ${uiAttr("title","送达详情","Delivery details")} ${uiAttr("aria-label","送达详情","Delivery details")}>${icon("list")}</button>
+        <span class="v2-read-state" data-read-position="${message.position}" data-read-board="${escape(message.board_id)}"></span></div></div>`;
+      const images=imageLinks(source.image_ids,s.project.id);
+      let entry=old.get(id);
+      if(!entry||entry.meta!==meta||entry.content!==content||entry.images!==images){
+        const node=element(`<article data-id="${escape(id)}" class="v2-message ${escape(source.kind)}">${meta}</article>`);
+        const bubble=$(".v2-bubble",node);
+        // A delivery change should never reparse Markdown, math or image previews.
+        if(entry&&entry.content===content&&entry.images===images)bubble.replaceWith($(".v2-bubble",entry.node));
+        else bubble.innerHTML=images+markdown(content);
+        const peer=$("[data-member-peer]",node);
+        if(peer)peer.onclick=()=>memberDialog(app,deviceInfo(s,source));
+        if(entry?.node===cursor)cursor=cursor.nextElementSibling;
+        entry?.node.remove();
+        entry={node,meta,images,content};
+      }
+      if(entry.node===cursor)cursor=cursor.nextElementSibling;
+      else feed.insertBefore(entry.node,cursor);
+      rendered.set(id,entry);
+    }
+    for(const [id,entry] of old)if(!rendered.has(id))entry.node.remove();
+    active.rendered=rendered;
+    if(bottom&&latest&&prior!==undefined&&latest!==prior)messageArrived(rendered.get(latest)?.node);
   }
   for(const button of feed.querySelectorAll("[data-starter]"))button.onclick=()=>{
     const input=$("#message-content"), task=starters[Number(button.dataset.starter)];
@@ -420,7 +459,6 @@ function renderFeed(app,bottom=false){const feed=$("#message-feed");if(!feed||!a
     if(button)action(button,()=>openTarget(app,button),null);
   };
   if(!active.hasOlder)$("#older-messages",feed)?.parentElement.remove();
-  feed.querySelectorAll(".v2-message-foot").forEach((footer,index)=>{const stamp=document.createElement("span");stamp.className="v2-read-state";stamp.dataset.readPosition=String(active.records[index].position);stamp.dataset.readBoard=active.records[index].board_id;stamp.title=languageLabel("当前浏览器的用户阅读位置，与 Agent 阅读或工作完成分别记录。", "Your reading position in this browser is tracked separately from agent reads and task completion.");footer.append(stamp);});
   updateReadStamps();
   if(bottom)feed.scrollTop=feed.scrollHeight;else restore();
   for(const button of feed.querySelectorAll("[data-reply]"))button.onclick=()=>active.reply(active.records.find(value=>value.id===button.dataset.reply));
@@ -431,7 +469,7 @@ function renderFeed(app,bottom=false){const feed=$("#message-feed");if(!feed||!a
       if(view!==active)return;
       const body=element(`<div>${receiptDetails(receipt)}</div>`);
       view.receipt={id,body};
-      modal(uiMessage("消息回执","Message receipt"),body).onclose=()=>{view.receipt=null;};
+      modal(uiMessage("送达详情","Message receipt"),body).onclose=()=>{view.receipt=null;};
     }catch(error){notify(error.message,true);}
   };
   const previous=$("#older-messages",feed);
@@ -460,7 +498,7 @@ function renderFeed(app,bottom=false){const feed=$("#message-feed");if(!feed||!a
 }
 function updateReadStamps(){
   if(!active)return;
-  for(const stamp of document.querySelectorAll("[data-read-position]"))stamp.textContent=Number(stamp.dataset.readPosition)<=(active.readPositions[stamp.dataset.readBoard]||0)?languageLabel("我已读", "Read"):languageLabel("未标记已读", "Unread");
+  for(const stamp of document.querySelectorAll("[data-read-position]"))stamp.textContent=Number(stamp.dataset.readPosition)<=(active.readPositions[stamp.dataset.readBoard]||0)?languageLabel("我已读", "Read"):languageLabel("未读", "Unread");
   const counts=new Map(active.records.map(message=>[message.id,(message.deliveries||[]).filter(item=>item.kind!=="user"&&item.read_at!=null).length]));
   for(const count of document.querySelectorAll("[data-delivery-read-count]"))if(counts.has(count.dataset.deliveryReadCount))count.textContent=counts.get(count.dataset.deliveryReadCount);
 }
@@ -504,8 +542,8 @@ export function addInstance(app,{agentId=null,onCreated}={}){
   const s=app.state,session=s.session,page=s.page;
   if(!session){app.createSession();return;}
   const agents=s.agents.map(row=>row.definition).filter(agent=>agent.enabled&&(!agentId||agent.id===agentId));
-  if(!agents.length){notify(uiMessage("当前没有可添加实例的 Agent。", "No agents are available for a new instance."),true);return;}
-  const content=element(`<form><div class="field"><label for="instance-agent">Agent</label><select id="instance-agent" ${agentId?"disabled":""}>${agents.map(agent=>`<option value="${escape(agent.id)}">${escape(agent.name)}</option>`).join("")}</select></div><div class="field" data-instance-role hidden><label for="instance-role">${uiText("角色", "Role")}</label><select id="instance-role"><option value="main" ${uiOption("主 Agent", "Lead agent")}>${languageLabel("主 Agent", "Lead agent")}</option><option value="manager">manager</option></select></div><div class="field"><label for="instance-name">${uiText("实例名称", "Instance name")}</label><input id="instance-name" required maxlength="256" ${uiAttr("placeholder", "例如：文档审阅 01", "e.g. Document reviewer 01")}></div><p><button class="btn primary">${uiText("添加实例", "Add instance")}</button></p></form>`);
+  if(!agents.length){notify(uiMessage("暂无可用智能体。", "No agents are available for a new instance."),true);return;}
+  const content=element(`<form><div class="field"><label for="instance-agent">${uiText("智能体","Agent")}</label><select id="instance-agent" ${agentId?"disabled":""}>${agents.map(agent=>`<option value="${escape(agent.id)}">${escape(agent.name)}</option>`).join("")}</select></div><div class="field" data-instance-role hidden><label for="instance-role">${uiText("角色", "Role")}</label><select id="instance-role"><option value="main" ${uiOption("执行者", "Lead agent")}>${languageLabel("执行者", "Lead agent")}</option><option value="manager" ${uiOption("负责人","Coordinator")}>${languageLabel("负责人","Coordinator")}</option></select></div><div class="field"><label for="instance-name">${uiText("对话名称", "Chat name")}</label><input id="instance-name" required maxlength="256" ${uiAttr("placeholder", "例如：文档审阅 01", "e.g. Document reviewer 01")}></div><footer class="dialog-footer"><button class="btn primary">${uiText("创建", "Create")}</button></footer></form>`);
   const agent=$("#instance-agent",content),role=$("#instance-role",content),roleField=$("[data-instance-role]",content);
   const updateRole=()=>{
     roleField.hidden=session.mode!=="collaborative";
@@ -515,7 +553,7 @@ export function addInstance(app,{agentId=null,onCreated}={}){
     if(roleField.hidden||managerOption.disabled)role.value="main";
   };
   agent.onchange=updateRole;updateRole();
-  const close=modal(uiMessage("添加工作实例", "Add work instance"),content);
+  const close=modal(uiMessage("新建对话", "New chat"),content);
   if(agentId)$("#instance-name",content).focus();
   content.onsubmit=async event=>{
     event.preventDefault();

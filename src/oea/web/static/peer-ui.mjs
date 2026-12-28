@@ -15,7 +15,7 @@ export function deviceBadge(device,interactive=false){
   const tag=interactive?"button":"span";
   const tooltip=device.online&&device.path==="relay"?["加密中继","Encrypted relay"]:
     device.online&&device.path==="direct"?["局域网直连","Direct connection"]:deviceState(device);
-  return `<${tag} class="peer-badge" ${interactive?'type="button" data-member-peer="'+e(device.peer_id)+'"':""} style="--device-hue:${color}" ${uiAttr("title",...tooltip)}>${icon(device.kind==="mobile"?"phone":"desktop")}${e(device.display_name)||t("协作设备","Team device")}<i class="${device.online?"live":device.state==="reconnecting"||device.retry_attempt?"retry":""}"></i></${tag}>`;
+  return `<${tag} class="peer-badge" ${interactive?'type="button" data-member-peer="'+e(device.peer_id)+'"':""} data-tone="${color%8}" ${uiAttr("title",...tooltip)}>${icon(device.kind==="mobile"?"phone":"desktop")}${e(device.display_name)||t("协作设备","Team device")}<i class="${device.online?"live":device.state==="reconnecting"||device.retry_attempt?"retry":""}"></i></${tag}>`;
 }
 
 const failures={
@@ -68,7 +68,7 @@ export function sharingFields(policy,devices,tool=false){
     </fieldset>
     ${tool?`<p>${t("获准设备可直接创建对话，在这台电脑的独立目录中工作，并遵守项目权限。","Authorized devices can create conversations directly. They run in separate folders here with access limited by project permissions.")}</p>`:
     `<label class="peer-toggle"><input type="checkbox" name="approval_required" ${policy.approval_required?"checked":""}>${t("别人修改时需我同意","Require my approval for changes")}</label>
-    <p>${t("对方创建、修改或删除本项目中的 Agent 和其他内容时，会先发到你的收件箱等你确认。正常对话与运行不受影响。","Requests to create, edit or delete agents and other project content go to your inbox. Regular conversations and runs can continue.")}</p>`}`;
+    <p>${t("对方修改项目内容前，需在收件箱中确认。","Requests to create, edit or delete agents and other project content go to your inbox. Regular conversations and runs can continue.")}</p>`}`;
 }
 
 export function bindSharing(form,policy){

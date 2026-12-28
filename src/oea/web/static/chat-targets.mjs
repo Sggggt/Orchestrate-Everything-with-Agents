@@ -29,12 +29,12 @@ export function mentionTargets({session,agents,instances,externalMembers=[]}) {
         title:label("注册号 #","Registration #")+member.registration_no,
         disabled:left||offline||member.can_notify===false,
         mentionNames:[member.name,String(member.registration_no),"#"+member.registration_no],
-        kind:"agents",category:label("外部 Agent","External agents")};
+        kind:"agents",category:label("外部智能体","External agents")};
     }),
     ...managers.map(instance=>({value:"agent:"+instance.agent_id,label:definitions.get(instance.agent_id).name,title:"manager · "+conversationLabel(instance.name)+" · "+instance.agent_id,kind:"agents",category:"manager"})),
     ...ordinary.map(instance=>({value:instance.id,label:definitions.get(instance.agent_id).name+" · "+conversationLabel(instance.name),title:conversationLabel(instance.name),kind:"terminal",category:label("实例","Instance")}))
   ];
-  return session.mode==="collaborative"&&ordinary.length?[{value:"all",label:label("所有实例","All instances"),title:label("当前会话的所有可用普通实例","All available work instances in this session"),kind:"grid",category:""},...targets]:targets;
+  return session.mode==="collaborative"&&ordinary.length?[{value:"all",label:label("所有对话","All instances"),title:label("此会话中所有可用对话","All available work instances in this session"),kind:"grid",category:""},...targets]:targets;
 }
 
 export function externalJoinInstruction({project,session}) {

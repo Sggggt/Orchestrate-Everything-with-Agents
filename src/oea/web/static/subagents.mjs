@@ -131,7 +131,7 @@ export function childPanel({button,call,renderRow}){
       <div class="peer-row"><span>${icon("eye")} ${t("只读查看中","Read only")}</span>
         <button class="btn" data-refresh>${icon("refresh")}${t("刷新","Refresh")}</button></div>
       <div class="child-picker peer-row"></div><div class="child-trail peer-row"></div>
-      <div class="child-scroll"><button class="btn" data-older hidden>${t("加载更早的消息","Load earlier messages")}</button>
+      <div class="child-scroll"><button class="btn" data-older hidden>${t("更早消息","Load earlier messages")}</button>
         <div class="native-log"></div><p hidden role="alert">${t("暂时无法打开此子代理，请刷新或返回主对话。","This subagent is unavailable. Refresh or return to the main conversation.")}</p></div>
       <button class="btn child-jump" hidden>${t("回到最新","Jump to latest")}</button>
     </div>`);

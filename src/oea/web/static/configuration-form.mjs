@@ -8,7 +8,7 @@ const FOLDER_LIST_FIELDS = new Set(["references", "writable_directories", "denie
 // Rendering follows the server's configuration schema; labels are presentation.
 export const labels = {
   id:"标识",name:"名称",description:"职责说明",enabled:"启用",model:"模型",base_url:"API 地址",credential_ref:"密钥来源引用",loading:"工具参数加载",
-  system:"系统指令",agent_md:"Agent 运行指令",temperature:"温度",reasoning_effort:"推理强度",max_output_tokens:"最大输出 token 数",
+  system:"系统指令",agent_md:"运行指令",temperature:"温度",reasoning_effort:"推理强度",max_output_tokens:"最大输出 token 数",
   context_window_tokens:"上下文窗口（token）",token_parameter:"供应商输出参数",timeout_seconds:"请求超时（秒）",local:"本地工具",functions:"Python 函数工具",
   mcp:"MCP 服务绑定",server_id:"服务标识",tools:"允许的工具",skills:"Skills",path:"目录",required:"执行前必需",input_tokens:"最大输入 token 数",
   pressure:"自动压缩阈值（比例）",tool_inline_tokens:"工具输出上限（token）",memory_tokens:"摘要长度上限（token）",safety_tokens:"预留 token 数",recent_turns:"保留的最近对话轮数",

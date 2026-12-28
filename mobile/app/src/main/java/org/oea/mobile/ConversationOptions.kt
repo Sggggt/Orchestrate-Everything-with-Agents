@@ -71,7 +71,7 @@ internal fun ComposerControls(model: ChatModel, enabled: Boolean, modifier: Modi
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         if (settings.commands.isNotEmpty()) Text("/", Modifier.clickable(enabled = enabled, role = Role.Button) {
             model.panel(Panel.Commands)
-        }.semantics { contentDescription = "原生命令与技能" }.padding(horizontal = 10.dp, vertical = 8.dp),
+        }.semantics { contentDescription = "命令和技能" }.padding(horizontal = 10.dp, vertical = 8.dp),
             fontSize = 18.sp, fontWeight = titleWeight, color = palette.primary)
         Row(Modifier.weight(1f), horizontalArrangement = if (agent) Arrangement.End else Arrangement.Start,
             verticalAlignment = Alignment.CenterVertically) {
@@ -128,14 +128,14 @@ internal fun ProviderStatus(model: ChatModel, enabled: Boolean) {
             val elevated = current?.elevated == true
             val color = if (!elevated) palette.onSurfaceVariant else if (palette.surface.red < 0.5f)
                 Color(0xFFFFAD71) else Color(0xFFAC4800)
-            Text(label, fontSize = 13.sp, color = color, fontWeight = titleWeight, maxLines = 1,
-                modifier = Modifier.clickable(enabled = active, role = Role.Button) { model.panel(Panel.Permission) }
+            Text(label, fontSize = 13.sp, color = color, fontWeight = titleWeight, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 115.dp).clickable(enabled = active, role = Role.Button) { model.panel(Panel.Permission) }
                     .padding(horizontal = 5.dp, vertical = 12.dp))
         }
         Spacer(Modifier.weight(1f))
         if (state.feed.task.running) {
             CircularProgressIndicator(Modifier.size(13.dp), strokeWidth = 2.dp)
-            Text("执行中", Modifier.padding(horizontal = 7.dp), fontSize = 13.sp, color = palette.onSurfaceVariant)
+            Spacer(Modifier.width(8.dp))
         }
         state.usage?.let { UsageIndicator(it) }
         val usage = state.feed.usage
@@ -246,19 +246,18 @@ internal fun ConversationOptions(panel: Panel, model: ChatModel, enabled: Boolea
         if (settings.notice.isNotEmpty()) Text(settings.notice, color = palette.onSurfaceVariant)
         for (mode in state.providerInfo?.launchModes.orEmpty().filter { it.id != settings.permission?.value }) {
             TextButton(onClick = { model.panel(Panel.Launch(mode)) }, enabled = enabled) {
-                Text("新建独立 ${mode.name} 对话")
+                Text("新建 ${mode.name} 对话")
             }
         }
         settings.approval?.let {
-            TextButton(onClick = { model.panel(Panel.Approval) }, enabled = active) { Text("审批方式 · ${it.label}  ›") }
-            Text("沙箱范围", fontWeight = titleWeight)
+            TextButton(onClick = { model.panel(Panel.Approval) }, enabled = active) { Text("确认方式 · ${it.label}  ›") }
+            Text("文件访问范围", fontWeight = titleWeight)
         }
     }
-    if (approval) Text("审批方式与访问范围分别设置。客户端要求的登录、表单与提问仍会显示。", color = palette.onSurfaceVariant)
     val setting = when { permissions -> settings.permission; approval -> settings.approval; else -> settings.model }
-    val choices = if (agent) listOf(Choice("", "跟随 Agent 默认模型")) +
+    val choices = if (agent) listOf(Choice("", "沿用默认模型")) +
         state.choices.items.map { Choice(it.id, it.name) } else setting?.choices.orEmpty()
-    if (agent) Text("只影响这个实例后续的新任务", color = palette.onSurfaceVariant)
+    if (agent) Text("仅对后续消息生效", color = palette.onSurfaceVariant)
     if (state.picking) LinearProgressIndicator(Modifier.fillMaxWidth())
     LazyColumn(Modifier.fillMaxWidth().heightIn(max = 440.dp)) {
         items(choices, key = { it.id }) { item ->
@@ -293,17 +292,17 @@ private fun WindowPanel(model: ChatModel, active: Boolean) {
             LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
         }
         if (state.route.page == Page.Agent) {
-            Text("上次模型请求的输入用量。新任务的容量由所选模型决定。", color = palette.onSurfaceVariant)
-            settings.capacity?.let { Text("当前模型窗口   ${"%,d".format(it)} tokens") }
+            Text("上次发送时的上下文用量。", color = palette.onSurfaceVariant)
+            settings.capacity?.let { Text("上下文长度   ${"%,d".format(it)} tokens") }
         } else if (state.providerInfo?.capabilities?.contains("context_window") == true) {
             var text by remember(settings.capacity) { mutableStateOf(settings.capacity?.toString().orEmpty()) }
             val value = text.toIntOrNull()
             val canResume = settings.canResume || state.feed.messages.isNotEmpty()
             OutlinedTextField(text, { if (it.length <= 10 && it.all(Char::isDigit)) text = it },
-                label = { Text("窗口上限（tokens）") }, placeholder = { Text("模型默认") },
+                label = { Text("上下文长度（Token）") }, placeholder = { Text("模型默认") },
                 modifier = Modifier.fillMaxWidth(), singleLine = true, enabled = active,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-            Text("留空使用模型默认值。实际容量以客户端返回的数据为准。", color = palette.onSurfaceVariant)
+            Text("留空使用默认值。", color = palette.onSurfaceVariant)
             Button(onClick = {
                 if (canResume) model.select("window", text) else model.newWindow(value)
             }, enabled = active && (text.isEmpty() || (value ?: 0) > 0) && value?.toLong() != settings.capacity,
@@ -314,6 +313,6 @@ private fun WindowPanel(model: ChatModel, active: Boolean) {
             settings.window.choices.forEach { option ->
                 TextButton(onClick = { model.select("window", option.id) }, enabled = active) { Text(option.name) }
             }
-        } else Text("当前客户端未提供调整窗口的选项。", color = palette.onSurfaceVariant)
+        } else Text("暂不支持调整。", color = palette.onSurfaceVariant)
     }
 }

@@ -25,10 +25,10 @@ export async function archiveAgent(app, id, revision) {
 }
 
 const groups = [
-  ["概览与画布", "Overview and canvas", []],
-  ["基本信息与职责", "Identity and responsibilities", [["instructions", "system"]]],
-  ["工具与运行设置", "Tools and run settings", [["context", "input_tokens"], ["execution", "budget"]]],
-  ["通信与协调", "Communication and coordination", []],
+  ["概览", "Overview and canvas", []],
+  ["基本信息", "Identity and responsibilities", [["instructions", "system"]]],
+  ["工具与权限", "Tools and run settings", [["context", "input_tokens"], ["execution", "budget"]]],
+  ["协作", "Communication and coordination", []],
 ];
 const basic = {
   budget: ["max_uncached_input_tokens", "max_output_tokens", "max_cost", "currency", "max_elapsed_seconds"],
@@ -36,7 +36,7 @@ const basic = {
 
 function partnerFields(owner, agents, role, changed) {
   const prefix = `partners-${role}`;
-  const section = element(`<div class="partner-fields"><div class="field"><label for="${prefix}">${uiText("允许联系的伙伴", "Allowed contacts")}</label><div class="input-actions"><input id="${prefix}" list="${prefix}-options" ${uiAttr("placeholder", "选择伙伴或输入 Agent ID", "Select a partner or enter an agent ID")}><datalist id="${prefix}-options"></datalist>${iconButton("plus", uiMessage("添加伙伴", "Add partner"))}</div><div class="partner-list"></div></div></div>`);
+  const section = element(`<div class="partner-fields"><div class="field"><label for="${prefix}">${uiText("允许联系的伙伴", "Allowed contacts")}</label><div class="input-actions"><input id="${prefix}" list="${prefix}-options" ${uiAttr("placeholder", "选择协作对象", "Select a partner or enter an agent ID")}><datalist id="${prefix}-options"></datalist>${iconButton("plus", uiMessage("添加伙伴", "Add partner"))}</div><div class="partner-list"></div></div></div>`);
   const input = $("input[list]", section), list = $(".partner-list", section);
   const partners = agents.map(row => row.definition).filter(agent => agent.id !== owner.id);
   const names = new Map(partners.map(agent => [agent.id, agent.name]));
@@ -52,7 +52,7 @@ function partnerFields(owner, agents, role, changed) {
   const add = () => {
     const id = input.value.trim();
     if (!id) return;
-    if (!/^[a-z][a-z0-9_-]{0,63}$/.test(id)) { notify(uiMessage("请输入有效的 Agent ID。", "Enter a valid agent ID."), true); return; }
+    if (!/^[a-z][a-z0-9_-]{0,63}$/.test(id)) { notify(uiMessage("请选择有效的智能体。", "Enter a valid agent ID."), true); return; }
     const permission = owner.communication ??= {};
     permission.departments = [...new Set([...(permission.departments || []), id])];
     input.value = ""; changed(); render();
@@ -67,7 +67,7 @@ export function confirmArchive(name, proceed) {
   const content=element(`<div><p>${uiText("将「{0}」及其对话移至回收站，之后可以恢复。","Move {0} and its conversations to Trash? You can restore them later.",name)}</p>
     <footer class="dialog-footer"><button class="btn" data-cancel>${uiText("取消","Cancel")}</button>
     <button class="btn primary" data-confirm>${uiText("归档","Archive")}</button></footer></div>`);
-  const close=modal(uiMessage("归档 Agent","Archive agent"),content);
+  const close=modal(uiMessage("归档智能体","Archive agent"),content);
   $("[data-cancel]",content).onclick=close;
   $("[data-confirm]",content).onclick=()=>{close();proceed();};
 }
@@ -96,7 +96,7 @@ export async function renderSettings(app, root) {
     if(!current?.dirty)selected=null;
   }
   selected ??= s.agents[0]?.definition.id;
-  root.innerHTML = `<aside class="settings-list"><button class="btn" id="new-agent" ${uiAttr("title", "新建 Agent", "New agent")} ${uiAttr("aria-label", "新建 Agent", "New agent")}>${icon("plus")}${uiText("新建 Agent","New agent")}</button><div id="agent-options">${s.agents.map(row => `<button class="settings-agent ${row.definition.id === selected ? "active" : ""}" data-agent="${escape(row.definition.id)}"><span class="v2-avatar">${escape(row.definition.name.slice(0, 1))}</span><span class="settings-agent-name" title="${escape(row.definition.id)}"><strong>${escape(row.definition.name)}</strong></span><span class="dot ${row.definition.enabled ? "online" : ""}" ${row.definition.enabled ? uiAttr("title","启用","Enabled") : uiAttr("title","停用","Disabled")} ${row.definition.enabled ? uiAttr("aria-label","启用","Enabled") : uiAttr("aria-label","停用","Disabled")}></span></button>`).join("")}</div></aside><section class="settings-form"><div class="v2-heading"><div><h1>${uiText("Agent 设置", "Agent settings")}</h1></div><div class="v2-actions"><button class="btn" id="import-agent" ${uiAttr("title", "导入配置", "Import configuration")} ${uiAttr("aria-label", "导入配置", "Import configuration")}>${icon("upload")}${uiText("导入","Import")}</button><button class="btn" id="export-agent" ${selected?"":"disabled"} ${uiAttr("title", "导出配置", "Export configuration")} ${uiAttr("aria-label", "导出配置", "Export configuration")}>${icon("download")}${uiText("导出","Export")}</button></div></div><nav class="v2-tabs" ${selected?"":"hidden"} ${uiAttr("aria-label", "配置分组", "Configuration groups")}>${groups.map(([title,english], index) => `<button data-tab="${index}" class="${index === tab ? "active" : ""}">${uiText(title,english)}</button>`).join("")}</nav><div id="config-body"></div></section>`;
+  root.innerHTML = `<aside class="settings-list"><button class="btn" id="new-agent" ${uiAttr("title", "新建智能体", "New agent")} ${uiAttr("aria-label", "新建智能体", "New agent")}>${icon("plus")}${uiText("新建智能体","New agent")}</button><div id="agent-options">${s.agents.map(row => `<button class="settings-agent ${row.definition.id === selected ? "active" : ""}" data-agent="${escape(row.definition.id)}"><span class="v2-avatar">${escape(row.definition.name.slice(0, 1))}</span><span class="settings-agent-name" title="${escape(row.definition.id)}"><strong>${escape(row.definition.name)}</strong></span><span class="dot ${row.definition.enabled ? "online" : ""}" ${row.definition.enabled ? uiAttr("title","启用","Enabled") : uiAttr("title","停用","Disabled")} ${row.definition.enabled ? uiAttr("aria-label","启用","Enabled") : uiAttr("aria-label","停用","Disabled")}></span></button>`).join("")}</div></aside><section class="settings-form"><div class="v2-heading"><div><h1>${uiText("智能体设置", "Agent settings")}</h1></div><div class="v2-actions"><button class="btn" id="import-agent" ${uiAttr("title", "导入配置", "Import configuration")} ${uiAttr("aria-label", "导入配置", "Import configuration")}>${icon("upload")}${uiText("导入","Import")}</button><button class="btn" id="export-agent" ${selected?"":"disabled"} ${uiAttr("title", "导出配置", "Export configuration")} ${uiAttr("aria-label", "导出配置", "Export configuration")}>${icon("download")}${uiText("导出","Export")}</button></div></div><nav class="v2-tabs" ${selected?"":"hidden"} ${uiAttr("aria-label", "配置分组", "Configuration groups")}>${groups.map(([title,english], index) => `<button data-tab="${index}" class="${index === tab ? "active" : ""}">${uiText(title,english)}</button>`).join("")}</nav><div id="config-body"></div></section>`;
   for (const button of root.querySelectorAll("[data-agent]")) {
     button.onclick = async () => { selected = button.dataset.agent; await renderSettings(app, root); reveal($("#config-body", root)); };
   }
@@ -118,8 +118,8 @@ export async function renderSettings(app, root) {
     const link = document.createElement("a"); link.href = url; link.download = draft.definition.id + ".json"; link.click(); URL.revokeObjectURL(url);
   };
   $("#import-agent", root).onclick = () => {
-    const content = element(`<form><div class="field"><label for="agent-import">${uiText("Agent 配置 JSON", "Agent configuration JSON")}</label><textarea id="agent-import" rows="14" required></textarea></div><footer class="dialog-footer">${iconButton("upload", uiMessage("载入表单", "Load form"), { type: "submit", className: "primary" })}</footer></form>`);
-    const close = modal(uiMessage("导入 Agent 配置", "Import agent configuration"), content);
+    const content = element(`<form><div class="field"><label for="agent-import">${uiText("智能体配置文件", "Agent configuration JSON")}</label><textarea id="agent-import" rows="14" required></textarea></div><footer class="dialog-footer">${iconButton("upload", uiMessage("载入表单", "Load form"), { type: "submit", className: "primary" })}</footer></form>`);
+    const close = modal(uiMessage("导入配置", "Import agent configuration"), content);
     content.onsubmit = event => {
       event.preventDefault();
       try {
@@ -139,7 +139,7 @@ export async function renderSettings(app, root) {
     const body = $("#config-body", root);
     if (!selected) {
       body.innerHTML=`<section class="role-intro"><h2>${uiText("选择智能体的职责","Choose an agent’s role")}</h2>
-        <p>${uiText("选择角色和模型，保存后即可开始对话。","Choose a role and model, then save to start a chat.")}</p>
+        <p>${uiText("选择角色和模型即可开始。","Choose a role and model, then save to start a chat.")}</p>
         <div class="role-options">${roleTemplates.map((role,index)=>`<button type="button" data-role-template="${index}">${icon(role.icon)}
           <strong>${uiText(...role.label)}</strong><span>${uiText(...role.instructions)}</span></button>`).join("")}</div>
         <button class="text-link" data-blank-agent>${icon("plus")}${uiText("自定义角色","Custom role")}</button></section>`;
@@ -150,10 +150,10 @@ export async function renderSettings(app, root) {
     const draft = draftFor(app, selected), [, , paths] = groups[tab];
     const definition = draft.definition, tools = definition.tools || {}, toolCount = (tools.local?.length || 0) + (tools.functions?.length || 0);
     const form = element(`<form class="v2-config-form">
-      <header class="settings-profile"><span class="settings-profile-avatar" title="${escape(definition.id)}">${icon("agents")}</span><div><h2>${escape(definition.name || selected)}</h2></div><button type="submit" class="btn primary" id="save-agent">${icon("check")}${uiText("保存设置","Save settings")}</button></header>
+      <header class="settings-profile"><span class="settings-profile-avatar" title="${escape(definition.id)}">${icon("agents")}</span><div><h2>${escape(definition.name || selected)}</h2></div><button type="submit" class="btn primary" id="save-agent">${icon("check")}${uiText("保存","Save")}</button></header>
       <div class="settings-capabilities"><span ${uiAttr("title", "本地工具", "Local tools")} ${uiAttr("aria-label","{0} 个本地工具","{0} local tools",toolCount)}>${icon("terminal")}${toolCount}</span>${tools.mcp?.length ? `<span ${uiAttr("title", "MCP 服务", "MCP services")} ${uiAttr("aria-label","{0} 个 MCP 服务","{0} MCP services",tools.mcp.length)}>${icon("plug")}${tools.mcp.length}</span>` : ""}<span title="Skills" ${uiAttr("aria-label","{0} 个 Skill","{0} skills",definition.skills?.length || 0)}>${icon("book")}${definition.skills?.length || 0}</span><span ${definition.workspace?.inherit_project !== false ? uiAttr("title","继承项目环境","Use project environment") : uiAttr("title","独立工作环境","Separate environment")} ${definition.workspace?.inherit_project !== false ? uiAttr("aria-label","继承项目环境","Use project environment") : uiAttr("aria-label","独立工作环境","Separate environment")}>${icon("folder")}</span></div>
       <div id="architecture-settings" ${tab !== 0 ? "hidden" : ""}></div><div id="config-fields" class="settings-fields"></div>
-      <footer class="settings-management" role="group" ${uiAttr("aria-label", "Agent 管理", "Agent management")}>
+      <footer class="settings-management" role="group" ${uiAttr("aria-label", "智能体管理", "Agent management")}>
         <button class="btn" type="button" id="check-agent" ${draft.revision?"":"disabled"}>${icon("shield")}${uiText("检查配置","Check configuration")}</button>
         <button class="btn" type="button" id="archive-agent" ${draft.revision?"":"disabled"}>${icon("archive")}${uiText("归档","Archive")}</button>
       </footer></form>`);
@@ -162,7 +162,7 @@ export async function renderSettings(app, root) {
     const changed = () => {
       draft.dirty = true;
       save.classList.add("has-changes");
-      const zh="保存设置（有未保存的修改）", en="Save settings (unsaved changes)";
+      const zh="保存更改", en="Save settings (unsaved changes)";
       for (const name of ["title","aria-label"]) {
         save.setAttribute(name,languageLabel(zh,en));
         save.setAttribute("data-ui-"+name+"-zh",zh);
@@ -196,7 +196,7 @@ export async function renderSettings(app, root) {
       renderWorkspace();
     }
     if (tab === 3) {
-      const section = element(`<section class="communication-settings"><fieldset><legend>${uiText("主 Agent", "Lead agent")}</legend><div data-main-partners></div></fieldset><section class="manager-settings" aria-labelledby="manager-settings-title"><div class="manager-heading"><div><h3 id="manager-settings-title">${uiText("协调角色", "Manager role")}</h3><p>${uiText("由 Manager 分配实例工作并跟进结果。", "The manager assigns work to instances and follows up on results.")}</p></div><label class="communication-switch"><span>${uiText("启用协调角色", "Enable manager role")}</span><input type="checkbox" role="switch" id="enable-manager"></label></div><div data-manager-fields></div></section></section>`);
+      const section = element(`<section class="communication-settings"><fieldset><legend>${uiText("主要智能体", "Lead agent")}</legend><div data-main-partners></div></fieldset><section class="manager-settings" aria-labelledby="manager-settings-title"><div class="manager-heading"><div><h3 id="manager-settings-title">${uiText("协调角色", "Manager role")}</h3><p>${uiText("由负责人分工并跟进。", "The manager assigns work to instances and follows up on results.")}</p></div><label class="communication-switch"><span>${uiText("启用协调角色", "Enable manager role")}</span><input type="checkbox" role="switch" id="enable-manager"></label></div><div data-manager-fields></div></section></section>`);
       fields.append(section);
       $("[data-main-partners]", section).append(partnerFields(definition, s.agents, "main", changed));
       const managerFields = $("[data-manager-fields]", section), toggle = $("#enable-manager", section);
@@ -207,7 +207,7 @@ export async function renderSettings(app, root) {
         if (!definition.manager) return;
         const manager = definition.manager;
         const linked = manager.model_ref == null;
-        const model = element(`<div class="manager-model"><label class="communication-switch"><span>${uiText("跟随 Agent 模型", "Use agent model")}</span><input type="checkbox" role="switch" data-link-model></label><label class="field">${uiText("模型", "Model")}<select required>${modelOptions(models, linked ? definition.model_ref : manager.model_ref)}</select></label></div>`);
+        const model = element(`<div class="manager-model"><label class="communication-switch"><span>${uiText("沿用主模型", "Use agent model")}</span><input type="checkbox" role="switch" data-link-model></label><label class="field">${uiText("模型", "Model")}<select required>${modelOptions(models, linked ? definition.model_ref : manager.model_ref)}</select></label></div>`);
         const link = $("[data-link-model]", model), select = $("select", model);
         link.checked = linked;
         link.disabled = linked && !models.length;
@@ -255,7 +255,7 @@ export async function renderSettings(app, root) {
       button.disabled = true;
       try {
         await archiveAgent(app, draft.definition.id, draft.revision);
-        notify(uiMessage("Agent 已归档，可从回收站恢复。", "Agent archived. You can restore it from Trash."));
+        notify(uiMessage("智能体已归档，可从回收站恢复。", "Agent archived. You can restore it from Trash."));
         if(root.isConnected&&s.page==="agent-settings")await renderSettings(app, root);
       } catch (error) {
         button.disabled = false;
@@ -270,7 +270,7 @@ export async function renderSettings(app, root) {
         const saved = await rpc("agents.save", { definition: draft.definition, expected_revision: draft.revision });
         Object.assign(draft, { revision: saved.revision, definition: saved.definition, dirty: false });
         await app.reloadAgents();
-        notify(uiMessage("配置已保存", "Configuration saved"));
+        notify(uiMessage("已保存", "Configuration saved"));
         await renderSettings(app, root);
       } catch (error) { notify(error.message, true); } finally { button.disabled = false; }
     };
@@ -303,13 +303,13 @@ async function newAgent(app, root, role=null) {
   const form=element(`<form class="agent-creation">
     <label class="field">${uiText("默认模型","Default model")}<select name="modelRef" required>${modelOptions(models,null)}</select></label>
     <button type="button" class="text-link" data-box>${icon("plus")}${uiText("新增模型连接","Add a model connection")}</button>
-    <label class="field">${uiText("Agent 名称","Agent name")}<input name="agentName" required maxlength="80" value="${role?escape(languageLabel(...role.label)):""}"></label>
+    <label class="field">${uiText("智能体名称","Agent name")}<input name="agentName" required maxlength="80" value="${role?escape(languageLabel(...role.label)):""}"></label>
     <label class="field">${uiText("职责","Responsibilities")}<textarea name="instructions" rows="3">${role?escape(languageLabel(...role.instructions)):""}</textarea></label>
-    <details><summary>${uiText("高级设置","Advanced")}</summary><label class="field">${uiText("稳定标识","Stable ID")}
+    <details><summary>${uiText("高级设置","Advanced")}</summary><label class="field">${uiText("内部名称","Stable ID")}
       <input name="identity" required pattern="[a-z][a-z0-9_\\-]{0,63}" value="agent-${crypto.randomUUID().slice(0,8)}"></label></details>
-    <footer class="dialog-footer"><button type="submit" class="btn primary" ${models.length?"":"disabled"}>${uiText("创建配置草稿","Create configuration draft")}</button></footer>
+    <footer class="dialog-footer"><button type="submit" class="btn primary" ${models.length?"":"disabled"}>${uiText("下一步","Next")}</button></footer>
   </form>`);
-  const close=modal(uiMessage("新建 Agent","New agent"),form);
+  const close=modal(uiMessage("新建智能体","New agent"),form);
   form.elements.identity.oninvalid=()=>{$("details",form).open=true;};
   $("[data-box]",form).onclick=()=>editModel(app,null,async saved=>{
     if(!form.isConnected)return;
@@ -360,7 +360,7 @@ async function capabilitySelectors(app, definition, fields, changed) {
   };
   enableFactory.onchange = () => { creation.enabled = enableFactory.checked; changed(); syncFactory(); };
   syncFactory();
-  permissions.innerHTML = `<h4>${uiText("允许的模型", "Allowed models")}</h4><div data-models></div><h4>${uiText("允许的插件", "Allowed plugins")}</h4><div data-plugins></div><label class="permission-toggle"><input type="checkbox" data-recursive>${uiText("允许新 Agent 继续创建定义", "Allow new agents to create definitions")}</label>`;
+  permissions.innerHTML = `<h4>${uiText("允许的模型", "Allowed models")}</h4><div data-models></div><h4>${uiText("允许的插件", "Allowed plugins")}</h4><div data-plugins></div><label class="permission-toggle"><input type="checkbox" data-recursive>${uiText("允许新智能体 继续创建智能体", "Allow new agents to create definitions")}</label>`;
   renderCheckGrid($("[data-models]", permissions), models, creation.model_refs, (id, on) => { creation.model_refs = toggleItem(creation.model_refs, id, on); changed(); });
   renderCheckGrid($("[data-plugins]", permissions), plugins, creation.plugins, (id, on) => { creation.plugins = toggleItem(creation.plugins, id, on); changed(); });
   const recursive = $("[data-recursive]", permissions);

@@ -15,6 +15,13 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowDropDown
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -30,7 +37,7 @@ import java.util.Date
 import java.util.Locale
 
 internal fun usageText(zh: String, en: String) = if (Locale.getDefault().language == "zh") zh else en
-private val series = listOf(Color(0xff8170d2), Color(0xff299f89), Color(0xffce8341), Color(0xff5289cf), Color(0xffc86991))
+private val series = listOf(Color(0xff3284b5), Color(0xff23a18a), Color(0xffd38b35), Color(0xff7892a2), Color(0xffd46960))
 private val providers = mapOf("codex" to "Codex", "claude-code" to "Claude Code", "antigravity" to "Antigravity",
     "hermes" to "Hermes", "deepseek-harness" to "DeepSeek Harness", "oea" to "OEA")
 private fun JSONObject.list(key: String): List<JSONObject> {
@@ -81,11 +88,19 @@ private fun date(ms: Long) = SimpleDateFormat("MM/dd HH:mm", Locale.getDefault()
 
 @Composable
 private fun Quota(account: JSONObject, subtitle: String) {
-    OutlinedCard(Modifier.fillMaxWidth(), shape = cardShape, colors = CardDefaults.outlinedCardColors(containerColor = palette.surface)) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    OutlinedCard(Modifier.fillMaxWidth(), shape = cardShape, border = BorderStroke(1.dp, palette.outlineVariant), colors = CardDefaults.outlinedCardColors(containerColor = palette.surface)) {
+        Column(Modifier.padding(horizontal = 18.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(account.modelName(), Modifier.weight(1f), fontSize = 16.sp, fontWeight = titleWeight)
-                Text(subtitle, color = palette.onSurfaceVariant, fontSize = 12.sp)
+                Box(Modifier.size(30.dp).clip(RoundedCornerShape(10.dp)).background(palette.primaryContainer),
+                    contentAlignment = Alignment.Center) {
+                    Icon(painterResource(R.drawable.usage), null, tint = palette.primary, modifier = Modifier.size(18.dp))
+                }
+                Spacer(Modifier.width(10.dp))
+                Text(account.modelName(), Modifier.weight(1f), fontSize = 16.sp, fontWeight = titleWeight,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.width(8.dp))
+                Text(subtitle, Modifier.widthIn(max = 128.dp), color = palette.onSurfaceVariant, fontSize = 12.sp,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             for (w in account.list("windows")) {
                 val remaining = w.optDouble("remaining")
@@ -94,11 +109,12 @@ private fun Quota(account: JSONObject, subtitle: String) {
                 Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(w.period(), fontSize = 13.sp)
-                        Text(if (valid) usageText("  余 ${remaining.toInt()}%", "  ${remaining.toInt()}% left")
-                            else usageText("  待更新", "  Pending"), Modifier.weight(1f), fontSize = 13.sp,
-                            fontWeight = titleWeight, color = if (remaining <= 20) palette.error else palette.onSurface)
+                        Text(if (!valid) usageText("  待更新", "  Pending")
+                            else if (remaining == 0.0) usageText("  已用尽", "  Used up")
+                            else usageText("  剩余 ${remaining.toInt()}%", "  ${remaining.toInt()}% left"), Modifier.weight(1f), fontSize = 13.sp,
+                            fontWeight = titleWeight, color = if (valid && remaining <= 20) palette.error else palette.onSurface)
                         if (!w.isNull("reset_at")) Text(date(w.optLong("reset_at")) + usageText(" 重置", " reset"),
-                            fontSize = 11.sp, color = palette.onSurfaceVariant)
+                            fontSize = 12.sp, color = palette.onSurfaceVariant)
                     }
                     Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(5.dp)).background(palette.surfaceVariant)) {
                         if (valid) Box(Modifier.fillMaxHeight().fillMaxWidth((remaining / 100).toFloat().coerceIn(0f,1f)).background(color))
@@ -121,7 +137,7 @@ private fun Breakdown(rows: List<JSONObject>) {
     }
     val billing = when (first.string("kind")) {
         "actual" -> usageText("实扣", "Billed")
-        "snapshot" -> usageText("调用时单价", "Recorded price")
+        "snapshot" -> usageText("按当时价格计算", "Recorded price")
         "custom" -> usageText("自定价估算", "Custom rate")
         "estimate" -> usageText("工具估算", "Tool estimate")
         "catalog" -> usageText("标准价估算", "List price")
@@ -162,7 +178,8 @@ internal fun UsageIndicator(data: JSONObject) {
         rows.metric(2).isNotEmpty() -> rows.display(2) + " tokens"
         else -> return
     }
-    Text(label, Modifier.clickable { expanded = true }.padding(horizontal = 6.dp, vertical = 12.dp),
+    Text(label, Modifier.widthIn(max = 156.dp).clickable { expanded = true }
+        .padding(horizontal = 8.dp, vertical = 12.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
         fontSize = 12.sp, fontWeight = titleWeight, color = palette.primary)
     if (expanded) ModalBottomSheet(onDismissRequest = { expanded = false }, containerColor = palette.surface) {
         LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false), contentPadding = PaddingValues(18.dp),
@@ -191,7 +208,8 @@ private fun UsageChart(devices: List<JSONObject>, records: List<List<JSONObject>
         val line = palette.outlineVariant
         val label = if (metric == 2) compact(peak) else amount(peak, currency)
         Text(usageText("单时段最高 ", "Peak ") + label, fontSize = 12.sp, color = palette.onSurfaceVariant)
-        Canvas(Modifier.fillMaxWidth().height(108.dp).semantics { contentDescription = label }) {
+        Spacer(Modifier.height(12.dp))
+        Canvas(Modifier.fillMaxWidth().height(112.dp).semantics { contentDescription = label }) {
             val dx = size.width / count
             for (i in 0..2) drawLine(line, Offset(0f, i * size.height / 2), Offset(size.width, i * size.height / 2))
             for (i in 0 until count) {
@@ -199,17 +217,18 @@ private fun UsageChart(devices: List<JSONObject>, records: List<List<JSONObject>
                 bars.forEachIndexed { j,bar ->
                     val h = size.height * bar[i] / peak
                     y -= h
-                    drawRect(colors[j], Offset(dx*(i+.21f), y), Size(dx*.58f,h))
+                    if (h > 0) drawRoundRect(colors[j], Offset(dx*(i+.21f),y), Size(dx*.58f,h),
+                        cornerRadius = CornerRadius(minOf(3.dp.toPx(), dx*.12f, h/2)))
                 }
             }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
             val date = SimpleDateFormat("MM/dd", Locale.getDefault())
-            val ticks = if (count == 7) 7 else 5
+            val ticks = if (count == 7) 4 else 5
             repeat(ticks) {
                 val bucket = (count-1)*it/(ticks-1)
                 Text(if (days == 1) "$bucket:00" else date.format(Date(System.currentTimeMillis()-(count-1-bucket)*86400000L)),
-                    fontSize = 11.sp, color = palette.onSurfaceVariant)
+                    fontSize = 12.sp, color = palette.onSurfaceVariant)
             }
         }
     }
@@ -217,12 +236,15 @@ private fun UsageChart(devices: List<JSONObject>, records: List<List<JSONObject>
 
 @Composable
 internal fun UsagePage(state: Screen, model: ChatModel) {
-    var selected by remember { mutableStateOf("") }
-    var metric by remember { mutableIntStateOf(0) }
-    var source by remember { mutableStateOf("") }
-    val devices = state.usage?.list("devices").orEmpty()
+    var selected by rememberSaveable { mutableStateOf("") }
+    var metric by rememberSaveable { mutableIntStateOf(0) }
+    var source by rememberSaveable { mutableStateOf("") }
+    var pickingSource by remember { mutableStateOf(false) }
+    val sources = mapOf("" to usageText("全部来源", "All sources"), "oea" to "OEA",
+        "conversation" to usageText("外部智能体", "Other agents"), "external" to usageText("其他客户端", "Other clients"))
+    val devices = remember(state.usage) { state.usage?.list("devices").orEmpty() }
     LaunchedEffect(devices) {
-        if (selected.isNotEmpty() && devices.none { it.string("id") == selected }) selected = ""
+        if (state.usage != null && selected.isNotEmpty() && devices.none { it.string("id") == selected }) selected = ""
     }
     val chosen = devices.filter { selected.isBlank() || selected == it.string("id") }.ifEmpty { devices }
     val colors = chosen.map { series[devices.indexOf(it) % series.size] }
@@ -231,10 +253,10 @@ internal fun UsagePage(state: Screen, model: ChatModel) {
     val accounts = devices.flatMap { d -> d.list("limits").map { d to it } }.groupBy { (d,a) ->
         a.string("provider") + ":" + a.string("account").ifBlank { d.string("id") }
     }.values.filter { list -> list.any { it.first in chosen } }
-    val labels = listOf(usageText("API 消费","API cost"),usageText("订阅折算","Equivalent"),"Token")
+    val labels = listOf(usageText("API 消费","API cost"),usageText("订阅折算","Equivalent"),usageText("使用量","Tokens"))
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            if (devices.size > 1) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 FilterChip(selected.isBlank(), { selected = "" }, label = { Text(usageText("全部电脑","All computers")) })
                 devices.forEach { d -> FilterChip(selected == d.string("id"), { selected = d.string("id") },
                     label = { Text(d.deviceName()) }) }
@@ -243,21 +265,32 @@ internal fun UsagePage(state: Screen, model: ChatModel) {
         }
         item { Text(usageText("账号额度","Account limits"), fontSize = 17.sp, fontWeight = titleWeight) }
         if (accounts.isEmpty() && !state.loading) item {
-            Text(usageText("暂无可用额度，支持的工具会在使用后自动更新。","Limits appear when a supported tool reports them."),
+            Text(usageText("暂未收到额度信息","Limits appear when a supported tool reports them."),
                 color = palette.onSurfaceVariant, fontSize = 13.sp)
         }
         items(accounts.toList()) { matches ->
             val card = matches.maxBy { it.second.optLong("measured_at") }.second
             val owners = matches.map { it.first.deviceName() }
             val duplicate = accounts.count { it.first().second.string("provider") == card.string("provider") } > 1
-            val code = if (duplicate && card.string("account").isNotBlank()) card.string("account").take(6) + " · " else ""
+            val code = if (duplicate) {
+                val number = accounts.filter { it.first().second.string("provider") == card.string("provider") }
+                    .sortedBy { it.first().second.string("account") }.indexOf(matches) + 1
+                usageText("账号 $number · ", "Account $number · ")
+            } else ""
             Quota(card, code + if (owners.size == 1) owners.first() else owners.size.toString()+usageText(" 台设备共用"," computers"))
         }
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(usageText("费用与用量","Cost and tokens"), Modifier.weight(1f), fontWeight = titleWeight, fontSize = 17.sp)
-                if (model.fullUsage) TextButton(onClick = { model.usageSettings() }, enabled = state.online) {
-                    Text(usageText("用量设置", "Settings"))
+                Box {
+                    TextButton(onClick = { pickingSource = true }) {
+                        Text(sources.getValue(source), fontSize = 13.sp)
+                        Icon(Icons.Rounded.ArrowDropDown, usageText("选择来源","Filter sources"))
+                    }
+                    DropdownMenu(pickingSource, { pickingSource = false }) {
+                        for ((key,title) in sources) DropdownMenuItem(text = { Text(title) },
+                            onClick = { source = key; pickingSource = false })
+                    }
                 }
             }
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -266,17 +299,13 @@ internal fun UsagePage(state: Screen, model: ChatModel) {
                         label = { Text(if (days == 1) usageText("今天","Today") else days.toString()+usageText(" 天","d")) })
                 }
             }
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("" to usageText("全部来源","All"), "oea" to "OEA", "conversation" to usageText("第三方会话","Chats"),
-                    "external" to usageText("其他客户端","Other clients")).forEach { (key,label) ->
-                    FilterChip(source == key, { source = key }, label = { Text(label, fontSize = 12.sp) })
-                }
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 labels.forEachIndexed { i,label ->
-                    Column(Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
+                    Column(Modifier.widthIn(min = 104.dp).clip(RoundedCornerShape(14.dp))
                         .background(if (metric == i) palette.primaryContainer else palette.surface)
-                        .clickable { metric = i }.padding(horizontal = 5.dp, vertical = 12.dp),
+                        .clickable { metric = i }.padding(horizontal = 15.dp, vertical = 12.dp),
                         horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(label, color = palette.onSurfaceVariant, fontSize = 12.sp)
                         Text(rows.display(i), fontSize = 16.sp, fontWeight = FontWeight.Bold,
@@ -288,11 +317,13 @@ internal fun UsagePage(state: Screen, model: ChatModel) {
         item {
             Text(listOf(usageText("不含订阅折算 · ≈ 表示估算","Excludes subscriptions · ≈ estimated"),
                 usageText("按 API 价格估算，不计入消费","API equivalent, excluded from cost"),
-                usageText("已含缓存命中","Includes cached tokens"))[metric], fontSize = 12.sp, color = palette.onSurfaceVariant)
+                usageText("单位为 Token，已含缓存","Tokens including cache reads"))[metric], fontSize = 12.sp, color = palette.onSurfaceVariant)
+            Spacer(Modifier.height(10.dp))
             UsageChart(chosen,records,state.days,metric,colors)
         }
         items(chosen.size) { i ->
             val device = chosen[i]
+            if (records[i].isEmpty()) return@items
             Row(Modifier.fillMaxWidth().clickable { selected = if (selected.isEmpty()) device.string("id") else "" }
                 .padding(vertical = 13.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -304,10 +335,10 @@ internal fun UsagePage(state: Screen, model: ChatModel) {
         }
         item { Text(usageText("模型明细","Model details"), fontWeight = titleWeight, fontSize = 17.sp) }
         if (rows.any { it.string("billing") == "unknown" }) item {
-            Text(usageText("付费方式未知的记录不计入费用合计。可在用量设置中指定。","Records with unknown billing are excluded. Choose billing in settings."), fontSize = 13.sp, color = palette.onSurfaceVariant)
+            Text(usageText("未确定付费方式的记录不计入合计。","Records with unknown billing are excluded. Choose billing in settings."), fontSize = 13.sp, color = palette.onSurfaceVariant)
         }
         if (rows.any { it.string("billing") != "unknown" && it.isNull("amount_micros") }) item {
-            Text(usageText("部分记录未定价，合计仅包含已知金额。","Unpriced records are excluded from totals."), fontSize = 13.sp, color = palette.onSurfaceVariant)
+            Text(usageText("合计不含未定价记录。","Unpriced records are excluded from totals."), fontSize = 13.sp, color = palette.onSurfaceVariant)
         }
         if (rows.isEmpty() && !state.loading) item { Text(usageText("这个时段暂无记录","No usage in this period"),color = palette.onSurfaceVariant) }
         items(rows.grouped()) { Breakdown(it) }
@@ -334,7 +365,7 @@ private fun UsageSettings(settings: JSONObject, model: ChatModel, rows: List<JSO
                     if (p == "antigravity") Text(usageText("仅实时","Live only"),fontSize = 12.sp)
                     else Switch(tool.optBoolean("enabled"), { model.configureUsage(JSONObject().put("provider",p).put("enabled",it)) }, enabled = !model.busy)
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("auto" to usageText("自动","Auto"),"subscription" to usageText("订阅","Subscription"),"api" to "API").forEach { (k,label) ->
                         FilterChip(tool.string("billing")==k, { model.configureUsage(JSONObject().put("provider",p).put("billing",k)) },
                             enabled = !model.busy, label = { Text(label) })
@@ -350,14 +381,15 @@ private fun UsageSettings(settings: JSONObject, model: ChatModel, rows: List<JSO
                 }
             }
             item {
-                Text(usageText("模型价格 · 每百万 Token","Price per million tokens"), fontWeight = titleWeight)
-                OutlinedTextField(name, { name=it }, label={Text(usageText("模型","Model"))},singleLine=true, modifier=Modifier.fillMaxWidth())
+                Text(usageText("每百万 Token 单价","Price per million tokens"), fontWeight = titleWeight,
+                    modifier = Modifier.padding(top = 12.dp, bottom = 10.dp))
+                OutlinedTextField(name, { name=it }, label={Text(usageText("模型","Model"))},singleLine=true, modifier=Modifier.fillMaxWidth().padding(bottom = 10.dp))
                 values.forEachIndexed { i,_ ->
                     val labels = listOf(usageText("币种","Currency"),usageText("输入","Input"),usageText("输出","Output"),
                         usageText("缓存读","Cache read"),usageText("缓存写","Cache write"))
                     OutlinedTextField(fields[i].value, { fields[i].value=it }, label={Text(labels[i])},
                         keyboardOptions = KeyboardOptions(keyboardType=if(i==0) KeyboardType.Text else KeyboardType.Decimal),
-                        singleLine=true, modifier=Modifier.fillMaxWidth())
+                        singleLine=true, modifier=Modifier.fillMaxWidth().padding(bottom = 10.dp))
                 }
                 Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                     TextButton(onClick={model.configureUsage(JSONObject().put("model",name))},enabled=!model.busy && name.isNotBlank()) {

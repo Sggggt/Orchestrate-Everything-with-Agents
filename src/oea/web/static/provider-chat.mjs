@@ -1,7 +1,7 @@
 import { projectedDirectory } from "./peer-provider.mjs";
 import { $, element, escape, icon, notify } from "./ui.mjs";
 import { uiText, label, uiAttr } from "./preferences.mjs";
-import { providerCall as call, productIcon, openProvider, showProviders, closeProvider } from "./provider-tabs.mjs";
+import { accountName, threadName, providerCall as call, productIcon, openProvider, showProviders, closeProvider } from "./provider-tabs.mjs";
 
 const key=()=>crypto.randomUUID().replaceAll("-","");
 
@@ -35,10 +35,10 @@ export function renderProviderDirectory(app,root){
     const selected=byId.get(providerId);
     if(selected)return threads(selected);
     s.providerFilter=null;
-    root.innerHTML=`<header class="provider-heading"><h1>${uiText("其他 Agent","Other agents")}</h1>
+    root.innerHTML=`<header class="provider-heading"><h1>${uiText("外部智能体","Other agents")}</h1>
       <button class="btn" data-refresh>${uiText("刷新","Refresh")}</button></header>
       <div class="provider-products"></div>
-      <header class="provider-heading"><h2>${uiText("当前会话的对话","Conversations here")}</h2>
+      <header class="provider-heading"><h2>${uiText("对话","Conversations here")}</h2>
       <div class="provider-filters"><button data-filter="managed">${uiText("OEA 创建","Created in OEA")}</button>
       <button data-filter="external">${uiText("外部接入","External")}</button></div></header>
       <div class="provider-recent"></div>`;
@@ -60,8 +60,8 @@ export function renderProviderDirectory(app,root){
         if(thread.managed===(source==="managed")&&byId.has(thread.provider))results.append(threadRow(byId.get(thread.provider),thread));
       }
       if(!results.children.length)results.innerHTML=`<p class="provider-empty">${source==="managed"?
-        uiText("本群还没有由 OEA 创建的对话。选择上方产品即可新建。","Choose a product above to start this group’s first conversation in OEA."):
-        uiText("本群还没有关联原生 ID 的外部会话。","No external conversations with a native ID in this group.")}</p>`;
+        uiText("选择工具，开始对话。","Choose a product above to start this group’s first conversation in OEA."):
+        uiText("暂无外部对话。","No external chats yet.")}</p>`;
     }
     for(const button of root.querySelectorAll("[data-filter]"))button.onclick=()=>filter(button.dataset.filter);
     filter(s.providerSource||"managed");
@@ -72,16 +72,16 @@ export function renderProviderDirectory(app,root){
     const source=thread.managed?uiText("OEA 创建","Created in OEA"):uiText("外部接入","External");
     const opened=s.providerTabs?.some(t=>t.product.id===product.id&&t.thread.id===thread.id);
     const row=element(`<div class="provider-entry">
-      <button class="provider-row" ${!product.available||archived&&!thread.login_id?"disabled":""} title="${escape(product.name+" · "+thread.id)}">
-        ${productIcon(product)}<span><strong>${escape(thread.title)}</strong>
-        <small>${escape(product.name)} · ${source} · ${escape(thread.id.slice(-8))}</small></span>
+      <button class="provider-row" ${!product.available||archived&&!thread.login_id?"disabled":""} title="${escape(threadName(product,thread))}">
+        ${productIcon(product)}<span><strong>${escape(threadName(product,thread))}</strong>
+        <small>${source}</small></span>
         <small class="provider-date">${escape(new Date(thread.updated_at).toLocaleString())}</small>
         <small class="${thread.logged_in?"online":""}">${opened&&thread.login_id?uiText("已打开","Open"):status}</small>${icon("chevron")}
       </button></div>`);
     $("button",row).onclick=event=>thread.login_id?openProvider(app,product,thread):
       start(product,event.currentTarget,{thread_id:thread.id});
     if(thread.logged_in&&!archived){
-      const exit=element(`<button class="btn" data-logout>${uiText("登出","Sign out")}</button>`);
+      const exit=element(`<button class="btn" data-logout>${uiText("退出账号","Sign out")}</button>`);
       exit.onclick=async()=>{
         exit.disabled=true;
         try{
@@ -90,7 +90,7 @@ export function renderProviderDirectory(app,root){
           if(!active)return;
           const tab=s.providerTabs?.find(t=>t.product.id===product.id&&t.thread.login_id===thread.login_id);
           if(tab)closeProvider(app,tab);
-          notify(label("已登出，保留群聊成员和历史对话。","Signed out. Membership and history are preserved."));
+          notify(label("已退出账号，仍可离线收信。","Signed out. Membership and history are preserved."));
           await list(s.providerFilter);
         }catch(err){exit.disabled=false;error(err);}
       };
@@ -129,15 +129,21 @@ export function renderProviderDirectory(app,root){
         detail.hidden=!detail.textContent;delete create.dataset.intent;};
       create.onclick=()=>start(product,create,launch.value?{launch_mode:launch.value}:{});
     }
-    if(!product.available)root.append(element(`<p>${escape(product.detail)}</p>`));
+    if(!product.available){
+      const noFolder=!s.project.folder||product.detail?.includes("原件目录");
+      const hint=element(`<div class="provider-actions"><span>${noFolder?
+        uiText("请选择项目文件夹","Choose a project folder"):uiText("请先在电脑上安装并登录 {0}","Install and sign in to {0} on your computer",product.name)}</span>
+        ${noFolder?`<button class="btn" data-folder>${uiText("项目设置","Project settings")}</button>`:""}</div>`);
+      if(noFolder)$("[data-folder]",hint).onclick=async()=>{const {projectSettings}=await import("./workbench-pages.mjs");if(active)projectSettings(app);};
+      root.append(hint);
+    }
     for(const thread of items)root.append(threadRow(product,thread));
-    if(!items.length)root.append(element(`<p class="provider-empty">${uiText("新建对话后可以直接私聊，需要协作时再加入群聊。","Start a private conversation and join the group when needed.")}</p>`));
-    if(other_chats.length)root.append(element(`<h2>${uiText("其他群聊中的对话","Conversations in other chats")}</h2>`));
+    if(!items.length&&product.available)root.append(element(`<p class="provider-empty">${uiText("暂无对话。","No chats yet.")}</p>`));
+    if(other_chats.length)root.append(element(`<h2>${uiText("其他会话","Conversations in other chats")}</h2>`));
     for(const group of other_chats){
-      const numbers=group.numbers.map(n=>"#"+n).join(" · ");
       const link=element(`<button class="provider-row">
         <strong>${escape(group.project)} / ${escape(group.chat)}</strong>
-        <small>${numbers?escape(numbers)+" · ":""}${uiText("{0} 条对话","{0} conversations",group.total)}</small>
+        <small>${uiText("{0} 条对话","{0} conversations",group.total)}</small>
         ${icon("chevron")}</button>`);
       link.onclick=async()=>{
         try{
@@ -167,7 +173,7 @@ export function renderProviderDirectory(app,root){
       <strong>${escape(product.name)} · ${heading}</strong>
       <button class="btn" data-refresh>${uiText("刷新","Refresh")}</button>
       <button class="btn primary" data-add ${archived?"disabled":""}>${uiText("新增账号","Add account")}</button></div>
-      <small>${uiText("群聊账号仅用于加入群聊，私聊无需绑定。","Group accounts are optional for private conversations.")}</small>
+      <small>${uiText("私聊无需账号。","Group accounts are optional for private conversations.")}</small>
       <div data-editor hidden></div>`;
     $("[data-back]",root).onclick=()=>threads(product).catch(error);
     $("[data-refresh]",root).onclick=reload;
@@ -189,7 +195,7 @@ export function renderProviderDirectory(app,root){
     function edit(account,remove=false){
       editor.hidden=false;
       editor.innerHTML=`<form class="provider-actions">
-        ${remove?`<p>${uiText("删除 {0} #{1}？该账号将退出所有群聊，历史对话和消息会保留。","Delete {0} #{1}? The account will leave all chats. Conversations and messages will be kept.",account.name,account.registration_no)}</p>`:
+        ${remove?`<p>${uiText("删除「{0}」？此账号将退出所有群聊，消息保留。","Delete {0}? It will leave all groups. Messages are kept.",accountName(account,items))}</p>`:
           `<label>${uiText("账号名称","Account name")} <input name="name" maxlength="80" required></label>`}
         <button type="button" class="btn">${uiText("取消","Cancel")}</button>
         <button class="btn primary" type="submit">${remove?uiText("确认删除","Delete account"):uiText("保存","Save")}</button></form>`;
@@ -204,17 +210,17 @@ export function renderProviderDirectory(app,root){
       };
       editor.scrollIntoView({block:"nearest"});
     }
-    if(!items.length)root.append(element(`<p>${uiText("暂无账号。请先新增账号。","Add an account to get started.")}</p>`));
+
     for(const entry of items){
       const number=entry.registration_no;
-      const status=entry.current?uiText("当前注册号","Current registration"):
+      const status=entry.current?uiText("当前账号","Current account"):
         entry.reason==="this_chat"?uiText("本群已有对话登录","Signed in to this chat"):
         entry.reason==="other_login"?uiText("已登录 · {0} / {1}","Signed in · {0} / {1}",entry.location.project,entry.location.chat):
-        entry.reason==="external"?uiText("外部连接已登录，未绑定本群对话","External login without a conversation in this chat"):
-        entry.reason==="bound"?uiText("此对话已登录，请先登出","Sign out of this conversation first"):
+        entry.reason==="external"?uiText("其他窗口正在使用","In use in another window"):
+        entry.reason==="bound"?uiText("此对话已登录，请先退出账号","Sign out of this conversation first"):
         entry.occupied?uiText("使用中","In use"):
         archived?uiText("已归档","Archived"):uiText("可用","Available");
-      const name=`<strong>${escape(entry.name)} #${number}</strong><small>${status}</small>`;
+      const name=`<strong>${escape(accountName(entry,items))}</strong><small>${status}</small>`;
       const row=element(`<div class="provider-actions">
         <div class="provider-row">${name}</div>
         <button class="btn" data-edit ${archived?"disabled":""}>${uiText("编辑","Edit")}</button>

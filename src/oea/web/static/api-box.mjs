@@ -100,7 +100,7 @@ export function editModel(app, item, refresh) {
   let fetchedModels = [];
 
   const form = element(`<form class="api-connect-form">
-    ${item ? "" : `<div class="field"><label><oea-label data-ui-zh="服务商或协议模板" data-ui-en="Provider or protocol template">服务商或协议模板</oea-label></label><div class="provider-grid" data-providers>${PROVIDERS.map(p => `<button type="button" class="provider-card ${p.id === activeProvider ? "active" : ""}" data-provider="${p.id}"><strong>${p.en ? uiText(p.name,p.en) : escape(p.name)}</strong></button>`).join("")}</div></div>`}
+    ${item ? "" : `<div class="field"><label><oea-label data-ui-zh="服务商" data-ui-en="Provider">服务商</oea-label></label><div class="provider-grid" data-providers>${PROVIDERS.map(p => `<button type="button" class="provider-card ${p.id === activeProvider ? "active" : ""}" data-provider="${p.id}"><strong>${p.en ? uiText(p.name,p.en) : escape(p.name)}</strong></button>`).join("")}</div></div>`}
     <div class="compact-form-grid">
       <label class="field"><oea-label data-ui-zh="API 协议" data-ui-en="API protocol">API 协议</oea-label><select name="protocol">
         <option value="openai" ${currentModel.protocol !== "anthropic" ? "selected" : ""}>OpenAI Chat Completions</option>
@@ -109,7 +109,7 @@ export function editModel(app, item, refresh) {
       <label class="field"><oea-label data-ui-zh="API 地址" data-ui-en="API URL">API 地址</oea-label><input name="endpoint" type="url" required placeholder="https://api.openai.com/v1" value="${escape(currentModel.base_url || "")}"></label>
     </div>
     <div class="field">
-      <label>${item?.has_credential ? uiText("API 密钥（地址和协议不变时，留空保持原密钥）","API key (leave blank to keep the key if the URL and protocol stay the same)") : uiText("API 密钥（本机加密保存）","API key (encrypted on this device)")}</label>
+      <label>${item?.has_credential ? uiText("密钥（连接不变时可留空）","API key (leave blank to keep the key if the URL and protocol stay the same)") : uiText("密钥","API key (encrypted on this device)")}</label>
       <div class="path-picker">
         <input name="apiKey" type="password" autocomplete="new-password" ${item?.has_credential ? uiAttr("placeholder","已保存密钥，如需更换请在此输入新密钥","Enter a new key to replace the saved key") : uiAttr("placeholder","粘贴服务商 API Key（本地模型可留空）","Paste an API key (optional for local models)")}>
         ${iconButton("refresh", uiMessage("读取可用模型列表", "Fetch available models"), { "data-fetch-models": true })}
@@ -117,12 +117,12 @@ export function editModel(app, item, refresh) {
     </div>
     <div data-fetched-models></div>
     <div class="compact-form-grid">
-      <label class="field"><oea-label data-ui-zh="上游模型 ID" data-ui-en="Provider model ID">上游模型 ID</oea-label><input name="upstream" required ${uiAttr("placeholder","例如 gpt-4.1、claude-sonnet-4-5","e.g. gpt-4.1 or claude-sonnet-4-5")} value="${escape(item?.model_id || "")}"></label>
-      <label class="field"><oea-label data-ui-zh="显示名称（别名）" data-ui-en="Display name (alias)">显示名称（别名）</oea-label><input name="displayName" required maxlength="80" ${uiAttr("placeholder","用于工作台展示的名称","Name shown in the workbench")} value="${escape(item?.name || "")}"></label>
+      <label class="field"><oea-label data-ui-zh="模型名称或 ID" data-ui-en="Model name or ID">模型名称或 ID</oea-label><input name="upstream" required ${uiAttr("placeholder","例如 gpt-4.1、claude-sonnet-4-5","e.g. gpt-4.1 or claude-sonnet-4-5")} value="${escape(item?.model_id || "")}"></label>
+      <label class="field"><oea-label data-ui-zh="显示名称" data-ui-en="Display name">显示名称</oea-label><input name="displayName" required maxlength="80" ${uiAttr("placeholder","例如：日常助手","Name shown in the workbench")} value="${escape(item?.name || "")}"></label>
     </div>
 
     <details class="advanced-panel">
-      <summary><oea-label data-ui-zh="高级参数：生成设置、上下文窗口与计费价格" data-ui-en="Generation, context window and pricing">高级参数：生成设置、上下文窗口与计费价格</oea-label></summary>
+      <summary><oea-label data-ui-zh="高级设置" data-ui-en="Advanced settings">高级设置</oea-label></summary>
       <div class="compact-form-grid">
         <label class="field"><oea-label data-ui-zh="温度（0–2，留空默认）" data-ui-en="Temperature (0–2, blank for default)">温度（0–2，留空默认）</oea-label><input name="temperature" type="number" step="any" min="0" max="2" value="${currentModel.temperature ?? ""}" ${uiAttr("placeholder","默认","Default")}></label>
         <label class="field">${uiText("最大输出 token 数","Max output tokens")}<input name="max_output_tokens" type="number" min="1" step="1" aria-describedby="output-limit-help" value="${currentModel.max_output_tokens ?? ""}"><small class="form-hint" id="output-limit-help"></small></label>
@@ -133,9 +133,9 @@ export function editModel(app, item, refresh) {
         <label class="field"><oea-label data-ui-zh="思考模式" data-ui-en="Thinking mode">思考模式</oea-label><select name="thinking">
           <option value="" ${!currentModel.thinking ? "selected" : ""} ${uiOption("默认不设置","Unset by default")}>${uiText("默认不设置","Unset by default")}</option>
           <option value="enabled" ${currentModel.thinking === "enabled" ? "selected" : ""} ${uiOption("启用 (enabled)","On (enabled)")}>${uiText("启用 (enabled)","On (enabled)")}</option>
-          <option value="disabled" ${currentModel.thinking === "disabled" ? "selected" : ""} ${uiOption("关闭 (disabled)","Off (disabled)")}>${uiText("关闭 (disabled)","Off (disabled)")}</option>
+          <option value="disabled" ${currentModel.thinking === "disabled" ? "selected" : ""} ${uiOption("关闭","Off (disabled)")}>${uiText("关闭","Off (disabled)")}</option>
         </select></label>
-        <label class="field"><oea-label data-ui-zh="请求超时（秒）" data-ui-en="Request timeout (seconds)">请求超时（秒）</oea-label><input name="timeout_seconds" type="number" step="any" min="0" max="3600" value="${currentModel.timeout_seconds ?? defaultModelTimeout}"></label>
+        <label class="field"><oea-label data-ui-zh="超时时间（秒）" data-ui-en="Request timeout (seconds)">超时时间（秒）</oea-label><input name="timeout_seconds" type="number" step="any" min="0" max="3600" value="${currentModel.timeout_seconds ?? defaultModelTimeout}"></label>
         <label class="field" data-token-param-wrap><oea-label data-ui-zh="输出上限参数名" data-ui-en="Output limit parameter">输出上限参数名</oea-label><select name="token_parameter">
           <option value="max_completion_tokens" ${currentModel.token_parameter !== "max_tokens" ? "selected" : ""}>max_completion_tokens</option>
           <option value="max_tokens" ${currentModel.token_parameter === "max_tokens" ? "selected" : ""}>max_tokens</option>
@@ -144,11 +144,11 @@ export function editModel(app, item, refresh) {
       </div>
 
       <div class="developer-disclosure">
-        <label class="form-note-after permission-toggle"><input type="checkbox" name="hasPricing" ${hasPricing ? "checked" : ""}><span><oea-label data-ui-zh="配置计费价格（未知请留空，不自动猜测）" data-ui-en="Pricing (leave blank if unknown)">配置计费价格（未知请留空，不自动猜测）</oea-label></span></label>
+        <label class="form-note-after permission-toggle"><input type="checkbox" name="hasPricing" ${hasPricing ? "checked" : ""}><span><oea-label data-ui-zh="设置价格" data-ui-en="Pricing (leave blank if unknown)">设置价格</oea-label></span></label>
         <div class="compact-form-grid" data-pricing-fields ${hasPricing ? "" : "hidden"}>
           <label class="field"><oea-label data-ui-zh="币种（3位代码）" data-ui-en="Currency (3-letter code)">币种（3位代码）</oea-label><input name="pricing_currency" maxlength="3" placeholder="USD" value="${escape(pricing?.currency || "USD")}"></label>
           <label class="field"><oea-label data-ui-zh="价格版本说明" data-ui-en="Pricing version">价格版本说明</oea-label><input name="pricing_revision" ${uiAttr("placeholder","例如 2026-01","e.g. 2026-01")} value="${escape(pricing?.revision || "")}"></label>
-          <label class="field"><oea-label data-ui-zh="非缓存输入 / 百万 token" data-ui-en="Uncached input per million tokens">非缓存输入 / 百万 token</oea-label><input name="pricing_input" type="number" step="any" min="0" value="${pricing?.input_per_million ?? ""}" ${uiAttr("placeholder","例如 2.5","e.g. 2.5")}></label>
+          <label class="field"><oea-label data-ui-zh="普通输入 / 百万 Token" data-ui-en="Uncached input per million tokens">普通输入 / 百万 Token</oea-label><input name="pricing_input" type="number" step="any" min="0" value="${pricing?.input_per_million ?? ""}" ${uiAttr("placeholder","例如 2.5","e.g. 2.5")}></label>
           <label class="field"><oea-label data-ui-zh="输出 / 百万 token" data-ui-en="Output per million tokens">输出 / 百万 token</oea-label><input name="pricing_output" type="number" step="any" min="0" value="${pricing?.output_per_million ?? ""}" ${uiAttr("placeholder","例如 10","e.g. 10")}></label>
           <label class="field"><oea-label data-ui-zh="缓存读取 / 百万 token（可选）" data-ui-en="Cache reads per million tokens (optional)">缓存读取 / 百万 token（可选）</oea-label><input name="pricing_cache_read" type="number" step="any" min="0" value="${pricing?.cache_read_per_million ?? ""}" ${uiAttr("placeholder","留空表示未知","Leave blank if unknown")}></label>
           <label class="field"><oea-label data-ui-zh="缓存写入 / 百万 token（可选）" data-ui-en="Cache writes per million tokens (optional)">缓存写入 / 百万 token（可选）</oea-label><input name="pricing_cache_write" type="number" step="any" min="0" value="${pricing?.cache_write_per_million ?? ""}" ${uiAttr("placeholder","留空表示未知","Leave blank if unknown")}></label>
@@ -157,8 +157,8 @@ export function editModel(app, item, refresh) {
       </div>
 
       <details class="developer-disclosure" data-json-disclosure>
-        <summary><oea-label data-ui-zh="使用 JSON 编辑高级参数（高级入口）" data-ui-en="Edit advanced settings as JSON">使用 JSON 编辑高级参数（高级入口）</oea-label></summary>
-        <label class="field-tight field"><oea-label data-ui-zh="模型参数 JSON" data-ui-en="Model parameters (JSON)">模型参数 JSON</oea-label><textarea name="advanced" class="code-editor" rows="8">${escape(JSON.stringify(extractAdvanced(currentModel), null, 2))}</textarea></label>
+        <summary><oea-label data-ui-zh="编辑原始参数" data-ui-en="Edit advanced settings as JSON">编辑原始参数</oea-label></summary>
+        <label class="field-tight field"><oea-label data-ui-zh="模型参数" data-ui-en="Model parameters (JSON)">模型参数</oea-label><textarea name="advanced" class="code-editor" rows="8">${escape(JSON.stringify(extractAdvanced(currentModel), null, 2))}</textarea></label>
       </details>
     </details>
 
@@ -376,7 +376,7 @@ function setCredential(app, item, refresh) {
 
 function probe(app, item) {
   const session = app.state.session;
-  const form = element(`<form><label class="field"><oea-label data-ui-zh="探测使用的 Agent" data-ui-en="Agent for connection test">探测使用的 Agent</oea-label><select required>${app.state.agents.map(row => `<option value="${escape(row.definition.id)}">${escape(row.definition.name)}</option>`).join("")}</select></label><p class="v2-muted">${uiText("会话 · {0}","Session · {0}",session.name)}</p><div role="status"></div><footer class="dialog-footer">${iconButton("activity", uiMessage("测试连接", "Test connection"), { type: "submit", className: "primary" })}</footer></form>`);
+  const form = element(`<form><label class="field"><oea-label data-ui-zh="测试用智能体" data-ui-en="Agent for connection test">测试用智能体</oea-label><select required>${app.state.agents.map(row => `<option value="${escape(row.definition.id)}">${escape(row.definition.name)}</option>`).join("")}</select></label><p class="v2-muted">${uiText("会话 · {0}","Session · {0}",session.name)}</p><div role="status"></div><footer class="dialog-footer">${iconButton("activity", uiMessage("测试连接", "Test connection"), { type: "submit", className: "primary" })}</footer></form>`);
   modal(uiMessage("测试连接 · {0}","Test connection · {0}",item.name), form);
   const key = crypto.randomUUID();
   let run = null;
@@ -406,7 +406,7 @@ export async function renderBox(app, root) {
   let rows = [], query = "", request = 0;
   const current = () => root.isConnected && app.state.page === "api-box" && app.onBoxEvent === refresh;
   root.className = "library-page";
-  root.innerHTML = `<section class="library"><header class="library-header"><h1>API Box</h1><div class="library-tools">${searchControl(uiMessage("搜索模型", "Search models"))}${iconButton("plus", uiMessage("连接模型 API", "Connect a model API"), { className: "primary", "data-add": true })}</div></header><div class="library-grid" data-model-list></div></section>`;
+  root.innerHTML = `<section class="library"><header class="library-header"><h1>${uiText("模型服务","Models")}</h1><div class="library-tools">${searchControl(uiMessage("搜索模型", "Search models"))}${iconButton("plus", uiMessage("连接模型 API", "Connect a model API"), { className: "primary", "data-add": true })}</div></header><div class="library-grid" data-model-list></div></section>`;
   const list = $("[data-model-list]", root);
   let cursor = null;
 

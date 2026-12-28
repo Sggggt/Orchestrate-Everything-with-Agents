@@ -36,33 +36,34 @@ internal fun WorkSteps(route: Route, steps: List<Message>) {
     val running = steps.lastOrNull { it.state in setOf("running", "starting") }
     val failure = steps.lastOrNull { it.state == "failed" }
     var expanded by rememberSaveable(steps.first().id) { mutableStateOf(false) }
-    val counts = steps.groupingBy { it.kind }.eachCount()
+    val counts = remember(steps) { steps.groupingBy { it.kind }.eachCount() }
     val summary = counts.entries.joinToString(" · ") { (kind, count) ->
         when (kind) {
             "reasoning" -> if (count == 1) "思考摘要" else "$count 段思考摘要"
             "command" -> "$count 条命令"
             "file" -> "$count 次文件变更"
-            else -> "$count 次工具调用"
+            else -> "$count 次工具使用"
         }
     }
     val title = when {
         failure != null -> "执行失败 · " + failure.title
+        running?.kind == "reasoning" -> "思考中"
         running != null -> running.title.ifBlank { "正在处理" }
         steps.size == 1 && steps[0].kind == "tool" -> steps[0].title.ifBlank { summary }
         else -> summary
     }
     val tint = if (failure == null) palette.onSurfaceVariant else palette.error
     Column(Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().clickable { expanded = !expanded }.heightIn(min = 38.dp),
+        Row(Modifier.fillMaxWidth().clickable { expanded = !expanded }.heightIn(min = 44.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (running != null) CircularProgressIndicator(Modifier.size(14.dp), color = tint, strokeWidth = 2.dp)
             else Icon(painterResource(R.drawable.terminal), null, Modifier.size(16.dp), tint)
             Text(title, Modifier.weight(1f, fill = false), fontSize = 14.sp, color = tint, maxLines = 1,
                 overflow = TextOverflow.Ellipsis)
             Icon(if (expanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
-                if (expanded) "收起执行记录" else "展开执行记录", Modifier.size(18.dp), tint)
+                if (expanded) "收起步骤" else "展开步骤", Modifier.size(18.dp), tint)
         }
-        if (expanded) Column(Modifier.padding(start = 10.dp)) {
+        if (expanded) Column(Modifier.padding(start = 12.dp, top = 6.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             steps.forEach { step -> key(step.id) { TranscriptMessage(route, step) } }
         }
     }

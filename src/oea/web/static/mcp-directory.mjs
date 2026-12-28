@@ -111,10 +111,10 @@ export function createMCPDirectory({ state, escape, icon, badge, markdown, rpc, 
       </section>
       ${d.transport === "stdio" ? launch.panel(d) : ""}
       <details class="form-section form-advanced">
-        <summary><oea-label data-ui-zh="访问与运行高级设置" data-ui-en="Advanced access and execution settings">访问与运行高级设置</oea-label></summary>
+        <summary><oea-label data-ui-zh="高级设置" data-ui-en="Advanced access and execution settings">高级设置</oea-label></summary>
         <div class="form-grid">
           ${input(uiText("工具调用超时（秒）","Tool call timeout (seconds)"), "timeout_seconds", d.timeout_seconds, { type: "number" })}
-          ${textarea(uiText("工具允许列表（可选）","Allowed tools (optional)"), "allowed_text", d.allowed_text, uiMessage("每行一个原始工具名称；留空表示允许服务发现的全部工具。Agent 还可以选择更小的工具范围。","Enter one original tool name per line. Leave blank to allow all discovered tools. Agents can select a smaller set."))}
+          ${textarea(uiText("工具允许列表（可选）","Allowed tools (optional)"), "allowed_text", d.allowed_text, uiMessage("每行一个工具名称，留空允许全部。","Enter one original tool name per line. Leave blank to allow all discovered tools. Agents can select a smaller set."))}
         </div>
         <label class="toggle-row"><span><oea-label data-ui-zh="启用服务" data-ui-en="Enable service">启用服务</oea-label></span><input type="checkbox" data-mcp="enabled" ${d.enabled ? "checked" : ""}></label>
         <label class="toggle-row"><span><oea-label data-ui-zh="允许外部控制端调用" data-ui-en="Allow external controllers">允许外部控制端调用</oea-label></span><input type="checkbox" data-mcp="expose_to_controller" ${d.expose_to_controller ? "checked" : ""}></label>
@@ -306,7 +306,7 @@ export function createMCPDirectory({ state, escape, icon, badge, markdown, rpc, 
       }
       if (state.mcpDraft === draft) await select(definition.id);
       await loadBootstrap();
-      toast(uiMessage("MCP 工具配置已保存，可点击「检查连接」验证","MCP tool settings saved. Select Test connection to verify."));
+      toast(uiMessage("已保存，可检查连接","MCP tool settings saved. Select Test connection to verify."));
     } finally { state.mcpSaving = false; render(); }
   }
 

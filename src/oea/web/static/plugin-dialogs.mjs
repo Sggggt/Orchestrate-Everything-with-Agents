@@ -231,15 +231,15 @@ function renderPluginPreview(info) {
 export async function openAddPluginDialog(app, installFn, onInstalled) {
   const content = element(`<div>
     <div class="segmented-bar" role="tablist" ${uiAttr("aria-label","插件来源","Plugin sources")}>
-      <button type="button" class="segmented-pill active" data-source-tab="catalog" ${uiAttr("title","从列表选择","Select from list")} ${uiAttr("aria-label","从列表选择","Select from list")}>${icon("cube")}</button>
-      <button type="button" class="segmented-pill" data-source-tab="zip" ${uiAttr("title","选择 ZIP 压缩包","Choose ZIP archive")} ${uiAttr("aria-label","选择 ZIP 压缩包","Choose ZIP archive")}>${icon("file")}</button>
-      <button type="button" class="segmented-pill" data-source-tab="folder" ${uiAttr("title","选择本地文件夹","Choose local folder")} ${uiAttr("aria-label","选择本地文件夹","Choose local folder")}>${icon("folder")}</button>
-      <button type="button" class="segmented-pill" data-source-tab="git" ${uiAttr("title","粘贴 Git 地址","Paste Git URL")} ${uiAttr("aria-label","粘贴 Git 地址","Paste Git URL")}>${icon("branch")}</button>
+      <button type="button" class="segmented-pill active" data-source-tab="catalog" ${uiAttr("title","从列表选择","Select from list")} ${uiAttr("aria-label","从列表选择","Select from list")}>${icon("cube")}<span>${uiText("列表","Catalog")}</span></button>
+      <button type="button" class="segmented-pill" data-source-tab="zip" ${uiAttr("title","选择 ZIP 压缩包","Choose ZIP archive")} ${uiAttr("aria-label","选择 ZIP 压缩包","Choose ZIP archive")}>${icon("file")}<span>${uiText("压缩包","ZIP")}</span></button>
+      <button type="button" class="segmented-pill" data-source-tab="folder" ${uiAttr("title","选择本地文件夹","Choose local folder")} ${uiAttr("aria-label","选择本地文件夹","Choose local folder")}>${icon("folder")}<span>${uiText("文件夹","Folder")}</span></button>
+      <button type="button" class="segmented-pill" data-source-tab="git" ${uiAttr("title","粘贴 Git 地址","Paste Git URL")} ${uiAttr("aria-label","粘贴 Git 地址","Paste Git URL")}>${icon("branch")}<span>${uiText("仓库","Git")}</span></button>
     </div>
     <div data-source-panel></div>
     <div data-plugin-preview></div>
     <footer class="dialog-footer">
-      ${iconButton("check", uiMessage("安装插件","Install plugin"), { className: "primary", "data-confirm-install": true, disabled: true })}
+      <button class="btn primary" data-confirm-install disabled>${uiText("安装","Install")}</button>
     </footer>
   </div>`);
   const close = modal(uiMessage("添加插件","Add plugin"), content, { size: "medium" });

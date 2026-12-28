@@ -40,7 +40,17 @@ function frame(preserve=false) {
   document.body.classList.toggle("agent-canvas-open",app.state.page==="agent-canvas");
   const s=app.state,previous=preserve?$("#page"):null,focused=preserve?document.activeElement:null;
   const scrolls=previous?[...previous.querySelectorAll(".transcript,.v2-feed,.inspector,.settings-list,.native-scroll,.peer-feed")].map(node=>[node,node.scrollTop,node.scrollLeft]):[],pageTop=previous?.parentElement.scrollTop||0;
+  const navScroll=$(".side-navigation")?.scrollTop||0;
   $("#app").innerHTML=shell(s);
+  const nav=$(".side-navigation"),selected=nav?.querySelector?.(".side-nav.active");
+  if(nav){
+    nav.scrollTop=navScroll;
+    if(selected&&!preserve&&nav.getBoundingClientRect&&selected.getBoundingClientRect){
+      const extent=nav.getBoundingClientRect(),row=selected.getBoundingClientRect();
+      if(row.bottom>extent.bottom)nav.scrollTop+=row.bottom-extent.bottom+8;
+      else if(row.top<extent.top)nav.scrollTop-=extent.top-row.top+8;
+    }
+  }
   if(previous){$("#page").replaceWith(previous);previous.parentElement.scrollTop=pageTop;for(const [node,top,left] of scrolls){node.scrollTop=top;node.scrollLeft=left;}}
   $("#project-select").onchange=event=>app.selectProject(event.target.value).catch(error=>notify(error.message,true));
   $("#workspace-select").onchange=event=>app.selectSession(event.target.value).catch(error=>notify(error.message,true));
@@ -112,6 +122,16 @@ app.reloadProjects=async({deletedId=null}={})=>{
   await loadProject(page.items.find(value=>value.id===s.project?.id&&value.id!==deletedId)?.id||page.items[0]?.id);
 };
 app.loadMoreSessions=async()=>{const s=app.state,projectId=s.project.id;if(s.sessionCursor==null)return;const page=await rpc("sessions.list",{project_id:projectId,archived:false,cursor:s.sessionCursor,limit:100});if(s.project?.id!==projectId)return;s.sessions=[...new Map([...s.sessions,...page.items.filter(value=>!value.archived)].map(value=>[value.id,value])).values()];s.sessionCursor=page.cursor;app.refreshFrame();};
+function closeOpenMenus(event){
+  if(event.type==="keydown"&&event.key!=="Escape")return;
+  for(const menu of document.querySelectorAll(".context-menu[open],.entry-menu[open],.header-more-menu[open]")){
+    if(event.type==="click"&&menu.contains(event.target)&&!event.target.closest("button"))continue;
+    menu.open=false;
+    if(event.type==="keydown")menu.querySelector("summary")?.focus();
+  }
+}
+document.addEventListener?.("click",closeOpenMenus);
+document.addEventListener?.("keydown",closeOpenMenus);
 app.createSession=createSession;
 app.createProject=createProject;
 function pluginHash(tab,id){
@@ -163,7 +183,7 @@ document.addEventListener?.("oea-modal-close",markOpenRequest);
 app.openInput=async id=>{
   let row=humanRequests(app.state).find(request=>request.id===id);
   if(!row){await loadInputRequests(app);row=humanRequests(app.state).find(request=>request.id===id);}
-  if(!row)throw new Error(languageLabel("此请求已关闭或正在等待 Agent 回复。", "This request is closed or awaiting an agent reply."));
+  if(!row)throw new Error(languageLabel("请求已关闭或正在等待回复。", "This request is closed or awaiting an agent reply."));
   if(!row.workflow_run_id)return app.openInstance(row.instance_id);
   app.state.selectedInput=id;
   await app.navigate("input-request");
@@ -308,8 +328,8 @@ async function scheduleRefresh(fact){
   try {do{refreshAgain=false;const updateSessions=sessionsChanged,updateInstances=instancesChanged;sessionsChanged=false;instancesChanged=false;const selected=s.session?.id;if(selected){const session=await rpc("sessions.get",{session_id:selected});if(s.session?.id===selected)s.session=session;}if(updateSessions||s.session?.archived){const switched=s.session?.archived;await app.reloadSessions();if(switched)s.page="overview";}else await loadInstances();if(s.page==="chat")await refreshChat(app);else if((updateInstances&&s.page==="overview")||(["overview","artifacts","conversation"].includes(s.page)&&!$(".v2-dialog-backdrop,.modal-backdrop")))await app.render();app.refreshFrame();}while(refreshAgain);}
   catch(error){notify(error.message,true);}finally{refreshing=false;}
 }
-function createProject(){const form=element(`<form><div class="field"><label for="project-name">${uiText("项目名称", "Project name")}</label><input id="project-name" required maxlength="80"></div>${visibilityChoice("shared")}<div class="field"><label for="project-folder">${uiText("项目原件目录（可选）", "Project source directory (optional)")}</label><div class="path-picker"><input id="project-folder" ${uiAttr("title", "原件默认只读", "Source files are read-only by default")} ${uiAttr("placeholder", "点击右侧图标选择文件夹，或留空", "Choose a folder or leave blank")}>${iconButton("folder",uiMessage("选择项目原件目录", "Choose project source directory"),{id:"pick-project-folder"})}</div></div><footer class="dialog-footer">${iconButton("plus",uiMessage("创建项目", "Create project"),{type:"submit",className:"primary"})}</footer></form>`);const close=modal(uiMessage("新建项目", "New project"),form);$("#pick-project-folder",form).onclick=async()=>{try{const picked=await pickPath({mode:"folder",category:"workspace_dir",title:languageLabel("选择项目原件目录", "Choose project source directory"),currentValue:$("#project-folder",form).value});if(!picked.cancelled)$("#project-folder",form).value=picked.path;}catch(error){notify(error.message,true);}};form.onsubmit=async event=>{event.preventDefault();try{const project=await rpc("projects.create",{visibility:form.elements.visibility.value,name:$("#project-name",form).value,folder:$("#project-folder",form).value||null});app.state.projects.push(project);close();await loadProject(project.id);}catch(error){notify(error.message,true);}};}
-function createSession(){if(!app.state.project)return;const form=element(`<form><div class="field"><label for="session-name">${uiText("会话名称", "Session name")}</label><input id="session-name" required maxlength="80" ${uiAttr("placeholder", "例如：本轮开发协作", "e.g. Development session")}></div><p>${iconButton("plus",uiMessage("创建会话", "Create session"),{type:"submit",className:"primary"})}</p></form>`);const close=modal(uiMessage("新建会话", "New session"),form);form.onsubmit=async event=>{event.preventDefault();try{const session=await rpc("sessions.create",{project_id:app.state.project.id,name:$("#session-name",form).value});localStorage.setItem("oea-session:"+app.state.project.id,session.id);close();await loadProject(app.state.project.id);}catch(error){notify(error.message,true);}};}
+function createProject(){const form=element(`<form><div class="field"><label for="project-name">${uiText("项目名称", "Project name")}</label><input id="project-name" required maxlength="80"></div>${visibilityChoice("shared")}<div class="field"><label for="project-folder">${uiText("项目文件夹（可选）", "Project folder (optional)")}</label><div class="path-picker"><input id="project-folder" ${uiAttr("title", "源文件默认只读", "Source files are read-only by default")} ${uiAttr("placeholder", "选择文件夹", "Choose a folder or leave blank")}>${iconButton("folder",uiMessage("选择项目文件夹", "Choose project folder"),{id:"pick-project-folder"})}</div></div><footer class="dialog-footer"><button type="submit" class="btn primary">${uiText("创建","Create")}</button></footer></form>`);const close=modal(uiMessage("新建项目", "New project"),form);$("#pick-project-folder",form).onclick=async()=>{try{const picked=await pickPath({mode:"folder",category:"workspace_dir",title:languageLabel("选择项目文件夹", "Choose project folder"),currentValue:$("#project-folder",form).value});if(!picked.cancelled)$("#project-folder",form).value=picked.path;}catch(error){notify(error.message,true);}};form.onsubmit=async event=>{event.preventDefault();try{const project=await rpc("projects.create",{visibility:form.elements.visibility.value,name:$("#project-name",form).value,folder:$("#project-folder",form).value||null});app.state.projects.push(project);close();await loadProject(project.id);}catch(error){notify(error.message,true);}};}
+function createSession(){if(!app.state.project)return;const form=element(`<form><div class="field"><label for="session-name">${uiText("会话名称", "Session name")}</label><input id="session-name" required maxlength="80" ${uiAttr("placeholder", "例如：本轮开发协作", "e.g. Development session")}></div><footer class="dialog-footer"><button type="submit" class="btn primary">${uiText("创建","Create")}</button></footer></form>`);const close=modal(uiMessage("新建会话", "New session"),form);form.onsubmit=async event=>{event.preventDefault();try{const session=await rpc("sessions.create",{project_id:app.state.project.id,name:$("#session-name",form).value});localStorage.setItem("oea-session:"+app.state.project.id,session.id);close();await loadProject(app.state.project.id);}catch(error){notify(error.message,true);}};}
 async function boot(){try{if(browserTicket){const ticket=browserTicket;browserTicket=null;const response=await fetch("/api/browser-login/redeem",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({ticket})}),value=await response.json();if(!response.ok||value.error){const error=new Error(value.error?.safe_message||"Browser login failed");error.code=value.error?.code||"PERMISSION_DENIED";throw error;}}const [schema,status,projects]=await Promise.all([rpc("agents.schema"),rpc("host.status"),rpc("projects.list",{limit:100})]);Object.assign(app.state,{schema,status,projects:projects.items,projectCursor:projects.cursor});initPeers(app);await loadProject(projects.items.find(value=>value.id===(initialCanvas?.project_id||localStorage.getItem("oea-project")))?.id||projects.items[0]?.id);}catch(error){$("#app").innerHTML=error.code==="PERMISSION_DENIED"?empty(uiMessage("请从本机启动器打开工作区", "Open the workspace from the local launcher"),languageLabel("运行 oea open，或使用 Start-Workspace 启动器获取新的登录链接。", "Run oea open or use Start-Workspace to get a new sign-in link.")) : empty(uiMessage("暂时无法连接工作区", "Workspace unavailable"),error.message);}}
 window.addEventListener("pagehide",()=>{stream?.close();app.disposeProvider?.();disposeConversation();disposeChat();});
 window.addEventListener("hashchange",()=>{if(new URLSearchParams(location.hash.slice(1)).has("oea-login")){location.reload();return;}const route=canvasRoute();if(route){app.navigate("agent-canvas",{fromHistory:true,canvasRoute:route}).catch(error=>notify(error.message,true));}else{const next=locationPage();app.navigate(next.page,{fromHistory:true,pluginTab:next.pluginTab,pluginId:next.pluginId}).catch(error=>notify(error.message,true));}});

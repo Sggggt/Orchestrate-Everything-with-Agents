@@ -7,7 +7,7 @@ import { followReader, latestButton } from "./history-window.mjs";
 import { drawApproval, messageRow } from "./provider-thread.mjs";
 
 const key=()=>crypto.randomUUID().replaceAll("-","");
-const explain=()=>t("运行在对方电脑的独立隔离目录中，按本项目授予的权限与本项目协作。","This conversation works in a separate folder on the other computer, with the permissions granted by this project.");
+const explain=()=>t("在所选电脑的独立文件夹内运行。","Runs in a separate folder on the selected computer.");
 const operation=(link,action,params={},idempotency_key=key(),signal)=>rpc("peers.provider_action",{
   link_id:link.id,action,params,...(["history","children","child_history"].includes(action)?{}:{idempotency_key})},signal);
 
@@ -26,6 +26,17 @@ export function projectedDirectory(app,root){
   local.before(group);
   const links=element('<div class="peer-column"></div>');
   local.after(links);
+  const localList=$(".provider-recent",root);
+  let selected="",records=[];
+  function showLinks(){
+    const subset=records.filter(link=>selected?link.peer_id===selected:!providers.some(p=>p.peer_id===link.peer_id&&devices.some(d=>d.peer_id===link.peer_id&&d.online)));
+    links.hidden=!subset.length;
+    if(!subset.length){links.replaceChildren();return;}
+    links.innerHTML=`<h2>${selected?t("对话","Chats"):t("其他电脑上的对话","Chats on other computers")}</h2>${subset.map((link,i)=>
+      `<button class="btn" data-link="${i}">${deviceBadge(link)}${e(providers.find(p=>p.peer_id===link.peer_id&&p.provider_id===link.provider_id)?.name||link.provider_id)}</button>`).join("")}`;
+    for(const b of links.querySelectorAll("button"))b.onclick=()=>showProjection(app,subset[b.dataset.link]);
+  }
+  links.hidden=true;
   if(providers.length){
     const chooser=element(`<div class="peer-row"><strong>${t("选择运行设备","Choose device")}</strong>
       <button class="btn" aria-pressed="true" data-host="">${t("本机","This computer")}</button>
@@ -37,7 +48,11 @@ export function projectedDirectory(app,root){
     for(const button of chooser.querySelectorAll("[data-host]"))button.onclick=()=>{
       const id=button.dataset.host;
       for(const b of chooser.querySelectorAll("button"))b.setAttribute("aria-pressed",String(button===b));
+      selected=id;
       local.hidden=!!id;
+      localList.hidden=!!id;
+      localList.previousElementSibling.hidden=!!id;
+      showLinks();
       if(!id){options.replaceChildren();return;}
       const tools=providers.filter(p=>p.peer_id===id);
       options.innerHTML=`<strong>${t("选择工具","Choose tool")}</strong><p>${explain()}</p><div class="peer-row" data-lock>
@@ -52,10 +67,9 @@ export function projectedDirectory(app,root){
     };
   }
   rpc("peers.projected_providers",scope).then(({items})=>{
-    if(!links.isConnected||!items.length)return;
-    links.innerHTML=`<h2>${t("其他电脑上的对话","Conversations on other computers")}</h2>${items.map((link,i)=>
-      `<button class="btn" data-link="${i}">${deviceBadge(link)}${e(providers.find(p=>p.peer_id===link.peer_id&&p.provider_id===link.provider_id)?.name||link.provider_id)}</button>`).join("")}`;
-    for(const b of links.querySelectorAll("button"))b.onclick=()=>showProjection(app,items[b.dataset.link]);
+    if(!links.isConnected)return;
+    records=items;
+    showLinks();
   }).catch(failure);
 }
 

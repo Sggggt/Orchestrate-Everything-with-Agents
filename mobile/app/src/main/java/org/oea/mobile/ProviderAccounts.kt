@@ -15,13 +15,15 @@ import androidx.compose.ui.unit.dp
 internal fun ColumnScope.AccountPicker(panel: Panel.Accounts, model: ChatModel, enabled: Boolean) {
     val state = model.screen
     val archived = state.route.archived
+    fun display(account: ProviderAccount) = if (state.accounts.count { it.name == account.name } > 1)
+        "${account.name} · ${account.number}" else account.name
     var edit by remember(panel) { mutableStateOf<ProviderAccount?>(null) }
     var adding by remember(panel) { mutableStateOf(false) }
     var remove by remember(panel) { mutableStateOf<ProviderAccount?>(null) }
     fun cancelEdit() { edit = null; adding = false }
     if (adding || edit != null) {
         var name by remember { mutableStateOf(edit?.name.orEmpty()) }
-        AlertDialog(onDismissRequest = ::cancelEdit, title = { Text(if (adding) "新增账号" else "编辑账号 #${edit?.number}") },
+        AlertDialog(onDismissRequest = ::cancelEdit, title = { Text(if (adding) "新增账号" else "编辑账号") },
             text = {
                 OutlinedTextField(name, { if (it.length <= 80) name = it }, label = { Text("账号名称") },
                     singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -33,8 +35,8 @@ internal fun ColumnScope.AccountPicker(panel: Panel.Accounts, model: ChatModel, 
             }, dismissButton = { TextButton(onClick = ::cancelEdit) { Text("取消") } })
     }
     remove?.let { account ->
-        AlertDialog(onDismissRequest = { remove = null }, title = { Text("删除 ${account.name} #${account.number}？") },
-            text = { Text("此 OEA 账号将退出已加入的所有群聊。历史对话和消息会保留。") },
+        AlertDialog(onDismissRequest = { remove = null }, title = { Text("删除「${display(account)}」？") },
+            text = { Text("将退出所有群聊，已有消息会保留。") },
             confirmButton = {
                 TextButton(enabled = enabled, onClick = {
                     model.saveAccount(account.number, null)
@@ -42,12 +44,6 @@ internal fun ColumnScope.AccountPicker(panel: Panel.Accounts, model: ChatModel, 
                 }) { Text("删除", color = palette.error) }
             }, dismissButton = { TextButton(onClick = { remove = null }) { Text("取消") } })
     }
-    val action = when {
-        panel.manage -> "注册号用于让对话加入 OEA 群聊"
-        panel.thread != null -> "加入群聊 · ${panel.thread.id.takeLast(6)}"
-        else -> "选择账号加入当前群聊"
-    }
-    Text("${state.route.providerName} · $action", color = palette.onSurfaceVariant)
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (!archived) TextButton(onClick = { adding = true }, enabled = enabled) { Text("新增账号") }
         TextButton(onClick = { model.loadChoices() }, enabled = enabled) { Text("刷新") }
@@ -61,9 +57,9 @@ internal fun ColumnScope.AccountPicker(panel: Panel.Accounts, model: ChatModel, 
                 account.current -> "当前账号"
                 account.reason == "this_chat" -> "本群已有对话登录"
                 account.reason == "other_login" -> "已登录 · ${account.location}"
-                account.reason == "external" -> "外部连接已登录，未绑定本群对话"
+                account.reason == "external" -> "其他窗口正在使用，未绑定本群对话"
                 account.reason == "other_chat" -> "电脑端版本较旧，尚不支持跨群复用"
-                account.reason == "bound" -> "此对话已登录，请先登出"
+                account.reason == "bound" -> "此对话已登录，请先退出账号"
                 account.occupied -> "使用中"
                 archived -> "已归档"
                 else -> "可用"
@@ -72,7 +68,7 @@ internal fun ColumnScope.AccountPicker(panel: Panel.Accounts, model: ChatModel, 
                 Column(Modifier.weight(1f).alpha(if (selectable) 1f else 0.45f)
                     .clickable(enabled = enabled && !panel.manage && selectable) { model.chooseAccount(account) }
                     .padding(vertical = 14.dp)) {
-                    Text("${account.name} #${account.number}", fontWeight = titleWeight)
+                    Text(display(account), fontWeight = titleWeight)
                     Text(status, color = palette.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                 }
                 if (!archived && panel.manage) {

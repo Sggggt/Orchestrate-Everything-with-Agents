@@ -2,7 +2,14 @@ import { $, element, escape as esc, icon, modal, notify, rpc } from "./ui.mjs";
 import { label as t, message, uiText, uiOption } from "./preferences.mjs";
 
 const names={codex:"Codex","claude-code":"Claude Code",antigravity:"Antigravity",hermes:"Hermes","deepseek-harness":"DeepSeek Harness",oea:"OEA"};
-const accents=["#8170d2","#299f89","#cb8540","#598fd0","#d16c82"];
+const accents=["blue","teal","amber","slate","red"].map(tone=>`var(--chart-${tone})`);
+
+// Use CSSOM for data marks under the workbench's self-only style policy.
+function paintMarks(root){
+  for(const bar of root.querySelectorAll("[data-height]"))bar.style.height=bar.dataset.height+"%";
+  for(const bar of root.querySelectorAll("[data-width]"))bar.style.width=bar.dataset.width+"%";
+  for(const swatch of root.querySelectorAll("[data-swatch]"))swatch.style.backgroundColor=swatch.dataset.swatch;
+}
 const money=(amount,currency)=>new Intl.NumberFormat(undefined,{style:"currency",currency,maximumFractionDigits:amount>0&&amount<10000?6:2}).format(amount/1e6);
 const tokens=n=>n==null?"—":new Intl.NumberFormat(undefined,{notation:"compact",maximumFractionDigits:2}).format(n);
 const duration=m=>m===10080?t("每周","Weekly"):m%1440===0?t(m/1440+" 天",m/1440+" days"):m%60===0?t(m/60+" 小时",m/60+"h"):m+" min";
@@ -18,7 +25,7 @@ function quota(card){
     ${card.windows.map(w=>`<div class="uc-meter ${!fresh(w)?"is-old":w.remaining<=20?"is-low":""}">
       <div><span>${esc(w.name||duration(w.minutes))} <b>${!fresh(w)?t("待更新","Pending"):w.remaining===0?t("已用尽","Exhausted"):t("剩余 ","")+w.remaining+"%"+t(""," left")}</b></span>
       <small>${w.reset_at?esc(periodEnd(w))+" "+t("重置","reset"):""}</small></div>
-      <div class="uc-track"><i style="width:${fresh(w)?Math.min(100,Math.max(0,+w.remaining)):0}%"></i></div></div>`).join("")}
+      <div class="uc-track"><i data-width="${fresh(w)?Math.min(100,Math.max(0,+w.remaining)):0}"></i></div></div>`).join("")}
     ${stale?`<small>${t("上次更新","Updated")} ${esc(new Date(card.measured_at).toLocaleString())}</small>`:""}</article>`;
 }
 function measure(items,metric){
@@ -69,7 +76,7 @@ export function usageHint(root,summary,product){
   const button=element(`<button type="button" class="uc-hint ${!api.values.size&&windows[0]?.remaining<=20?"is-low":""}">${esc(text)} ${icon("chevron")}</button>`);
   button.onclick=()=>{
     const body=element('<div class="uc-pop"></div>');
-    const paint=()=>{body.innerHTML=limits.map(quota).join("")+details(items);};
+    const paint=()=>{body.innerHTML=limits.map(quota).join("")+details(items);paintMarks(body);};
     const close=modal(message(product+" · 用量",product+" · Usage"),body);
     paint();document.addEventListener("oea-language-change",paint);
     close.onclose=()=>document.removeEventListener("oea-language-change",paint);
@@ -84,18 +91,20 @@ function configure(settings,items,reload){
   const {tools,peers,catalog,prices}=settings;
   const models=[...new Set([...items.map(i=>i.model).filter(Boolean),...Object.keys(prices),...Object.keys(catalog)])];
   const body=element(`<div class="uc-options">
-    <h3>${uiText("本机工具历史","Local tool history")}</h3>
-    <p>${uiText("开启后读取其他客户端的用量，关闭会移除导入记录。无法识别付费方式时可手动指定。","Include other clients. Turning this off removes imported records. Choose billing if detection is unavailable.")}</p>
+    <section class="uc-history"><h3>${uiText("本机使用记录","Local tool history")}</h3>
+    <p>${uiText("关闭后移除导入记录，原文件保留。","Turning off removes imported records only.")}</p>
     ${tools.map((r,i)=>`<div class="uc-setting"><label><input type="checkbox" data-tool="${i}" ${r.enabled?"checked":""} ${r.provider==="antigravity"?"disabled":""}> ${esc(names[r.provider]||r.provider)} ${r.provider==="antigravity"?uiText("· 仅实时","· Live only"):""}</label>
       <select data-billing="${i}" aria-label="${esc(r.provider)} ${t("付费方式","Billing")}">${[["auto","自动识别","Automatic"],["subscription","订阅","Subscription"],["api","API","API"]].map(([k,zh,en])=>`<option value="${k}" ${uiOption(zh,en)} ${k===r.billing?"selected":""}>${t(zh,en)}</option>`).join("")}</select></div>`).join("")}
-    <h3>${uiText("共享本机用量","Share this computer’s usage")}</h3>
+    </section>
+    <section class="uc-sharing"><h3>${uiText("共享本机用量","Share this computer’s usage")}</h3>
     <p>${uiText("允许下列电脑查看账号额度与费用汇总。不会共享私聊内容。","Share limits and usage totals with selected computers. Private messages stay on this device.")}</p>
     ${peers.map((p,i)=>`<label class="uc-setting"><span>${esc(p.display_name)}</span><input type="checkbox" data-peer="${i}" ${p.shared?"checked":""}></label>`).join("")||`<small>${uiText("还没有连接其他电脑","No other computers connected")}</small>`}
-    <h3>${uiText("模型价格","Model prices")}</h3><p>${uiText("每百万 Token 的显示单价。账本中的历史费用不变。","Display rates per million tokens. Recorded ledger amounts stay unchanged.")}</p>
+    </section>
+    <section class="uc-pricing"><h3>${uiText("模型价格","Model prices")}</h3><p>${uiText("每百万 Token 的估算单价。","Estimated price per million tokens.")}</p>
     <form><label>${uiText("模型","Model")}<input required list="usage-models" name="model" autocomplete="off" value="${esc(models[0]||"")}"></label>
     <datalist id="usage-models">${options(models.map(m=>[m,m]))}</datalist>
     <div class="uc-fields">${["currency","input","output","read","write"].map((f,i)=>`<label>${[uiText("币种","Currency"),uiText("输入","Input"),uiText("输出","Output"),uiText("缓存读","Read"),uiText("缓存写","Write")][i]}<input name="${f}" ${i===0?'pattern="[A-Za-z]{3}" maxlength="3"':'type="number" step="any" min="0"'} ${i<3?"required":""}></label>`).join("")}</div>
-    <div class="uc-line"><button class="btn" type="button" data-reset>${uiText("恢复自动价格","Restore default")}</button><button class="btn primary">${uiText("保存价格","Save price")}</button></div></form>
+    <div class="uc-line"><button class="btn" type="button" data-reset>${uiText("恢复自动价格","Restore default")}</button><button class="btn primary">${uiText("保存价格","Save price")}</button></div></form></section>
     <div role="status"></div></div>`);
   const form=$("form",body),fields=form.elements;
   function fill(){
@@ -151,7 +160,7 @@ function chart(data,metric,days,currency){
       const when=days===1?i+":00":date.toLocaleDateString(undefined,{month:"numeric",day:"numeric"});
       const sum=bars.reduce((s,v)=>s+v,0);
       return `<div class="uc-col" title="${esc(when+" · "+fmt(sum))}" role="img" aria-label="${esc(when+" · "+fmt(sum))}">
-      <div style="height:${sum/max*100}%">${bars.map((v,j)=>`<i style="height:${sum?v/sum*100:0}%;background:${data[j].color}"></i>`).join("")}</div>
+      <div data-height="${sum/max*100}">${bars.map((v,j)=>`<i data-height="${sum?v/sum*100:0}" data-swatch="${data[j].color}"></i>`).join("")}</div>
       <small>${size===7||i%Math.ceil(size/6)===0?esc(when):""}</small></div>`;
     }).join("")}</div></div>`;
 }
@@ -176,9 +185,11 @@ export async function renderUsage(app,root){
     }
     const quotas=[...accounts.values()].filter(a=>a.owners.some(d=>visible.includes(d)));
     function cardView({card,owners}){
-      const multiple=quotas.filter(q=>q.card.provider===card.provider).length>1;
+      const accountsForTool=quotas.filter(q=>q.card.provider===card.provider)
+        .sort((a,b)=>String(a.card.account).localeCompare(String(b.card.account)));
+      const number=accountsForTool.findIndex(a=>a.card===card)+1;
       const logo=devices[0]?.logos?.[card.provider];
-      return quota({...card,logo,code:multiple?card.account?.slice(0,6):"",
+      return quota({...card,logo,code:accountsForTool.length>1?t("账号 ","Account ")+number:"",
         subtitle:owners.length>1?owners.length+t(" 台设备共用"," computers"):owners[0].label});
     }
     const metrics=metricNames().map((title,i)=>({...measure(items,i),title}));
@@ -190,22 +201,23 @@ export async function renderUsage(app,root){
       <button class="icon-btn" data-settings aria-label="${t("用量设置","Usage settings")}">${icon("settings")}</button></div></div>
       <div class="uc-line"><h2>${t("账号额度","Account limits")}</h2><small>${t("当前剩余","Remaining")}</small></div>
       <div class="uc-accounts">${quotas.map(cardView).join("")||
-        `<p>${t("暂无账号额度。打开订阅对话后，支持的工具会在这里显示剩余额度。","No limits yet. Open a subscription chat to see the limits reported by supported tools.")}</p>`}</div>
+        `<p>${t("暂未收到额度信息。","No limits reported yet.")}</p>`}</div>
       <div class="uc-line"><h2>${t("费用与用量","Cost and tokens")}</h2>
         <div class="uc-actions"><select data-source aria-label="${t("来源","Source")}">${options([["",t("全部来源","All sources")],...["oea","conversation","external"].map(k=>[k,origin(k)])],state.source)}</select>
         <div class="uc-period">${[1,7,30,90].map(n=>`<button data-days="${n}" aria-pressed="${state.days===n}">${n===1?t("今天","Today"):n+t(" 天","d")}</button>`).join("")}</div></div></div>
       <div class="uc-metrics">${metrics.map((v,i)=>`<button aria-pressed="${i===state.metric}" data-metric="${i}">${esc(v.title)}${i===0&&v.estimated?t(" · 估算"," · est."):""}<strong>${v.display.split(" · ").map(text=>`<span>${esc(text)}</span>`).join(" ")}</strong></button>`).join("")}</div>
       <div class="uc-legend"><small>${[t("不含订阅折算","Excludes subscriptions"),t("按 API 价格估算，不计入消费","List-price equivalent, excluded from API cost"),t("已含缓存命中","Includes cache reads")][state.metric]}${current.partial?t(" · 数据不完整"," · Partial"):""}</small>
-        ${filtered.map(d=>`<span><i style="background:${d.color}"></i>${esc(d.label)}</span>`).join("")}</div>
+        ${filtered.filter(d=>d.items.length).map(d=>`<span><i data-swatch="${d.color}"></i>${esc(d.label)}</span>`).join("")}</div>
       ${key.map(c=>chart(filtered,state.metric,state.days,c)).join("")}
-      ${filtered.map(d=>`<button class="uc-device" data-id="${esc(d.id)}"><i style="background:${d.color}"></i>
+      ${filtered.filter(d=>d.items.length).map(d=>`<button class="uc-device" data-id="${esc(d.id)}"><i data-swatch="${d.color}"></i>
         ${esc(d.label)} ${d.online?"":esc(t("离线 · ","Offline · ")+new Date(d.updated_at).toLocaleString())}
         <b>${esc(measure(d.items,state.metric).display)}</b>${icon(state.device?"check":"chevron")}</button>`).join("")}
       ${state.device?`<button class="btn" data-clear>${t("查看全部设备","All computers")}</button>`:""}
-      <div class="uc-line"><h2>${t("模型明细","Model details")}</h2><button class="btn" data-config>${t("历史与价格设置","History and pricing")}</button></div>
+      <div class="uc-line"><h2>${t("模型明细","Model details")}</h2></div>
       ${visible.flatMap(d=>Object.entries(d.notices||{}).map(([p,status])=>`<small>${esc(d.label)} · ${esc(names[p]||p)} · ${status==="no_history"?t("没有本地历史","No local history"):t("仅显示可用记录","Available records only")}</small>`)).join(" ")}
-      ${items.some(r=>r.billing==="unknown")?`<p>${t("部分记录的付费方式未知，未计入费用合计。可在设置中选择订阅或 API。","Unknown billing types are excluded from cost totals. Choose subscription or API in settings.")}</p>`:""}
-      ${details(items)||`<p>${t("这个时段暂无记录。可在设置中开启其他客户端的用量历史。","No records in this period. Include other clients in settings.")}</p>`}`;
+      ${items.some(r=>r.billing==="unknown")?`<p>${t("未确定付费方式的记录不计入合计。","Unknown billing types are excluded from cost totals. Choose subscription or API in settings.")}</p>`:""}
+      ${details(items)||`<p>${t("这段时间暂无用量。","No usage in this period.")}</p>`}`;
+    paintMarks(view);
   };
   async function reload(refresh=false){
     const request=++ticket;
@@ -228,7 +240,7 @@ export async function renderUsage(app,root){
     const b=e.target.closest("button");if(!b||busy)return;
     if(b.matches("[data-days]")){state.days=+b.dataset.days;return reload();}
     if(b.matches("[data-reload]"))return reload(true);
-    if(b.matches("[data-config],[data-settings]")){
+    if(b.matches("[data-settings]")){
       busy=true;
       try{const settings=await rpc("usage.settings");if(view.isConnected)configure(settings,devices[0].items,reload);}
       catch(err){notify(err.message,true);}finally{busy=false;}

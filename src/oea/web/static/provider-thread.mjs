@@ -1,15 +1,17 @@
+import { messageArrived } from "./motion.mjs";
 import { usageHint } from "./usage.mjs";
 import { childPanel } from "./subagents.mjs";
 import { watchEarlier, followReader, atLatest, latestButton, mergeMessages } from "./history-window.mjs";
 import { $, element, escape, icon, notify, modal } from "./ui.mjs";
 import { uiText, uiAttr, label } from "./preferences.mjs";
 import { markdown } from "./markdown.mjs";
+import { streamMarkdown } from "./stream-markdown.mjs";
 import { attachImages, imageLinks, openImage } from "./composer-images.mjs";
-import { providerCall, productIcon, showProviders, closeProvider } from "./provider-tabs.mjs";
+import { accountName, threadName, providerCall, productIcon, showProviders, closeProvider } from "./provider-tabs.mjs";
 
 const settings=[
   ["model","模型","Model","chip"],["effort","推理强度","Reasoning effort","sliders"],
-  ["permission","权限","Permissions","shield"],["approval","审批","Approval","check"],["window","上下文窗口","Context window","grid"]
+  ["permission","权限","Permissions","shield"],["approval","确认方式","Approval","check"],["window","上下文窗口","Context window","grid"]
 ];
 
 export function messageRow(item,product,project){
@@ -19,9 +21,9 @@ export function messageRow(item,product,project){
       ${item.state==="running"?'<i class="native-pulse"></i>':""}</summary><pre>${escape(item.text)}</pre></details>`);
   }
   if(item.group_mention){
-    const {sender,recipient,user}=item.group_mention;
+    const {sender,user}=item.group_mention;
     return element(`<article class="native-message native-mention">
-      <div class="native-text"><div class="native-mention-label">${icon("mail")} ${uiText("群聊提及","Group mention")} · ${user?uiText("你","You"):escape(sender||label("群成员","Group member"))} <b>@${escape(product.name)} #${escape(recipient)}</b></div>
+      <div class="native-text"><div class="native-mention-label">${icon("mail")} ${uiText("群聊提及","Group mention")} · ${user?uiText("你","You"):escape(sender||label("群成员","Group member"))} <b>@${escape(product.name)}</b></div>
       <div class="markdown">${markdown(item.text)}</div>${imageLinks(item.image_ids,project)}</div>
     </article>`);
   }
@@ -83,18 +85,22 @@ export function renderProviderThread(app,root){
   root.dataset.presentation=style;
   root.innerHTML=`<header class="native-header">
     <button class="icon-btn" data-back ${uiAttr("aria-label","返回对话列表","Back to conversations")}>${icon("chevron")}</button>
-    ${productIcon(product)}<div class="native-title"><strong>${escape(thread.title)}</strong>
-      <small>${escape(product.name)} · ${thread.managed?uiText("OEA 创建","Created in OEA"):uiText("外部接入","External")}</small></div>
+    ${productIcon(product)}<div class="native-title"><strong>${escape(threadName(product,thread))}</strong>
+      <small data-membership></small></div>
     <button class="btn" type="button" data-children hidden></button>
-    <button class="native-id" data-copy title="${escape(thread.id)}" ${uiAttr("aria-label","复制原生会话 ID","Copy native conversation ID")}>
-      ${escape(thread.id.slice(-8))}${icon("copy")}</button>
-    <button class="btn" data-logout ${archived?"disabled":""}>${uiText("登出","Sign out")}</button>
-    <button class="btn" data-leave disabled>${uiText("退出群聊","Leave group")}</button>
     <button class="btn" data-join hidden>${uiText("加入群聊","Join group")}</button>
-    <button class="icon-btn" data-pick hidden ${uiAttr("aria-label","选择群聊账号","Choose group account")}>${icon("more")}</button>
+    <details class="context-menu native-actions">
+      <summary ${uiAttr("aria-label","更多操作","More actions")}>${icon("more")}</summary>
+      <div class="context-menu-panel">
+        <button data-pick hidden>${uiText("选择群聊账号","Choose group account")}</button>
+        <button data-copy>${uiText("复制对话编号","Copy chat ID")}</button>
+        <button data-logout hidden>${uiText("退出账号","Sign out")}</button>
+        <button data-leave hidden disabled>${uiText("退出群聊","Leave group")}</button>
+      </div>
+    </details>
   </header>
   <div class="native-scroll"><div class="native-column">
-    <button class="btn" data-earlier hidden>${uiText("加载更早的消息","Load earlier messages")}</button>
+    <button class="btn" data-earlier hidden>${uiText("更早消息","Load earlier messages")}</button>
     <div class="native-start" hidden>${productIcon(product)}<h2>${escape(product.name)}</h2>
       <p>${uiText("今天想完成什么？","What would you like to work on?")}</p></div>
     <div class="native-log" role="log"></div><div class="native-live"></div>
@@ -120,7 +126,7 @@ export function renderProviderThread(app,root){
   const updateLatest=latestButton(feed,find(".child-jump"));
   const approval=find(".native-approval");
   const canEdit=()=>active&&!locked&&!draft.sending&&!changing&&!releasing;
-  let photos,latestPage;
+  let photos,latestPage,renderStream;
   function updateHint(){
     if(!latestPage)return;
     usageHint(find("[data-account-usage]"),latestPage.usage_summary,product.name);
@@ -137,10 +143,9 @@ export function renderProviderThread(app,root){
     const joined=!!thread.logged_in,join=find("[data-join]"),pick=find("[data-pick]");
     leave.hidden=signOut.hidden=!joined;
     join.hidden=pick.hidden=joined||archived;
-    if(!joined&&thread.last_registration_no){
-      join.dataset.prior=thread.last_registration_no;
-      join.textContent=label("以 #"+thread.last_registration_no+" 加入","Join as #"+thread.last_registration_no);
-    }
+    const membership=find("[data-membership]");
+    const badge=joined?label("已加入群聊","In group"):label("私聊","Private chat");
+    if(membership.textContent!==badge)membership.textContent=badge;
     join.disabled=pick.disabled=locked||draft.sending||releasing||changing;
     leave.disabled=locked||running||draft.sending||releasing||changing;
     signOut.disabled=!connected||archived||draft.sending||releasing||changing;
@@ -162,7 +167,7 @@ export function renderProviderThread(app,root){
   feed.onclick=openImage;
   find("[data-back]").onclick=()=>showProviders(app,product.id);
   find("[data-copy]").onclick=async()=>{
-    try{await navigator.clipboard.writeText(thread.id);notify(label("已复制会话 ID","Conversation ID copied"));}
+    try{await navigator.clipboard.writeText(thread.id);notify(label("已复制对话编号","Chat ID copied"));}
     catch{notify(thread.id);}
   };
   function settingsView(view){
@@ -201,7 +206,7 @@ export function renderProviderThread(app,root){
       };
       options.append(field);
     }
-    if(!view.permission&&!view.approval&&!view.notice)notice.textContent=label("权限由原生客户端控制","Permissions are managed by the client");
+    if(!view.permission&&!view.approval&&!view.notice)notice.textContent=label("请在原应用中调整权限","Permissions are managed by the client");
     paint();
   }
   async function reloadSettings(){
@@ -237,6 +242,7 @@ export function renderProviderThread(app,root){
       const page=await call("history",more?{cursor}:{});
       if(!active||releasing)return;
       const restore=followReader(feed,".native-log > [data-id]",more);
+      const previous=items.at(-1)?.id;
       const start=page.items.length?items.findIndex(row=>row.id===page.items[0].id):-1;
       if(more){items=mergeMessages(page.items,items);cursor=page.cursor===cursor?null:page.cursor;}
       else{
@@ -255,11 +261,19 @@ export function renderProviderThread(app,root){
       status.classList.toggle("running",running);
       find(".native-start").hidden=!!(items.length||page.live||running);
       renderItems();
+      if(!first&&!more&&items.length&&items.at(-1).id!==previous&&!live._text)messageArrived(log.lastElementChild);
       children?.update(items);
       if(live._text!==page.live){
         live._text=page.live;
-        live.replaceChildren();
-        if(page.live)live.append(messageRow({role:"assistant",text:page.live},product,project));
+        if(!page.live){live.replaceChildren();renderStream=null;}
+        else{
+          if(!renderStream){
+            const row=messageRow({role:"assistant",text:""},product,project);
+            live.replaceChildren(row);
+            renderStream=streamMarkdown($(".markdown",row));
+          }
+          renderStream(page.live,page.attempt_id);
+        }
       }
       latestPage=page;updateHint();
       drawApproval(approval,!locked&&supports("approve")?page.pending:null,async args=>{
@@ -315,7 +329,7 @@ export function renderProviderThread(app,root){
   function rebind(next){
     Object.assign(thread,next);
     Object.assign(scope,{login_id:next.login_id,registration_no:next.registration_no});
-    find(".native-title strong").textContent=next.title;
+    find(".native-title strong").textContent=threadName(product,next);
     app.refreshFrame();
     releasing=false;paint();refresh();
   }
@@ -333,12 +347,12 @@ export function renderProviderThread(app,root){
     const free=items.filter(i=>i.available);
     const prior=free.find(i=>i.registration_no===thread.last_registration_no);
     if(!manual&&!free.length&&!thread.last_registration_no)return join();
-    if(!manual&&prior&&find("[data-join]").dataset.prior===String(prior.registration_no))return join(prior.registration_no);
-    const body=element(`<div class="provider-chat"><p>${uiText("选择加入当前群聊的身份。私聊记录不会发布到群里。","Choose an identity. Private messages stay private.")}</p>
+    if(!manual&&prior)return join(prior.registration_no);
+    const body=element(`<div class="provider-chat">
       ${items.map(i=>`<button class="provider-row" data-number="${i.registration_no}" ${i.available?"":"disabled"}>
-        <strong>${escape(i.name)} #${i.registration_no}</strong>
+        <strong>${escape(accountName(i,items))}</strong>
         <small>${i.available?(i===prior?uiText("上次使用","Last used"):""):uiText("使用中","In use")}</small></button>`).join("")}
-      <button class="btn primary" data-number="">${uiText("新建账号并加入","Create account and join")}</button></div>`);
+      <button class="btn primary" data-number="">${uiText("新建并加入","Create account and join")}</button></div>`);
     const close=modal(label("加入群聊","Join group"),body);
     for(const btn of body.querySelectorAll("[data-number]"))btn.onclick=()=>{close();join(Number(btn.dataset.number)||null);};
   }

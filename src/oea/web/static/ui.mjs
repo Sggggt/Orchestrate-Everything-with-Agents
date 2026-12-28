@@ -91,8 +91,8 @@ export function consumerId() {
   } catch { return "browser"; }
 }
 const workspaceMessages={
-  AGENT_IN_USE:"请先处理这个 Agent 未结束或待核对的任务。",
-  AGENT_SHARED:"其他项目仍有这个 Agent 的实例，无法在当前项目归档或删除。",
+  AGENT_IN_USE:"请先处理这个智能体未结束或待核对的任务。",
+  AGENT_SHARED:"其他项目仍有这个智能体的实例，无法在当前项目归档或删除。",
   SESSION_IN_USE:"会话中还有未结束或待核对的任务，请先恢复会话并处理这些任务。",
   WORKSPACE_CONFLICT:"目标位置已有工作区。请检查原目录和归档目录，文件未覆盖。",
   WORKSPACE_BUSY:"工作区暂时无法移动，请关闭占用文件的程序后重试。",
@@ -103,7 +103,7 @@ export async function rpc(operation,params={},signal) {
   const consumer=consumerId();
   let response;
   try {response=await fetch("/api/rpc",{signal,method:"POST",headers:{"Content-Type":"application/json","X-OEA-Protocol-Version":controlProtocol,"X-OEA-Consumer-ID":consumer},body:JSON.stringify({protocol_version:controlProtocol,operation,params,request_id:crypto.randomUUID()})});}
-  catch (error) {if(signal?.aborted)throw error;throw new Error(languageLabel("连接中断。请先查询原回执，再继续原工作。","Connection lost. Check the original receipt before resuming."));}
+  catch (error) {if(signal?.aborted)throw error;throw new Error(languageLabel("连接中断，请先查看上次操作结果。","Connection lost. Check the original receipt before resuming."));}
   const body=await response.json(); if(body.error){const detail=body.error.details?.errors?.map(item=>item.path.join(".")+": "+item.message).join("\n");const message=workspaceMessages[body.error.code];throw Object.assign(new Error((message?languageLabel(message,body.error.safe_message):body.error.safe_message)+(detail?"\n"+detail:"")),body.error);} if(!response.ok)throw new Error(languageLabel("本地服务暂不可用","The local service is unavailable.")); return body.result;
 }
 export function element(html) {const template=document.createElement("template");template.innerHTML=html.trim();return template.content.firstElementChild;}
@@ -111,24 +111,37 @@ export function modal(title,content,{size="default"}={}) {
   const previous=document.activeElement, backdrop=element(`<div class="v2-dialog-backdrop"><section class="v2-drawer dialog-${escape(size)}" role="dialog" aria-modal="true" ${title instanceof LocalizedMessage?uiAttr("aria-label",title.zh,title.en):`aria-label="${escape(title)}"`}><header><h2>${title instanceof LocalizedMessage?uiText(title.zh,title.en):escape(title)}</h2><div class="dialog-header-actions">${controls()}<button type="button" data-dialog-close class="icon-btn" ${uiAttr("aria-label","关闭","Close")} ${uiAttr("title","关闭","Close")}>${icon("close")}</button></div></header><div class="dialog-body"></div></section></div>`);
   $(".dialog-body",backdrop).append(content);$("#modal-root").append(backdrop);
   const drawer=$(".v2-drawer",backdrop);
-  animate(backdrop,[{opacity:0},{opacity:1}],{duration:220,easing:"ease-out"});
-  animate(drawer,[{opacity:0,transform:"translateY(18px) scale(.965)"},{opacity:1,transform:"translateY(0) scale(1)"}],{duration:300,easing:MODAL_IN_EASE});
+  animate(backdrop,[{opacity:0},{opacity:1}],{duration:120,easing:"ease-out"});
+  animate(drawer,[{opacity:0,transform:"translateY(6px)"},{opacity:1,transform:"translateY(0)"}],{duration:160,easing:MODAL_IN_EASE});
   let closed=false,closing,downOnBackdrop=false;
   const close=()=>{
-    if(closed)return closing;closed=true;close.onclose?.();
+    if(closed)return closing;closed=true;document.removeEventListener?.("keydown",trap);close.onclose?.();
     const finish=()=>{backdrop.remove();const top=$("#modal-root").lastElementChild;if(previous?.isConnected&&(!top||top.contains(previous)))previous.focus({preventScroll:true});document.dispatchEvent(new Event("oea-modal-close"));};
     if(reducedMotion()||!backdrop.animate){finish();return;}
     const opacity=getComputedStyle(backdrop).opacity,drawerOpacity=getComputedStyle(drawer).opacity,transform=getComputedStyle(drawer).transform;
     for(const animation of backdrop.getAnimations({subtree:true}))animation.cancel();
     backdrop.inert=true;backdrop.classList.add("is-closing");
-    animate(drawer,[{opacity:drawerOpacity,transform},{opacity:0,transform:"translateY(10px) scale(.975)"}],{duration:180,easing:EXIT_EASE,fill:"forwards"});
-    closing=animate(backdrop,[{opacity},{opacity:0}],{duration:180,easing:"ease-in",fill:"forwards"}).finished.catch(()=>{}).then(finish);
+    animate(drawer,[{opacity:drawerOpacity,transform},{opacity:0,transform:"translateY(4px)"}],{duration:105,easing:EXIT_EASE,fill:"forwards"});
+    closing=animate(backdrop,[{opacity},{opacity:0}],{duration:105,easing:"ease-in",fill:"forwards"}).finished.catch(()=>{}).then(finish);
     return closing;
   };
   $("[data-dialog-close]",backdrop).onclick=close;
   backdrop.addEventListener("pointerdown",event=>{downOnBackdrop=event.target===backdrop;});
   backdrop.addEventListener("click",event=>{if(downOnBackdrop&&event.target===backdrop)close();downOnBackdrop=false;});
-  backdrop.addEventListener("keydown",event=>{if(event.key==="Escape"){event.stopPropagation();close();}if(event.key==="Tab"){const items=[...backdrop.querySelectorAll('button,input,textarea,select,a[href],summary,[tabindex]:not([tabindex="-1"])')].filter(item=>!item.disabled&&item.getClientRects().length);if(event.shiftKey&&document.activeElement===items[0]){event.preventDefault();items.at(-1)?.focus();}else if(!event.shiftKey&&document.activeElement===items.at(-1)){event.preventDefault();items[0]?.focus();}}});
+  function trap(event){
+    if($("#modal-root").lastElementChild!==backdrop||event.defaultPrevented||closed)return;
+    if(event.key==="Escape"){
+      event.preventDefault();event.stopPropagation();close();return;
+    }
+    if(event.key!=="Tab")return;
+    const items=[...backdrop.querySelectorAll('button,input,textarea,select,a[href],summary,[tabindex]:not([tabindex="-1"])')]
+      .filter(item=>!item.disabled&&item.getClientRects().length);
+    const first=items[0],last=items.at(-1);
+    if(!backdrop.contains(document.activeElement)||document.activeElement===(event.shiftKey?first:last)){
+      event.preventDefault();(event.shiftKey?last:first)?.focus();
+    }
+  }
+  document.addEventListener?.("keydown",trap);
   (content.querySelector('input:not([type="hidden"]),textarea,select,[tabindex="0"]')||$("[data-dialog-close]",backdrop))?.focus();return close;
 }
 export function empty(title,text,action="") {return `<div class="v2-empty"><img class="brand-mark" src="/assets/mark.svg" alt=""><h2>${title instanceof LocalizedMessage?uiText(title.zh,title.en):escape(title)}</h2>${text?`<p>${escape(text)}</p>`:""}${action}</div>`;}

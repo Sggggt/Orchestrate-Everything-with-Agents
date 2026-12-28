@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,18 +66,32 @@ internal fun ComputerList(model: ChatModel, enabled: Boolean) {
     var editing by remember { mutableStateOf<Entry?>(null) }
     var removing by remember { mutableStateOf<Entry?>(null) }
     if (model.computers.isEmpty()) return
-    Text("已连接电脑", style = MaterialTheme.typography.titleLarge, fontWeight = titleWeight)
-    for (entry in model.computers) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            Text(entry.name, modifier = Modifier.weight(1f))
-            TextButton(onClick = { editing = entry }, enabled = enabled) { Text("备注") }
-            TextButton(onClick = { removing = entry }, enabled = enabled) { Text("移除", color = palette.error) }
-            FilledTonalButton(onClick = { model.selectComputer(entry.id) }, enabled = enabled) { Text("连接") }
+    Text("已连接的电脑", style = MaterialTheme.typography.titleLarge)
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        for (entry in model.computers) {
+            var expanded by remember(entry.id) { mutableStateOf(false) }
+            Surface(shape = cardShape, color = palette.surface) {
+                Row(verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    Text(entry.name, modifier = Modifier.weight(1f), maxLines = 2, fontWeight = titleWeight)
+                    FilledTonalButton(onClick = { model.selectComputer(entry.id) }, enabled = enabled) { Text("连接") }
+                    Box {
+                        IconButton(onClick = { expanded = true }, enabled = enabled) {
+                            Icon(Icons.Rounded.MoreVert, "更多操作")
+                        }
+                        DropdownMenu(expanded, { expanded = false }) {
+                            DropdownMenuItem(text = { Text("修改备注") }, onClick = { expanded = false; editing = entry })
+                            DropdownMenuItem(text = { Text("移除", color = palette.error) }, onClick = { expanded = false; removing = entry })
+                        }
+                    }
+                }
+            }
         }
     }
     editing?.let { entry ->
         var name by remember(entry) { mutableStateOf(entry.name) }
-        AlertDialog(onDismissRequest = { editing = null }, title = { Text("电脑备注名") }, text = {
+        AlertDialog(onDismissRequest = { editing = null }, title = { Text("电脑名称") }, text = {
             OutlinedTextField(name, { if (it.length <= 80) name = it }, singleLine = true)
         }, confirmButton = {
             TextButton(onClick = { model.renameComputer(entry.id, name); editing = null }, enabled = name.isNotBlank()) {
@@ -85,7 +101,7 @@ internal fun ComputerList(model: ChatModel, enabled: Boolean) {
     }
     removing?.let { entry ->
         AlertDialog(onDismissRequest = { removing = null }, title = { Text("移除「${entry.name}」？") },
-            text = { Text("将清除这台电脑在手机上的配对和草稿。要撤销电脑上的授权，请在电脑上移除此手机。") },
+            text = { Text("将移除此电脑的配对和本机草稿。") },
             confirmButton = { TextButton(onClick = { model.forgetComputer(entry.id); removing = null }) {
                 Text("移除", color = palette.error)
             } }, dismissButton = { TextButton(onClick = { removing = null }) { Text("取消") } })
@@ -95,31 +111,32 @@ internal fun ComputerList(model: ChatModel, enabled: Boolean) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun Inbox(model: ChatModel, close: () -> Unit) {
-    var filter by remember { mutableIntStateOf(0) }
     ModalBottomSheet(onDismissRequest = close, containerColor = palette.background,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("收件箱", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = titleWeight)
-                TextButton(onClick = model::refreshInbox, enabled = model.screen.online) { Text("刷新") }
-            }
+        InboxContent(model)
+    }
+}
+
+@Composable
+internal fun InboxContent(model: ChatModel) {
+    var filter by remember { mutableIntStateOf(0) }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("全部", "待我处理", "协作消息").forEachIndexed { index, title ->
                     FilterChip(filter == index, { filter = index }, { Text(title) })
                 }
             }
-            model.screen.error?.let { Warning(it, model) }
             if (model.inboxLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
             val entries = model.inbox.filter { when (filter) {
                 1 -> it.waiting
                 2 -> it.kind == "message" || it.kind == "notice"
                 else -> true
             } }
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
                 if (entries.isEmpty()) item { EmptyView("这里还没有消息") }
                 items(entries, key = { it.id }) { item -> DecisionCard(model, item) }
             }
-        }
     }
 }
 
@@ -130,7 +147,7 @@ internal fun DecisionCard(model: ChatModel, item: InboxEntry) {
     val command = item.kind in setOf("workspace", "provider")
     Surface(shape = cardShape, color = palette.surface,
         border = if (command && item.waiting) androidx.compose.foundation.BorderStroke(1.dp, Color(0xffde9b28)) else null) {
-        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(item.name, color = palette.primary)
             if (item.title.isNotBlank()) Text(item.title, fontWeight = titleWeight)
             if (item.summary.isNotBlank()) Text(item.summary)
@@ -157,7 +174,7 @@ internal fun DecisionCard(model: ChatModel, item: InboxEntry) {
             }, color = palette.onSurfaceVariant)
             if (item.waiting && item.kind == "workspace" && model.canGrantWorkspace) {
                 TextButton(onClick = { model.decide(item.id, true, always = true) }, enabled = available) {
-                    Text("以后自动允许此助手")
+                    Text("始终允许此助手")
                 }
             }
         }

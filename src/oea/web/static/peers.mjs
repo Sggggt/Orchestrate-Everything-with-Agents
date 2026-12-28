@@ -191,7 +191,7 @@ function inbox(app,root){
     ${choices("filter",[["all","全部","All"],["pending","待我处理","Needs my attention"],["messages","协作消息","Messages"]],tab)}
     <div data-hosted></div>
     <div data-cards>${inboxCards(list,s.peerList.items,s.projects)||`<div class="peer-empty">${icon("mail")}${t("这里还没有消息","No messages here yet")}</div>`}</div>
-    ${page.items.length>=50?`<button class="btn" data-more>${t("加载更早的消息","Load earlier messages")}</button>`:""}
+    ${page.items.length>=50?`<button class="btn" data-more>${t("更早消息","Load earlier messages")}</button>`:""}
   </section>`;
   if(tab!=="messages")hostedRequests(app,$("[data-hosted]",root));
   $("[data-refresh]",root).onclick=event=>action(event.currentTarget,app.refreshPeers);

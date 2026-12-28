@@ -1,3 +1,4 @@
+import { conversationLabel } from "./chat-targets.mjs";
 import { $, dateMarkup, escape, icon, iconButton, rpc, element, modal, notify, empty, badge } from "./ui.mjs";
 import { message as uiMessage, uiOption, uiText, label as languageLabel, uiAttr } from "./preferences.mjs";
 import { markdown } from "./markdown.mjs";
@@ -10,12 +11,12 @@ export const taskBadge=run=>run.handling_state==="handled"?`<span class="badge h
 export async function renderRuns(app,root){
   const s=app.state;if(!s.session){root.innerHTML=empty(uiMessage(languageLabel("还没有工作会话", "No work sessions yet"), "No work sessions yet"),languageLabel("先创建会话，再开始一个明确的工作目标。", "Create a session to start work."),`<button class="btn primary" id="create-session">${uiText("新建会话", "New session")}</button>`);$("#create-session").onclick=app.createSession;return;}
   const page=await rpc("runs.list",{session_id:s.session.id,project_id:s.project.id,limit:25});if(s.page!=="runs")return;
-  root.className="v2-content";root.innerHTML=`<div class="v2-heading"><div><h1>${uiText("运行记录", "Run history")}</h1></div><button class="btn primary" id="new-run">${icon("plus")} ${uiText("新工作", "New task")}</button></div><div class="v2-run-list">${page.items.map(run=>`<article class="v2-run-card"><div><h3>${escape(run.display?.title||run.instance_name)} <small class="v2-muted">${escape(run.agent_id)} · ${run.model_role==="manager"?"manager":uiText("实例", "Instance")}</small></h3><p>${escape(run.goal||languageLabel("明确工作意图", "Define the task"))}</p><p class="v2-muted">${dateMarkup(run.created_at)}</p></div><div class="v2-actions">${taskBadge(run)}<button class="btn" data-run="${escape(run.id)}">${uiText("查看工作", "View work")}</button></div></article>`).join("")||empty(uiMessage(languageLabel("开始第一个工作", "Start your first task"), "Start your first task"),languageLabel("给 Agent 一个明确目标，交付和错误会保留在这里。", "Give an agent a goal. Deliverables and errors appear here."))}</div>`;
+  root.className="v2-content";root.innerHTML=`<div class="v2-heading"><div><h1>${uiText("运行记录", "Run history")}</h1></div><button class="btn primary" id="new-run">${icon("plus")} ${uiText("新工作", "New task")}</button></div><div class="v2-run-list">${page.items.map(run=>`<article class="v2-run-card"><div><h3>${escape(run.display?.title||conversationLabel(run.instance_name))} <small class="v2-muted">${escape(run.agent_id)} · ${run.model_role==="manager"?"manager":uiText("实例", "Instance")}</small></h3><p>${escape(run.goal||languageLabel("明确工作意图", "Define the task"))}</p><p class="v2-muted">${dateMarkup(run.created_at)}</p></div><div class="v2-actions">${taskBadge(run)}<button class="btn" data-run="${escape(run.id)}">${uiText("查看工作", "View work")}</button></div></article>`).join("")||empty(uiMessage(languageLabel("开始第一个工作", "Start your first task"), "Start your first task"),languageLabel("给 Agent 一个明确目标，交付和错误会保留在这里。", "Give an agent a goal. Deliverables and errors appear here."))}</div>`;
   $("#new-run").onclick=()=>newRun(app);for(const button of root.querySelectorAll("[data-run]"))button.onclick=()=>showRun(app,button.dataset.run);
 }
 const taskErrors=new Map([
-  ["MODEL_OUTPUT_LIMIT_REQUIRED",["请在 API Box 中编辑模型，填写“最大输出 token 数”。","In API Box, edit the model and set Max output tokens."]],
-  ["MODEL_NOT_CONFIGURED",["请在 API Box 中检查模型名称、API 地址和密钥。","Check the model name, API URL and key in API Box."]],
+  ["MODEL_OUTPUT_LIMIT_REQUIRED",["请在模型服务中编辑模型，填写“最大输出 token 数”。","In API Box, edit the model and set Max output tokens."]],
+  ["MODEL_NOT_CONFIGURED",["请在模型服务中检查模型名称、API 地址和密钥。","Check the model name, API URL and key in API Box."]],
   ["MODEL_CONTEXT_BUDGET",["当前内容超出了可用的输入空间。请检查模型的上下文窗口和 Agent 的输入上限。","The content exceeds the available input space. Check the model’s context window and the agent’s input limit."]],
   ["MODEL_CONTEXT_REJECTED",["模型无法接收这么长的输入。请检查上下文窗口设置。","The input is too long for the model. Check the context window setting."]],
   ["BUDGET_EXHAUSTED",["任务已达到预算上限。打开对话查看详情。","The task reached its budget limit. Open the conversation for details."]]
@@ -50,7 +51,7 @@ export function taskDetailHTML(run,summary,result,projectId){
   ].join("");
   const resultBody=[result?.text?markdown(result.text):"",result?.data&&Object.keys(result.data).length?displayContent(result.data):""].join("");
   return `<div class="task-detail-heading">${badge(run.state,true)}<h3>${escape(title)}</h3>
-    <p>${[summary?.instance_name,run.model_summary?.name].filter(Boolean).map(escape).concat(dateMarkup(run.created_at)).join('<span aria-hidden="true">·</span>')}</p></div>
+    <p>${[summary?.instance_name&&conversationLabel(summary.instance_name),run.model_summary?.name].filter(Boolean).map(escape).concat(dateMarkup(run.created_at)).join('<span aria-hidden="true">·</span>')}</p></div>
     ${goal&&goal!==title?`<section class="task-detail-section"><h4>${uiText("目标","Goal")}</h4><div class="markdown">${markdown(goal)}</div>${run.goal_truncated?`<p class="form-hint">${uiText("目标较长，打开对话可查看完整内容。","Open the conversation to read the full goal.")}</p>`:""}</section>`:""}
     ${info||actions?`<section class="task-detail-attention"><h4>${actions?uiText("下一步","Next step"):uiText("当前状态","Status")}</h4>${info?`<p>${info}</p>`:""}${actions?`<div class="inline-actions">${actions}</div>`:""}</section>`:""}
     ${resultBody?`<section class="task-detail-section"><h4>${uiText("结果","Result")}</h4><div class="task-result markdown">${resultBody}</div></section>`:""}
@@ -127,7 +128,7 @@ export async function showCandidates(app,runId){
         button.disabled=true;
         try{
           const result=await rpc("artifacts.candidate",{project_id,reference:button.dataset.candidateCheck,check_source:true});
-          const labels={unchanged:languageLabel("内容与原候选版本一致。", "Contents match the candidate version."),changed:languageLabel("来源已经变化，请复核引用旧版本的结论。", "The source changed. Review conclusions based on the previous version."),missing:languageLabel("来源文件已不存在；原候选记录仍保留。", "The source file is gone. Its candidate record is retained."),first_verification:languageLabel("已完成首次内容校验，原观察只记录了文件元数据。", "First content check complete. The original observation recorded metadata only.")};
+          const labels={unchanged:languageLabel("内容与原可选版本一致。", "Contents match the candidate version."),changed:languageLabel("来源已经变化，请复核引用旧版本的结论。", "The source changed. Review conclusions based on the previous version."),missing:languageLabel("来源文件已不存在；原候选记录仍保留。", "The source file is gone. Its candidate record is retained."),first_verification:languageLabel("已完成首次内容校验，原观察只记录了文件元数据。", "First content check complete. The original observation recorded metadata only.")};
           const target=button.parentElement.querySelector("[data-candidate-state]");target.textContent=labels[result.source_state]||result.source_state;
           if(result.current?.sha256)target.textContent+=languageLabel(" 当前 SHA-256："," Current SHA-256: ")+result.current.sha256;
           if(result.current?.published!=null)target.textContent+=result.current.published?languageLabel(" · 当前内容已有发布副本。"," · Published copy available."):languageLabel(" · 当前内容尚未发布。"," · This content is unpublished.");

@@ -1,6 +1,6 @@
 # Connected devices and shared projects · 已连接设备与共享项目
 
-**OEA 5.0.3**
+**OEA 5.1.0**
 
 ## Connect a device · 连接设备
 
@@ -37,7 +37,7 @@ New projects start as **Shared (Team)**. Choose **Private (Only me)** during cre
 
 - **设备**　彩色设备标记表示 Agent 在哪台电脑上运行。点群里的标记可查看来源设备和联系选项。同群成员看不到彼此的其他项目或私聊。离线成员会变灰。消息已保存、已送达、已读和关联任务分别显示。
 - **智能体**　要让自己的 Agent 在对方项目工作，可以复制配置并选择对方的共享项目。模型凭据和对话上下文留在本机。目录路径只能在项目所属电脑上配置。发送附件时从自己的设备选取文件。
-- **其他 Agent**　工具默认 **仅自己使用**，可共享给全部、指定或指定以外的设备。有共享工具时先选运行设备，再选工具。为本机项目在对方电脑上新建的对话使用独立目录，可以在其中写入。需要共享文件内容时手动发送附件。
+- **外部智能体**　工具默认 **仅自己使用**，可共享给全部、指定或指定以外的设备。有共享工具时先选运行设备，再选工具。为本机项目在对方电脑上新建的对话使用独立目录，可以在其中写入。需要共享文件内容时手动发送附件。
 - **断线**　重连期间可以继续输入。连续六次失败后可点 **重新连接**。离线时已同步内容只读。失去访问权限后，收到变更通知或重连核对时会清除已保存的视图。操作结果暂时无法确认时，请先刷新查看。
 
 ## Join a group · 加入群聊
@@ -60,9 +60,9 @@ An unrestricted personal phone can approve local actions requested by a shared t
 
 未限定项目的个人手机可以处理共享工具在本机发起的操作确认。对绑定到本项目的助手，**以后自动允许此助手** 会通过当前申请，并在相同授权范围内放行后续操作。限定项目的个人手机仅能查看和审批所选项目，无法接收其他电脑共享的项目、非项目私信或整机授权请求。
 
-In 5.0, the five built-in tools are Codex, Antigravity, Claude Code, DeepSeek Harness and Hermes. Only tools that support sharing on the connected computer can be selected. Other tools are marked **Local only**.
+OEA includes Codex, Antigravity and Claude Code adapters. DeepSeek Harness and Hermes use [optional adapters](../integrations/README.md#conversation-providers). Only tools that support sharing on the connected computer can be selected. Other tools are marked **Local only**.
 
-5.0 的内置工具包括 Codex、Antigravity、Claude Code、DeepSeek Harness 和 Hermes。共享设置只允许选择当前电脑支持共享的工具。其余工具标为 **仅限本机使用**。
+OEA 内置 Codex、Antigravity 和 Claude Code 对话插件。DeepSeek Harness 和 Hermes 使用[可选插件](../integrations/README.zh-CN.md)。共享设置只允许选择当前电脑支持共享的工具。其余工具标为 **仅限本机使用**。
 
 ## Read conversations without losing your place · 保持阅读位置
 
