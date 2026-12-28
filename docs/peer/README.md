@@ -17,6 +17,9 @@ Use `peers.invite`, `peers.connect`, `peers.list` and `peers.confirm` to pair.
 `peers.update` controls one device. Pause retains pairing and denies incoming
 connections. Revocation discards credentials. Unblocking requires fresh pairing.
 `peers.pause_all` controls the host. An inactive installation needs no listener.
+When resuming, the Host briefly retries the saved address to preserve direct
+connections. If the port remains unavailable, connections stay paused.
+Free the port and resume again with the existing pairings.
 
 ## Project and tool access
 

@@ -240,7 +240,15 @@ class Peers:
         if paused:
             await self.close()
         elif self.network is None:
-            await self.open()
+            try:
+                await self.open()
+            except RuntimeFault as error:
+                if error.code == "BIND_FAILED":
+                    self.network = None
+                    self.paused = True
+                    await self.store.call(lambda db: save_setting(db, "paused", True))
+                    self.notify()
+                raise
         self.notify()
         return {"paused": self.paused}
 

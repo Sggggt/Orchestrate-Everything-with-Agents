@@ -267,6 +267,41 @@ class DesktopTransportTests(PeerCase):
         with self.assertRaises(RuntimeFault):
             await call(self.b, "peers.update", peer_id=aid, action="connect")
 
+    async def test_resume_preserves_direct_address_and_can_retry_after_a_busy_port(self):
+        import gc
+        from oea.web.mobile_iroh import bind
+        aid, bid = await self.pair(self.a, self.b)
+        # A rejected database-backed request must release its QUIC stream
+        # before the next cyclic garbage collection.
+        if gc.isenabled():
+            self.addCleanup(gc.enable)
+            gc.disable()
+        with self.assertRaises(RuntimeFault) as denied:
+            await self.a.peers.request(bid, "usage.read", {"days": 7, "offset": 0})
+        self.assertEqual(denied.exception.code, "PERMISSION_DENIED")
+        await call(self.b, "peers.pause_all", paused=True)
+        await self.online(self.a, bid, False)
+        with patch("oea.peer.transport.bind", side_effect=RuntimeFault("BIND_FAILED", "Port in use")) as blocked:
+            with self.assertRaises(RuntimeFault) as failed:
+                await call(self.b, "peers.pause_all", paused=False)
+        self.assertEqual(failed.exception.code, "BIND_FAILED")
+        self.assertTrue((await call(self.b, "peers.list"))["paused"])
+        address = blocked.await_args.args[2]
+        self.assertTrue(address)
+        attempts = []
+
+        async def releasing(config, key, target):
+            attempts.append(target)
+            if len(attempts) == 1:
+                raise RuntimeFault("BIND_FAILED", "Port in use")
+            return await bind(config, key, target)
+
+        with patch("oea.peer.transport.bind", releasing):
+            await call(self.b, "peers.pause_all", paused=False)
+        self.assertEqual(set(attempts), {address})
+        await self.online(self.b, aid)
+        await self.online(self.a, bid)
+
     async def test_reconnect_stops_after_six_failures_and_manual_connect_wakes_it(self):
         aid, bid = await self.pair(self.a, self.b)
         for attempt, maximum in enumerate([1, 2, 4, 8, 16, 30]):

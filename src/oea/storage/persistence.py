@@ -129,9 +129,9 @@ class Store:
                     self.db.execute("ROLLBACK")
                 raise
         context = copy_context()
-        future = asyncio.get_running_loop().run_in_executor(self.executor, context.run, invoke)
-        # A caller leaving cannot turn a committed fact into an assumed failure.
-        return await asyncio.shield(future)
+        # A named future here retains its own exception traceback, including live
+        # peer streams, until cyclic collection. Shield the operation directly.
+        return await asyncio.shield(asyncio.get_running_loop().run_in_executor(self.executor, context.run, invoke))
 
     async def close(self):
         if self.executor is None:
