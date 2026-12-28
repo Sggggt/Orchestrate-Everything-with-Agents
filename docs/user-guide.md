@@ -626,4 +626,4 @@ The advanced **Shared file change awareness** setting is lazy: no directory watc
 
 ## Usage center
 
-Open **Usage** in the sidebar or the Android workbench. Select a computer, source and period, then switch between API cost, subscription equivalent and tokens. [Data sources and privacy](budgets/README.md#usage-center) explain how to include local history, share totals and adjust model rates.
+Open **Usage** in the sidebar or the Android workbench. Select a computer, source and period, then switch between API cost, subscription equivalent and tokens. Usage belongs to the computer running the Agent or projected tool. On Android, **Connected computer** means the paired Host. Accessing a remote workspace leaves model usage on the Agent computer. [Data sources and privacy](budgets/README.md#usage-center) explain how to include local history, share totals and adjust model rates.

@@ -111,4 +111,4 @@ Only an increasing Android version code offers an upgrade. The app derives the t
 
 ### Usage center
 
-Open **用量中心** from the project list or a local project. The account card shows remaining quota. Select a device or tap its row to filter cost and tokens. In a subscription chat, tap the most constrained limit for details. See [usage and privacy](../docs/budgets/README.md#usage-center).
+Open **用量中心** from the project list or a local project. The account card shows remaining quota. Select a computer or tap its row to filter cost and tokens. **Connected computer** identifies the paired Host. Usage follows the computer running the Agent or projected tool. Phone actions have no separate usage row. In a subscription chat, tap the most constrained limit for details. See [usage and privacy](../docs/budgets/README.md#usage-center).

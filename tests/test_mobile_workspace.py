@@ -160,6 +160,11 @@ class WorkspaceTests(unittest.IsolatedAsyncioTestCase):
         page = await self.call("history", self.thread)
         self.assertEqual(page["context_usage"]["context_window_tokens"], 131072)
         self.assertEqual(page["context_usage"]["input_tokens"], 30)
+        device, = (await self.host.registry.call("usage.summary", {}))["devices"]
+        usage, = device["items"]
+        self.assertEqual((device["id"], usage["provider"], usage["count"], usage["input_tokens"]),
+                         ("local", "oea", 1, 30))
+        self.assertEqual(page["usage_summary"]["items"][0]["input_tokens"], usage["input_tokens"])
         default = await self.call("instance.model", dict(args, model_ref=None, revision=selected["revision"]))
         self.assertEqual(default["model_name"], "Example")
 

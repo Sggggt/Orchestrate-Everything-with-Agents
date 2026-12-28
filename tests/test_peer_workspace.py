@@ -68,6 +68,12 @@ class RemoteWorkspaceTests(PeerCase):
         result = await settled()
         self.assertEqual(result["state"], "completed", result.get("error"))
         self.assertEqual(len(self.a.model_api.messages), 2)
+        # Only file operations run on the project computer. Both model calls belong to the Agent host.
+        agent, = (await call(self.a, "usage.summary"))["devices"]
+        usage, = agent["items"]
+        self.assertEqual((agent["id"], usage["count"], usage["input_tokens"], usage["output_tokens"]),
+                         ("local", 2, 60, 20))
+        self.assertEqual((await call(self.b, "usage.summary"))["devices"][0]["items"], [])
         self.assertFalse(list(self.a.root.rglob("sample.txt")))
         files = list(self.b.root.rglob("sample.txt"))
         actions = await self.b.store.call(lambda db: rows(db, "SELECT result_json FROM peer_receipts WHERE op='workspace.invoke'"))

@@ -37,7 +37,7 @@ private fun JSONObject.list(key: String): List<JSONObject> {
     val a = optJSONArray(key) ?: return emptyList()
     return List(a.length()) { a.getJSONObject(it) }
 }
-private fun JSONObject.deviceName() = string("name").ifBlank { usageText("本机", "This computer") }
+private fun JSONObject.deviceName() = string("name").ifBlank { usageText("所连电脑", "Connected computer") }
 private fun JSONObject.modelName() = string("model").ifBlank { providers[string("provider")] ?: string("provider") }
 private fun JSONObject.countTokens() = optLong("input_tokens") + optLong("output_tokens")
 private fun compact(value: Long): String = when {
@@ -235,7 +235,7 @@ internal fun UsagePage(state: Screen, model: ChatModel) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                FilterChip(selected.isBlank(), { selected = "" }, label = { Text(usageText("全部设备","All devices")) })
+                FilterChip(selected.isBlank(), { selected = "" }, label = { Text(usageText("全部电脑","All computers")) })
                 devices.forEach { d -> FilterChip(selected == d.string("id"), { selected = d.string("id") },
                     label = { Text(d.deviceName()) }) }
             }
@@ -325,7 +325,7 @@ private fun UsageSettings(settings: JSONObject, model: ChatModel, rows: List<JSO
     ModalBottomSheet(onDismissRequest = { model.usageSettings(true) }, containerColor = palette.surface) {
         LazyColumn(Modifier.fillMaxWidth().weight(1f,fill=false).imePadding(), contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(9.dp)) {
-            item { Text(usageText("本机工具历史","Include local history"), fontWeight = titleWeight, fontSize = 18.sp)
+            item { Text(usageText("所连电脑的工具历史","History on connected computer"), fontWeight = titleWeight, fontSize = 18.sp)
                 Text(usageText("关闭会移除导入的用量记录。","Turning off removes imported records."),fontSize = 12.sp) }
             items(settings.list("tools")) { tool ->
                 val p = tool.string("provider")
@@ -341,7 +341,7 @@ private fun UsageSettings(settings: JSONObject, model: ChatModel, rows: List<JSO
                     }
                 }
             }
-            if (settings.list("peers").isNotEmpty()) item { Text(usageText("共享本机用量","Share with computers"),fontWeight=titleWeight) }
+            if (settings.list("peers").isNotEmpty()) item { Text(usageText("共享所连电脑的用量","Share this computer’s usage"),fontWeight=titleWeight) }
             items(settings.list("peers")) { row ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(row.string("display_name"),Modifier.weight(1f))

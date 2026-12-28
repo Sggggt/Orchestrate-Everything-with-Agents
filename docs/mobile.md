@@ -78,7 +78,7 @@ Lists return `items` and a continuation `cursor`. Omit the cursor for the first 
 | `image.read` | `project_id`, `session_id`, `image_id`, `thumbnail?` | Selected session upload or PNG thumbnail (256 px maximum edge) as Base64 `data` |
 | `chat.send` | `project_id`, `session_id`, `text`, `image_ids?`, `key`, `mentions?`, `agent_mentions?`, `external_mentions?`, `reply_to?`, `notify_only?` | Message ID, delivery and conversation status counts, and any delivery issues |
 | `watch` | `project_id`, `session_id`, `instance_id?`, `group?`, or empty arguments | Subscribe to the selected instance or public group, or unsubscribe |
-| `history` | `project_id`, `session_id`, `instance_id`, `cursor?` | Messages, current or recent run, pending input and available live text. The current page includes `model` and `context_usage`. |
+| `history` | `project_id`, `session_id`, `instance_id`, `cursor?` | Messages, current or recent run, pending input and available live text. The current page includes `model`, `context_usage` and, for personal phones, `usage_summary`. |
 | `instance.model` | `project_id`, `session_id`, `instance_id`, `revision`, `model_ref` | Select an enabled API Box model on an ordinary instance. Use null to inherit the Agent default. Accepted runs retain their original model. |
 | `run.send` | `project_id`, `session_id`, `instance_id`, `text`, `image_ids?`, `key` | Submitted run ID and state |
 | `run.cancel` | `project_id`, `session_id`, `instance_id`, `run_id` | Cancellation request and observed state |
@@ -166,4 +166,4 @@ A group message can carry `product` separately from the sender's display name. E
 
 ### Usage views
 
-When the ready frame advertises `usage_center`, a personal phone can request `usage.summary`. Limited pairings supply an authorized `project_id`. Full personal pairings also support `usage.settings` and `usage.configure`. See the [usage contract](budgets/README.md#usage-center).
+When the ready frame advertises `usage_center`, a personal phone can request `usage.summary`. Limited pairings supply an authorized `project_id`. Full personal pairings also support `usage.settings` and `usage.configure`. In `devices`, `local` identifies the paired computer. The phone has no usage row. See the [usage contract](budgets/README.md#usage-center).

@@ -272,7 +272,8 @@ def peer(acp):
                     {"id": "b", "question": "Text", "options": None}]})
                 continue
             send(method="thread/tokenUsage/updated", params={**turn, "tokenUsage": {
-                "last": {"totalTokens": 100}, "total": {"totalTokens": 12000}, "modelContextWindow": 4096}})
+                "last": {"totalTokens": 100, "inputTokens": 80, "outputTokens": 20, "cachedInputTokens": 10},
+                "total": {"totalTokens": 12000}, "modelContextWindow": 4096}})
             send(method="item/agentMessage/delta", params={**turn, "delta": "part "})
             send(id="approval", method="item/commandExecution/requestApproval", params={**turn, "command": "demo"})
         elif method == "turn/steer":

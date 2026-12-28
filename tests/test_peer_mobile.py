@@ -113,6 +113,16 @@ class PhoneRoleTests(MobileClient, PeerCase):
             return result["result"]["items"]
 
         item, = await eventually(prompts, lambda items: items and items[0].get("pending"))
+        # The provider runs on the phone's paired computer. The caller owns only the projection.
+        device, = (await self.rpc(owner, owner, "usage.summary"))["result"]["devices"]
+        usage, = device["items"]
+        self.assertEqual((device["id"], usage["provider"], usage["input_tokens"], usage["output_tokens"]),
+                         ("local", "codex", 80, 20))
+        self.assertEqual((await self.rpc(limited, limited, "usage.summary", project_id="p"))["result"]["devices"][0]["items"], [])
+        self.assertEqual((await self.rpc(peer, peer, "usage.summary"))["code"], "PERMISSION_DENIED")
+        await call(self.host, "usage.configure", peer_id=aid, shared=True)
+        page = await eventually(lambda: call(caller, "usage.summary"), lambda data: len(data["devices"]) == 2)
+        self.assertEqual({d["id"]: d["items"] for d in page["devices"]}, {"local": [], bid: [usage]})
         decision = dict(dir_token=item["dir_token"], request_id=item["pending"]["id"], allow=False)
         for phone in (limited, peer):
             for op, params in (("peers.hosted_providers", {}), ("peers.provider_decide", decision)):
