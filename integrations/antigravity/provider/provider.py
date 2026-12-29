@@ -36,14 +36,24 @@ class Provider(ACPChildren, CLIProvider):
     chunked_messages = True
     turbo = False
 
+    def isolated_launch(self, mode):
+        require(mode == "turbo", "PROVIDER_UNSUPPORTED", "未知的 Antigravity 启动选项。")
+        require(self.commands and not self.projected, "PERMISSION_DENIED", "电脑未授权命令执行。")
+        require(self.rpc is None and not self.threads, "INVALID_REQUEST", "Turbo 只能用于独立进程。")
+        self.turbo = True
+        self.startup_arguments = ("--dangerously-skip-permissions",)
+
     async def new(self, context_window=None, *, launch_mode=None):
         if launch_mode is not None:
-            require(launch_mode == "turbo", "PROVIDER_UNSUPPORTED", "未知的 Antigravity 启动选项。")
-            require(self.commands, "PERMISSION_DENIED", "电脑未授权命令执行。")
-            require(self.rpc is None, "INVALID_REQUEST", "Turbo 只能用于新建的独立进程。")
-            self.turbo = True
-            self.startup_arguments = ("--dangerously-skip-permissions",)
+            self.isolated_launch(launch_mode)
         return await super().new(context_window)
+
+    async def resume(self, thread_id, *, launch_mode=None):
+        if launch_mode is not None:
+            self.isolated_launch(launch_mode)
+            await self.check_directory(thread_id)
+            self.threads[thread_id] = Thread(self, thread_id)
+        return await self.resolve(thread_id)
 
     async def connect(self):
         require(not self.turbo or self.commands, "PERMISSION_DENIED", "电脑已撤销 Turbo 所需权限。")
@@ -72,6 +82,10 @@ class Provider(ACPChildren, CLIProvider):
         if tid in self.threads:
             return self.threads[tid]
         require(not self.turbo, "NOT_FOUND", "Turbo 进程仅允许访问原对话。")
+        await self.check_directory(tid)
+        return self.threads.setdefault(tid, Thread(self, tid))
+
+    async def check_directory(self, tid):
         await self.connect()
         require("list" in self.capabilities.get("sessionCapabilities", {}),
                 "PROVIDER_UNSUPPORTED", "当前版本无法核对 Antigravity 对话目录。")
@@ -86,7 +100,6 @@ class Provider(ACPChildren, CLIProvider):
             params["cursor"] = cursor
         require(_matches_directory(item.get("cwd"), self.directory),
                 "PERMISSION_DENIED", "对话与项目目录不符。")
-        return self.threads.setdefault(tid, Thread(self, tid))
 
     async def create(self, window=None):
         require(window is None, "PROVIDER_UNSUPPORTED", "请使用客户端提供的上下文选项。")
@@ -159,6 +172,7 @@ class Provider(ACPChildren, CLIProvider):
         result = await self.rpc.request("session/load", {"sessionId": thread.id,
                                        "cwd": str(self.directory), "mcpServers": [mcp_server(self.provider)] if self.projected else []},
                                        writer_id=thread.id)
+        require(result.get("sessionId", thread.id) == thread.id, "LOGIN_CHANGED", "当前原生会话已变更。")
         await self.acp_mode(thread, result)
         thread.close_activities("unknown")
         thread.loaded = True

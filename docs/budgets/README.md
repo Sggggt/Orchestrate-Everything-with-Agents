@@ -38,13 +38,15 @@ Enable each source under **Usage settings**. The Host reads supported local hist
 
 | Source | Coverage |
 | --- | --- |
-| [Codex](https://developers.openai.com/codex/app-server/) | App Server usage and account windows when available. Reads session and archive records under the configured Codex home. |
+| [Codex](https://developers.openai.com/codex/app-server/) | App Server and local session or archive records. A [response](https://github.com/openai/codex/blob/main/codex-rs/protocol/src/protocol.rs) supersedes a counter only for a matching thread, cumulative endpoint and usage interval. Repeated response IDs count once. |
 | [Claude Code](https://code.claude.com/docs/en/agent-sdk/cost-tracking) | Assistant message usage and reported limits. Reads project and child transcripts under the Claude config directory. |
 | [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) | Recognized assistant events in session logs, including compressed logs. |
-| [Hermes](https://github.com/NousResearch/hermes-agent) | Per-model session totals in a read-only local database, grouped by session start time. |
+| [Hermes](https://github.com/NousResearch/hermes-agent/blob/main/persistence/sqlite/_schema_ddl.py) | Reads per-model totals with the full native key, including billing mode. Single calls use the recorded time, including a single additional call confirmed by successive cumulative reports. Session aggregates use an available observation or session timestamp, are marked approximate and stay out of hourly and daily bars. A source correction replaces affected increments with the corrected snapshot. |
 | Antigravity | Live cost when the ACP client reports it. The context meter cannot identify subscription limits or reconstruct older spending. |
 
-Availability depends on the tool version, login and native retention. A client may expose only part of a period. Unknown payment types are excluded from API and subscription totals until classified. Choose a billing type for otherwise unclassified records. Unknown prices retain token counts. Reported charges, configured rates and equivalents have separate labels. Each currency has its own totals.
+Availability depends on the tool version, login and native retention. A client may expose only part of a period. The next enabled import revisits earlier Codex files and replaces merged Hermes records where the source still exists. A default zero amount in Hermes needs settlement evidence before it can appear as billed. [Included and estimated charges](https://github.com/NousResearch/hermes-agent/blob/main/agent/usage_pricing.py) stay separate.
+
+Unknown payment types are excluded from API and subscription totals until classified. Choose a fallback for unclassified records, or explicitly reclassify all local records of a tool including history. Automatic classification restores the recorded billing information. Reclassification leaves source files and original amounts intact. Subscription equivalents use estimated rates. Unknown prices retain token counts. Each currency has its own totals.
 
 Display estimates use the exact model or a recognized dated alias. The built-in USD price table uses standard rates from the [OpenAI model catalog](https://developers.openai.com/api/docs/models), including [GPT-5.4](https://developers.openai.com/api/docs/models/gpt-5.4) and [GPT-5.5](https://developers.openai.com/api/docs/models/gpt-5.5), and [Claude pricing](https://platform.claude.com/docs/en/about-claude/pricing). Claude cache writes use the five-minute rate. [DeepSeek](https://api-docs.deepseek.com/quick_start/pricing) estimates use peak rates, so off-peak costs can be lower. Special tiers, regional pricing and provider discounts can change the bill. Set custom prices per million tokens or restore automatic prices. Display preferences do not change the original budget ledger.
 
@@ -54,6 +56,8 @@ On the computer that runs the tools, open **Usage settings** and choose which co
 
 ### Shared operations
 
-- `usage.summary` accepts `days` (1, 7, 30 or 90), `offset` (minutes east of UTC), optional `project_id` and `refresh`. Each device returns `items`, `limits` and a timestamp. Amounts are integer millionths of the indicated currency.
+Quota windows are matched by provider and a fingerprint of a stable account identifier. Unidentified readings remain available by device without assigning account numbers. A live window takes precedence over history only for the same identified account.
+
+- `usage.summary` accepts `days` (1, 7, 30 or 90), `offset` (minutes east of UTC), optional `project_id` and `refresh`. Each device returns `items`, `limits`, `updated_at`, inclusive `period_start` and exclusive `period_end` in milliseconds. An offline snapshot is used only within its original reporting period. Manual refresh also asks authorized computers to scan history, with one forced scan per receiving computer per ten seconds. Amounts are integer millionths of the indicated currency. An item with `time_precision=aggregate` has `bucket=-1`.
 - `usage.settings` reads local source choices, device grants, built-in prices and overrides.
-- `usage.configure` changes one setting. Send `provider` with `enabled` or `billing`, `peer_id` with `shared`, or `model` with `rates` containing `currency`, `input`, `output` and optional `read` and `write`. Omit rates to clear the override.
+- `usage.configure` changes one setting. Send `provider` with `enabled` or `billing` (automatic `auto`, fallback `api` or `subscription`, explicit reclassification `force_api` or `force_subscription`), `peer_id` with `shared`, or `model` with `rates` containing `currency`, `input`, `output` and optional `read` and `write`. Omit rates to clear the override.

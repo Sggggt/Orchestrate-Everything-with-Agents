@@ -1,12 +1,14 @@
 """Project-host group membership and public-message projection."""
 
 import json
+import re
 
 from oea.collaboration import chat_threads
+from oea.collaboration.wakes import update_receipt
 from oea.contracts.domain import MessageSpec
 from oea.contracts.errors import RuntimeFault, require
 from oea.peer.store import device, project, require_host_session
-from oea.storage.persistence import event, new_id, now_ms, one, rows
+from oea.storage.persistence import encode, event, new_id, now_ms, one, rows
 
 
 class PeerChat:
@@ -169,6 +171,77 @@ class PeerChat:
                     self.peers.network.task(conn.call("control.changed", {}))
         self.peers.network.task(signal())
 
+    async def results(self, peer_id, run_ids):
+        """Only a room's project host can read its own accepted calls."""
+        from oea.peer.remote_workspace import digest
+        require(isinstance(run_ids, list) and len(run_ids) <= 100, "INVALID_REQUEST", "Invalid receipt page")
+        def read(db):
+            device(db, peer_id)
+            results = rows(db, """SELECT r.id run_id,r.state,json_extract(r.error_json,'$.code') code,
+                         json_extract(r.input_json,'$.message_id') message_id,g.member_id,g.session_id,r.idempotency_key
+                         FROM runs r JOIN instances i ON i.id=r.instance_id
+                         JOIN remote_agent_bindings b ON b.agent_id=i.agent_id
+                         JOIN remote_agent_rooms g ON g.agent_id=b.agent_id AND g.instance_id=i.id
+                         WHERE r.id IN (SELECT value FROM json_each(?)) AND b.remote_peer_id=?
+                         AND r.origin_peer_id IS NOT NULL AND g.board_id=json_extract(r.input_json,'$.board_id')""",
+                         (encode(run_ids), peer_id))
+            return [item for item in results if item.pop("idempotency_key") ==
+                    digest(peer_id, digest(item["member_id"], item["message_id"]))]
+        return await self.host.store.call(read)
+
+    async def publish_result(self, peer_id, run_id):
+        connection = self.peers.connections.get(peer_id)
+        if connection:
+            for result in await self.results(peer_id, [run_id]):
+                await connection.call("control.group_result", result)
+
+    async def record_result(self, peer_id, result):
+        state, run_id, code = result["state"], result["run_id"], result.get("code")
+        require(state in {"accepted", "running", "waiting", "completed", "failed", "cancelled", "needs_review"}
+                and re.fullmatch(r"run_[0-9a-f]{32}", run_id)
+                and (code is None or re.fullmatch(r"[A-Z0-9_]{1,128}", code)),
+                "INVALID_REQUEST", "Invalid run receipt")
+        def write(db):
+            member = self.member(db, peer_id, result["session_id"], result["member_id"])
+            self.peers.workspace.validate(db, peer_id, {"project_id": member["project_id"], "agent_id": member["remote_ref_id"]})
+            # A fast terminal result can arrive before the reply to workspace.wake.
+            db.execute("""UPDATE participant_deliveries SET remote_run_id=?,run_state=?,run_error_code=?
+                       WHERE message_id=? AND member_id=? AND kind='remote_agent' AND status='delivered'
+                       AND (remote_run_id IS NULL OR (remote_run_id=? AND run_state NOT IN ('completed','cancelled')
+                            AND ?<>'accepted' AND (run_state<>? OR run_error_code IS NOT ?)))
+                       AND EXISTS(SELECT 1 FROM messages WHERE id=? AND session_id=? AND notify_only=0)""",
+                       (run_id, state, code, result["message_id"], member["id"], run_id, state, state, code,
+                        result["message_id"], member["session_id"]))
+            if not db.changes():
+                return
+            event(db, "message.work_accepted" if state == "accepted" else "message.work_updated",
+                  project_id=member["project_id"], session_id=member["session_id"],
+                  data={"message_id": result["message_id"], "member_id": member["id"]})
+            return True
+        if await self.host.store.call(write, transaction=True):
+            self.host.notify()
+            self.changed(result["session_id"])
+        return {}
+
+    async def reconcile(self, connection):
+        cursor = ""
+        while self.peers.connections.get(connection.peer_id) is connection:
+            pending = await self.host.store.call(lambda db: rows(db, """SELECT d.remote_run_id FROM participant_deliveries d
+                  JOIN remote_session_members m ON m.id=d.member_id
+                  JOIN hosted_agent_bindings b ON b.peer_id=m.peer_id AND b.project_id=m.project_id AND b.agent_id=m.remote_ref_id
+                  WHERE d.remote_run_id>? AND d.run_state NOT IN ('completed','cancelled')
+                  AND m.peer_id=? AND m.left_at IS NULL ORDER BY d.remote_run_id LIMIT 100""", (cursor, connection.peer_id)))
+            if not pending:
+                return
+            ids = [row["remote_run_id"] for row in pending]
+            results = await connection.call("control.group_status", {"run_ids": ids})
+            for item in results:
+                require(item["run_id"] in ids, "INVALID_REQUEST", "Unrequested receipt")
+                await self.record_result(connection.peer_id, item)
+            if len(ids) < 100:
+                return
+            cursor = ids[-1]
+
     async def deliver(self, receipt):
         origin = receipt["source"].get("peer_id")
         for delivery in receipt["deliveries"]:
@@ -186,6 +259,10 @@ class PeerChat:
                 target = self.peers.projections if member["member_kind"] == "remote_provider" else self.peers.workspace
                 result = await target.wake(member, receipt, origin or owner)
                 status = result["status"]
+                if status == "delivered" and delivery["kind"] == "remote_agent" and result.get("run_id"):
+                    await self.record_result(member["peer_id"], {"session_id": member["session_id"],
+                        "member_id": member["id"], "message_id": receipt["id"], "run_id": result["run_id"], "state": "accepted"})
+                    delivery.update(run_state="accepted", work_accepted=True)
             except (RuntimeFault, TimeoutError, OSError):
                 status = "WAKE_UNCONFIRMED"
             if status != "delivered":
@@ -193,7 +270,6 @@ class PeerChat:
                 receipt["issues"].append(issue)
                 if status in ("WAKE_PENDING", "WAKE_EXTERNAL"):
                     continue  # The provider has already recorded this notice.
-                from oea.storage.persistence import encode
-                await self.host.store.call(lambda db: db.execute(
-                    "UPDATE messages SET issues_json=json_insert(issues_json,'$[#]',json(?)) WHERE id=?",
-                    (encode(issue), receipt["id"])))
+                if await self.host.store.call(lambda db: update_receipt(db, receipt["id"], member["id"], status),
+                                              transaction=True):
+                    self.changed(receipt["session_id"])

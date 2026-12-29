@@ -461,3 +461,12 @@ CREATE TABLE provider_limits(
 CREATE TABLE usage_covered(
     record_id TEXT PRIMARY KEY, provider TEXT NOT NULL, owner_record TEXT NOT NULL,
     FOREIGN KEY(provider,owner_record) REFERENCES provider_usage(provider,record_id) ON DELETE CASCADE);
+
+ALTER TABLE provider_conversations ADD COLUMN launch_mode TEXT;
+ALTER TABLE provider_conversations ADD COLUMN controls_json TEXT NOT NULL DEFAULT '{}';
+ALTER TABLE hosted_agent_bindings ADD COLUMN expires_at INTEGER;
+ALTER TABLE participant_deliveries ADD COLUMN remote_run_id TEXT;
+ALTER TABLE participant_deliveries ADD COLUMN run_state TEXT;
+ALTER TABLE participant_deliveries ADD COLUMN run_error_code TEXT;
+CREATE INDEX pending_remote_runs ON participant_deliveries(remote_run_id)
+    WHERE remote_run_id IS NOT NULL AND run_state NOT IN ('completed','cancelled');

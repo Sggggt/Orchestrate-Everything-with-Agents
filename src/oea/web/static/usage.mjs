@@ -20,7 +20,8 @@ const periodEnd=(w)=>w.reset_at?new Date(w.reset_at).toLocaleString(undefined,{m
 const fresh=w=>!w.reset_at||w.reset_at>Date.now();
 function quota(card){
   const stale=Date.now()-card.measured_at>900000;
-  return `<article class="uc-account"><header><b>${card.logo?`<img width="24" height="24" alt="" src="${esc(card.logo)}">`:""}${esc(names[card.provider]||card.provider)}${card.code?`<small>${esc(card.code)}</small>`:""}</b>
+  const code=card.account?card.code:t("未识别账号","Unidentified account");
+  return `<article class="uc-account"><header><b>${card.logo?`<img width="24" height="24" alt="" src="${esc(card.logo)}">`:""}${esc(names[card.provider]||card.provider)}${code?`<small>${esc(code)}</small>`:""}</b>
     <small>${esc(card.subtitle||"")}</small></header>
     ${card.windows.map(w=>`<div class="uc-meter ${!fresh(w)?"is-old":w.remaining<=20?"is-low":""}">
       <div><span>${esc(w.name||duration(w.minutes))} <b>${!fresh(w)?t("待更新","Pending"):w.remaining===0?t("已用尽","Exhausted"):t("剩余 ","")+w.remaining+"%"+t(""," left")}</b></span>
@@ -28,7 +29,18 @@ function quota(card){
       <div class="uc-track"><i data-width="${fresh(w)?Math.min(100,Math.max(0,+w.remaining)):0}"></i></div></div>`).join("")}
     ${stale?`<small>${t("上次更新","Updated")} ${esc(new Date(card.measured_at).toLocaleString())}</small>`:""}</article>`;
 }
-function measure(items,metric){
+export function quotaGroups(devices,visible){
+  const groups=new Map();
+  for(const device of devices)for(const card of device.limits){
+    if(!card.account&&!visible.includes(device))continue;
+    const key=JSON.stringify([card.provider,card.account||""]);
+    if(!groups.has(key))groups.set(key,[]);
+    groups.get(key).push({device,card});
+  }
+  return [...groups.values()].filter(group=>group.some(x=>visible.includes(x.device)))
+    .map(group=>group.sort((a,b)=>b.card.measured_at-a.card.measured_at));
+}
+export function measure(items,metric){
   const values=new Map();
   let count=0,partial=false,estimated=false;
   for(const r of items){
@@ -49,7 +61,7 @@ function measure(items,metric){
 function details(items){
   const models=new Map();
   for(const row of items){
-    const k=JSON.stringify([row.provider,row.model,row.currency,row.billing,row.origin,row.kind]);
+    const k=JSON.stringify([row.provider,row.model,row.currency,row.billing,row.origin,row.kind,row.time_precision]);
     if(!models.has(k))models.set(k,[]);
     models.get(k).push(row);
   }
@@ -59,7 +71,7 @@ function details(items){
     const billing=row.billing==="subscription"?t("订阅折算","Subscription equivalent"):row.billing==="api"?"API":t("计费方式未知","Billing unknown");
     const value=row.billing==="unknown"&&row.amount_micros!=null?money(group.reduce((n,r)=>n+r.amount_micros,0),row.currency):cost.display;
     return `<div class="uc-detail"><div><b>${esc(row.model||names[row.provider]||row.provider)}</b>
-      <small>${esc(origin(row.origin)||"")} · ${billing}</small></div>
+      <small>${esc(origin(row.origin)||"")} · ${billing}${row.time_precision==="aggregate"?t(" · 会话累计，时间近似"," · Session total, approximate time"):""}</small></div>
       <div><b>${esc(value)}</b><small>${costKind(row.kind)}</small></div>
       <small>${t("输入","In")} ${fields[0]}　${t("输出","Out")} ${fields[1]}　${t("缓存读取","Cache read")} ${fields[2]}　${t("缓存写入","Write")} ${fields[3]}</small></div>`;
   }).join("");
@@ -94,7 +106,8 @@ function configure(settings,items,reload){
     <section class="uc-history"><h3>${uiText("本机使用记录","Local tool history")}</h3>
     <p>${uiText("关闭后移除导入记录，原文件保留。","Turning off removes imported records only.")}</p>
     ${tools.map((r,i)=>`<div class="uc-setting"><label><input type="checkbox" data-tool="${i}" ${r.enabled?"checked":""} ${r.provider==="antigravity"?"disabled":""}> ${esc(names[r.provider]||r.provider)} ${r.provider==="antigravity"?uiText("· 仅实时","· Live only"):""}</label>
-      <select data-billing="${i}" aria-label="${esc(r.provider)} ${t("付费方式","Billing")}">${[["auto","自动识别","Automatic"],["subscription","订阅","Subscription"],["api","API","API"]].map(([k,zh,en])=>`<option value="${k}" ${uiOption(zh,en)} ${k===r.billing?"selected":""}>${t(zh,en)}</option>`).join("")}</select></div>`).join("")}
+      <select data-billing="${i}" aria-label="${esc(r.provider)} ${t("付费方式","Billing")}">${[["auto","自动识别","Automatic"],["subscription","未知按订阅","Unknown as subscription"],["api","未知按 API","Unknown as API"],
+        ["force_subscription","全部按订阅（含历史）","All as subscription (incl. history)"],["force_api","全部按 API（含历史）","All as API (incl. history)"]].map(([k,zh,en])=>`<option value="${k}" ${uiOption(zh,en)} ${k===r.billing?"selected":""}>${t(zh,en)}</option>`).join("")}</select></div>`).join("")}
     </section>
     <section class="uc-sharing"><h3>${uiText("共享本机用量","Share this computer’s usage")}</h3>
     <p>${uiText("允许下列电脑查看账号额度与费用汇总。不会共享私聊内容。","Share limits and usage totals with selected computers. Private messages stay on this device.")}</p>
@@ -175,22 +188,20 @@ export async function renderUsage(app,root){
     const visible=devices.filter(d=>!state.device||state.device===d.id);
     const filtered=visible.map(d=>({...d,items:d.items.filter(r=>!state.source||r.origin===state.source)}));
     const items=filtered.flatMap(d=>d.items);
-    const accounts=new Map();
-    for(const d of devices)for(const card of d.limits){
-      const id=card.provider+":"+(card.account||d.id);
-      const entry=accounts.get(id)||{card,owners:[]};
-      if(entry.card.measured_at<card.measured_at)entry.card=card;
-      entry.owners.push(d);
-      accounts.set(id,entry);
-    }
-    const quotas=[...accounts.values()].filter(a=>a.owners.some(d=>visible.includes(d)));
-    function cardView({card,owners}){
-      const accountsForTool=quotas.filter(q=>q.card.provider===card.provider)
-        .sort((a,b)=>String(a.card.account).localeCompare(String(b.card.account)));
-      const number=accountsForTool.findIndex(a=>a.card===card)+1;
+    const quotas=quotaGroups(devices,visible);
+    function cardView(group){
+      const {card,device}=group[0];
       const logo=devices[0]?.logos?.[card.provider];
+      if(!card.account){
+        const observation=({device,card})=>quota({...card,logo,subtitle:device.label+(card.imported?t(" · 历史"," · History"):"")});
+        if(group.length===1)return observation(group[0]);
+        return `<div>${observation(group[0])}<details><summary>${t("其他记录，账号可能重复","Other readings, possibly the same account")}</summary>${group.slice(1).map(observation).join("")}</details></div>`;
+      }
+      const accountsForTool=quotas.map(g=>g[0].card).filter(c=>c.account&&c.provider===card.provider)
+        .sort((a,b)=>a.account.localeCompare(b.account));
+      const number=accountsForTool.indexOf(card)+1;
       return quota({...card,logo,code:accountsForTool.length>1?t("账号 ","Account ")+number:"",
-        subtitle:owners.length>1?owners.length+t(" 台设备共用"," computers"):owners[0].label});
+        subtitle:group.length>1?group.length+t(" 台设备共用"," computers"):device.label});
     }
     const metrics=metricNames().map((title,i)=>({...measure(items,i),title}));
     const current=metrics[state.metric];
@@ -208,6 +219,7 @@ export async function renderUsage(app,root){
       <div class="uc-metrics">${metrics.map((v,i)=>`<button aria-pressed="${i===state.metric}" data-metric="${i}">${esc(v.title)}${i===0&&v.estimated?t(" · 估算"," · est."):""}<strong>${v.display.split(" · ").map(text=>`<span>${esc(text)}</span>`).join(" ")}</strong></button>`).join("")}</div>
       <div class="uc-legend"><small>${[t("不含订阅折算","Excludes subscriptions"),t("按 API 价格估算，不计入消费","List-price equivalent, excluded from API cost"),t("已含缓存命中","Includes cache reads")][state.metric]}${current.partial?t(" · 数据不完整"," · Partial"):""}</small>
         ${filtered.filter(d=>d.items.length).map(d=>`<span><i data-swatch="${d.color}"></i>${esc(d.label)}</span>`).join("")}</div>
+      ${items.some(r=>r.time_precision==="aggregate")?`<p>${t("Hermes 会话累计按可用记录时间归期，计入合计，不绘入分时图。","Hermes session totals use the available timestamp and are excluded from time charts.")}</p>`:""}
       ${key.map(c=>chart(filtered,state.metric,state.days,c)).join("")}
       ${filtered.filter(d=>d.items.length).map(d=>`<button class="uc-device" data-id="${esc(d.id)}"><i data-swatch="${d.color}"></i>
         ${esc(d.label)} ${d.online?"":esc(t("离线 · ","Offline · ")+new Date(d.updated_at).toLocaleString())}

@@ -46,7 +46,7 @@ export function shell(s){
   const extra=requests.filter(row=>row.workflow_run_id||!instanceTabs.some(instance=>instance.id===row.instance_id));
   const notices=s.session&&["chat","conversation","overview"].includes(s.page)?(s.peerInbox?.items||[]).filter(row=>row.kind==="workspace"&&row.status==="pending"&&row.project_id===s.project?.id&&(!row.session_id||row.session_id===s.session.id)).map(row=>`<div class="peer-banner peer-row" data-lock>${uiText("对方助手正在等待确认","An assistant needs your approval")}${deviceBadge(row)}<span class="peer-space">${workspacePreview(row)}</span>
     <button class="btn primary" data-at-request="${escape(row.id)}" data-approve>${uiText("允许本次","Allow once")}</button>
-    <button class="btn" data-at-request="${escape(row.id)}" data-always>${uiText("始终允许此助手","Always allow this assistant")}</button>
+    <button class="btn" data-at-request="${escape(row.id)}" data-always>${uiText("设置自动允许…","Set up auto-approval…")}</button>
     <button class="btn" data-at-request="${escape(row.id)}">${uiText("拒绝","Decline")}</button></div>`).join(""):"";
   const primary=[["overview","grid","主页"],["agents","agents","智能体"],["inbox","mail","收件箱"],["artifacts","folder","交付物"],["usage","activity","用量中心"]];
   const tools=[["agent-settings","settings","智能体设置"],["workflows","flow","工作流"],["api-box","sliders","模型服务"],["plugins","plug","插件"],["applications","shield","应用接入"]];

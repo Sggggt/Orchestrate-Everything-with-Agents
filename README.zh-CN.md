@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="README.md">English</a> · 简体中文 · <a href="docs/user-guide.zh-CN.md">中文用户指南</a> · <a href="docs/getting-started.md">安装与启动</a> · <a href="https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v5.1.0">版本下载（v5.1.0）</a> · <a href="docs/README.md">文档目录</a>
+  <a href="README.md">English</a> · 简体中文 · <a href="docs/user-guide.zh-CN.md">中文用户指南</a> · <a href="docs/getting-started.md">安装与启动</a> · <a href="https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v5.1.1">版本下载（v5.1.1）</a> · <a href="docs/README.md">文档目录</a>
 </p>
 
 <p align="center">
@@ -25,7 +25,7 @@
 编程助手、研究型 CLI 与各类模型订阅迭代得比任何单一厂商的客户端都快。与其在十几个割裂终端之间反复复制上下文，或靠猜估算多台电脑上的剩余额度与 API 花费，**OEA 在你自己的硬件上提供了一座长期稳定的统一指挥中心**：
 
 - **所有 Agent，一张桌面** —— 像浏览器标签一样并排运行 Codex、Claude Code、Antigravity、DeepSeek Harness、Hermes Agent、OEA 原生沙箱 Agent 或你自研的工具。随时直接开启独立私聊，需要协作时一键 **加入群聊**。
-- **无需云端的跨电脑与手机协作** —— 通过端到端加密的 **iroh QUIC** 配对工作站、笔记本、协作电脑与 Android 手机。按项目与工具精细共享，模型密钥和客户端账号始终留在运行工具的电脑上，所有项目变更与远程命令都在 **收件箱** 明确审批。
+- **无需云端的跨电脑与手机协作** —— 通过端到端加密的 **iroh QUIC** 配对工作站、笔记本、协作电脑与 Android 手机。按项目与工具精细共享，模型密钥和客户端账号始终留在运行工具的电脑上，可在 **收件箱** 核对待审批的项目变更和远程命令。
 - **统一用量中心，看清每一分额度与花费** —— 在同一张仪表盘（以及对话底部摘要栏）里对照订阅额度窗口、API 消费、订阅折算与含缓存 Token 用量，按执行电脑、来源与时间段自由筛选。
 - **超出对话范围时，白盒可控接管** —— 发消息前预览 **请求处理 / 仅通知** 影响范围、弹窗只读查看嵌套 **子代理**、用双层 **LangGraph** 画布可视化编排推理与流水线，或通过 **OAP 1.0** 将沙箱 Agent 嵌入你自己的应用。
 
@@ -38,28 +38,28 @@
 
 ## 开放底座，而不是封闭的支持清单
 
-大多数平台把“硬编码支持几款产品”叫作生态。OEA 把**平台基础设施**与**产品适配器**彻底解耦，让你自己开发的工具和官方内置集成享有完全一致的桌面标签页、群聊唤醒、用量统计与 Android 体验：
+自研工具可通过适配器接入桌面标签页、群聊与 Android。可用的控件、历史记录和用量事件取决于插件声明并实现的能力。
 
 | 开放接入层 | 连接什么 | 开箱即得的能力 |
 | --- | --- | --- |
-| **[Agent Provider v2](docs/plugins/agent-providers.zh-CN.md)** | 任意外部或自研 Agent CLI / 服务 | 桌面多标签页、原生模型/权限控件、独立私聊或群聊 `@` 唤醒、跨登出持久化历史、跨机共享与 Android 访问（独立 Python 进程运行） |
+| **[Agent Provider v2](docs/plugins/agent-providers.zh-CN.md)** | 任意外部或自研 Agent CLI / 服务 | 桌面多标签页、原生模型/权限控件、独立私聊或群聊 `@` 唤醒、登出后保留历史与 Android 访问（独立 Python 进程运行） |
 | **[MCP + Skill](docs/mcp.md)** | 任意支持 MCP 的 AI 客户端 | 通过精简双工具控制面按需调用 OEA 工作区、工作流、执行回执与群聊协作 |
 | **[OAP 1.0](docs/applications/README.md)** | 你自己的本地应用与专属界面 | 通过 `/api/oap/v1` 嵌入受控隔离的 OEA Agent 执行，能力取交集并与个人工作台严格隔离 |
 | **OEA 原生 Agent** | 任意兼容 OpenAI / Anthropic 的模型（自带密钥） | OS 级原生沙箱、可编程 LangGraph 推理图、并行多实例与缓存折算预算账本 |
 
 **基于同一套契约，开箱可用的参考适配器：**
 
-OEA 内置 **Codex**、**Antigravity** 与 **Claude Code**，并提供 **DeepSeek Harness** 与 **Hermes Agent** 的可选集成包（[`OEA-client-plugins-5.1.0.zip`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.1.0/OEA-client-plugins-5.1.0.zip) · [源码与构建指南](integrations/README.zh-CN.md)）。五款工具均支持跨机共享：共享对话在运行工具的电脑上使用独立工作目录，账号凭据始终留在该电脑本机。
+OEA 内置 **Codex**、**Antigravity** 与 **Claude Code**，并提供 **DeepSeek Harness** 与 **Hermes Agent** 的可选集成包（[`OEA-client-plugins-5.1.1.zip`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.1.1/OEA-client-plugins-5.1.1.zip) · [源码与构建指南](integrations/README.zh-CN.md)）。五款工具均支持跨机共享：共享对话在运行工具的电脑上使用独立工作目录，账号凭据始终留在该电脑本机。
 
 <sub>
-  <strong>正在开发自己的 Agent 产品？</strong> 只需打包一个独立适配器（<code>logo.png</code> + <code>plugin.json</code> + <code>provider.py</code>），桌面端与 Android 端即可自动发现——从免密钥<a href="examples/provider-example-chat/">通用模板</a>和 <a href="docs/plugins/agent-providers.zh-CN.md">Agent Provider v2 规范</a>起步。
+  <strong>正在开发自己的 Agent 产品？</strong> 安装并启用独立适配器（<code>logo.png</code> + <code>plugin.json</code> + <code>provider.py</code>），桌面端与 Android 端即可自动发现——从免密钥<a href="examples/provider-example-chat/">通用模板</a>和 <a href="docs/plugins/agent-providers.zh-CN.md">Agent Provider v2 规范</a>起步。
 </sub>
 
 ---
 
 ## 实际使用体验
 
-> 以下截图均采自仓库外独立临时宿主生成的 OEA 5.1.0 纯合成演示工作区，不含任何真实业务数据、凭据或本机路径。
+> 收件箱截图来自 OEA 5.1.1，其他桌面截图来自 OEA 5.1.0，均使用合成演示工作区，Android 配图为界面示意图。5.1.1 的「收件箱」新增自动允许的范围和有效期确认，「用量中心」可区分账号与计费方式。
 
 ### 1. 多产品原生标签页、独立私聊与子代理只读透视
 
@@ -97,11 +97,11 @@ OEA 内置 **Codex**、**Antigravity** 与 **Claude Code**，并提供 **DeepSee
 
 ### 4. 跨电脑与手机多机协作审批
 
-通过端到端加密的 **iroh QUIC** 直连你的工作站、笔记本、协作电脑与手机，无需公网端口映射或云端托管。项目数据始终留在所属电脑；新项目默认对已配对协作设备共享（创建时可随时选 **私密**）。可在 **已连接设备** 精细控制工具共享，并在 **收件箱**（桌面端或本人授权手机）逐项对照远程修改差异、确认助手命令执行。
+通过端到端加密的 **iroh QUIC** 直连你的工作站、笔记本、协作电脑与手机，无需公网端口映射或云端托管。项目数据始终留在所属电脑；新项目默认 **私密**。开启共享时可核对哪些设备能查看项目、运行助手并消耗模型额度。可在 **已连接设备** 精细控制工具共享，并在 **收件箱**（桌面端或本人授权手机）逐项对照远程修改差异、确认助手命令执行。设置自动允许时需核对设备、项目、助手和有效期。其他待审操作只有明确勾选后才会获批。
 
 <p align="center">
   <img src="docs/assets/peer-devices-zh.png" alt="OEA 5.1.0 已连接设备——管理协作电脑、我的手机、协作手机与工具共享" width="49%">
-  <img src="docs/assets/peer-inbox-zh.png" alt="OEA 5.1.0 收件箱——集中处理本机操作确认、助手命令审批与项目字段变更对比" width="49%">
+  <img src="docs/assets/peer-inbox-zh.png" alt="OEA 5.1.1 收件箱——确认设备、项目、助手、沙箱权限、有效期和可选待审操作" width="49%">
 </p>
 
 <details>
@@ -114,9 +114,9 @@ OEA 内置 **Codex**、**Antigravity** 与 **Claude Code**，并提供 **DeepSee
 
 ### 5. 离开电脑，依然掌控全局（Android 移动工作台）
 
-无需开放公网端口，也无需把代码上传云端。通过端到端加密的 **iroh QUIC** 在 **Android 10+** 随时连回你的工作站，全新 5.1.0 固定底栏导航（**项目 · 最近 · 收件箱 · 用量 · 设置**）与中性深/浅色 Material 3 主题让你单手从容掌控全局。
+无需开放公网端口，也无需把代码上传云端。通过端到端加密的 **iroh QUIC** 在 **Android 10+** 随时连回你的工作站，支持深色和浅色 Material 3 主题。底栏提供 **项目、最近、设置**，按授权显示 **收件箱、用量**。
 
-- **核验加密配对：** 扫码或粘贴一次性邀请，核对两端六位数字并在电脑同意；可选 **自动**、**自建中继** 或 **仅局域网直连**。
+- **核验加密配对：** 扫码或粘贴一次性邀请，核对两端六位数字并在电脑同意；可选 **自动**、**自建中继** 或 **仅直连**。
 - **两种手机角色：** **我的手机** 可访问私密项目、用量汇总与审批收件箱（支持限定项目范围）；**协作手机** 仅见获准共享项目，电脑端随时撤销。
 - **离桌实时接管：** 流式回复、后台前台服务保活、执行中追加指令或排队、实时工具与命令审批、图片上传、设备端离线语音听写（Android 12+）、离线 LaTeX 排版与移动端 **用量中心**。
 
@@ -130,8 +130,8 @@ OEA 内置 **Codex**、**Antigravity** 与 **Claude Code**，并提供 **DeepSee
 <p align="center"><em>依据 OEA 5.1.0 Android 界面规范制作的纯合成演示图：会话与适配器入口 · 全屏对话与实时工具审批 · 移动端用量中心。</em></p>
 
 <p align="center">
-  <sub>Android 客户端为实验性功能，建议电脑与手机保持同一版本（5.1.0，构建号 50100）。</sub><br>
-  <a href="https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.1.0/oea-mobile.apk">下载 APK</a> · <a href="mobile/README.md#connect">配对指南</a> · <a href="mobile/README.md#connection-modes">连接模式</a> · <a href="mobile/README.md#conversation-controls">操作说明</a>
+  <sub>Android 客户端为实验性功能，建议电脑与手机保持同一版本（5.1.1，构建号 50101）。</sub><br>
+  <a href="https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.1.1/oea-mobile.apk">下载 APK</a> · <a href="mobile/README.md#connect">配对指南</a> · <a href="mobile/README.md#connection-modes">连接模式</a> · <a href="mobile/README.md#conversation-controls">操作说明</a>
 </p>
 
 ### 6. 超出对话范围时，双层白盒 LangGraph 画布接管
@@ -161,22 +161,22 @@ OEA 内置 **Codex**、**Antigravity** 与 **Claude Code**，并提供 **DeepSee
 
 ### 1. 启动本机工作台（Windows x64 / Linux x64，Python 3.12+）
 
-从 [Releases（v5.1.0）](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v5.1.0) 下载对应系统 wheel 并运行（Linux 请将 `win_amd64` 替换为 `linux_x86_64`）：
+从 [Releases（v5.1.1）](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v5.1.1) 下载对应系统 wheel 并运行（Linux 请将 `win_amd64` 替换为 `linux_x86_64`）：
 
 ```sh
-python -m pip install "./orchestrate_everything_with_agents-5.1.0-py3-none-win_amd64.whl[web,mcp,workbench]"
+python -m pip install "./orchestrate_everything_with_agents-5.1.1-py3-none-win_amd64.whl[web,mcp,workbench]"
 oea start --allow-commands
 ```
 
 `oea start` 会启动（或复用）`http://127.0.0.1:8890` 上的本机宿主并自动打开已认证的浏览器工作台。任意页面按 `Ctrl+K` 可快速跳转项目、会话、对话、用量中心、收件箱、已连接设备与外部智能体。
 
 <details>
-<summary><strong>校验摘要、Windows 运行库、macOS 说明与 4.x / 5.0.x 升级指南</strong></summary>
+<summary><strong>校验摘要、Windows 运行库、macOS 说明与 4.x 至 5.1.0 升级指南</strong></summary>
 
-- 请对照 [`SHA256SUMS`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.1.0/SHA256SUMS) 校验下载包。
+- 请对照 [`SHA256SUMS`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.1.1/SHA256SUMS) 校验下载包。
 - Windows wheel 已内置预编译原生沙箱组件（无需 Rust），仅需微软 [Visual C++ v14 x64 运行库](docs/getting-started.md#windows-runtime)。
 - **macOS：** 暂不支持原生 OS 沙箱；文档、SDK 客户端与外部集成可使用，本地沙箱命令执行需 Windows x64 或 Linux x64。
-- **从 5.0.3 升级：** 停止宿主与客户端 MCP 进程后安装 5.1.0 wheel、刷新客户端集成，并同步更新 Android 至构建号 `50100`。无需数据转换（状态 Schema 19、控制协议 9.0、OAP 1.0、Agent Provider v2 及 DeepSeek Harness / Hermes 2.1.2 适配器保持兼容）。
+- **从 5.0.3 或 5.1.0 升级** 需要先停止宿主和客户端 MCP 进程，安装 5.1.1 wheel，备份并[离线升级到 Schema 20](docs/migration/README.md#peer-collaboration-in-500)，再刷新客户端集成并更新 Android 至构建号 `50101`。已有项目的共享设置保留。
 - **从 4.x 或 5.0.0–5.0.2 升级：** 请先停机备份状态目录，并按[离线升级指南](docs/migration/README.md#peer-collaboration-in-500)完成迁移后再重启。从 4.x 迁移的原有项目默认设为 **私密**，5.0.x 已有的共享设置会完整保留。
 
 </details>
@@ -184,7 +184,7 @@ oea start --allow-commands
 ### 2. 接入工具与设备
 
 - **内置客户端：** 打开 **构建 → 插件 → MCP**，或运行 `oea install-integration --client codex` / `antigravity`。
-- **可选适配器包：** 下载 [`OEA-client-plugins-5.1.0.zip`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.1.0/OEA-client-plugins-5.1.0.zip)（含 DeepSeek Harness 与 Hermes Agent），或从 [`integrations/`](integrations/README.zh-CN.md) 构建。
+- **可选适配器包：** 下载 [`OEA-client-plugins-5.1.1.zip`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.1.1/OEA-client-plugins-5.1.1.zip)（含 DeepSeek Harness 与 Hermes Agent），或从 [`integrations/`](integrations/README.zh-CN.md) 构建。
 - **自研产品接入：** 阅读 **[Agent Provider v2 规范](docs/plugins/agent-providers.zh-CN.md)**，从免密钥**[通用模板](examples/provider-example-chat/)**起步。
 - **连接电脑或手机：** 打开 **已连接设备 → 添加设备**，选择 **连接电脑** 或 **添加手机**，选定角色与连接方式并生成一次性邀请。粘贴到另一台电脑或用 Android 扫码，核对两端六位数字，手机点 **连接**，再在电脑点 **同意连接**。
 
@@ -248,7 +248,7 @@ graph = (WorkflowBuilder()
 
 | 主题 | 推荐阅读 |
 | --- | --- |
-| **新手入门** | **[中文用户指南](docs/user-guide.zh-CN.md)**（[English](docs/user-guide.md)） · **[安装与快速开始](docs/getting-started.md)** · **[OEA 5.1.0 说明](docs/releases/5.1.0.md)** · **[历史版本](docs/releases/README.md)** |
+| **新手入门** | **[中文用户指南](docs/user-guide.zh-CN.md)**（[English](docs/user-guide.md)） · **[安装与快速开始](docs/getting-started.md)** · **[OEA 5.1.1 说明](docs/releases/5.1.1.md)** · **[历史版本](docs/releases/README.md)** |
 | **开放接入协议** | **[Agent Provider v2](docs/plugins/agent-providers.zh-CN.md)** · **[OAP 1.0 应用接入](docs/applications/README.md)** · **[MCP](docs/mcp.md)** · **[插件体系](docs/plugins/README.md)** · **[Skill 策略](docs/skills.md)** |
 | **图编排与协作** | **[可编程 Agent 架构](docs/agent-architectures.md)** · **[业务工作流](docs/workflows.md)** · **[交付要求与执行证据](docs/execution-quality.md)** · **[群聊协作](docs/collaboration.md)** |
 | **多机与用量** | **[设备配对与共享](docs/peer-ui.md)** · **[协作机制](docs/peer/README.md)** · **[用量中心与预算](docs/budgets/README.md#usage-center)** · **[离线迁移](docs/migration/README.md)** |

@@ -14,7 +14,7 @@ OpenAI 接入的输出上限可留空并沿用供应商默认值；Anthropic 接
 
 ## 完善职责并保存
 
-1. 读取目标项目和已有 `agents.get`，固定归属及修订。已有定义只修改目标字段；新定义使用准确的稳定 ID，避免重复创建。字段不明时只读 `agents.schema` 或当前操作的 `platform_guide`。
+1. 新项目默认私密。开启共享前核对设备范围、运行权限和模型额度影响。读取目标项目和已有 `agents.get`，固定归属及修订。已有定义只修改目标字段；新定义使用准确的稳定 ID，避免重复创建。字段不明时只读 `agents.schema` 或当前操作的 `platform_guide`。
 2. 按[协作模式](collaboration.md#模式与角色)确定执行入口。manager 配置开启、会话选择 collaborative、manager 实例已经创建是三个独立事实；开启配置本身不启动模型。
 3. 编辑 main 的业务职责；需要 manager 时只写其分工、进度、伙伴沟通、成果验收和汇总职责。OEA 注入共用通用规则，并按有效配置装载权限、能力和工具说明；这些系统说明不能直接编辑，instructions 只保存职责与具体指令，不复制平台能力教程。按需读取[角色指令模板](../references/system-prompts.md)。
 4. 为普通 Agent 绑定实际 local/functions/mcp 工具、插件与 Skills；Python 函数先在宿主注册。manager 的图和管理工具由 OEA 固定，不接受 tools、skills、workspace、execution 覆盖，不绑定业务插件或工厂能力。其模型、摘要、Context、budget、职责及伙伴独立配置，业务执行交给普通实例。

@@ -2,6 +2,7 @@
 
 import asyncio
 import secrets
+from unittest.mock import patch
 
 from oea import AgentDefinition
 from oea.contracts.errors import RuntimeFault
@@ -12,7 +13,7 @@ from test_peer_transport import PeerCase, call, eventually
 class PeerInboxTests(PeerCase):
     async def asyncSetUp(self):
         await super().asyncSetUp()
-        await self.b.projects.create("Shared", project_id="p")
+        await self.b.projects.create("Shared", project_id="p", visibility="shared")
         self.worker = AgentDefinition(id="worker", name="Worker", project_id="p")
         self.initial = await self.b.agents.save(self.worker)
         self.aid, self.bid = await self.pair(self.a, self.b)
@@ -169,6 +170,26 @@ class PeerInboxTests(PeerCase):
             self.assertEqual(await self.inbox(), [])
             self.assertEqual(await call(self.b, "peers.sharing", project_id="p"), current)
             self.assertIsNone((await self.b.projects.get("p"))["folder"])
+
+    async def test_inbox_cursor_and_filters_cover_equal_timestamps(self):
+        with patch("oea.peer.inbox.now_ms", return_value=123456):
+            approval = await self.request(secrets.token_hex(16))
+            def populate(db):
+                for i in range(51):
+                    self.b.peers.inbox.insert(db, {"peer_id": self.aid, "kind": "desktop"}, str(i), str(i))
+            await self.b.store.call(populate, transaction=True)
+        first = await call(self.b, "inbox.list")
+        second = await call(self.b, "inbox.list", cursor=first["cursor"])
+        self.assertEqual((len(first["items"]), len(second["items"]), second["cursor"]), (50, 2, None))
+        self.assertEqual(len({row["id"] for row in first["items"] + second["items"]}), 52)
+        result = await call(self.b, "inbox.list", status="pending", kind="approval")
+        self.assertEqual((result["items"][0]["id"], result["unread"]), (approval["request_id"], 52))
+        item = (await call(self.b, "inbox.list", kind="messages"))["items"][0]
+        await call(self.b, "inbox.read", request_id=item["id"])
+        processed, = (await call(self.b, "inbox.list", status="processed"))["items"]
+        self.assertEqual(processed["id"], item["id"])
+        with self.assertRaises(RuntimeFault):
+            await call(self.b, "inbox.list", cursor="bad")
 
     async def test_direct_message_has_one_durable_unread_entry(self):
         intent = dict(peer_id=self.bid, content="Check the plan", idempotency_key=secrets.token_hex(16))

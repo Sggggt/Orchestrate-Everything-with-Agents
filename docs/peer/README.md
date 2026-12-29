@@ -23,8 +23,8 @@ Free the port and resume again with the existing pairings.
 
 ## Project and tool access
 
-New projects default to shared. The [offline upgrade](../migration/README.md#peer-collaboration-in-500) to schema 19 makes
-projects from 4.x private and preserves the sharing settings of schema 18. Use `peers.sharing` to obtain the current revision
+New projects are private by default. The [offline upgrade](../migration/README.md#peer-collaboration-in-500) to schema 20 makes
+projects from 4.x private and preserves the sharing settings of revisions 18 and 19. Use `peers.sharing` to obtain the current revision
 before calling `peers.set_sharing`. Shared projects can include every paired
 device, only selected devices, or every device except those excluded.
 `peers.provider_sharing` and `peers.set_provider_sharing` manage independent
@@ -61,7 +61,19 @@ An unrestricted personal phone can decide security prompts for tools hosted
 on its computer. A phone limited to selected projects can only see and decide
 requests in that scope. It cannot proxy another computer. The workspace owner
 can allow future actions on a specific binding from a pending confirmation.
-This resumes eligible requests without stopping the active command.
+Use `inbox.resolve` with `approve=true`, `always=true` and a confirmed `duration`
+(`hour`, `day`, `week` or `permanent`). Only the current request and the
+additional pending IDs in `approve_ids` are approved. For `peers.workspace_grant`
+with `policy=allow`, provide a duration and explicitly select any pending IDs.
+Switch back to `confirm` to revoke unattended execution. Expiry restores
+confirmation for new writes and commands.
+
+Pass the returned `cursor` unchanged to `inbox.list` and `peers.outgoing` until
+it is null. Inbox cursors order by time and ID. Keep the same `status`
+(`all`, `pending`, `processed`), `kind` (`all`, `approval`, `workspace`,
+`message`, `notice`, `messages`) and optional `binding` (device, project and
+agent IDs in that order) on each page. Unread counts cover the entire
+authorized inbox.
 
 ## Working in another project
 
@@ -75,7 +87,7 @@ update removes the project.
 | Start a conversation | `peers.request` with `session.create`, then `instance.create` | The project computer checks the session and existing Agent. |
 | Copy an Agent into a binding | `peers.bind` | The original Agent stays in place. The copy uses the project computer's execution environment. |
 | Add the copy to a group | `peers.join_agent` | The group host records the member. The Agent's owner controls who can wake it through `peers.agent_wake_policy`. |
-| Change a workspace grant | `peers.workspace_grant` | The project computer checks the binding revision. Narrowing the grant cancels affected pending actions. |
+| Change a workspace grant | `peers.workspace_grant` | The project computer checks the binding revision. Switching to read-only or removing the binding cancels affected pending actions. |
 | Open a sender's conversation | `messages.open_target` | The host checks the original message, group, current login and access before returning a destination. |
 
 The model, its credentials and budget stay on the computer that owns the

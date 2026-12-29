@@ -162,7 +162,7 @@ class Subscription:
             return
         if kind in {"member.left", "member.joined", "member.login_changed", "member.account_changed", "provider.changed"}:
             areas.add("provider.threads")
-        if self.board and (event["board_id"] == self.board or kind.startswith(("member.", "message.wake_"))):
+        if self.board and (event["board_id"] == self.board or kind.startswith(("member.", "message.wake_", "message.work_"))):
             areas.add("chat")
         if kind in {"instance.created", "instance.removed", "instance.model_changed", "session.mode_changed"}:
             areas.add("instances")

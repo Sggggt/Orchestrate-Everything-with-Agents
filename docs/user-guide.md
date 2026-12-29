@@ -4,9 +4,9 @@ English · [简体中文](user-guide.zh-CN.md) · [Documentation](README.md)
 
 Use the [experimental Android workbench](#android) to follow tasks from your phone.
 
-Start with [device pairing, sharing and approvals](peer-ui.md). New projects default to sharing with paired peers. Choose **Private** when creating a project to keep it off other devices. [Offline conversion](migration/README.md#peer-collaboration-in-500) keeps existing 5.0.x sharing choices and makes projects from 4.x private.
+Start with [device pairing, sharing and approvals](peer-ui.md). Projects start private. Choose **Shared** to review the devices that can run agents using your model quota. [Offline conversion](migration/README.md#peer-collaboration-in-500) keeps existing 5.0.x and 5.1.0 sharing choices and makes projects from 4.x private.
 
-This guide describes OEA 5.1.0 for local conversations, tools, collaboration and workflows. Control protocol is 9.0, OAP is 1.0 and state schema is revision 19. Browser labels appear alongside English descriptions. Use the matching source or installed-package version when following the SDK and MCP examples.
+This guide describes OEA 5.1.1 for local conversations, tools, collaboration and workflows. Control protocol is 9.0, OAP is 1.0 and state schema is revision 20. Browser labels appear alongside English descriptions. Use the matching source or installed-package version when following the SDK and MCP examples.
 
 
 The overview instance picker and instance management show only instances from the selected session, including when loading more entries. Workflow instances belong to their engine-owned sessions and remain available in the workflow interface.
@@ -14,7 +14,7 @@ The overview instance picker and instance management show only instances from th
 <a id="android"></a>
 ## Android workbench (experimental)
 
-[Download the signed Android 5.1.0 APK](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.1.0/oea-mobile.apk). Starting with 4.8.0, the app checks on launch and when you return on another day. To check manually, tap **检查更新** on the pairing screen or in **设置**. Tap **下载更新**, then **安装更新** and confirm in Android. Allow OEA as an installation source if prompted. Update the computer separately.
+[Download the signed Android 5.1.1 APK](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.1.1/oea-mobile.apk). Starting with 4.8.0, the app checks on launch and when you return on another day. To check manually, tap **检查更新** on the pairing screen or in **设置**. Tap **下载更新**, then **安装更新** and confirm in Android. Allow OEA as an installation source if prompted. Update the computer separately.
 
 [Install the matching OEA release](getting-started.md#quick-install) with the `web` extra on the computer. On Android 10 or later, install the matching signed APK. Check both downloads against the same release’s `SHA256SUMS`. Pair again after upgrading from 4.7.x. The phone controls are in Chinese.
 
@@ -503,7 +503,7 @@ With the host stopped, activate its Python environment and install the new match
 
 ### State upgrades and migration
 
-OEA 5.1.0 uses control protocol 9.0 and state schema 19. Stop the Host before replacing the wheel. State from 4.x and 5.0.0 through 5.0.2 needs conversion. Follow the [offline upgrade instructions](migration/README.md#peer-collaboration-in-500) to check the version, backup and target. Projects migrated from 4.x start private. Existing 5.0.x sharing choices are preserved. Original identities, history, receipts, artifacts, checkpoints, credentials and budgets are retained. Retired manager business checkpoints remain on hold for review.
+OEA 5.1.1 uses control protocol 9.0 and state schema 20. Stop the Host before replacing the wheel. State from 4.x and 5.0.0 through 5.1.0 needs conversion. Follow the [offline upgrade instructions](migration/README.md#peer-collaboration-in-500) to check the version, backup and target. Projects migrated from 4.x start private. Existing 5.0.x and 5.1.0 sharing choices are preserved. Original identities, history, receipts, artifacts, checkpoints, credentials and budgets are retained. Retired manager business checkpoints remain on hold for review.
 
 Inspect protocol-2 state with `oea upgrade-state --data-dir SOURCE`, then convert with `--target NEW_TARGET --apply`. Old graphs and unknown effects remain for review and are not replayed. Other supported legacy formats use `oea migrate`, also into a separate new target.
 

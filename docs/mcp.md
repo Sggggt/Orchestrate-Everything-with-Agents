@@ -1,6 +1,6 @@
 # MCP and client Skills
 
-OEA 5.1.0 uses control protocol 9.0, state schema 19 and OAP 1.0. Install the matching OEA package with the `mcp` extra. On the workbench MCP page choose **Install client plugin** and select your client, or use the corresponding CLI command below.
+OEA 5.1.1 uses control protocol 9.0, state schema 20 and OAP 1.0. Install the matching OEA package with the `mcp` extra. On the workbench MCP page choose **Install client plugin** and select your client, or use the corresponding CLI command below.
 
 The plugin lets an external Agent operate OEA. **MCP** exposes operation discovery, calls and receipts. The bundled **Skill** guides the Agent to the relevant workflow and verification steps. The Host enforces access. A Skill cannot grant permissions.
 
@@ -47,7 +47,7 @@ Use `mcp.remove` or `skills.remove` for those registrations. Existing configurat
 
 The wheel includes the complete native plugin resources for both clients. Local runtime paths and connection selections are written only into the installed copies, never the reusable package.
 
-`MCPServer.expose_to_controller` controls new external Agent calls for every client; Agent grants and caller-owned receipt reads retain their existing behavior. Earlier stored settings use a retired client-specific key. Its [settings transition](migration/README.md#controller-settings) is part of the current [offline upgrade to schema 19](migration/README.md#peer-collaboration-in-500). Stop the Host and inspect older state before applying the upgrade.
+`MCPServer.expose_to_controller` controls new external Agent calls for every client; Agent grants and caller-owned receipt reads retain their existing behavior. Earlier stored settings use a retired client-specific key. Its [settings transition](migration/README.md#controller-settings) is part of the current [offline upgrade to schema 20](migration/README.md#peer-collaboration-in-500). Stop the Host and inspect older state before applying the upgrade.
 
 Business MCP services are separate from platform control. Save a service with named secret references, discover its tools, then bind selected upstream names in `tools.mcp`. Discovery does not execute business work. Current project, service, Agent and Run grants are checked at invocation and replay. Consumer-scoped sessions are the default; explicit shared sessions share upstream conversational state.
 

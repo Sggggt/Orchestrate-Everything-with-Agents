@@ -85,6 +85,8 @@
 .peer-feed { display:grid; gap:14px; overflow:auto; max-height:54vh; min-height:90px; }
 .peer-feed article { border-bottom:1px solid var(--line); padding-bottom:12px; overflow-wrap:anywhere; }
 .peer-feed article>div { margin-top:6px; white-space:pre-wrap; }
+.peer-feed summary { cursor:pointer; }
+.peer-remote-grid [data-directory] input { min-width:0; }
 .peer-member { display:inline-flex; gap:6px; align-items:center; }
 .peer-member:has(:disabled) { opacity:.55; }
 @keyframes peer-pulse { from{opacity:.45} to{opacity:1} }
@@ -96,7 +98,7 @@
 }
 @media (prefers-reduced-motion:reduce) { .peer-skeleton i,.peer-busy::before { animation:none; } }
 
-.peer-page :is(textarea,select),.peer-form :is(input:not([type=checkbox],[type=radio]),select,textarea) {
+.peer-page :is(textarea,select,[data-directory] input),.peer-form :is(input:not([type=checkbox],[type=radio]),select,textarea) {
   width:100%; padding:10px 12px; color:var(--ink); background-color:var(--panel);
   border:1px solid var(--line); border-radius:10px; font:inherit;
 }

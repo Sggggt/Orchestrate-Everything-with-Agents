@@ -27,7 +27,7 @@ class MobileClient:
         self.host = self.app.state.host
         self.http = await self.enterAsyncContext(httpx.AsyncClient(transport=httpx.ASGITransport(app=self.app),
             base_url="http://localhost", headers={"Authorization": "Bearer " + self.app.state.token}))
-        await self.host.projects.create("Sample", project_id="p")
+        await self.host.projects.create("Sample", project_id="p", visibility="shared")
         self.session = (await self.host.sessions.create("p"))["id"]
         self.scope = {"project_id": "p", "session_id": self.session}
         self.params = {"relay_mode": "disabled"}

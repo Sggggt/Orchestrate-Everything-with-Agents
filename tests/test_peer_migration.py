@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from oea import ProjectSpec, RuntimeFault
 from oea.migration.shared_files import schema as previous_schema
-from oea.migration.peers import schema
+from oea.migration.peers import REVISION_20_START, SCHEMA_19, schema
 from oea.migration.upgrade import upgrade_state
 from oea.runtime.host import Host
 
@@ -53,14 +53,37 @@ class PeerStateTests(unittest.IsolatedAsyncioTestCase):
         async with Host(target) as host:
             value = await host.registry.call("projects.create", ProjectSpec(name="New").model_dump())
             self.assertEqual((value["visibility"], value["share_scope"], value["approval_required"]),
-                             ("shared", "all_peers", True))
+                             ("private", "all_peers", True))
             with self.assertRaises(RuntimeFault):
                 await host.registry.call("projects.create", {"name": "New", "approval_required": False})
             with self.assertRaises(RuntimeFault):
                 await host.registry.call("projects.update", {"project_id": "p", "name": "Project", "visibility": "shared"})
             with self.assertRaises(RuntimeFault):
-                await host.projects.create("Project", project_id="p")
+                await host.projects.create("Project", project_id="p", visibility="shared")
             self.assertEqual((await host.projects.get("p"))["visibility"], "private")
+
+    async def test_upgrade_keeps_sharing_history_and_does_not_infer_privileged_modes(self):
+        source = self.root / "previous"
+        source.mkdir()
+        with closing(sqlite3.connect(source / "oea.sqlite")) as db, db:
+            db.executescript(schema()[0].partition(REVISION_20_START)[0])
+            db.executemany("INSERT INTO metadata VALUES(?,?)",
+                           [("protocol_version", "9.0"), ("schema_revision", "19"), ("schema_sha256", SCHEMA_19)])
+            db.execute("INSERT INTO projects(id,name,created_at,visibility) VALUES('p','Team',1,'shared')")
+            db.execute("INSERT INTO sessions(id,project_id,name,created_at) VALUES('s','p','Session',2)")
+            db.execute("""INSERT INTO provider_conversations(session_id,provider,folder,thread_id,managed,updated_at)
+                          VALUES('s','example','','thread',1,3)""")
+            db.execute("INSERT INTO provider_messages(conversation_id,item_json) VALUES(1,'{}')")
+        target = self.root / "current"
+        self.assertEqual(upgrade_state(source)["source_schema_revision"], "19")
+        upgrade_state(source, target=target, apply=True)
+        self.assertFalse(upgrade_state(target)["changed"])
+        async with Host(target) as host:
+            self.assertEqual((await host.projects.get("p"))["visibility"], "shared")
+            self.assertEqual((await host.projects.create("Private"))["visibility"], "private")
+            record = await host.store.call(lambda db: db.execute("""SELECT launch_mode,controls_json,item_json
+                FROM provider_conversations c JOIN provider_messages m ON c.id=m.conversation_id""").fetchone())
+            self.assertEqual(record, {"launch_mode": None, "controls_json": "{}", "item_json": "{}"})
 
     def test_failed_credential_copy_restores_the_vault_and_rolls_back_schema(self):
         old = self.old / "mobile-pair.enc"

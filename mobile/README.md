@@ -1,4 +1,4 @@
-# OEA for Android 5.1.0 (experimental)
+# OEA for Android 5.1.1 (experimental)
 
 Start Agent work on the computer, follow the response from your phone and answer a question without reopening the desktop workbench. The native app uses Chinese controls. [中文使用指南](../docs/user-guide.zh-CN.md#android-手机直连)
 
@@ -6,9 +6,9 @@ Start Agent work on the computer, follow the response from your phone and answer
 
 ## Install
 
-Choose the wheel and signed APK from [OEA 5.1.0](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v5.1.0). Verify both files against [`SHA256SUMS`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.1.0/SHA256SUMS). For a source build, use the same revision for the [Host](../docs/native/README.md#build-and-package) and the [app](#build).
+Choose the wheel and signed APK from [OEA 5.1.1](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v5.1.1). Verify both files against [`SHA256SUMS`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.1.1/SHA256SUMS). For a source build, use the same revision for the [Host](../docs/native/README.md#build-and-package) and the [app](#build).
 
-[Install the Host](../docs/getting-started.md#quick-install) with the `web` extra and install [oea-mobile.apk](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.1.0/oea-mobile.apk) on Android 10 or later. Run `oea start` to launch (or reuse) the Host and open the workbench, or start the Host with `oea serve` and open the workbench with `oea open` in another terminal.
+[Install the Host](../docs/getting-started.md#quick-install) with the `web` extra and install [oea-mobile.apk](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.1.1/oea-mobile.apk) on Android 10 or later. Run `oea start` to launch (or reuse) the Host and open the workbench, or start the Host with `oea serve` and open the workbench with `oea open` in another terminal.
 
 After upgrading from 4.7.x, pair again. Android checks the app’s signing identity and version code. The app removes saved pairings from protocols 2 and 3 and prompts for a fresh invitation.
 
@@ -88,7 +88,7 @@ Antigravity reports the standard session modes through ACP. With command access 
 
 ## Build
 
-The Android package is `org.oea.mobile` with `versionName` 5.1.0 and `versionCode` 50100. Use JDK 21, Gradle 8.14.3 and Android SDK Platform 36. Set `ANDROID_HOME`. Copy the mobile source directory to an empty external build directory and set `GRADLE_USER_HOME` outside the checkout. Run these commands in the copy.
+The Android package is `org.oea.mobile` with `versionName` 5.1.1 and `versionCode` 50101. Use JDK 21, Gradle 8.14.3 and Android SDK Platform 36. Set `ANDROID_HOME`. Copy the mobile source directory to an empty external build directory and set `GRADLE_USER_HOME` outside the checkout. Run these commands in the copy.
 
 ```sh
 gradle :app:assembleDebug
@@ -101,7 +101,7 @@ The app uses Kotlin, Jetpack Compose Material 3, CameraX and [ZXing Core](https:
 
 ## Direct link v4
 
-The experimental [direct-link protocol 4](../docs/mobile.md) runs independently of control protocol 9.0, OAP 1.0 and state schema 19. The Host verifies project ownership and permissions. The phone can neither set arbitrary working directories nor forward control RPC calls.
+The experimental [direct-link protocol 4](../docs/mobile.md) runs independently of control protocol 9.0, OAP 1.0 and state schema 20. The Host verifies project ownership and permissions. The phone can neither set arbitrary working directories nor forward control RPC calls.
 
 ## Updates
 

@@ -184,7 +184,7 @@ class ProjectSpec(Configuration):
     folder: Path | None = None
     project_id: str | None = None
     workspace: ProjectWorkspace | None = None
-    visibility: ProjectVisibility = "shared"
+    visibility: ProjectVisibility = "private"
 
 
 class Workspace(ProjectWorkspace):

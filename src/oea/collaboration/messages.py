@@ -307,8 +307,21 @@ class Messages:
         for issue in view["issues"]:
             if issue["reason"] == "WAKE_PENDING" and (identity, issue["target"]) not in self.host.providers.pending_wakes:
                 issue.update(reason="WAKE_UNCONFIRMED", code="LOGIN_CHANGED")
-        return view | {"deliveries": [value | {"kind": "instance"} for value in rows(db, "SELECT d.*,i.name AS instance_name FROM deliveries d JOIN instances i ON i.id=d.instance_id WHERE d.message_id=? ORDER BY d.rowid", (identity,))]
-            + [value | {"instance_id": None, "run_id": None} for value in rows(db, "SELECT d.*,e.registration_no FROM participant_deliveries d LEFT JOIN external_members e ON e.id=d.member_id WHERE d.message_id=? ORDER BY d.rowid", (identity,))],
+        deliveries = rows(db, """SELECT d.*,i.name AS instance_name,'instance' kind,'delivered' status,
+            r.state AS run_state,json_extract(r.error_json,'$.code') AS run_error_code
+            FROM deliveries d JOIN instances i ON i.id=d.instance_id LEFT JOIN runs r ON r.id=d.run_id
+            WHERE d.message_id=? ORDER BY d.rowid""", (identity,))
+        deliveries += rows(db, """SELECT d.message_id,d.member_id,d.kind,d.name,d.delivered_at,d.read_at,
+            d.status,d.run_state,d.run_error_code,e.registration_no,NULL AS instance_id,NULL AS run_id
+            FROM participant_deliveries d LEFT JOIN external_members e ON e.id=d.member_id
+            WHERE d.message_id=? ORDER BY d.rowid""", (identity,))
+        rejected = {issue["target"] for issue in view["issues"] if issue["reason"] == "WORK_NOT_ACCEPTED"}
+        for item in deliveries:
+            if item["run_state"]:
+                item["work_accepted"] = True
+            elif item["instance_id"] in rejected:
+                item["work_accepted"] = False
+        return view | {"deliveries": deliveries,
             "context_refs": [item["source_id"] for item in rows(db, "SELECT source_id FROM message_context_refs WHERE message_id=?", (identity,))],
             "artifact_ids": [item["artifact_id"] for item in rows(db, "SELECT artifact_id FROM message_artifacts WHERE message_id=?", (identity,))]}
 

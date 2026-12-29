@@ -101,7 +101,7 @@ class DesktopTransportTests(PeerCase):
 
     async def test_provider_selection_overrides_the_default_and_is_independent_of_projects(self):
         c = await self.open_host("c")
-        await self.b.projects.create("Shared", project_id="p")
+        await self.b.projects.create("Shared", project_id="p", visibility="shared")
         aid, _ = await self.pair(self.a, self.b)
         await self.pair(c, self.b)
 
@@ -162,10 +162,10 @@ class DesktopTransportTests(PeerCase):
 
     async def test_three_hosts_project_rules_and_no_transitive_access(self):
         c = await self.open_host("c")
-        await self.a.projects.create("A", project_id="a")
-        await self.b.projects.create("B", project_id="b")
-        await self.b.projects.create("Hidden", project_id="hidden", visibility="private")
-        await c.projects.create("C", project_id="c")
+        await self.a.projects.create("A", project_id="a", visibility="shared")
+        await self.b.projects.create("B", project_id="b", visibility="shared")
+        await self.b.projects.create("Hidden", project_id="hidden")
+        await c.projects.create("C", project_id="c", visibility="shared")
         aid, bid = await self.pair(self.a, self.b)
         cid, same_bid = await self.pair(c, self.b)
         self.assertEqual(same_bid, bid)
@@ -193,7 +193,7 @@ class DesktopTransportTests(PeerCase):
             await self.online(self.b, peer_id)
 
     async def test_pause_offline_revocation_and_reconnect_reconcile(self):
-        await self.b.projects.create("Visible", project_id="p")
+        await self.b.projects.create("Visible", project_id="p", visibility="shared")
         session = await self.b.sessions.create("p")
         aid, bid = await self.pair(self.a, self.b)
         await self.catalog(self.a, "p")

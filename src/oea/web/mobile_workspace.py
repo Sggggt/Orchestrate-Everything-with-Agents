@@ -27,6 +27,12 @@ HISTORY_PAGE_SIZE = 100
 PAGE_CHARACTERS = 240_000
 
 
+def _peer_page_bytes():
+    # The desktop stream's byte limit also includes UTF-8, receipts and the response envelope.
+    from oea.web.mobile_iroh import REQUEST_LIMIT
+    return REQUEST_LIMIT - 1024
+
+
 class Page(Configuration):
     cursor: int | None = Field(None, ge=0, lt=2**63)
 
@@ -167,14 +173,27 @@ _WAKE_COUNTS = {"WAKE_PENDING": "wake_pending", "WAKE_EXTERNAL": "wake_external"
                 "WAKE_UNCONFIRMED": "wake_unconfirmed"}
 
 
-def _receipt_counts(row):
+def _receipt_view(row):
     counts = dict.fromkeys(_WAKE_COUNTS.values(), 0)
+    issues = []
     for issue in row["issues"]:
         field = _WAKE_COUNTS.get(issue["reason"])
         if field:
             counts[field] += 1
-    queued = sum(item.get("status") == "queued_offline" for item in row["deliveries"])
-    return dict(counts, delivered=len(row["deliveries"]) - queued, queued_offline=queued)
+        detail = fields(issue, "field", "reason")
+        if issue["field"] in {"mentions", "external_mentions", "agent_mentions"}:
+            detail["target"] = issue["target"]
+        if issue.get("code"):
+            detail["code"] = issue["code"]
+        issues.append(detail)
+    deliveries = [{key: item[key] for key in (
+        "kind", "instance_id", "member_id", "instance_name", "name", "registration_no", "status",
+        "delivered_at", "read_at", "run_id", "work_accepted", "run_state", "run_error_code")
+        if item.get(key) is not None} for item in row["deliveries"]]
+    queued = sum(item.get("status") == "queued_offline" for item in deliveries)
+    return dict(counts, delivered=len(deliveries) - queued, queued_offline=queued,
+                read=sum(item.get("read_at") is not None for item in deliveries),
+                notify_only=row.get("notify_only", False), deliveries=deliveries, issues=issues)
 
 
 def message_view(row):
@@ -190,8 +209,7 @@ def message_view(row):
         **({"image_ids": source["image_ids"]} if source.get("image_ids") else {}),
         **({"peer_id": source["peer_id"], "member_id": source["member_id"]} if source.get("peer_id") else {}),
         "name": name, "user": source["kind"] in {"user", "remote_user"}, "text": row["content"],
-        "time": row["created_at"], **_receipt_counts(row),
-        "read": sum(item["read_at"] is not None for item in row["deliveries"])}
+        "time": row["created_at"], **_receipt_view(row)}
 
 
 def issue_text(issue):
@@ -405,6 +423,7 @@ class Workspace:
         if op == "instances":
             visible = await self._platform_runs({row["active_run_id"] for row in page["items"] if row["active_run_id"]})
         items = []
+        remaining = _peer_page_bytes() if self.peer_id and op == "agents" else None
         for row in page["items"]:
             if op == "agents":
                 if self.peer_id and row["definition"].get("remote_workspace"):
@@ -417,6 +436,12 @@ class Workspace:
                 if row["definition"]["project_id"] is None:
                     item["global_agent"] = True
                     item["read_only"] = self.projects is not None
+                if remaining is not None:
+                    remaining -= len(encode(item).encode()) + 1
+                    if items and remaining < 0:
+                        page["cursor"] = previous
+                        break
+                    previous = row["position"]
             elif op == "sessions":
                 item = session_view(row)
             elif op == "instances":
@@ -489,8 +514,10 @@ class Workspace:
 
     async def _members(self, request):
         session = await self.host.store.call(lambda db: self._session(db, request))
+        shared = {}
         if self.peer_id:
-            await self.host.store.call(lambda db: self.host.peers.chat.member(db, self.peer_id, request.session_id))
+            member = await self.host.store.call(lambda db: self.host.peers.chat.member(db, self.peer_id, request.session_id))
+            shared["self_id"] = member["id"]
         # Even cursors continue the instance directory. Odd cursors continue
         # the external member directory without loading either list in full.
         position, external = divmod(request.cursor or 0, 2)
@@ -509,7 +536,7 @@ class Workspace:
                     "name": definition.name if manager else f"{definition.name} · {row['name']}",
                     "available": definition.enabled and not session["archived"]})
             if page["cursor"] is not None:
-                return {"items": items, "cursor": page["cursor"] * 2}
+                return {**shared, "items": items, "cursor": page["cursor"] * 2}
             position = 0
         page = await self._operation("members.list", project_id=request.project_id, session_id=request.session_id,
                                      cursor=position, limit=PAGE_SIZE)
@@ -520,7 +547,7 @@ class Workspace:
             items.append({"kind": "external", "id": row["id"], "name": f"{row['name']} #{row['registration_no']}",
                           "provider": row.get("provider"),
                           "available": row["can_notify"] and row["logged_in"] and not session["archived"]})
-        return {"items": items, "cursor": page["cursor"] * 2 + 1 if page["cursor"] is not None else None}
+        return {**shared, "items": items, "cursor": page["cursor"] * 2 + 1 if page["cursor"] is not None else None}
 
     async def _chat(self, request):
         def read(db):
@@ -529,14 +556,18 @@ class Workspace:
                                            before=request.cursor or None, order="desc", limit=HISTORY_PAGE_SIZE)
         page = await self.host.store.call(read, transaction="read")
         items, size = [], 0
+        remaining = _peer_page_bytes() if self.peer_id else None
         for row in page["items"]:
             if row["root_workflow_run_id"]:
                 continue
+            item = message_view(row)
             size += len(row["content"])
-            if items and size > PAGE_CHARACTERS:
+            if remaining is not None:
+                remaining -= len(encode(item).encode()) + 1
+            if items and (size > PAGE_CHARACTERS or remaining is not None and remaining < 0):
                 page["cursor"] = items[-1]["position"]
                 break
-            items.append(message_view(row))
+            items.append(item)
         return {"items": items[::-1], "cursor": page["cursor"]}
 
     async def _send(self, request):
@@ -548,12 +579,12 @@ class Workspace:
             receipt = await self.host.peers.chat.send_as(self.peer_id, None, spec)
         else:
             receipt = await self.host.messages.send_public(spec, lambda db: self._session(db, request, write=True))
-        projected = {}
+        projected = _receipt_view(receipt)
+        # Keep the short send notices understood by existing mobile clients.
+        projected["receipt_issues"] = projected.pop("issues")
         if self.peer_id:
-            projected = {"deliveries": [{k: row.get(k) for k in ("kind", "instance_id", "member_id", "status", "read_at")}
-                                        for row in receipt["deliveries"]],
-                         "diagnostics": [issue["reason"] for issue in receipt["issues"]]}
-        return {"id": receipt["id"], **projected, **_receipt_counts(receipt),
+            projected["diagnostics"] = [issue["reason"] for issue in receipt["issues"]]
+        return {"id": receipt["id"], **projected,
                 "issues": [issue_text(issue) for issue in receipt["issues"] if issue["reason"] not in _WAKE_COUNTS]}
 
     def _current_run(self, db, instance):
@@ -609,6 +640,7 @@ class Workspace:
         items = []
         included = set()
         since = None
+        remaining = _peer_page_bytes() - len(encode(result).encode()) if self.peer_id else None
         for row in page["items"]:
             source = row["source"] or {}
             if row["run_id"] not in visible or source.get("kind") == "architecture":
@@ -617,10 +649,9 @@ class Workspace:
             if items and size > PAGE_CHARACTERS:
                 result["cursor"] = position
                 break
-            position = row["position"]
-            since = row["created_at"]
-            included.add(row["run_id"])
             if not row["characters"]:
+                position, since = row["position"], row["created_at"]
+                included.add(row["run_id"])
                 continue
             parts, offset = [row["text"]], row["next_offset"]
             while offset is not None:
@@ -630,8 +661,16 @@ class Workspace:
             role, text = row["role"], "".join(parts)
             if role == "user" and source.get("kind") != "user":
                 role, text = "system", f"{source.get('name') or '协作输入'}\n{text}"
-            items.append({"id": row["id"], "role": role, "text": text, "time": row["created_at"],
-                          **({"image_ids": source["image_ids"]} if source.get("image_ids") else {})})
+            item = {"id": row["id"], "role": role, "text": text, "time": row["created_at"],
+                    **({"image_ids": source["image_ids"]} if source.get("image_ids") else {})}
+            if remaining is not None:
+                remaining -= len(encode(item).encode()) + 1
+                if items and remaining < 0:
+                    result["cursor"] = position
+                    break
+            position, since = row["position"], row["created_at"]
+            included.add(row["run_id"])
+            items.append(item)
         items.reverse()
         if included:
             def read(db):

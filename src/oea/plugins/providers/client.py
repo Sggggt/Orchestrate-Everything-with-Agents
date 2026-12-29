@@ -50,6 +50,7 @@ class Client:
         self.provider = registration.spec.id
         self.authority = authority
         self.locks = {}
+        self.unavailable_controls = {}
         self.wake_gates = {}
         self.opening = asyncio.Lock()
         self.rpc = None
@@ -81,9 +82,10 @@ class Client:
             return
         if (not self.closed and packet["method"] == "event" and isinstance(event, dict)
                 and event.get("kind") == "provider.usage"):
-            if event.get("account"):
+            if "account" in event:
                 self.usage_account = event["account"]
-            await self.emit({**event, "worker": self.worker, "provider": self.provider, "project_id": self.project})
+            if event.get("limits") or event.get("record"):
+                await self.emit({**event, "worker": self.worker, "provider": self.provider, "project_id": self.project})
             return
         if (not self.closed and self.worker and packet["method"] == "event" and isinstance(event, dict)
                 and event.get("kind") == "provider.transcript"):

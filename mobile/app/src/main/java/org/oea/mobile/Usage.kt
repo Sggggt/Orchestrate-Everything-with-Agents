@@ -99,8 +99,9 @@ private fun Quota(account: JSONObject, subtitle: String) {
                 Text(account.modelName(), Modifier.weight(1f), fontSize = 16.sp, fontWeight = titleWeight,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.width(8.dp))
-                Text(subtitle, Modifier.widthIn(max = 128.dp), color = palette.onSurfaceVariant, fontSize = 12.sp,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                val identity = if (account.string("account").isBlank()) usageText("未识别账号", "Unidentified account") + "\n" else ""
+                Text(identity + subtitle, Modifier.widthIn(max = 144.dp), color = palette.onSurfaceVariant, fontSize = 12.sp,
+                    maxLines = 4, overflow = TextOverflow.Ellipsis)
             }
             for (w in account.list("windows")) {
                 val remaining = w.optDouble("remaining")
@@ -154,6 +155,8 @@ private fun Breakdown(rows: List<JSONObject>) {
         Row { Text(first.modelName(), Modifier.weight(1f), fontWeight = titleWeight)
             Text(cost, fontWeight = titleWeight) }
         Text("$source · $type · $billing", fontSize = 12.sp, color = palette.onSurfaceVariant)
+        if (first.string("time_precision") == "aggregate") Text(
+            usageText("会话累计，时间近似", "Session total, approximate time"), fontSize = 12.sp, color = palette.onSurfaceVariant)
         val fields = listOf("input_tokens", "output_tokens", "cache_read", "cache_write")
         val labels = listOf(usageText("输入","In"),usageText("输出","Out"),usageText("缓存读","Read"),usageText("缓存写","Write"))
         Text(fields.mapIndexed { i,k -> labels[i] + " " + (total(k)?.let(::compact) ?: "—") }.joinToString("   "),
@@ -162,7 +165,7 @@ private fun Breakdown(rows: List<JSONObject>) {
     HorizontalDivider(color = palette.outlineVariant)
 }
 private fun List<JSONObject>.grouped() = groupBy { row ->
-    listOf("provider","model","origin","currency","billing","kind").map { row.string(it) }
+    listOf("provider","model","origin","currency","billing","kind","time_precision").map { row.string(it) }
 }.values.toList()
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -250,9 +253,10 @@ internal fun UsagePage(state: Screen, model: ChatModel) {
     val colors = chosen.map { series[devices.indexOf(it) % series.size] }
     val records = chosen.map { d -> d.list("items").filter { source.isEmpty() || it.string("origin") == source } }
     val rows = records.flatten()
-    val accounts = devices.flatMap { d -> d.list("limits").map { d to it } }.groupBy { (d,a) ->
-        a.string("provider") + ":" + a.string("account").ifBlank { d.string("id") }
-    }.values.filter { list -> list.any { it.first in chosen } }
+    val accounts = devices.flatMap { d -> d.list("limits").filter {
+        it.string("account").isNotBlank() || d in chosen
+    }.map { d to it } }.groupBy { (_,a) -> a.string("provider") to a.string("account") }
+        .values.filter { list -> list.any { it.first in chosen } }
     val labels = listOf(usageText("API 消费","API cost"),usageText("订阅折算","Equivalent"),usageText("使用量","Tokens"))
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
@@ -269,12 +273,25 @@ internal fun UsagePage(state: Screen, model: ChatModel) {
                 color = palette.onSurfaceVariant, fontSize = 13.sp)
         }
         items(accounts.toList()) { matches ->
-            val card = matches.maxBy { it.second.optLong("measured_at") }.second
+            val latest = matches.maxBy { it.second.optLong("measured_at") }
+            val card = latest.second
+            if (card.string("account").isBlank()) {
+                var expanded by remember(card.string("provider")) { mutableStateOf(false) }
+                fun sourceLabel(record: Pair<JSONObject, JSONObject>) = record.first.deviceName() +
+                    if (record.second.optInt("imported") == 1) usageText(" · 历史", " · History") else ""
+                Quota(card, sourceLabel(latest))
+                if (matches.size > 1) TextButton(onClick = { expanded = !expanded }) {
+                    Text(if (expanded) usageText("收起", "Collapse") else
+                        usageText("其他记录，账号可能重复", "Other readings, possibly the same account"))
+                }
+                if (expanded) matches.filter { it != latest }.forEach { Quota(it.second, sourceLabel(it)) }
+                return@items
+            }
             val owners = matches.map { it.first.deviceName() }
-            val duplicate = accounts.count { it.first().second.string("provider") == card.string("provider") } > 1
-            val code = if (duplicate) {
-                val number = accounts.filter { it.first().second.string("provider") == card.string("provider") }
-                    .sortedBy { it.first().second.string("account") }.indexOf(matches) + 1
+            val known = accounts.filter { it.first().second.string("provider") == card.string("provider")
+                && it.first().second.string("account").isNotBlank() }
+            val code = if (known.size > 1) {
+                val number = known.sortedBy { it.first().second.string("account") }.indexOf(matches) + 1
                 usageText("账号 $number · ", "Account $number · ")
             } else ""
             Quota(card, code + if (owners.size == 1) owners.first() else owners.size.toString()+usageText(" 台设备共用"," computers"))
@@ -319,6 +336,9 @@ internal fun UsagePage(state: Screen, model: ChatModel) {
                 usageText("按 API 价格估算，不计入消费","API equivalent, excluded from cost"),
                 usageText("单位为 Token，已含缓存","Tokens including cache reads"))[metric], fontSize = 12.sp, color = palette.onSurfaceVariant)
             Spacer(Modifier.height(10.dp))
+            if (rows.any { it.string("time_precision") == "aggregate" }) Text(
+                usageText("Hermes 会话累计按可用记录时间归期，计入合计，不绘入分时图。",
+                    "Hermes session totals use the available timestamp and are excluded from time charts."), fontSize = 12.sp)
             UsageChart(chosen,records,state.days,metric,colors)
         }
         items(chosen.size) { i ->
@@ -366,7 +386,11 @@ private fun UsageSettings(settings: JSONObject, model: ChatModel, rows: List<JSO
                     else Switch(tool.optBoolean("enabled"), { model.configureUsage(JSONObject().put("provider",p).put("enabled",it)) }, enabled = !model.busy)
                 }
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("auto" to usageText("自动","Auto"),"subscription" to usageText("订阅","Subscription"),"api" to "API").forEach { (k,label) ->
+                    listOf("auto" to usageText("自动","Auto"),
+                        "subscription" to usageText("未知按订阅","Unknown as subscription"),
+                        "api" to usageText("未知按 API","Unknown as API"),
+                        "force_subscription" to usageText("全部按订阅（含历史）","All as subscription (incl. history)"),
+                        "force_api" to usageText("全部按 API（含历史）","All as API (incl. history)")).forEach { (k,label) ->
                         FilterChip(tool.string("billing")==k, { model.configureUsage(JSONObject().put("provider",p).put("billing",k)) },
                             enabled = !model.busy, label = { Text(label) })
                     }

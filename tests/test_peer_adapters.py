@@ -33,7 +33,7 @@ class ProjectedAdapterTests(PeerCase, MobileClient):
         await super().asyncSetUp()
         self.enterContext(patch("oea.plugins.providers.catalog.command", command))
         self.enterContext(patch.dict(os.environ, {"HERMES_HOME": str(self.root / "hermes")}))
-        await self.a.projects.create("Client", project_id="p")
+        await self.a.projects.create("Client", project_id="p", visibility="shared")
         session = await self.a.sessions.create("p")
         self.scope = {"project_id": "p", "session_id": session["id"]}
         self.board = next(row["id"] for row in (await self.a.boards.list(**self.scope))["items"]

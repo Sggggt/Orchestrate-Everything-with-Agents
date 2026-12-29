@@ -9,6 +9,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 from uuid import uuid4
 
 from oea import AgentDefinition, ApplicationBinding, Completion, Instructions, Manager, MessageSpec, Model, Tools, WorkflowBuilder
@@ -260,12 +261,33 @@ class WorkspaceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(entries), 8)
         self.assertEqual([row["text"][0] for row in entries[-5:]], list("01234"))
         self.assertIsNone(entries[2]["reply_to"])
+        self.assertEqual({issue["reason"] for issue in entries[2]["issues"]}, {"REFERENCE_UNAVAILABLE", "NOT_DELIVERED"})
+        self.assertNotIn(private["id"], str(entries[2]))
         directed = await self.call("chat.send", dict(self.chat, text="Respond", key=uuid4().hex,
                                                      mentions=[self.thread["instance_id"]]))
         self.assertEqual(directed["delivered"], 1)
         run = (await self.call("history", self.thread))["run"]
         await self.host.runs.result(run["id"], timeout=10)
-        self.assertEqual((await self.call("chat", self.chat))["items"][-1]["read"], 1)
+        last = (await self.call("chat", self.chat))["items"][-1]
+        self.assertEqual(last["read"], 1)
+        self.assertTrue(last["deliveries"][0]["work_accepted"])
+        self.assertEqual(last["deliveries"][0]["run_state"], "completed")
+
+    async def test_reopened_chat_preserves_delivery_and_failed_work_separately(self):
+        identity = self.thread["instance_id"]
+        with patch.object(self.host.runs, "_submit", side_effect=RuntimeFault("PERMISSION_DENIED", "Not accepted")):
+            sent = await self.call("chat.send", dict(self.chat, text="Review", key=uuid4().hex,
+                                                    mentions=[identity, "missing"]))
+        view, = (await self.connect().call("chat", self.chat))["items"]
+        self.assertEqual(view["issues"], sent["receipt_issues"])
+        self.assertEqual(view["deliveries"], sent["deliveries"])
+        self.assertEqual(view["delivered"], 1)
+        delivery, = view["deliveries"]
+        self.assertEqual((delivery["instance_id"], delivery["status"], delivery["work_accepted"]),
+                         (identity, "delivered", False))
+        issues = {issue["target"]: issue for issue in view["issues"]}
+        self.assertEqual((issues[identity]["reason"], issues[identity]["code"]), ("WORK_NOT_ACCEPTED", "PERMISSION_DENIED"))
+        self.assertEqual(issues["missing"]["reason"], "NOT_DELIVERED")
 
     async def test_stream_snapshot_reconnect_final_history_and_cancel(self):
         self.model.release.clear()

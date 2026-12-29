@@ -131,10 +131,10 @@ def bind(db, account, *, member_id=None, owner=None, tid=None, worker=None, laun
         db.execute("INSERT INTO chat_threads VALUES(?,?,?,?,?,?,?,?,?,?)",
                    (member["id"], number, product, tid, new_id("route"), owner, member["folder"], worker, launch_mode, member["session_id"]))
         db.execute("""INSERT INTO provider_conversations
-            (session_id,provider,folder,thread_id,registration_no,managed,updated_at) VALUES(?,?,?,?,?,?,?)
+            (session_id,provider,folder,thread_id,registration_no,managed,updated_at,launch_mode) VALUES(?,?,?,?,?,?,?,?)
             ON CONFLICT(session_id,provider,folder,thread_id) DO UPDATE SET
             registration_no=excluded.registration_no, updated_at=excluded.updated_at""",
-            (member["session_id"], product, member["folder"], tid, number, int(owner is not None), now_ms()))
+            (member["session_id"], product, member["folder"], tid, number, int(owner is not None), now_ms(), launch_mode))
         changed(db, member)
 
 
@@ -142,15 +142,20 @@ def private(db, spec, owner, client, tid, launch_mode):
     folder = str(client.directory)
     require(not one(db, "SELECT 1 FROM chat_threads WHERE provider=? AND thread_id=?",
                     (spec.provider, tid)), "LOGIN_CHANGED", "这段对话已打开，请刷新。")
-    db.execute("""INSERT INTO provider_conversations(session_id,provider,folder,thread_id,managed,updated_at)
-        VALUES(?,?,?,?,1,?) ON CONFLICT(session_id,provider,folder,thread_id)
+    db.execute("""INSERT INTO provider_conversations(session_id,provider,folder,thread_id,managed,updated_at,launch_mode)
+        VALUES(?,?,?,?,1,?,?) ON CONFLICT(session_id,provider,folder,thread_id)
         DO UPDATE SET updated_at=excluded.updated_at""",
-        (spec.session_id, spec.provider, folder, tid, now_ms()))
+        (spec.session_id, spec.provider, folder, tid, now_ms(), launch_mode))
     db.execute("""INSERT INTO chat_threads(provider,thread_id,route,owner,folder,worker,launch_mode,session_id)
                   VALUES(?,?,?,?,?,?,?,?)""",
                (spec.provider, tid, new_id("route"), owner, folder, client.worker, launch_mode, spec.session_id))
     event(db, "provider.changed", project_id=spec.project_id, session_id=spec.session_id,
           data={"provider": spec.provider})
+
+
+def save_controls(db, route, changes):
+    db.execute("UPDATE provider_conversations SET controls_json=json_patch(controls_json,?) WHERE id=?",
+               (encode(changes), route["conversation_id"]))
 
 
 def record(db, event):

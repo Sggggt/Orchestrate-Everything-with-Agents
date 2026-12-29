@@ -107,6 +107,25 @@ test("shared group receipts distinguish delivery, offline queues and conversatio
   }finally{if(prior===undefined)delete globalThis.document;else globalThis.document=prior;}
 });
 
+test("shared and local receipt details retain every issue and the corresponding execution outcome",()=>{
+  const row={id:"entry",delivered:2,read:1,deliveries:[
+    {kind:"instance",instance_id:"one",instance_name:"Reviewer",work_accepted:false},
+    {kind:"remote_agent",member_id:"two",name:"Writer",read_at:3,work_accepted:true,run_state:"failed",run_error_code:"EXECUTION_FAILED"}
+  ],issues:[
+    {field:"mentions",target:"one",reason:"WORK_NOT_ACCEPTED",code:"PERMISSION_DENIED"},
+    {field:"external_mentions",target:"none",reason:"NOT_DELIVERED"},
+    {field:"external_mentions",target:"none",reason:"WAKE_UNCONFIRMED",code:"LOGIN_CHANGED"},
+    {field:"external_mentions",target:"<img>",reason:"NOT_DELIVERED"}
+  ]};
+  for(const html of [sharedReceipt(row),receiptDetails(row)]){
+    const text=html.replace(/<[^>]+>/g," ").replace(/\s+/g," ");
+    assert.match(text,/Reviewer 已送达 · 工作未接受 · PERMISSION_DENIED/);
+    assert.match(text,/Writer 已读 · 工作已接受 · 执行失败 · EXECUTION_FAILED/);
+    assert.match(text,/none 未送达 · 唤醒未确认 · LOGIN_CHANGED/);
+    assert.doesNotMatch(html,/<img>/);
+  }
+});
+
 test("instance and workflow tabs use independent per-reader counts",()=>{
   const input={id:"question",mode:"human",workflow_run_id:"flow",node_title:"Question",unread:true};
   const tabs={...state,openTabs:["i"],inputRequests:[input],unread:{...state.unread,instances:{i:2}}};

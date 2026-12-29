@@ -2,7 +2,7 @@
 
 The single management entry point for projects, Agent definitions, sessions and instances. `configuration_files.py` provides the shared, side-effect-free TOML Workspace renderer/parser registered as `configuration.render` and `configuration.parse`; typed values still save through the original project or Agent operations.
 
-In 5.0.0 `projects.create` accepts optional `visibility` (`shared` or `private`). The default is `shared`. Read the current project revision before changing [sharing rules](../peer/README.md). The ordinary update operation cannot change visibility, selected devices or approval settings.
+In 5.0.0 `projects.create` accepts optional `visibility` (`shared` or `private`). The default is `private`. Read the current project revision before changing [sharing rules](../peer/README.md). The ordinary update operation cannot change visibility, selected devices or approval settings.
 
 Source: [src/oea/catalog/](../../src/oea/catalog/)
 
@@ -10,7 +10,7 @@ Source: [src/oea/catalog/](../../src/oea/catalog/)
 
 - `catalog/service.py`: `need(db, table, identity)`
 - `catalog/service.py`: `Projects`
-  - `async create(self, name: str, *, folder: Path | None=None, project_id: str | None=None, workspace: ProjectWorkspace | None=None, visibility: ProjectVisibility="shared")`
+  - `async create(self, name: str, *, folder: Path | None=None, project_id: str | None=None, workspace: ProjectWorkspace | None=None, visibility: ProjectVisibility="private")`
   - `async get(self, project_id: str)`
   - `async update(self, project_id: str, name: str, *, workspace: ProjectWorkspace | None=None, folder: Path | None=None, expected_revision: int | None=None)`
   - `async delete(self, project_id: str, confirm_name: str, idempotency_key: str)`

@@ -18,6 +18,16 @@ from oea.workspace.environment import ExecutionEnvironment, WorkspacePaths
 from oea.workspace.service import SCHEMAS, LocalTool
 
 
+GrantDuration = Literal["hour", "day", "week", "permanent"]
+GRANT_HOURS = {"hour": 1, "day": 24, "week": 168, "permanent": None}
+
+
+def effective_policy(binding):
+    if binding["expires_at"] is not None and binding["expires_at"] <= now_ms():
+        return "confirm"
+    return json.loads(binding["workspace_policy_json"])
+
+
 def digest(*parts):
     return hashlib.sha256(encode(parts).encode()).hexdigest()[:32]
 
@@ -34,14 +44,15 @@ def preview(tool, args):
         kind, title = "command", "执行命令"
     elif tool == "write_stdin":
         target = args.get("chars") or ("停止命令" if args.get("terminate") else "结束输入")
-        kind, title, detail = "input", "向运行中的命令发送输入", ""
+        kind, title, detail = "input", "向运行中的命令发送输入", args["command_session_id"]
     elif tool == "publish_artifact":
         kind, title, target, detail = "publish", "发布文件", args["path"], args.get("name", "")
     else:
         kind, title = "file", "修改文件"
         target = args.get("path") or "当前草稿"
         detail = args.get("content") or "\n".join(h["new_text"] for h in args.get("hunks", []))
-    return {"kind": kind, "target": target, "detail": detail}, title + " · " + target
+    return {"kind": kind, "operation": args.get("operation", tool), "target": target,
+            "detail": detail}, title + " · " + target
 
 
 class RemoteWorkspace:
@@ -71,7 +82,13 @@ class RemoteWorkspace:
                            FROM remote_agent_bindings b JOIN agent_definitions a ON b.agent_id=a.id""")
             for item in items:
                 item["excluded_peer_ids"] = json.loads(item["excluded_peer_ids_json"])
-            return {"items": items, "hosted": rows(db, "SELECT * FROM hosted_agent_bindings")}
+            hosted = rows(db, """SELECT b.*,p.name project_name,p.folder,p.workspace_json
+                          FROM hosted_agent_bindings b JOIN projects p ON p.id=b.project_id""")
+            for item in hosted:
+                item["workspace_policy_json"] = encode(effective_policy(item))
+                item["scope"] = self.host.redact(self.permission_scope(item))
+                del item["workspace_json"], item["folder"]
+            return {"items": items, "hosted": hosted}
         return await self.store.call(read)
 
     async def bind(self, peer_id: str, project_id: str, agent_id: str, name: str,
@@ -102,22 +119,46 @@ class RemoteWorkspace:
         return {"agent_id": identity, "name": name, "peer_id": peer_id, "project_id": project_id}
 
     async def grant(self, peer_id: str, project_id: str, agent_id: str, expected_revision: int,
-                    policy: Literal["read_only", "confirm", "allow", "revoke"]):
+                    policy: Literal["read_only", "confirm", "allow", "revoke"],
+                    duration: GrantDuration | None = None, approve_ids: list[str] | None = None):
         """The project owner alone may grant unattended execution."""
         def write(db):
-            return self.change_policy(db, peer_id, project_id, agent_id, expected_revision, policy)
+            return self.change_policy(db, peer_id, project_id, agent_id, expected_revision, policy,
+                                      duration=duration, approve_ids=approve_ids)
         result = await self.store.call(write, transaction=True)
         await self.after_policy(result)
-        return {"revision": result["revision"], "policy": policy}
+        return {"revision": result["revision"], "policy": policy, "expires_at": result["expires_at"]}
 
-    def change_policy(self, db, peer_id, project_id, agent_id, expected_revision, policy):
+    async def revoke_for_owner(self, phone, request_id, expected_revision):
+        def write(db):
+            require(self.peers.inbox.scope(db, phone) is None, "PERMISSION_DENIED", "Approval unavailable")
+            row = one(db, """SELECT w.peer_id,w.project_id,b.agent_id FROM remote_workspace_approvals w
+                      JOIN hosted_agent_bindings b ON b.project_id=w.project_id AND b.peer_id=w.peer_id
+                      AND b.agent_id=json_extract(w.payload_json,'$.agent_id')
+                      WHERE w.id=? AND b.workspace_policy_json=?""", (request_id, encode("allow")))
+            require(row, "NOT_FOUND", "Grant unavailable")
+            return self.change_policy(db, row["peer_id"], row["project_id"], row["agent_id"], expected_revision, "confirm")
+        result = await self.store.call(write, transaction=True)
+        await self.after_policy(result)
+        return {"revision": result["revision"], "policy": "confirm"}
+
+    def change_policy(self, db, peer_id, project_id, agent_id, expected_revision, policy, *,
+                      duration=None, approve_ids=None):
+        require((policy == "allow" and isinstance(duration, str) and duration in GRANT_HOURS)
+                or (policy != "allow" and duration is None and not approve_ids),
+                "INVALID_REQUEST", "Confirm the duration of unattended access")
+        selected = set(approve_ids or ())
+        stamp = now_ms()
+        hours = GRANT_HOURS.get(duration)
+        expires = stamp + hours * 3600000 if hours else None
         args = (peer_id, project_id, agent_id)
         where = " WHERE peer_id=? AND project_id=? AND agent_id=?"
         binding = one(db, "SELECT * FROM hosted_agent_bindings" + where, args)
         require(binding and binding["revision"] == expected_revision, "REVISION_CONFLICT", "Binding changed")
         previous = json.loads(binding["workspace_policy_json"])
-        update = {"revision": expected_revision, "policy": policy, "binding": args, "stop": False, "requests": []}
-        if previous == policy:
+        update = {"revision": expected_revision, "policy": policy, "binding": args, "stop": False,
+                  "requests": [], "expires_at": expires}
+        if previous == policy and binding["expires_at"] == expires and not selected:
             return update
         level = {"revoke": 0, "read_only": 1, "confirm": 2, "allow": 3}
         update["stop"] = level[policy] < level[previous]
@@ -127,19 +168,28 @@ class RemoteWorkspace:
             db.execute("""UPDATE remote_session_members SET left_at=? WHERE peer_id=? AND project_id=?
                        AND remote_ref_id=? AND member_kind='remote_agent'""", (now_ms(), *args))
         else:
-            db.execute("UPDATE hosted_agent_bindings SET workspace_policy_json=?,revision=revision+1" + where,
-                       (encode(policy), *args))
+            db.execute("UPDATE hosted_agent_bindings SET workspace_policy_json=?,expires_at=?,revision=revision+1" + where,
+                       (encode(policy), expires, *args))
         current = one(db, "SELECT revision FROM projects WHERE id=?", (project_id,))
         pending = rows(db, """SELECT id,remote_run_id,payload_json FROM remote_workspace_approvals
                        WHERE peer_id=? AND project_id=? AND json_extract(payload_json,'$.agent_id')=? AND status='pending'""", args)
         for item in pending:
             payload = json.loads(item["payload_json"])
-            approve = policy == "allow" and payload["version"] == [current["revision"], expected_revision]
-            if approve:
+            valid = payload["version"] == [current["revision"], expected_revision]
+            if valid and policy in {"allow", "confirm"}:
                 payload["version"][1] = update["revision"]
+                if item["id"] not in selected:
+                    db.execute("UPDATE remote_workspace_approvals SET payload_json=? WHERE id=?",
+                               (encode(payload), item["id"]))
+                    continue
+                selected.remove(item["id"])
+                status = "approved"
+            else:
+                status = "cancelled"
             db.execute("""UPDATE remote_workspace_approvals SET status=?,resolved_at=?,payload_json=? WHERE id=?""",
-                       ("approved" if approve else "cancelled", now_ms(), encode(payload), item["id"]))
+                       (status, stamp, encode(payload), item["id"]))
             update["requests"].append((item["remote_run_id"], item["id"]))
+        require(not selected, "REVISION_CONFLICT", "Refresh the selected requests")
         return update
 
     async def after_policy(self, update):
@@ -181,7 +231,7 @@ class RemoteWorkspace:
         grant = one(db, "SELECT * FROM hosted_agent_bindings WHERE peer_id=? AND project_id=? AND agent_id=?",
                     (peer_id, pid, agent_id))
         require(grant, "PERMISSION_DENIED", "Binding unavailable")
-        return json.loads(grant["workspace_policy_json"]), [current["revision"], grant["revision"]]
+        return effective_policy(grant), [current["revision"], grant["revision"]]
 
     async def join_agent(self, agent_id: str, session_id: str):
         binding = await self.store.call(lambda db: one(db, """SELECT r.*,a.project_id FROM remote_agent_bindings r
@@ -330,7 +380,20 @@ class RemoteWorkspace:
                 require(snapshot["version"] == version, "REVISION_CONFLICT", "Workspace changed")
             elif policy == "confirm" and not readonly:
                 approval_id = new_id("workspace")
-                details, summary = preview(tool, arguments)
+                display = arguments
+                if tool == "edit_file" and not arguments.get("path"):
+                    draft = one(db, """SELECT json_extract(result_json,'$.path') path FROM peer_receipts
+                                  WHERE peer_id=? AND op=? AND key=? AND status='draft'""",
+                                (peer_id, run_id, arguments.get("draft_id") or arguments.get("event_id")))
+                    require(draft, "NOT_FOUND", "Draft unavailable")
+                    display = dict(arguments, path=draft["path"])
+                details, summary = preview(tool, display)
+                subject = one(db, """SELECT b.agent_name,p.name,p.folder,p.workspace_json
+                              FROM hosted_agent_bindings b JOIN projects p ON p.id=b.project_id
+                              WHERE b.peer_id=? AND b.project_id=? AND b.agent_id=?""",
+                              (peer_id, pid, params["agent_id"]))
+                details.update(agent_name=subject["agent_name"], project_name=subject["name"],
+                               scope=self.permission_scope(subject))
                 payload = {"request": params, "agent_id": params["agent_id"], "version": version,
                            "preview": self.host.redact(details)}
                 db.execute("""INSERT INTO remote_workspace_approvals(id,peer_id,project_id,remote_run_id,remote_action_id,
@@ -375,7 +438,15 @@ class RemoteWorkspace:
             return row
         return await self.store.call(read)
 
-    async def resolve(self, phone, request_id, approve, *, always=False):
+    def permission_scope(self, project):
+        settings = ProjectWorkspace.model_validate_json(project["workspace_json"])
+        return {"folder": project["folder"], "network": settings.network,
+                "commands": self.host.tools.providers["exec_command"].commands_enabled,
+                "references": list(map(str, settings.references)), "write_scope": settings.write_scope,
+                "writable": [*settings.writable_project_paths, *map(str, settings.writable_directories)]
+                if settings.write_scope == "configured" else [], "denied": list(map(str, settings.denied_directories))}
+
+    async def resolve(self, phone, request_id, approve, *, always=False, duration=None, approve_ids=None):
         require(type(approve) is bool, "INVALID_REQUEST", "Choose a decision")
         def write(db):
             row = one(db, "SELECT * FROM remote_workspace_approvals WHERE id=?", (request_id,))
@@ -389,7 +460,9 @@ class RemoteWorkspace:
                 _, current = self.validate(db, row["peer_id"], snapshot["request"])
                 if always and current == snapshot["version"]:
                     require(approve, "INVALID_REQUEST", "Choose an approval")
-                    update = self.change_policy(db, row["peer_id"], row["project_id"], snapshot["agent_id"], current[1], "allow")
+                    update = self.change_policy(db, row["peer_id"], row["project_id"], snapshot["agent_id"],
+                                                current[1], "allow", duration=duration,
+                                                approve_ids=[request_id, *(approve_ids or [])])
                     return dict(row, status="approved", update=update)
                 row["status"] = "approved" if approve else "rejected"
                 if current != snapshot["version"]:

@@ -5,4 +5,20 @@
     <string name="chat_wake_external">Delivered to inbox (original window in control) × %1$d</string>
     <string name="chat_wake_pending">Waiting for the conversation to become idle × %1$d</string>
     <string name="chat_wake_unconfirmed">Wake unconfirmed × %1$d</string>
+    <string name="chat_not_delivered">Undelivered</string>
+    <string name="chat_not_accepted">Work not accepted</string>
+    <string name="chat_choose_recipient">Choose a conversation</string>
+    <string name="chat_reference_unavailable">Reference unavailable</string>
+    <string name="chat_receipt_issues">Receipt issues %1$d</string>
+    <string name="chat_linked">Linked runs %1$d</string>
+    <string name="chat_notify_only">Notify only</string>
+    <string name="chat_accepted">Work accepted</string>
+    <string name="chat_running">Running</string>
+    <string name="chat_completed">Completed</string>
+    <string name="chat_failed">Execution failed</string>
+    <string name="chat_waiting">Waiting</string>
+    <string name="chat_cancelled">Cancelled</string>
+    <string name="chat_review">Needs review</string>
+    <string name="chat_recipient">Group member</string>
+    <string name="chat_receipt_details">Delivery details</string>
 </resources>

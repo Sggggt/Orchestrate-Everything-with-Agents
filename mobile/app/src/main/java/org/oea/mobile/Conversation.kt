@@ -443,16 +443,26 @@ internal fun TranscriptMessage(
                 }
             }
         }
+        var receiptOpen by remember(msg.id) { mutableStateOf(false) }
         if (!streaming && showBody) Row(verticalAlignment = Alignment.CenterVertically) {
             msg.receipt?.let { receipt ->
-                val label = receipt.label(LocalResources.current)
-                if (label.isNotEmpty()) Text(label, Modifier.weight(1f, fill = false),
+                val resources = LocalResources.current
+                val label = receipt.label(resources)
+                val expandable = receipt.targets.isNotEmpty() || receipt.issues.isNotEmpty()
+                if (label.isNotEmpty()) Text(label + if (!expandable) "" else if (receiptOpen) " ▴" else " ▾",
+                    Modifier.weight(1f, fill = false).clickable(enabled = expandable,
+                        onClickLabel = resources.getString(R.string.chat_receipt_details)) { receiptOpen = !receiptOpen },
                     color = palette.onSurfaceVariant, fontSize = 14.sp)
             }
             if (reply != null) IconButton(onClick = reply, modifier = Modifier.size(38.dp)) {
                 Icon(painterResource(R.drawable.reply), "回复", Modifier.size(17.dp), palette.onSurfaceVariant)
             }
             CopyButton(msg.text)
+        }
+        if (receiptOpen && !streaming && showBody) {
+            msg.receipt?.details(LocalResources.current)?.forEach {
+                Text(it, color = palette.onSurfaceVariant, fontSize = 14.sp)
+            }
         }
     }
 }

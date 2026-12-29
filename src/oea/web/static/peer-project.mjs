@@ -3,7 +3,8 @@ import { message, uiText as t, uiAttr } from "./preferences.mjs";
 import { action, checked, choices, deviceBadge, failure, skeleton, wakeFields, wakeSettings } from "./peer-ui.mjs";
 import { childPanel } from "./subagents.mjs";
 import { receiptNotice, sharedReceipt } from "./chat-receipts.mjs";
-import { followReader, latestButton } from "./history-window.mjs";
+import { followReader, latestButton, watchEarlier } from "./history-window.mjs";
+import { readDirectory, readHistory, updateHistory } from "./peer-pages.mjs";
 import { drawApproval, messageRow } from "./provider-thread.mjs";
 import { inviteDialog, updateDevice } from "./mobile.mjs";
 
@@ -11,6 +12,41 @@ export const remoteKey=p=>JSON.stringify([p.peer_id,p.project_id]);
 const key=()=>crypto.randomUUID().replaceAll("-","");
 const request=(p,operation,params,idempotency_key,signal)=>rpc("peers.request",{peer_id:p.peer_id,operation,params,idempotency_key},signal);
 const ready=item=>item.available!==false&&!["left","offline"].includes(item.status)&&item.online!==false;
+const withCursor=(params,cursor)=>cursor==null?params:{...params,cursor};
+
+function directoryControls(name,page,view,labels){
+  if(page.cursor==null&&page.items.length<10&&!view.search)return "";
+  return `<div class="peer-column" data-directory="${name}">
+    <input type="search" value="${e(view.search)}" ${uiAttr("placeholder",...labels)} ${uiAttr("aria-label",...labels)}>
+    <button type="button" data-lock class="btn small" ${page.cursor==null?"hidden":""}>${t("加载更多","Load more")}</button>
+  </div>`;
+}
+
+function bindDirectory(root,name,page,view,draw){
+  const controls=$(`[data-directory="${name}"]`,root);
+  if(!controls||page.cursor==null&&page.items.length<10&&!view.search)return;
+  const input=$("input",controls),button=$("button",controls);
+  const paint=()=>{
+    const term=(view.search||"").trim().toLocaleLowerCase();
+    draw(row=>!term||[row.name,row.display_name,row.id].some(value=>value?.toLocaleLowerCase().includes(term)));
+    button.hidden=page.cursor==null;
+  };
+  const load=all=>action(button,async()=>{
+    await page.more(all);
+    if(!all&&input.value.trim()&&page.cursor!=null)await page.more(true);
+    if(!all)view.pages=page.pages;
+    paint();
+  },null);
+  button.onclick=()=>load(false);
+  input.oninput=event=>{
+    event.stopPropagation();
+    view.search=input.value;
+    paint();
+    if(input.value.trim()&&page.cursor!=null)load(true);
+  };
+  input.onkeydown=event=>{if(event.key==="Enter")event.preventDefault();};
+  if(view.search)paint();
+}
 
 function editAgent(p,agent,cache,refresh){
   const form=element(`<form class="peer-form" data-lock>
@@ -102,8 +138,7 @@ function bindCopy(app,p){
 
 export function renderShared(app,root){
   const s=app.state,p=s.remote,id=remoteKey(p);
-  const existing=s.peerCache.has(id);
-  const cache=s.peerCache.get(id)||{sessions:[],agents:[],instances:[],threads:new Map(),providers:[]};
+  const cache=s.peerCache.get(id)||{threads:new Map(),providers:[],sessions:{},agents:{},instances:{}};
   s.peerCache.set(id,cache);
   const controller=new AbortController(),signal=controller.signal;
   app.disposePeers=()=>{
@@ -115,6 +150,9 @@ export function renderShared(app,root){
     try{return await query(operation,args);}
     catch(error){if(error.code==="PEER_OFFLINE")return {items:[]};throw error;}
   };
+  const directory=(operation,args,view,targets=[])=>readDirectory(
+    cursor=>(p.online?query:saved)(operation,withCursor(args,cursor)),
+    {signal,targets,pages:view.pages,all:!!view.search?.trim()});
   const device=s.peerList.items.find(d=>d.peer_id===p.peer_id);
   const retry=device?.retry_attempt;
   const previous=$("[data-compose]",root);
@@ -130,34 +168,29 @@ export function renderShared(app,root){
   if(!p.online&&!retry)$("[data-connect]",surface).onclick=event=>updateDevice(app,p,"connect",event.currentTarget);
   const host=$("[data-shared]",surface);
   async function page(){
-    if(p.online){
-      const [sessions,agents]=await Promise.all([query("sessions.list"),query("agents.list",{archived:!!cache.archived})]);
-      if(signal.aborted)return;
-      cache.sessions=sessions.items;
-      cache.agents=agents.items;
-    }else if(!existing){
-      const [sessions,agents]=await Promise.all([saved("sessions.list"),saved("agents.list",{archived:false})]);
-      if(signal.aborted)return;
-      cache.sessions=sessions.items;
-      cache.agents=agents.items;
-    }
-    const session=cache.sessions.find(row=>row.id===cache.session)||cache.sessions[0];
-    if(session&&cache.session!==session.id){cache.session=session.id;cache.target=null;cache.instances=[];}
+    const [sessions,agents]=await Promise.all([
+      directory("sessions.list",{},cache.sessions,[cache.session]),
+      directory("agents.list",{archived:!!cache.archived},cache.agents),
+    ]);
+    if(signal.aborted)return;
+    const session=sessions.items.find(row=>row.id===cache.session)||sessions.items[0];
+    if(session&&cache.session!==session.id){cache.session=session.id;cache.target=null;cache.instances={};}
     const scope={session_id:cache.session};
-    if(session&&p.online){
-      const rows=await query("instances.list",scope).catch(error=>{
+    let instances={items:[]};
+    if(session){
+      const link=cache.providers.some(row=>row.dir_token===cache.target&&row.session_id===session.id);
+      instances=await directory("instances.list",scope,cache.instances,link?[]:[cache.target]).catch(error=>{
         if(["NOT_FOUND","PERMISSION_DENIED"].includes(error.code))return {items:[]};
         throw error;
       });
       if(signal.aborted)return;
-      cache.instances=rows.items;
     }
     if(session&&p.online){
       const histories=await query("provider.conversations",scope);
       if(signal.aborted)return;
       cache.providers=histories.items.map(row=>({...row,session_id:session.id}));
     }
-    const target=cache.instances.find(row=>row.id===cache.target);
+    const target=instances.items.find(row=>row.id===cache.target);
     const provider=cache.providers.find(row=>row.dir_token===cache.target&&row.session_id===cache.session);
     const copies=(s.peerBindings?.items||[]).filter(b=>b.remote_peer_id===p.peer_id&&b.remote_project_id===p.project_id);
     const tools=s.peerCatalog.providers.filter(d=>d.peer_id===p.peer_id);
@@ -166,50 +199,61 @@ export function renderShared(app,root){
     const pending=(s.outgoing||[]).filter(row=>row.peer_id===p.peer_id&&row.project_id===p.project_id);
     const threadId=JSON.stringify([scope.session_id,cache.target||null]);
     const savedThread=cache.threads.has(threadId);
-    const thread=cache.threads.get(threadId)||{draft:"",images:[],messages:[],members:[],intent:key(),selected:[]};
+    const thread=cache.threads.get(threadId)||{draft:"",images:[],messages:[],members:[],memberView:{},intent:key(),selected:[]};
     cache.threads.set(threadId,thread);
-    if(session&&!p.online&&group&&!savedThread){
-      const page=await saved("messages.list",scope);
-      if(signal.aborted)return;
-      thread.messages=page.items;
-    }
-    if(session&&p.online){
+    const historyPage=cursor=>{
+      const through=group&&cursor==null&&thread.top!=null?thread.messages.at(-1)?.position:undefined;
+      return readHistory(before=>provider?
+        request(p,"provider.history",withCursor({dir_token:provider.dir_token},before),undefined,signal):
+        (p.online?query:saved)(group?"messages.list":"instances.history",withCursor(target?{...scope,instance_id:target.id}:scope,before)),
+        cursor,signal,through);
+    };
+    let members={items:thread.members};
+    if(session&&(p.online||!provider&&!savedThread)){
       try{
-        const [history,members]=provider?
-          [await request(p,"provider.history",{dir_token:provider.dir_token},undefined,signal),null]:
-          await Promise.all([group?query("messages.list",scope):query("instances.history",{...scope,instance_id:target.id}),
-            group?query("members.list",scope):null]);
+        const [history,people]=await Promise.all([historyPage(),
+          group?directory("members.list",scope,thread.memberView,thread.selected):members]);
         if(signal.aborted)return;
-        Object.assign(thread,{messages:history.items,members:members?.items||[],run:history.run,
+        members=people;
+        updateHistory(thread,history);
+        Object.assign(thread,{members:members.items,run:history.run,
           locked:false,joined:history.joined,pendingForm:history.pending?.[0],waiting:history.waiting_for_owner,live:history.live});
       }catch(error){
         if(!["NOT_FOUND","PERMISSION_DENIED"].includes(error.code))throw error;
         thread.locked=true;
-        thread.messages=[];thread.members=[];
+        thread.messages=[];thread.members=[];thread.cursor=null;
       }
     }
     if(signal.aborted)return;
-    const focused=preserving&&document.activeElement===previous;
-    const start=previous?.selectionStart,end=previous?.selectionEnd;
+    const focused=preserving?document.activeElement:null;
+    const directoryName=focused?.closest("[data-directory]")?.dataset.directory;
+    const start=focused?.selectionStart,end=focused?.selectionEnd;
     const oldFeed=preserving&&$(".peer-feed",root);
     const restore=oldFeed&&oldFeed.dataset.feedKey===threadId?followReader(oldFeed,"[data-id]"):null;
     if(preserving)root.replaceChildren(...surface.childNodes);
     const disabled=p.online?"":"disabled";
+    const sessionOptions=(matches=()=>true)=>sessions.items.map(row=>
+      `<option value="${e(row.id)}" ${session.id===row.id?"selected":matches(row)?"":"hidden"}>${e(row.name)}</option>`).join("");
+    const instanceRows=(matches=()=>true)=>instances.items.map(i=>!matches(i)?"":`<button class="btn ${target?.id===i.id?"primary":""}" data-target="${e(i.id)}">${e(i.name)}${deviceBadge(p)}</button>`).join("");
+    const agentRows=(matches=()=>true)=>agents.items.map((a,i)=>!matches(a)?"":`<button class="btn" data-agent="${i}" ${a.read_only?"disabled":disabled}>${e(a.name)}${deviceBadge(p)}</button>`).join("");
     host.innerHTML=`<div class="peer-remote-grid">
       <div class="peer-column">
         <div class="peer-row"><h2>${t("会话","Session")}</h2>
         <button class="btn" data-new-session ${disabled}>${icon("plus")}${t("新建会话","New session")}</button></div>
         ${session&&!session.archived?`<button class="btn" data-new-thread ${disabled}>${icon("chat")}${t("新建对话","New conversation")}</button>`:""}
-        ${session?`<select data-session>${cache.sessions.map(row=>`<option value="${e(row.id)}" ${session.id===row.id?"selected":""}>${e(row.name)}</option>`).join("")}</select>
+        ${session?`${directoryControls("sessions",sessions,cache.sessions,["搜索会话","Search sessions"])}
+          <select data-session>${sessionOptions()}</select>
           <button class="btn ${group?"primary":""}" data-target="">${icon("chat")}${t("协作群聊","Group chat")}</button>
-          ${cache.instances.map(i=>`<button class="btn ${target?.id===i.id?"primary":""}" data-target="${e(i.id)}">${e(i.name)}${deviceBadge(p)}</button>`).join("")}`:t("暂无会话","No sessions")}
+          ${directoryControls("instances",instances,cache.instances,["搜索对话","Search conversations"])}
+          <div class="peer-column" data-instances>${instanceRows()}</div>`:t("暂无会话","No sessions")}
         ${cache.providers.map((link,i)=>link.session_id===cache.session?`<button class="btn ${provider===link?"primary":""}" data-thread="${i}">${e(link.display_name)}${deviceBadge(p)}</button>`:"").join("")}
         ${session&&!session.archived?tools.map((tool,i)=>`<button class="btn" data-tool="${i}" ${disabled}>${icon("plus")}${t("新建 {0} 对话","New {0} conversation",tool.name)}</button>`).join(""):""}
         ${copies.map((copy,i)=>`<div class="peer-column"><strong>${e(copy.agent_name)}</strong>
           ${session&&!session.archived?`<button class="btn" data-join-agent="${i}" ${disabled}>${icon("plus")}${t("加入本群","Add to group")}</button>`:""}
           <button class="btn" data-wake="${i}">${icon("sliders")}${t("允许谁呼叫","Who can call this agent")}</button></div>`).join("")}
         <div class="peer-row"><h2>${t("智能体","Agents")}</h2><button class="btn" data-archive-view ${disabled}>${cache.archived?t("返回","Back"):t("已归档","Archived")}</button></div>
-        ${cache.agents.map((a,i)=>`<button class="btn" data-agent="${i}" ${a.read_only?"disabled":disabled}>${e(a.name)}${deviceBadge(p)}</button>`).join("")}
+        ${directoryControls("agents",agents,cache.agents,["搜索智能体","Search agents"])}
+        <div class="peer-column" data-agents>${agentRows()}</div>
         <button class="btn" data-agent="new" ${disabled}>${icon("plus")}${t("新建智能体","New agent")}</button>
         ${s.agents.some(a=>!a.definition.remote_workspace&&!a.definition.execution?.program)?`<button class="btn" data-bind ${disabled}>${icon("copy")}${t("复制本机配置","Copy local settings")}</button>`:""}
       </div>
@@ -228,9 +272,15 @@ export function renderShared(app,root){
       refresh();
     },null);
     const create=$("[data-new-thread]",host);
-    if(create)create.onclick=()=>startConversation(p,cache,session,refresh);
-    $("[data-archive-view]",host).onclick=()=>{cache.archived=!cache.archived;refresh();};
-    for(const b of host.querySelectorAll("[data-agent]"))b.onclick=()=>editAgent(p,cache.agents[b.dataset.agent],cache,app.refreshPeers);
+    if(create)create.onclick=()=>startConversation(p,cache,session,refresh,agents);
+    $("[data-archive-view]",host).onclick=()=>{cache.archived=!cache.archived;cache.agents={};refresh();};
+    bindDirectory(host,"agents",agents,cache.agents,matches=>{$("[data-agents]",host).innerHTML=agentRows(matches);});
+    host.addEventListener("click",event=>{
+      const button=event.target.closest("[data-agent],[data-target]");
+      if(!button)return;
+      if(button.hasAttribute("data-agent"))editAgent(p,agents.items[button.dataset.agent],cache,app.refreshPeers);
+      else {cache.target=button.dataset.target;refresh();}
+    });
     for(const b of host.querySelectorAll("[data-thread]"))b.onclick=()=>{cache.target=cache.providers[b.dataset.thread].dir_token;refresh();};
     for(const b of host.querySelectorAll("[data-tool]")){
       const intent=key(),params={project_id:p.project_id,session_id:cache.session,provider_id:tools[b.dataset.tool].provider_id};
@@ -268,8 +318,10 @@ export function renderShared(app,root){
       await app.refreshPeers();
     },null);
     if(!session)return;
-    $("[data-session]",host).onchange=event=>{cache.session=event.target.value;cache.target=null;cache.instances=[];refresh();};
-    for(const b of host.querySelectorAll("[data-target]"))b.onclick=()=>{cache.target=b.dataset.target;refresh();};
+    const selector=$("[data-session]",host);
+    bindDirectory(host,"sessions",sessions,cache.sessions,matches=>{selector.innerHTML=sessionOptions(matches);});
+    bindDirectory(host,"instances",instances,cache.instances,matches=>{$("[data-instances]",host).innerHTML=instanceRows(matches);});
+    selector.onchange=event=>{cache.session=event.target.value;cache.target=null;cache.instances={};refresh();};
     const box=$("[data-remote-chat]",host);
     if(thread.locked){
       box.innerHTML=`<p class="peer-banner">${group?t("你已退出此群聊，可随时重新加入。","You left this group. Rejoin at any time."):t("此对话已不可用。","This conversation is unavailable.")}</p>
@@ -281,21 +333,25 @@ export function renderShared(app,root){
       });
       return;
     }
-    drawThread(app,box,{p,thread,threadId,session,target,provider,refresh,signal,restore});
-    for(const button of box.querySelectorAll("[data-target-message]"))button.onclick=()=>action(button,async()=>{
-      const target=await query("messages.open_target",{...scope,message_id:button.dataset.targetMessage});
-      if(signal.aborted)return;
-      if(target.kind==="instance")cache.target=target.id;
-      else if(target.kind==="shared")cache.target=target.dir_token;
-      else return memberDialog(app,target.peer_id?target:{...p,name:target.name},()=>{
-        thread.reply=button.dataset.targetMessage;
-        thread.intent=key();
+    drawThread(app,box,{p,thread,threadId,session,target,provider,refresh,signal,restore,historyPage,members});
+    box.addEventListener("click",event=>{
+      const button=event.target.closest("[data-target-message]");
+      if(!button)return;
+      action(button,async()=>{
+        const target=await query("messages.open_target",{...scope,message_id:button.dataset.targetMessage});
+        if(signal.aborted)return;
+        if(target.kind==="instance"){cache.target=target.id;cache.instances.search="";}
+        else if(target.kind==="shared")cache.target=target.dir_token;
+        else return memberDialog(app,target.peer_id?target:{...p,name:target.name},()=>{
+          thread.reply=button.dataset.targetMessage;
+          thread.intent=key();
+          refresh();
+        });
         refresh();
-      });
-      refresh();
-    },null);
-    if(focused){
-      const input=$("[data-compose]",host);
+      },null);
+    });
+    if(focused&&(focused===previous||directoryName)){
+      const input=$(directoryName?`[data-directory="${directoryName}"] input`:"[data-compose]",host);
       if(input){input.focus({preventScroll:true});input.setSelectionRange(start,end);}
     }
   }
@@ -307,35 +363,39 @@ export function renderShared(app,root){
   });
 }
 
-function drawThread(app,box,{p,thread,threadId,session,target,provider,refresh,signal,restore}){
+function drawThread(app,box,{p,thread,threadId,session,target,provider,refresh,signal,restore,historyPage,members}){
   const scope={project_id:p.project_id,session_id:session.id,...(target?{instance_id:target.id}:{})};
   const disabled=!p.online||session.archived;
   const question=thread.run?.request_id;
   const ownId=app.state.peerList.peer_id;
-  const self=thread.members.find(m=>m.kind==="remote_user"&&m.peer_id===ownId);
+  const selfId=members.selfId||thread.members.find(m=>m.kind==="remote_user"&&m.peer_id===ownId)?.id;
   const memberBadge=person=>{
     if(person.peer_id&&person.peer_id===ownId)return "";
     const peer=person.peer_id?app.state.peerList.items.find(d=>d.peer_id===person.peer_id)||(person.peer_id===p.peer_id?p:person):p;
     return deviceBadge(peer,true);
   };
-  box.innerHTML=`<section class="peer-card">
-    <div class="peer-row"><strong>${provider?e(provider.display_name):target?e(target.name):t("协作群聊","Group chat")}</strong>${deviceBadge(p)}
-      <button class="btn" data-children hidden></button>
-      ${self?`<button class="btn" data-leave ${disabled?"disabled":""}>${t("退出群聊","Leave group")}</button>`:""}</div>
-    <div class="peer-feed">${thread.messages.map(m=>`<article data-id="${e(m.id)}">
+  const article=m=>`<article data-id="${e(m.id)}">
       ${!target&&!provider&&(!ownId||m.peer_id!==ownId)?`<button type="button" class="peer-avatar" data-target-message="${e(m.id)}" ${uiAttr("aria-label","打开 {0} 的会话","Open conversation with {0}",m.name)} ${disabled?"disabled":""}>${e(m.name?.slice(0,1))||icon("agents")}</button>`:""}
       ${m.role==="user"||ownId&&m.peer_id===ownId?t("你","You"):e(m.name||target?.name||provider?.display_name)} ${m.role==="user"?"":memberBadge(m)} <small>${m.time?dateMarkup(m.time):""}</small>
       <div>${e(m.text)}</div>
       ${(m.image_ids||[]).map(image=>`<button class="btn" data-image="${e(image)}" ${p.online?"":"disabled"}>${icon("download")}${t("下载图片","Download image")}</button>`).join("")}
-      ${m.delivered!=null?`<small>${sharedReceipt(m)}</small>`:""}
-    </article>`).join("")||t("暂无消息","No messages")}</div>
+      ${m.delivered!=null?sharedReceipt(m):""}
+    </article>`;
+  const memberRows=(matches=()=>true)=>thread.members.map((m,i)=>selfId===m.id?"":`<label class="peer-member" ${matches(m)?"":"hidden"}><input type="checkbox" name="mention" value="${i}" ${!ready(m)||disabled?"disabled":""} ${thread.selected.includes(m.id)&&ready(m)?"checked":""}>@${e(m.name)} ${memberBadge(m)}</label>`).join("");
+  box.innerHTML=`<section class="peer-card">
+    <div class="peer-row"><strong>${provider?e(provider.display_name):target?e(target.name):t("协作群聊","Group chat")}</strong>${deviceBadge(p)}
+      <button class="btn" data-children hidden></button>
+      <button type="button" class="btn small" data-earlier ${!p.online||thread.cursor==null?"hidden":""}>${t("加载更早消息","Load earlier messages")}</button>
+      ${selfId?`<button class="btn" data-leave ${disabled?"disabled":""}>${t("退出群聊","Leave group")}</button>`:""}</div>
+    <div class="peer-feed">${thread.messages.map(article).join("")||t("暂无消息","No messages")}</div>
     ${thread.live?`<div class="peer-summary">${e(thread.live)}</div>`:""}
     <button class="btn" data-jump hidden>${t("回到最新","Jump to latest")}</button>
     <div data-provider-question hidden class="peer-banner"></div>
     ${question?`<div class="peer-banner">${e(thread.run.prompt)}</div>`:thread.waiting||thread.run?.state==="waiting"?`<div class="peer-banner">${t("正在等待对方电脑确认安全操作","Waiting for the host device to approve a local action")}</div>`:""}
     <form class="peer-form" data-lock>
-      <div class="peer-row">${thread.members.map((m,i)=>self===m?"":`<label class="peer-member"><input type="checkbox" name="mention" value="${i}" ${!ready(m)||disabled?"disabled":""} ${thread.selected.includes(m.id)&&ready(m)?"checked":""}>@${e(m.name)} ${memberBadge(m)}</label>`).join("")}</div>
-      ${thread.members.some(m=>!ready(m))?`<p>${t("可以给离线成员留言，但暂时无法唤醒对方。","You can leave a message for offline members. They can’t respond immediately.")}</p>`:""}
+      ${directoryControls("members",members,thread.memberView,["搜索成员","Search members"])}
+      <div class="peer-row" data-members>${memberRows()}</div>
+      <p data-offline-member ${thread.members.some(m=>!ready(m))?"":"hidden"}>${t("可以给离线成员留言，但暂时无法唤醒对方。","You can leave a message for offline members. They can’t respond immediately.")}</p>
       ${thread.reply?`<div class="peer-row"><small>${t("正在群内回复","Replying in group")} · ${e(thread.messages.find(row=>row.id===thread.reply)?.name)}</small><button type="button" data-clear-reply>${icon("close")}</button></div>`:""}
       <textarea data-compose rows="3" ${disabled?"readonly":""} ${uiAttr("placeholder","输入消息","Write a message")}>${e(thread.draft)}</textarea>
       <div data-photos class="peer-row"></div>
@@ -345,9 +405,10 @@ function drawThread(app,box,{p,thread,threadId,session,target,provider,refresh,s
   </section>`;
   const feed=$(".peer-feed",box);
   feed.dataset.feedKey=threadId;
+  let children;
   const product=provider&&app.state.peerCatalog.providers.find(row=>row.peer_id===p.peer_id&&row.provider_id===provider.provider_id);
   if(p.online&&product?.capabilities?.includes("children")){
-    const children=app.remoteChildren=childPanel({button:$("[data-children]",box),
+    children=app.remoteChildren=childPanel({button:$("[data-children]",box),
       call:(name,args)=>request(p,"provider."+name,{dir_token:provider.dir_token,...args},undefined,signal),
       renderRow:item=>messageRow(item,product,p.project_id)});
     for(const [i,node] of feed.querySelectorAll("article").entries())children.decorate(node,thread.messages[i]);
@@ -357,13 +418,35 @@ function drawThread(app,box,{p,thread,threadId,session,target,provider,refresh,s
   feed.addEventListener("scroll",()=>{
     thread.top=feed.scrollHeight-feed.clientHeight-feed.scrollTop<=2?null:feed.scrollTop;
   },{passive:true});
-  latestButton(feed,$("[data-jump]",box));
+  const updateJump=latestButton(feed,$("[data-jump]",box));
+  const earlier=$("[data-earlier]",box);
+  earlier.onclick=()=>action(earlier,async()=>{
+    const older=await historyPage(thread.cursor);
+    if(signal.aborted)return;
+    const restore=followReader(feed,"article[data-id]",true);
+    const count=thread.messages.length;
+    updateHistory(thread,older,true);
+    const added=thread.messages.slice(0,thread.messages.length-count);
+    feed.insertAdjacentHTML("afterbegin",added.map(article).join(""));
+    if(children){
+      added.forEach((row,i)=>children.decorate(feed.children[i],row));
+      children.update(thread.messages);
+    }
+    earlier.hidden=thread.cursor==null;
+    restore();
+    updateJump();
+  },null);
+  watchEarlier(feed,()=>earlier,()=>thread.cursor);
   const form=$("form",box),input=$("[data-compose]",form);
+  bindDirectory(form,"members",members,thread.memberView,matches=>{
+    $("[data-members]",form).innerHTML=memberRows(matches);
+    $("[data-offline-member]",form).hidden=thread.members.every(ready);
+  });
   const clearReply=$("[data-clear-reply]",form);
   if(clearReply)clearReply.onclick=()=>{thread.reply=null;thread.intent=key();clearReply.parentElement.remove();};
   const leave=$("[data-leave]",box);
   if(leave)leave.onclick=()=>action(leave,async()=>{
-    await request(p,"group.leave",{session_id:session.id,member_id:self.id},key());
+    await request(p,"group.leave",{session_id:session.id,member_id:selfId},key());
     thread.messages=[];thread.members=[];thread.locked=true;
     refresh();
   },["你已退出此群聊，可随时重新加入","You left this group. Rejoin at any time."]);
@@ -375,13 +458,15 @@ function drawThread(app,box,{p,thread,threadId,session,target,provider,refresh,s
       refresh();
     });
   }
-  for(const b of box.querySelectorAll("[data-member-peer]"))b.onclick=()=>{
-    const person=[...thread.members,...thread.messages].find(m=>m.peer_id===b.dataset.memberPeer)||p;
-    memberDialog(app,person);
-  };
   const images={project_id:p.project_id,session_id:session.id};
   const picker=$("input[type=file]",form),attach=$("[data-upload]",form);
-  for(const button of box.querySelectorAll("[data-image]"))button.onclick=()=>action(button,()=>download(p,images,button.dataset.image,signal),null);
+  box.addEventListener("click",event=>{
+    const button=event.target.closest("[data-member-peer],[data-image]");
+    if(!button)return;
+    if(button.dataset.image)return action(button,()=>download(p,images,button.dataset.image,signal),null);
+    const person=[...thread.members,...thread.messages].find(m=>m.peer_id===button.dataset.memberPeer)||p;
+    memberDialog(app,person);
+  });
   const photos=()=>{
     const targets=$("[data-photos]",form);
     targets.innerHTML=thread.images.map((item,i)=>`<button class="btn" type="button" data-remove="${i}" ${disabled?"disabled":""}>${e(item.name)} ${icon("close")}</button>`).join("");
@@ -501,7 +586,7 @@ async function download(p,scope,image_id,signal){
   setTimeout(()=>URL.revokeObjectURL(href),1000);
 }
 
-function startConversation(p,cache,session,refresh){
+function startConversation(p,cache,session,refresh,activeAgents){
   const form=element(`<form class="peer-form" data-lock>${deviceBadge(p)}
     <label>${session?t("选择智能体","Choose an agent"):t("会话名称","Session name")}
     ${session?`<select required name="agent"></select>`:'<input required maxlength="80" name="title">'}</label>
@@ -514,7 +599,9 @@ function startConversation(p,cache,session,refresh){
   let intent=key();
   form.oninput=()=>{intent=key();};
   if(session){
-    const agents=cache.archived?request(p,"agents.list",{project_id:p.project_id},undefined,controller.signal):Promise.resolve({items:cache.agents});
+    const agents=!cache.archived&&activeAgents.cursor==null?Promise.resolve(activeAgents):
+      readDirectory(cursor=>request(p,"agents.list",withCursor({project_id:p.project_id,archived:false},cursor),undefined,controller.signal),
+        {all:true,signal:controller.signal});
     agents.then(({items})=>{
       if(controller.signal.aborted)return;
       for(const a of items)if(a.enabled!==false&&!a.archived)form.elements.agent.append(new Option(a.name,a.id));
@@ -528,7 +615,7 @@ function startConversation(p,cache,session,refresh){
       const params=session?{session_id:session.id,agent_id:form.elements.agent.value}:{name:form.elements.title.value.trim()};
       const saved=await request(p,session?"instance.create":"session.create",{project_id:p.project_id,...params},intent);
       if(session)cache.target=saved.id;
-      else {cache.session=saved.id;cache.target=null;cache.instances=[];}
+      else {cache.session=saved.id;cache.target=null;cache.instances={};}
       close();refresh();
     },["已创建","Created"]);
   };

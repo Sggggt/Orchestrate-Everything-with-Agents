@@ -2,9 +2,9 @@
 
 [English](user-guide.md) · 简体中文 · [文档目录](README.md)
 
-请先看[设备配对、项目共享与审批](peer-ui.md)。新项目默认向已配对的协作设备共享，创建时可选「私密」。[离线升级](migration/README.md#peer-collaboration-in-500)保留 5.0.x 项目的共享设置，从 4.x 升级的原项目设为私密。
+请先看[设备配对、项目共享与审批](peer-ui.md)。新项目默认私密，选择「共享」时可查看哪些设备能运行助手并消耗模型额度。[离线升级](migration/README.md#peer-collaboration-in-500)保留 5.0.x 和 5.1.0 项目的共享设置，从 4.x 升级的原项目设为私密。
 
-本指南介绍 OEA 5.1.0 的本机对话、工具、协作和工作流。设置 Agent 和查看任务进度可参阅浏览器操作章节，接入外部客户端可参阅 SDK 和 MCP 章节。本版使用控制协议 9.0、OAP 1.0 和状态 Schema 19。
+本指南介绍 OEA 5.1.1 的本机对话、工具、协作和工作流。设置 Agent 和查看任务进度可参阅浏览器操作章节，接入外部客户端可参阅 SDK 和 MCP 章节。本版使用控制协议 9.0、OAP 1.0 和状态 Schema 20。
 
 
 总览页的实例选择与实例管理仅显示当前会话的实例，加载更多时保持相同范围。工作流实例归属引擎独立会话，继续从工作流页面查看。
@@ -22,7 +22,7 @@
 
 ## Android 手机直连
 
-首次安装或从 4.7.x 升级时，请用手机打开[5.1.0 签名 APK](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.1.0/oea-mobile.apk)。正式版从 4.8.0 起，在应用启动或跨日回到前台时自动检查更新。手动检查时，在配对页或「设置」中点「检查更新」。发现新版本后点「下载更新」，校验通过再点「安装更新」。首次更新可能需要在 Android 设置中允许 OEA 安装应用，然后按系统提示确认。电脑端仍需单独安装对应平台的 wheel。
+首次安装或从 4.7.x 升级时，请用手机打开[5.1.1 签名 APK](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.1.1/oea-mobile.apk)。正式版从 4.8.0 起，在应用启动或跨日回到前台时自动检查更新。手动检查时，在配对页或「设置」中点「检查更新」。发现新版本后点「下载更新」，校验通过再点「安装更新」。首次更新可能需要在 Android 设置中允许 OEA 安装应用，然后按系统提示确认。电脑端仍需单独安装对应平台的 wheel。
 
 **实验性功能。电脑和手机应使用同版安装包。** 在电脑上[安装 OEA](getting-started.md#quick-install) 并启用 `web` 扩展。Android 10 及以上手机安装同版签名 APK。下载后对照同一发行版本的 `SHA256SUMS` 核对摘要。从 4.7.x 升级后，请重新配对。
 
@@ -524,7 +524,7 @@ oea install-integration --client antigravity
 
 ### 状态升级与迁移
 
-OEA 5.1.0 使用控制协议 9.0、Schema 19。从 4.x 或 5.0.0 至 5.0.2 升级时，请先停止宿主，按[离线升级步骤](migration/README.md#peer-collaboration-in-500)核对版本、备份与升级目标。从 4.x 升级的原项目均为私密。5.0.x 项目保留已有共享设置。已保存的身份、历史、回执、产物、检查点、秘密和预算保留。旧版 manager 的业务回合仍待复核，不会自动重放。
+OEA 5.1.1 使用控制协议 9.0、Schema 20。从 4.x 或 5.0.0 至 5.1.0 升级时，请先停止宿主，按[离线升级步骤](migration/README.md#peer-collaboration-in-500)核对版本、备份与升级目标。从 4.x 升级的原项目均为私密。5.0.x 和 5.1.0 项目保留已有共享设置。已保存的身份、历史、回执、产物、检查点、秘密和预算保留。旧版 manager 的业务回合仍待复核，不会自动重放。
 
 协议 2 状态先用 `oea upgrade-state --data-dir SOURCE` 离线检查，再以 `--target NEW_TARGET --apply` 转换；旧图与未知效果保留供核对，不重放。其他受支持旧格式使用 `oea migrate`，同样写入独立新目标。
 
@@ -603,7 +603,7 @@ OEA 可同时为多个第三方 Agent 产品提供群聊协作。外部 Agent �
 
 输入框提供外部 Agent、内部实例及适用的 manager 分组。external_mentions 指定外部成员，原 mentions/agent_mentions 保留含义。用户直接阅读消息，不设置用户提及目标。外部 Agent 通过 members.list 发现成员，members.inbox 增量读取自身定向收件，members.mark_read 明确确认已读。仅保存收件不表示开始处理或完成任务。
 
-用户明确要求当前 Agent 登出时，调用 `external_agents.logout` 并核对 `logged_out`。`false` 表示本次未释放登录。登出或断开 MCP 后继续离线收件，使用同一注册号登录补读；members.leave 主动退出才停止新投递，历史保留。连接 MCP 或仅查阅群聊不自动加入。定向 @ 默认尝试通过已启用的对话插件唤醒该账号当前登录的原生会话。仅通知、广播、离线投递和原键重放不唤醒。客户端未提供原生会话 ID 时只投递消息。登录变更、原窗口占用或无法确认唤醒时，先核对原消息回执和客户端，系统不会转发给其他对话。Agent 自行决定是否用 messages.send 回复，私聊内容不会自动发群。旧状态须按[离线升级说明](migration/README.md#peer-collaboration-in-500)迁移到控制协议 9.0、Schema 19。
+用户明确要求当前 Agent 登出时，调用 `external_agents.logout` 并核对 `logged_out`。`false` 表示本次未释放登录。登出或断开 MCP 后继续离线收件，使用同一注册号登录补读；members.leave 主动退出才停止新投递，历史保留。连接 MCP 或仅查阅群聊不自动加入。定向 @ 默认尝试通过已启用的对话插件唤醒该账号当前登录的原生会话。仅通知、广播、离线投递和原键重放不唤醒。客户端未提供原生会话 ID 时只投递消息。登录变更、原窗口占用或无法确认唤醒时，先核对原消息回执和客户端，系统不会转发给其他对话。Agent 自行决定是否用 messages.send 回复，私聊内容不会自动发群。旧状态须按[离线升级说明](migration/README.md#peer-collaboration-in-500)迁移到控制协议 9.0、Schema 20。
 
 外部成员使用保存在 .oea 环境中的持久注册号：优先登录已有空闲号，其他 Agent 占用时才注册新号，子 Agent 也遵守同一规则。桌面端在 `@` 列表中按账号显示成员。离线成员标为“（离线）”，灰显且不可选择。已退出的成员保留、变灰并标注“（已退出）”；不按每个对话创建带哈希的条目。用户直接阅读群聊，不需要被 @。
 

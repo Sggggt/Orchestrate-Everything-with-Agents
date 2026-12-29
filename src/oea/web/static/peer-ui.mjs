@@ -55,27 +55,44 @@ export async function action(button,work,success=["已更新","Updated"]){
 export const visibilityChoice=(value,tool=false)=>`<fieldset class="peer-field">
   <legend>${tool?t("使用范围","Who can use this"):t("可见范围","Visibility")}</legend>
   ${choices("visibility",tool?[["private","仅自己使用","Only me"],["shared","共享给已连接设备","Share with devices"]]:
-    [["shared","共享（团队可见）","Shared (Team)"],["private","私密（仅自己可见）","Private (Only me)"]],value)}
+    [["private","私密（仅自己可见）","Private (Only me)"],["shared","共享（团队可见）","Shared (Team)"]],value)}
+  ${tool?"":'<div data-access hidden></div>'}
 </fieldset>`;
+
+export function showAccess(form,devices){
+  const block=$("[data-access]",form);
+  if(!block)return;
+  block.hidden=form.elements.visibility.value!=="shared";
+  if(block.hidden)return;
+  const scope=form.elements.share_scope?.value||"all_peers",ids=checked(form,"peer_ids");
+  const peers=devices.filter(p=>p.role!=="owner"&&["active","paused"].includes(p.state)&&
+    (scope==="all_peers"||ids.includes(p.peer_id)===(scope==="selected_peers")));
+  block.innerHTML=`<div class="peer-row">${t("获准的协作设备","Authorized collaborators")}
+    ${peers.map(p=>deviceBadge(p)).join("")||t("暂无","None")}</div>
+    <p>${scope==="selected_peers"?"":t("以后配对的协作设备也会获得权限。","Future paired collaborators also get access. ")}
+    ${t("可查看项目、参与对话、运行已有助手并消耗模型额度。","They can view this project, join conversations and run existing agents using your model quota. ")}
+    ${form.elements.approval_required?.checked===false?t("可直接修改受控内容。","Controlled changes are allowed without approval."):
+      t("修改受控内容需你确认。","Controlled changes need your approval.")}</p>`;
+}
 
 export function sharingFields(policy,devices,tool=false){
   const peers=devices.filter(p=>p.role!=="owner"&&!["blocked","revoked"].includes(p.state));
   return `${visibilityChoice(policy.visibility,tool)}
-    <fieldset class="peer-field" data-scope ${tool||peers.length>=2?"":"hidden"}>
+    <fieldset class="peer-field" data-scope ${tool||peers.length>=2||policy.share_scope!=="all_peers"?"":"hidden"}>
       <legend>${t("共享范围","Share with")}</legend>
       ${choices("share_scope",[["all_peers","全部已连接设备","All connected devices"],["selected_peers","仅指定设备可见","Only selected devices"],["exclude_peers","除指定设备外均可看","Everyone except selected"]],policy.share_scope||"all_peers")}
       <div data-selection>${peers.map(p=>`<label><input type="checkbox" name="peer_ids" value="${e(p.peer_id)}" ${policy.peer_ids?.includes(p.peer_id)?"checked":""}>${deviceBadge(p)}</label>`).join("")||t("尚未连接协作设备","No collaboration devices yet")}</div>
     </fieldset>
     ${tool?`<p>${t("获准设备可直接创建对话，在这台电脑的独立目录中工作，并遵守项目权限。","Authorized devices can create conversations directly. They run in separate folders here with access limited by project permissions.")}</p>`:
-    `<label class="peer-toggle"><input type="checkbox" name="approval_required" ${policy.approval_required?"checked":""}>${t("别人修改时需我同意","Require my approval for changes")}</label>
-    <p>${t("对方修改项目内容前，需在收件箱中确认。","Requests to create, edit or delete agents and other project content go to your inbox. Regular conversations and runs can continue.")}</p>`}`;
+    `<label class="peer-toggle"><input type="checkbox" name="approval_required" ${policy.approval_required?"checked":""}>${t("别人修改时需我同意","Require my approval for changes")}</label>`}`;
 }
 
-export function bindSharing(form,policy){
+export function bindSharing(form,policy,devices){
   const scope=$("[data-scope]",form), hidden=scope.hidden;
   const refresh=()=>{
     scope.hidden=hidden||form.elements.visibility.value==="private";
     $("[data-selection]",form).hidden=form.elements.share_scope.value==="all_peers";
+    showAccess(form,devices);
   };
   form.onchange=refresh;
   refresh();
@@ -95,9 +112,24 @@ export function workspacePreview(item){
   const preview=item.preview;
   if(!preview)return t("对方助手正等待确认","An assistant is waiting for approval");
   const heading=previewActions[preview.kind]||["确认操作","Review action"];
-  return `<span class="peer-operation"><strong>${t(...heading)}</strong>
+  return `<span class="peer-operation"><strong>${e(item.project_name||item.project_id)} · ${e(item.agent_name||item.agent_id)}</strong>
+    <strong>${t(...heading)}${preview.operation?` · ${e(preview.operation)}`:""}</strong>
     ${preview.target?`<span>${e(preview.target)}</span>`:""}
-    ${preview.detail?`<code>${e(preview.detail)}</code>`:""}</span>`;
+    ${preview.detail?`<code>${e(preview.detail)}</code>`:""}
+    ${workspaceScope(preview.scope)}</span>`;
+}
+
+export function workspaceScope(scope){
+  if(!scope)return t("仅限此设备的此助手在当前项目的原生沙箱内操作。","Limited to this device and agent in this project’s native sandbox.");
+  const writable=scope.write_scope==="project"?[scope.folder]:scope.writable;
+  return `<small>${t("原生沙箱 · 可写入私有工作目录","Native sandbox · Can write to private workspace")}
+    ${writable.filter(Boolean).map(path=>" · "+e(path)).join("")}
+    · ${scope.commands?t("可执行命令","Commands enabled"):t("命令已禁用","Commands disabled")}
+    · ${scope.network==="allow"?t("允许联网","Network allowed"):t("禁止联网","Network denied")}
+    ${scope.folder?`<br>${t("项目目录","Project folder")} · ${e(scope.folder)}`:""}
+    ${scope.references.length?`<br>${t("只读参考目录","Read-only references")} · ${scope.references.map(e).join(" · ")}`:""}
+    ${scope.denied.length?`<br>${t("禁止访问","Access denied")} · ${scope.denied.map(e).join(" · ")}`:""}
+    </small>`;
 }
 
 export function wakeFields(devices,policy={}){

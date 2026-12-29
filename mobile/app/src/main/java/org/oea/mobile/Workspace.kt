@@ -126,14 +126,52 @@ internal data class Route(
     fun identity() = listOf(page.name, project?.id, session?.id, provider, target?.id, target?.privateId, archivedAgents.toString(), project?.computer)
 }
 
+internal data class ReceiptIssue(val field: String, val target: String, val reason: String, val code: String) {
+    fun label(r: Resources): String {
+        val text = when (reason) {
+            "WAKE_EXTERNAL" -> r.getString(R.string.chat_wake_external, 1)
+            "WAKE_PENDING" -> r.getString(R.string.chat_wake_pending, 1)
+            "WAKE_UNCONFIRMED" -> r.getString(R.string.chat_wake_unconfirmed, 1)
+            "NOT_DELIVERED" -> r.getString(R.string.chat_not_delivered)
+            "WORK_NOT_ACCEPTED" -> r.getString(R.string.chat_not_accepted)
+            "RECIPIENT_AMBIGUOUS", "SESSION_REQUIRED" -> r.getString(R.string.chat_choose_recipient)
+            "REFERENCE_UNAVAILABLE" -> r.getString(R.string.chat_reference_unavailable)
+            else -> reason
+        }
+        return if (code.isBlank()) text else "$text · $code"
+    }
+}
+
+internal data class ReceiptTarget(
+    val id: String, val name: String, val status: String, val deliveredAt: Long?, val readAt: Long?,
+    val runId: String, val accepted: Boolean?, val state: String, val errorCode: String
+)
+
+private inline fun <T> JSONObject.receiptRows(field: String, parse: (JSONObject) -> T): List<T> {
+    val rows = optJSONArray(field) ?: return emptyList()
+    return (0 until rows.length()).mapNotNull { rows.optJSONObject(it)?.let(parse) }
+}
+
 internal data class GroupReceipt(
     val delivered: Int, val read: Int?, val queuedOffline: Int,
-    val wakeExternal: Int, val wakePending: Int, val wakeUnconfirmed: Int
+    val wakeExternal: Int, val wakePending: Int, val wakeUnconfirmed: Int,
+    val notifyOnly: Boolean, val targets: List<ReceiptTarget>, val issues: List<ReceiptIssue>
 ) {
     constructor(row: JSONObject) : this(
         row.optInt("delivered"), if (row.has("read")) row.optInt("read") else null,
         row.optInt("queued_offline"), row.optInt("wake_external"),
-        row.optInt("wake_pending"), row.optInt("wake_unconfirmed")
+        row.optInt("wake_pending"), row.optInt("wake_unconfirmed"), row.optBoolean("notify_only"),
+        row.receiptRows("deliveries") {
+            val name = it.string("instance_name").ifEmpty { it.string("name") }
+            val suffix = it.string("registration_no").let { no -> if (no.isEmpty()) "" else " #$no" }
+            ReceiptTarget(it.string("instance_id").ifEmpty { it.string("member_id") }, name + suffix,
+                it.string("status"), it.string("delivered_at").toLongOrNull(), it.string("read_at").toLongOrNull(),
+                it.string("run_id"), if (it.isNull("work_accepted")) null else it.getBoolean("work_accepted"),
+                it.string("run_state"), it.string("run_error_code"))
+        },
+        row.receiptRows(if (row.has("receipt_issues")) "receipt_issues" else "issues") {
+            ReceiptIssue(it.string("field"), it.string("target"), it.string("reason"), it.string("code"))
+        }
     )
 
     fun label(resources: Resources): String = buildList {
@@ -145,7 +183,41 @@ internal data class GroupReceipt(
         if (wakeExternal > 0) add(resources.getString(R.string.chat_wake_external, wakeExternal))
         if (wakePending > 0) add(resources.getString(R.string.chat_wake_pending, wakePending))
         if (wakeUnconfirmed > 0) add(resources.getString(R.string.chat_wake_unconfirmed, wakeUnconfirmed))
+        val problems = issues.count { !it.reason.startsWith("WAKE_") }
+        if (problems > 0) add(resources.getString(R.string.chat_receipt_issues, problems))
+        val linked = targets.count { it.accepted == true || it.runId.isNotEmpty() }
+        if (linked > 0) add(resources.getString(R.string.chat_linked, linked))
     }.joinToString(" · ")
+
+    fun details(r: Resources): List<String> = buildList {
+        val pending = issues.groupBy { it.target }.toMutableMap()
+        for (target in targets) {
+            val statuses = buildList {
+                add(r.getString(when {
+                    target.status == "queued_offline" -> R.string.chat_queued_offline
+                    target.readAt != null -> R.string.chat_read
+                    else -> R.string.chat_delivered
+                }, 1))
+                if (notifyOnly) add(r.getString(R.string.chat_notify_only))
+                if (target.accepted == true || target.runId.isNotEmpty()) add(r.getString(R.string.chat_accepted))
+                when (target.state) {
+                    "running" -> add(r.getString(R.string.chat_running))
+                    "completed" -> add(r.getString(R.string.chat_completed))
+                    "failed" -> add(r.getString(R.string.chat_failed))
+                    "waiting" -> add(r.getString(R.string.chat_waiting))
+                    "cancelled" -> add(r.getString(R.string.chat_cancelled))
+                    "needs_review" -> add(r.getString(R.string.chat_review))
+                }
+                if (target.errorCode.isNotBlank()) add(target.errorCode)
+                pending.remove(target.id)?.forEach { add(it.label(r)) }
+            }
+            add(target.name + " · " + statuses.joinToString(" · "))
+        }
+        for ((target, notices) in pending) {
+            val name = titleForUi(target, r.getString(R.string.chat_recipient))
+            add((if (target.isEmpty()) "" else "$name · ") + notices.joinToString(" · ") { it.label(r) })
+        }
+    }
 }
 
 internal data class Message(

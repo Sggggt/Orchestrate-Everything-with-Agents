@@ -35,8 +35,8 @@ class Projects:
                 "workspace": json.loads(row["workspace_json"]), "approval_required": bool(row["approval_required"])}
 
     async def create(self, name: str, *, folder: Path | None = None, project_id: str | None = None,
-                     workspace: ProjectWorkspace | None = None, visibility: ProjectVisibility = "shared"):
-        """Create a project shared with paired collaborators unless explicitly private."""
+                     workspace: ProjectWorkspace | None = None, visibility: ProjectVisibility = "private"):
+        """Create a private project unless sharing is explicitly requested."""
         require(visibility in ("shared", "private"), "INVALID_REQUEST", "Choose shared or private visibility")
         name = name.strip()
         require(0 < len(name) <= 80, "INVALID_REQUEST", "Project name must contain 1 to 80 characters")

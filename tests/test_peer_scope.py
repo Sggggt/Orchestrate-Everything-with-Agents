@@ -23,7 +23,7 @@ class PeerWorkspaceScopeTests(PeerCase):
 
     async def asyncSetUp(self):
         await super().asyncSetUp()
-        await self.b.projects.create("Remote", project_id="p")
+        await self.b.projects.create("Remote", project_id="p", visibility="shared")
         self.aid, self.bid = await self.pair(self.a, self.b)
         await self.catalog(self.a, "p")
         await self.a.projects.create("Local", project_id="client", visibility="private")
@@ -66,6 +66,35 @@ class PeerWorkspaceScopeTests(PeerCase):
         messages = complete.await_args.args[1]
         self.assertTrue(any(encode(description) in item["content"] for item in messages))
 
+    async def test_grant_only_approves_selected_actions_and_expires(self):
+        async def prepare(name):
+            key = secrets.token_hex(16)
+            args = dict(tool="apply_patch", arguments={"operation": "add", "path": name, "content": "sample"})
+            return await self.workspace("prepare", key, **args)
+
+        first, second, third = [(await prepare(name))["approval_id"] for name in ("a", "b", "c")]
+        binding = [self.aid, "p", self.scope["agent_id"]]
+        page = await call(self.b, "inbox.list", binding=binding, status="pending")
+        self.assertEqual({entry["id"] for entry in page["items"]}, {first, second, third})
+        for item in page["items"]:
+            self.assertTrue(item["display_name"])
+            self.assertEqual((item["peer_id"], item["agent_name"], item["project_name"]), (self.aid, "Copy", "Remote"))
+            self.assertTrue(item["preview"]["scope"]["commands"])
+            self.assertNotIn("request", item)
+        grant = dict(request_id=first, approve=True, always=True)
+        with self.assertRaises(RuntimeFault):
+            await call(self.b, "inbox.resolve", **grant)
+        with self.assertRaises(RuntimeFault):
+            await call(self.b, "inbox.resolve", **grant, duration="hour", approve_ids=["workspace_unknown"])
+        self.assertEqual((await call(self.b, "inbox.list", status="pending"))["unread"], 3)
+        await call(self.b, "inbox.resolve", **grant, duration="hour", approve_ids=[second])
+        pending, = (await call(self.b, "inbox.list", status="pending"))["items"]
+        self.assertEqual(pending["id"], third)
+        self.assertEqual((await prepare("d"))["status"], "ready")
+        with patch("oea.peer.remote_workspace.now_ms", return_value=pending["expires_at"]):
+            self.assertEqual((await prepare("e"))["status"], "awaiting_approval")
+        self.assertEqual((await call(self.b, "inbox.resolve", request_id=third, approve=False))["status"], "rejected")
+
     async def test_offline_approval_expires_when_project_revision_changes(self):
         key = secrets.token_hex(16)
         fields = dict(tool="apply_patch", arguments={"operation": "add", "path": "late.txt", "content": "late"})
@@ -88,7 +117,7 @@ class PeerWorkspaceScopeTests(PeerCase):
         native = Path(os.environ["OEA_TEST_NATIVE_COMPONENT"])
         self.enterContext(patch("oea.workspace.native.executable", return_value=native))
         await call(self.b, "peers.workspace_grant", peer_id=self.aid, project_id="p",
-                   agent_id=self.scope["agent_id"], expected_revision=1, policy="allow")
+                   agent_id=self.scope["agent_id"], expected_revision=1, policy="allow", duration="hour")
         target = self.root / "outside.txt"
         vault = self.b.root / "peer-keys.enc"
         self.assertTrue(vault.is_file())

@@ -33,6 +33,40 @@ def fingerprint(*parts):
     return hashlib.sha256(encode(parts).encode()).hexdigest()
 
 
+def account_key(provider, data):
+    """Only portable account identifiers can link quota observations across devices."""
+    if isinstance(data.get("account"), dict):
+        data = data["account"]
+    for field in ("accountId", "account_id", "email"):
+        value = data.get(field)
+        if isinstance(value, str) and value.strip():
+            key = value.strip()
+            if field == "email":
+                # Match the original Codex adapter's pseudonym.
+                return hashlib.sha256(f"{provider}:{key.casefold()}".encode()).hexdigest()
+            return fingerprint(provider, "account", key)
+    return ""
+
+
+def billing_type(value):
+    if not isinstance(value, str):
+        return "unknown"
+    key = value.strip().casefold().replace("-", "_")
+    if key in ("api", "api_key", "apikey", "pay_as_you_go", "official_models_api", "official_docs_snapshot"):
+        return "api"
+    if key in ("subscription", "subscription_included", "chatgpt", "chatgptauthtokens", "chatgpt_auth_tokens", "claudeai"):
+        return "subscription"
+    return "unknown"
+
+
+def claude_billing(data):
+    if data.get("apiKeySource") in ("user", "project", "org", "apiKeyHelper", "environment", "env"):
+        return "api"
+    if data.get("subscriptionType"):
+        return "subscription"
+    return billing_type(data.get("billing") or data.get("billing_mode") or data.get("authMode") or data.get("auth_mode"))
+
+
 def number(value):
     if type(value) in (int, float) and 0 <= value <= 1e10 and math.isfinite(value):
         return value
@@ -46,9 +80,11 @@ def price(model, custom):
         return dict(currency="USD", **dict(zip(RATE_FIELDS, PRICES[base])))
 
 
-def cost(row, prices):
+def cost(row, prices, billing=None):
     model = row["model"]
-    if row["amount_micros"] is not None and (row["amount_kind"] in ("actual", "snapshot") or model not in prices):
+    # A billed amount (including a waived charge) is not a subscription's API equivalent.
+    equivalent = billing == "subscription" and row["amount_kind"] == "actual"
+    if not equivalent and row["amount_micros"] is not None and (row["amount_kind"] in ("actual", "snapshot") or model not in prices):
         return row["amount_micros"], row["currency"], row["amount_kind"]
     rates = price(model, prices)
     incoming, outgoing, read, write = (row[k] for k in ("input_tokens", "output_tokens", "cache_read", "cache_write"))
@@ -60,7 +96,8 @@ def cost(row, prices):
                     return None, None, "unknown"
                 amount += tokens * Decimal(str(rates[field]))
         return int(amount.to_integral_value(rounding=ROUND_HALF_UP)), rates["currency"], "custom" if model in prices else "catalog"
-    return row["amount_micros"], row["currency"], row["amount_kind"] or "unknown"
+    return (None, None, "unknown") if equivalent else (
+        row["amount_micros"], row["currency"], row["amount_kind"] or "unknown")
 
 
 def windows(data):
@@ -83,19 +120,23 @@ def limits(db, provider, account, data, timestamp, *, imported=False):
     values = windows(data) if isinstance(data, dict) else []
     if not values:
         return
+    if not account and imported:
+        # Older imports used the same empty key as anonymous live readings.
+        db.execute("DELETE FROM provider_limits WHERE provider=? AND account='' AND imported=1", (provider,))
     db.execute("""INSERT INTO provider_limits VALUES(?,?,?,?,?)
         ON CONFLICT(provider,account) DO UPDATE SET measured_at=excluded.measured_at,windows_json=excluded.windows_json,imported=excluded.imported
-        WHERE excluded.measured_at>=provider_limits.measured_at""",
-        (provider, account, timestamp, encode(values), int(imported)))
+        WHERE excluded.imported<provider_limits.imported OR
+              (excluded.imported=provider_limits.imported AND excluded.measured_at>=provider_limits.measured_at)""",
+        (provider, account or ("imported" if imported else ""), timestamp, encode(values), int(imported)))
 
 
-def sample(provider, thread, record, timestamp, model, billing, usage, *, amount=None, actual=False, currency="USD", basis="step"):
+def sample(provider, thread, record, timestamp, model, billing, usage, *, amount=None, actual=False,
+           currency="USD", basis="step", covered=None):
     if not isinstance(thread, str) or not thread or not record or len(thread) > 512 or not isinstance(usage, dict):
         return
     if not isinstance(model, str) or not MODEL.fullmatch(model):
         model = ""
-    if billing not in ("api", "subscription"):
-        billing = "unknown"
+    billing = billing_type(billing)
     amount = number(amount)
     if not isinstance(currency, str) or not re.fullmatch("[A-Z]{3}", currency):
         amount = None
@@ -108,42 +149,52 @@ def sample(provider, thread, record, timestamp, model, billing, usage, *, amount
             incoming += read + write
     else:
         read = count(usage.get("cached_input_tokens", usage.get("cachedInputTokens", usage.get("prompt_cache_hit_tokens"))))
-        write = count(usage.get("cache_write_tokens", 0))
+        write = count(usage.get("cache_write_tokens", usage.get("cache_write_input_tokens",
+                      usage.get("cacheWriteInputTokens", 0))))
     if incoming is None and outgoing is None and amount is None:
         return
     if any(n is not None and n > 10**15 for n in (incoming, outgoing, read, write)):
         return
     return (provider, fingerprint(provider, record), thread, timestamp, model, billing, incoming, outgoing,
             read, write, round(amount * 1e6) if amount is not None else None,
-            currency if amount is not None else None, ("actual" if actual else "estimate") if amount is not None else None, basis)
+            currency if amount is not None else None, ("actual" if actual else "estimate") if amount is not None else None,
+            basis, covered)
 
 
 def save(db, values, *, imported=False, conversation=None, origins=None):
     if not values:
         return
-    provider, key, thread, stamp, *fields, basis = values
+    provider, key, thread, stamp, *fields, basis, covered = values
     if imported:
         if origins is None:
             origins = {}
         if thread not in origins:
             origins[thread] = one(db, """SELECT
                 (SELECT id FROM provider_conversations WHERE provider=? AND thread_id=? AND managed=1
-                    GROUP BY thread_id HAVING count(*)=1) AS conversation_id,
-                (SELECT billing FROM provider_usage WHERE provider=? AND thread_id=? AND billing!='unknown'
-                    GROUP BY thread_id HAVING count(DISTINCT billing)=1) AS billing""",
-                (provider, thread, provider, thread))
+                    GROUP BY thread_id HAVING count(*)=1) AS conversation_id""", (provider, thread))
         conversation = origins[thread]["conversation_id"]
-        if fields[1] == "unknown":
-            fields[1] = origins[thread]["billing"] or "unknown"
     if imported and provider == "claude-code" and one(db,
             "SELECT 1 FROM usage_covered WHERE record_id=?", (key,)):
+        return
+    row = (provider, key, thread, conversation, stamp, *fields, int(imported), basis, now_ms())
+    if imported and provider == "hermes":
+        if covered:
+            db.execute("""DELETE FROM provider_usage WHERE provider='hermes' AND imported=1
+                          AND basis='step' AND record_id=?""", (covered,))
+        # A corrected snapshot replaces the base and its recorded deltas.
+        # Suffixes are native call counts under a fixed-length hashed key.
+        if ":" not in key:
+            db.execute("""DELETE FROM provider_usage WHERE provider='hermes' AND imported=1
+                          AND record_id GLOB ?""", (key + ":*",))
+        db.execute("INSERT OR REPLACE INTO provider_usage VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", row)
         return
     db.execute("""INSERT INTO provider_usage VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
         ON CONFLICT(provider,record_id) DO UPDATE SET
           conversation_id=coalesce(provider_usage.conversation_id,excluded.conversation_id),
           imported=min(provider_usage.imported,excluded.imported),
           model=coalesce(nullif(excluded.model,''),provider_usage.model),
-          billing=coalesce(nullif(excluded.billing,'unknown'),provider_usage.billing),
+          billing=CASE WHEN excluded.imported=1 AND provider_usage.imported=0 AND provider_usage.billing!='unknown'
+              THEN provider_usage.billing ELSE coalesce(nullif(excluded.billing,'unknown'),provider_usage.billing) END,
           input_tokens=coalesce(excluded.input_tokens,provider_usage.input_tokens),
           output_tokens=coalesce(excluded.output_tokens,provider_usage.output_tokens),
           cache_read=coalesce(excluded.cache_read,provider_usage.cache_read),
@@ -151,7 +202,16 @@ def save(db, values, *, imported=False, conversation=None, origins=None):
           amount_micros=coalesce(excluded.amount_micros,provider_usage.amount_micros),
           currency=coalesce(excluded.currency,provider_usage.currency),
           amount_kind=coalesce(excluded.amount_kind,provider_usage.amount_kind)""",
-        (provider, key, thread, conversation, stamp, *fields, int(imported), basis, now_ms()))
+        row)
+    if provider == "codex" and covered:
+        db.execute("INSERT OR REPLACE INTO usage_covered VALUES(?,?,?)", (covered, provider, key))
+        if fields[1] == "unknown":
+            db.execute("""UPDATE provider_usage SET billing=coalesce(
+                (SELECT billing FROM provider_usage WHERE provider='codex' AND record_id=?), billing)
+                WHERE provider='codex' AND record_id=? AND billing='unknown'""", (covered, key))
+    elif provider == "codex" and basis == "counter" and fields[1] != "unknown":
+        db.execute("""UPDATE provider_usage SET billing=? WHERE provider='codex' AND record_id=(
+            SELECT owner_record FROM usage_covered WHERE record_id=?) AND billing='unknown'""", (fields[1], key))
 
 
 def capture(db, provider, packet, project, worker):

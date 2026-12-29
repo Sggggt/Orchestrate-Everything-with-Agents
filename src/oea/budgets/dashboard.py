@@ -11,7 +11,14 @@ from oea.storage.persistence import encode, now_ms, one, rows
 
 
 DAY = 86_400_000
+REMOTE_REFRESH_SECONDS = 10
 TOKEN_FIELDS = ("input_tokens", "output_tokens", "cache_read", "cache_write")
+
+
+def period(now, days, offset):
+    zone = offset * 60_000
+    end = (now + zone) // DAY * DAY - zone + DAY
+    return end - days * DAY, end
 
 
 def preferences(db):
@@ -24,16 +31,25 @@ def summary_rows(records, prefs, start, step):
         model = row["model"] or ""
         provider = row["provider"]
         billing = row["billing"]
+        legacy = provider == "hermes" and row["basis"] == "step" and row["imported"]
+        if legacy and row["amount_kind"] == "actual" and row["amount_micros"] == 0:
+            billing = "unknown"
+            row = dict(row, amount_micros=None, currency=None, amount_kind=None)
         override = prefs.get("billing:" + provider, "auto")
-        if billing == "unknown" and override != "auto":
+        if override in ("force_api", "force_subscription"):
+            billing = override.removeprefix("force_")
+        elif billing == "unknown" and override != "auto":
             billing = override
-        amount, currency, kind = metering.cost(row, prefs.get("prices", {}))
-        bucket = (row["observed_at"] - start) // step if step else 0
+        amount, currency, kind = metering.cost(row, prefs.get("prices", {}), billing)
+        approximate = legacy or (provider == "hermes" and row["basis"] == "aggregate")
+        bucket = -1 if approximate else (row["observed_at"] - start) // step if step else 0
         key = bucket, provider, model, billing, currency, kind, row["origin"]
         if key not in groups:
             groups[key] = dict(bucket=bucket, provider=provider, model=model, billing=billing,
                                currency=currency, kind=kind, origin=row["origin"], amount_micros=None, count=0)
         item = groups[key]
+        if approximate:
+            item["time_precision"] = "aggregate"
         item["count"] += 1
         if amount is not None:
             item["amount_micros"] = (item["amount_micros"] or 0) + amount
@@ -50,8 +66,10 @@ def quota_rows(db, provider=None):
     for row in rows(db, "SELECT * FROM provider_limits WHERE (? IS NULL OR provider=?) ORDER BY imported,measured_at DESC",
                     (provider, provider)):
         row["windows"] = json.loads(row.pop("windows_json"))
-        if row["imported"] and any(r["provider"] == row["provider"] and not r["imported"] for r in result):
-            continue
+        # Known accounts are unique by (provider, account) in storage. An
+        # unidentified history snapshot never supersedes a live observation.
+        if row["account"] == "imported":
+            row["account"] = ""
         result.append(row)
     return result
 
@@ -64,12 +82,14 @@ def provider_rows(db, start, end, project=None, conversation=None):
     if conversation is not None:
         filters.append("p.conversation_id=?")
         args.append(conversation)
-    # A native response stream replaces the live counters captured through that import.
-    # Later counter notifications are visible until the next native response arrives.
-    filters.append("""NOT (p.basis IN ('counter','session') AND EXISTS (
+    filters.append("""NOT (p.basis='counter' AND EXISTS (
+        SELECT 1 FROM usage_covered c JOIN provider_usage h ON h.provider=c.provider AND h.record_id=c.owner_record
+        WHERE c.record_id=p.record_id AND h.thread_id=p.thread_id AND h.basis='response'
+            AND (p.input_tokens IS NULL OR p.input_tokens=h.input_tokens)
+            AND (p.output_tokens IS NULL OR p.output_tokens=h.output_tokens)))""")
+    filters.append("""NOT (p.basis='session' AND EXISTS (
         SELECT 1 FROM provider_usage h WHERE h.provider=p.provider AND h.thread_id=p.thread_id
-            AND h.basis=CASE p.basis WHEN 'counter' THEN 'response' ELSE 'step' END
-            AND (p.basis='session' OR h.captured_at>=p.captured_at)))""")
+            AND h.basis IN ('step','call','aggregate')))""")
     return db.execute("""SELECT p.*,CASE WHEN p.conversation_id IS NULL AND p.imported=1 THEN 'external' ELSE 'conversation' END origin
             FROM provider_usage p LEFT JOIN provider_conversations c ON c.id=p.conversation_id
             LEFT JOIN sessions s ON s.id=c.session_id WHERE """ + " AND ".join(filters), args)
@@ -100,6 +120,7 @@ class UsageCenter:
         self.host, self.store = host, host.store
         self.updated, self.notices, self.cache = {}, {}, {}
         self.scans = {}
+        self.remote_forced_at = -REMOTE_REFRESH_SECONDS
         host.registry.register("usage.summary", self.summary, read_only=True)
         host.registry.register("usage.settings", self.settings, read_only=True)
         host.registry.register("usage.configure", self.configure)
@@ -119,7 +140,7 @@ class UsageCenter:
         items = summary_rows(records, prefs, 0, 0)
         api = any(r["billing"] == "api" for r in items)
         quotas = [] if limited or api else quota_rows(db, route["provider"])
-        if account:
+        if account is not None:
             quotas = [q for q in quotas if q["account"] == account]
         return {"items": items, "limits": quotas if len(quotas) == 1 else []}
 
@@ -154,7 +175,8 @@ class UsageCenter:
                 require(provider in history.TOOLS and provider in self.host.providers.registry
                         and (enabled is not None or billing is not None), "INVALID_REQUEST", "Choose an enabled provider")
                 if billing is not None:
-                    require(billing in ("auto", "api", "subscription"), "INVALID_REQUEST", "Unknown billing type")
+                    require(billing in ("auto", "api", "subscription", "force_api", "force_subscription"),
+                            "INVALID_REQUEST", "Unknown billing type")
                     pref("billing:" + provider, billing)
                 if enabled is not None:
                     pref("history:" + provider, enabled)
@@ -202,8 +224,8 @@ class UsageCenter:
                     origins = {}
                     for value in values:
                         metering.save(db, value, imported=True, origins=origins)
-                    if latest:
-                        metering.limits(db, provider, "", latest[1], latest[0], imported=True)
+                    for account, (stamp, windows) in (latest or {}).items():
+                        metering.limits(db, provider, account, windows, stamp, imported=True)
                     if state is not None:
                         db.execute("INSERT OR REPLACE INTO usage_files VALUES(?,?,?)", (provider, source, encode(state)))
                     return True
@@ -229,13 +251,13 @@ class UsageCenter:
 
     def local(self, db, days, offset, project=None):
         now = now_ms()
-        zone = offset * 60_000
-        start = (now + zone) // DAY * DAY - zone - (days-1)*DAY
+        start, end = period(now, days, offset)
         step = DAY if days > 1 else DAY//24
         prefs = preferences(db)
         items = summary_rows(ledger(db, start, now+1, project), prefs, start, step)
         items.extend(summary_rows(provider_rows(db, start, now+1, project), prefs, start, step))
         return {"items": items, "limits": [] if project else quota_rows(db), "updated_at": now,
+                "period_start": start, "period_end": end,
                 "notices": {} if project else dict(self.notices)}
 
     @staticmethod
@@ -244,32 +266,49 @@ class UsageCenter:
                 "INVALID_REQUEST", "Invalid time range")
 
     async def shared(self, peer_id, params):
-        require(set(params) == {"days", "offset"}, "INVALID_REQUEST", "Invalid usage query")
-        self.validate(**params)
+        refresh = params.get("refresh", False)
+        require(set(params) - {"refresh"} == {"days", "offset"} and type(refresh) is bool,
+                "INVALID_REQUEST", "Invalid usage query")
+        days, offset = params["days"], params["offset"]
+        self.validate(days, offset)
         def authorize(db):
             require(device(db, peer_id)["kind"] == "desktop" and
                     one(db, "SELECT 1 FROM usage_peers WHERE peer_id=?", (peer_id,)),
                     "PERMISSION_DENIED", "Usage is private")
         def read(db):
             authorize(db)
-            return self.local(db, **params)
+            return self.local(db, days, offset)
         def choices(db):
             authorize(db)
             return preferences(db)
-        await self.refresh_sources(await self.store.call(choices))
+        tools = await self.store.call(choices)
+        # One cooldown per receiving host, shared by all requesting peers.
+        now = time.monotonic()
+        force = refresh and now - self.remote_forced_at >= REMOTE_REFRESH_SECONDS
+        if force:
+            self.remote_forced_at = now
+        await self.refresh_sources(tools, force)
         return await self.store.call(read)
 
-    async def remote(self, peer_id, connection, days, offset):
+    async def remote(self, peer_id, connection, days, offset, refresh=False):
+        params = {"days": days, "offset": offset}
+        if refresh:
+            params["refresh"] = True
         try:
             async with asyncio.timeout(8):
-                result = await connection.call("usage.read", {"days": days, "offset": offset})
+                result = await connection.call("usage.read", params)
         except (RuntimeFault, TimeoutError, OSError) as exc:
             if isinstance(exc, RuntimeFault) and exc.code in ("PERMISSION_DENIED", "NOT_FOUND"):
                 self.forget(peer_id)
             return None
         if self.host.peers.connections.get(peer_id) is not connection or not getattr(connection, "shares_usage", False):
             return None
-        self.cache[peer_id] = ((days, offset), result)
+        if not isinstance(result, dict) or type(result.get("updated_at")) is not int:
+            return None
+        start, end = period(result["updated_at"], days, offset)
+        if result.get("period_start", start) != start or result.get("period_end", end) != end:
+            return None
+        self.cache[peer_id] = ((days, offset, start, end), result)
         return result
 
     def forget(self, peer_id):
@@ -283,19 +322,19 @@ class UsageCenter:
         if project_id is None:
             tools = await self.store.call(preferences)
             await self.refresh_sources(tools, refresh)
-        results = await asyncio.gather(*(self.remote(k, c, days, offset) for k, c in linked.items()))
+        results = await asyncio.gather(*(self.remote(k, c, days, offset, refresh) for k, c in linked.items()))
         def collect(db):
             data = [dict(self.local(db, days, offset, project_id), id="local", name="", online=True)]
             data[0]["logos"] = {key: f"/api/ui/conversation/logo/{key}?revision={entry.revision}"
                                 for key, entry in self.host.providers.registry.items() if entry.spec.logo}
             if not project_id:
                 received = dict(zip(linked, results))
+                expected = (days, offset, data[0]["period_start"], data[0]["period_end"])
                 for peer in rows(db, "SELECT peer_id,display_name FROM peers WHERE kind='desktop' AND state='active'"):
                     key = peer["peer_id"]
                     current = received.get(key)
-                    period, saved = self.cache.get(key, (None, None))
-                    value = current or (saved if period == (days, offset) else None)
-                    if value and saved is not None:
-                        data.append(dict(value, id=key, name=peer["display_name"], online=bool(current)))
+                    cached_period, saved = self.cache.get(key, (None, None))
+                    if cached_period == expected:
+                        data.append(dict(saved, id=key, name=peer["display_name"], online=current is not None))
             return {"devices": data, "days": days, "offset": offset}
         return await self.store.call(collect)

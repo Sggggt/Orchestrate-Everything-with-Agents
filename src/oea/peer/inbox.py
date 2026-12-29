@@ -1,8 +1,12 @@
 """Durable approval snapshots. Decisions use the same transaction as catalog mutations."""
 
+from __future__ import annotations
+
 import json
+from typing import Literal
 
 from oea.contracts.errors import RuntimeFault, require
+from oea.peer.remote_workspace import GrantDuration, effective_policy
 from oea.peer.store import allowed_projects, device, is_owner, project
 from oea.storage.persistence import encode, new_id, now_ms, one, rows
 
@@ -33,11 +37,25 @@ class Inbox:
         require(is_owner(peer), "PERMISSION_DENIED", "Inbox unavailable")
         return allowed_projects(peer)
 
-    async def list(self, before: int | None = None, limit: int = 50):
-        return await self.page(None, before, limit)
+    async def list(self, before: int | None = None, limit: int = 50, cursor: str | None = None,
+                   status: Literal["all", "pending", "processed"] = "all",
+                   kind: Literal["all", "approval", "workspace", "message", "notice", "messages"] = "all",
+                   binding: list[str] | None = None):
+        return await self.page(None, before, limit, cursor=cursor, status=status, kind=kind, binding=binding)
 
-    async def page(self, phone, before=None, limit=50):
+    async def page(self, phone, before=None, limit=50, *, cursor=None, status="all", kind="all", binding=None):
         require(type(limit) is int and 1 <= limit <= 100, "INVALID_REQUEST", "Choose a smaller page")
+        require(status in ("all", "pending", "processed") and kind in
+                ("all", "approval", "workspace", "message", "notice", "messages"), "INVALID_REQUEST", "Invalid filter")
+        require(binding is None or isinstance(binding, list) and len(binding) == 3
+                and all(isinstance(key, str) and key for key in binding), "INVALID_REQUEST", "Invalid binding")
+        require(before is None or type(before) is int and 0 <= before < 2**63, "INVALID_REQUEST", "Invalid time")
+        if cursor is not None:
+            require(before is None and isinstance(cursor, str), "INVALID_REQUEST", "Invalid inbox cursor")
+            stamp, _, identity = cursor.partition(":")
+            require(identity and stamp.isascii() and stamp.isdigit() and len(stamp) <= 19 and int(stamp) < 2**63,
+                    "INVALID_REQUEST", "Invalid inbox cursor")
+
         def read(db):
             scope = self.scope(db, phone)
             params = []
@@ -47,29 +65,70 @@ class Inbox:
                            ON j.key=p.id AND j.value=p.created_at WHERE p.id=i.project_id)"""
                 params.append(encode(scope))
             query = """SELECT id,peer_id,project_id,kind,title,summary,status,payload_json,created_at FROM inbox_items
-                       UNION ALL SELECT id,peer_id,project_id,'workspace','即时执行确认',summary,status,json_object('preview',json_extract(payload_json,'$.preview')),created_at
+                       UNION ALL SELECT id,peer_id,project_id,'workspace','即时执行确认',summary,status,payload_json,created_at
                        FROM remote_workspace_approvals"""
             unread = one(db, f"SELECT COUNT(*) n FROM ({query}) i WHERE {where} AND status IN ('unread','pending')", params)["n"]
-            items = rows(db, f"""SELECT i.*,p.display_name FROM ({query}) i JOIN peers p ON p.peer_id=i.peer_id
-                         WHERE {where} AND i.created_at<? ORDER BY i.created_at DESC,i.id DESC LIMIT ?""",
-                         [*params, before or 2**63-1, limit])
+            if status == "pending":
+                where += " AND i.status='pending'"
+            elif status == "processed":
+                where += " AND i.status NOT IN ('pending','unread')"
+            if kind == "messages":
+                where += " AND i.kind IN ('message','notice')"
+            elif kind != "all":
+                where += " AND i.kind=?"
+                params.append(kind)
+            if binding:
+                where += """ AND i.kind='workspace' AND i.peer_id=? AND i.project_id=?
+                             AND json_extract(i.payload_json,'$.agent_id')=?"""
+                params.extend(binding)
+            if cursor is not None:
+                where += " AND (i.created_at,i.id)<(?,?)"
+                params.extend((int(stamp), identity))
+            elif before is not None:
+                where += " AND i.created_at<?"
+                params.append(before)
+            # Keep the original action and unredacted arguments in storage. Only
+            # load display data and resolve permission details for this page.
+            items = rows(db, f"""WITH page AS (
+                           SELECT i.*,p.display_name FROM ({query}) i JOIN peers p ON p.peer_id=i.peer_id
+                           WHERE {where} ORDER BY i.created_at DESC,i.id DESC LIMIT ?)
+                         SELECT i.id,i.peer_id,i.project_id,i.kind,i.title,i.summary,i.status,i.created_at,i.display_name,
+                                json_extract(i.payload_json,'$.diff') diff_json,
+                                json_extract(i.payload_json,'$.preview') preview_json,
+                                json_extract(i.payload_json,'$.agent_id') agent_id,
+                                j.name project_name,b.agent_name,b.revision binding_revision,b.workspace_policy_json,b.expires_at
+                         FROM page i LEFT JOIN projects j ON j.id=i.project_id
+                         LEFT JOIN hosted_agent_bindings b ON i.kind='workspace' AND b.peer_id=i.peer_id
+                            AND b.project_id=i.project_id AND b.agent_id=json_extract(i.payload_json,'$.agent_id')
+                         ORDER BY i.created_at DESC,i.id DESC""", [*params, limit+1])
+            more = len(items) > limit
+            del items[limit:]
             for item in items:
-                payload = json.loads(item.pop("payload_json") or "{}")
-                item["diff"] = payload.get("diff", [])
+                item["diff"] = json.loads(item.pop("diff_json") or "[]")
+                details = item.pop("preview_json")
                 if item["kind"] == "workspace":
-                    item["preview"] = payload.get("preview")
-            return {"items": items, "unread": unread}
+                    preview = item["preview"] = json.loads(details or "{}")
+                    item["agent_name"] = preview.get("agent_name") or item["agent_name"] or item["agent_id"]
+                    item["project_name"] = preview.get("project_name") or item["project_name"]
+                    item["policy"] = effective_policy(item) if item["binding_revision"] else "revoke"
+                del item["workspace_policy_json"]
+            last = items[-1] if more else None
+            return {"items": items, "unread": unread, "cursor": f"{last['created_at']}:{last['id']}" if last else None}
         return await self.store.call(read, transaction="read")
 
     async def read(self, request_id: str):
         return await self.decide(None, request_id, None)
 
-    async def resolve(self, request_id: str, approve: bool, always: bool = False):
-        return await self.decide(None, request_id, approve, always=always)
+    async def resolve(self, request_id: str, approve: bool, always: bool = False,
+                      duration: GrantDuration | None = None, approve_ids: list[str] | None = None):
+        return await self.decide(None, request_id, approve, always=always, duration=duration, approve_ids=approve_ids)
 
-    async def decide(self, phone, request_id, approve, *, always=False):
+    async def decide(self, phone, request_id, approve, *, always=False, duration=None, approve_ids=None):
+        require((always or duration is None and not approve_ids) and
+                (approve_ids is None or isinstance(approve_ids, list) and all(isinstance(i, str) for i in approve_ids)),
+                "INVALID_REQUEST", "Invalid approval selection")
         if request_id.startswith("workspace_"):
-            return await self.service.workspace.resolve(phone, request_id, approve, always=always)
+            return await self.service.workspace.resolve(phone, request_id, approve, always=always, duration=duration, approve_ids=approve_ids)
         require(not always, "INVALID_REQUEST", "Select one workspace request")
         def write(db):
             scope = self.scope(db, phone)

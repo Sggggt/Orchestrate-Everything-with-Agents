@@ -22,7 +22,7 @@ class ProviderProjectionTests(PeerCase):
         self.enterContext(patch("oea.plugins.providers.catalog.command",
             lambda spec: (sys.executable, "-I", "-B", "-u", str(Path(__file__).with_name("test_mobile_providers.py")),
                           "peer", spec.id)))
-        self.project = await self.a.projects.create("Example", project_id="p")
+        self.project = await self.a.projects.create("Example", project_id="p", visibility="shared")
         self.session = (await self.a.sessions.create("p"))["id"]
         self.aid, self.bid = await self.pair(self.a, self.b)
         self.key = secrets.token_hex(16)
@@ -148,7 +148,7 @@ class ProviderProjectionTests(PeerCase):
     async def test_new_conversation_on_project_host_needs_one_approval_and_cannot_delete_the_source(self):
         source = self.root / "project"
         source.mkdir()
-        await self.b.projects.create("Work", project_id="work", folder=source)
+        await self.b.projects.create("Work", project_id="work", folder=source, visibility="shared")
         group = (await self.b.sessions.create("work"))["id"]
         await self.share_tool()
         await self.catalog(self.a, "work")

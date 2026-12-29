@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 from uuid import uuid4
 
+from oea.budgets.metering import account_key, claude_billing
 from oea.contracts.errors import RuntimeFault, require
 from oea.plugins.providers.activity import activity
 from oea.plugins.providers.cli import CLIProvider, Thread, identity, messages
@@ -112,6 +113,7 @@ class Provider(CLIProvider):
         return self.thread.summary()
 
     async def start(self, flag):
+        self.billing, self.account, self.limits = "unknown", "", {}
         self.authorized = self.commands
         if self.projected:
             self.permission = "manual"
@@ -132,6 +134,7 @@ class Provider(CLIProvider):
             await self.rpc.close()
             self.rpc = None
             raise
+        self.identify(hello.get("account") or {})
         self.catalog = {m["value"]: m["displayName"] for m in hello.get("models", [])}
         self.model = "default"
         self.thread.loaded = True
@@ -289,6 +292,13 @@ class Provider(CLIProvider):
         await thread.changed()
         return {"state": thread.state}
 
+    def identify(self, data):
+        account = account_key("claude-code", data)
+        billing = claude_billing(data)
+        if (account and account != self.account) or (billing != "unknown" and billing != self.billing) or (
+                self.billing == "api" and data.get("apiKeySource") == "none"):
+            self.account, self.billing, self.limits = account, billing, {}
+
     async def receive(self, packet):
         thread = self.thread
         kind = packet["type"]
@@ -297,12 +307,14 @@ class Provider(CLIProvider):
             period = {"five_hour": 300, "seven_day": 10080}.get(info.get("rateLimitType"))
             used = info.get("utilization")
             if period and isinstance(used, (int, float)):
-                if getattr(self, "billing", "unknown") == "unknown":
+                self.identify(info)
+                if self.billing == "unknown":
                     self.billing = "subscription"
-                self.limits = getattr(self, "limits", {})
+                if self.billing != "subscription":
+                    return
                 self.limits[str(period)] = {"usedPercent": used * 100, "windowDurationMins": period,
                                            "resetsAt": info.get("resetsAt")}
-                await self.emit({"kind": "provider.usage", "limits": self.limits})
+                await self.emit({"kind": "provider.usage", "limits": self.limits, "account": self.account})
             return
         if kind in {"control_request", "control_cancel_request"}:
             require(packet.get("session_id", thread.id) == thread.id, "LOGIN_CHANGED", "会话身份已更换。")
@@ -320,9 +332,7 @@ class Provider(CLIProvider):
         if not thread.running:
             return
         if kind == "system":
-            source = packet.get("apiKeySource")
-            if source in ("user", "project", "org", "apiKeyHelper", "environment", "env"):
-                self.billing = "api"
+            self.identify(packet)
         if kind == "stream_event":
             delta = packet["event"].get("delta", {})
             if delta.get("type") == "text_delta":
@@ -348,7 +358,7 @@ class Provider(CLIProvider):
                 await self.emit({"kind": "provider.usage", "thread_id": thread.id,
                                  "record": packet.get("uuid") or self.usage_turn, "covered": list(self.responses),
                                  "model": model, "usage": packet["usage"],
-                                 "billing": getattr(self, "billing", "unknown")})
+                                 "billing": self.billing, "account": self.account})
             if packet.get("is_error") or packet.get("subtype") != "success":
                 await thread.finish("interrupted" if thread.stopping else "failed",
                                     "请检查 Claude Code 登录、模型与权限。")

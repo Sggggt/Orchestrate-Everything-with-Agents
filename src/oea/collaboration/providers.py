@@ -106,6 +106,15 @@ class Configure(Selection):
     value: str = Field(max_length=256)
 
 
+CONTROL_LABELS = {"permission": "权限", "model": "模型", "effort": "推理强度", "window": "上下文窗口", "approval": "审批方式"}
+
+
+def selected_value(view, option):
+    if option == "window" and "context_window" in view:
+        return str(view["context_window"] or "")
+    return (view.get(option) or {}).get("value")
+
+
 class Approve(Selection):
     request_id: str
     allow: bool
@@ -345,7 +354,8 @@ class Providers:
         spec = self.registry[route["provider"]].spec
         label = f"{route['name']} #{number}" if number else f"{spec.name} · {route['thread_id'][-6:]}"
         if route["launch_mode"]:
-            label += " · " + next(mode.name for mode in spec.launch_modes if mode.id == route["launch_mode"])
+            label += " · " + next((mode.name for mode in spec.launch_modes if mode.id == route["launch_mode"]),
+                                  route["launch_mode"])
         return {"id": route["thread_id"], "state": thread.get("state", "idle"),
                 "provider": route["provider"], "managed": bool(route["managed"]),
                 "title": label, "registration_no": number, "logged_in": bool(route["route"] and number),
@@ -359,16 +369,21 @@ class Providers:
                 and owner in (self.owner, self.desktop) and binding["folder"] == str(client.directory)
                 and binding["created_at"] == client.scope[1],
                 "PROJECT_UNAVAILABLE", "项目目录已更换。")
+        if launch_mode:
+            require(client.authority.commands_enabled, "PERMISSION_DENIED", "电脑已撤销独立启动所需的命令权限。")
         if not spec.registration_no:
             chat_threads.private(db, spec, owner, client, tid, launch_mode)
-            return self.lookup(db, spec, tid)
-        account = provider_accounts.free(db, spec, limited)
-        accounts = self.host.external_agents
-        accounts.claim(db, account, new_id("conversation"), owner, restore=False)
-        member = self.host.members.join_account(db, account, spec.session_id, spec.project_id)
-        chat_threads.bind(db, account, member_id=member["id"], owner=owner, tid=tid, worker=client.worker,
-                          launch_mode=launch_mode)
-        return self.lookup(db, spec, tid)
+        else:
+            account = provider_accounts.free(db, spec, limited)
+            accounts = self.host.external_agents
+            accounts.claim(db, account, new_id("conversation"), owner, restore=False)
+            member = self.host.members.join_account(db, account, spec.session_id, spec.project_id)
+            chat_threads.bind(db, account, member_id=member["id"], owner=owner, tid=tid, worker=client.worker,
+                              launch_mode=launch_mode)
+        route = self.lookup(db, spec, tid)
+        if isinstance(spec, New) and spec.context_window:
+            chat_threads.save_controls(db, route, {"window": str(spec.context_window)})
+        return route
 
     @staticmethod
     def lookup(db, spec, tid, expected=None):
@@ -382,7 +397,8 @@ class Providers:
 
     def conversations(self, db, spec, binding, provider=None):
         entries = rows(db, """SELECT c.thread_id,CASE WHEN t.route IS NULL THEN c.registration_no ELSE t.registration_no END AS registration_no,
-            c.registration_no AS last_registration_no,c.provider,c.managed,c.updated_at,a.name,t.launch_mode,t.route,t.worker
+            c.registration_no AS last_registration_no,c.provider,c.managed,c.updated_at,a.name,
+            CASE WHEN t.route IS NULL THEN c.launch_mode ELSE t.launch_mode END AS launch_mode,t.route,t.worker
             FROM provider_conversations c LEFT JOIN external_accounts a USING(registration_no)
             LEFT JOIN chat_threads t ON t.session_id=c.session_id AND t.folder=c.folder
                 AND t.thread_id=c.thread_id AND t.provider=c.provider
@@ -457,6 +473,28 @@ class Providers:
         self.host.notify()
         return result
 
+    @staticmethod
+    async def restore_controls(client, tid, saved):
+        # Permission can restart the native process. Model selection can reset effort.
+        # Use the adapter's normal choice and authority checks, never replay approvals.
+        if not saved or "controls" not in client.registration.spec.capabilities:
+            return
+        unavailable = set()
+        for option in CONTROL_LABELS:
+            if option not in saved or (option == "effort" and "model" in unavailable):
+                continue
+            try:
+                view = await client.call("configure", tid, option=option, value=saved[option])
+            except RuntimeFault as error:
+                if error.code not in {"INVALID_REQUEST", "PROVIDER_UNSUPPORTED", "PROVIDER_READ_ONLY", "PERMISSION_DENIED"}:
+                    raise
+            else:
+                if selected_value(view, option) == saved[option]:
+                    continue
+            unavailable.add(option)
+        if unavailable:
+            client.unavailable_controls[tid] = unavailable
+
     async def replace_empty(self, client, spec):
         old = await self.host.store.call(lambda db: self.lookup(db, spec, spec.thread_id))
         client = self.routed(client, old)
@@ -464,8 +502,17 @@ class Providers:
             thread = await client.call("resolve", spec.thread_id)
             require(old["owner"] == self.owner and thread.get("empty") is True,
                     "PROVIDER_BUSY", "只能为当前空白对话重新设置窗口。")
-            await self.check(client, spec, old, write=True)
+            def settings(db):
+                self.project(db, spec, write=True)
+                self.lookup(db, spec, spec.thread_id, old["route"])
+                return json.loads(one(db, "SELECT controls_json FROM provider_conversations WHERE id=?",
+                                      (old["conversation_id"],))["controls_json"])
+            controls = await self.host.store.call(settings)
+            require(not client.closed and self.registry.get(spec.provider) is client.registration,
+                    "LOGIN_CHANGED", "会话登录或插件已更换。")
+            controls.pop("window", None)
             created = await client.call("new", context_window=spec.context_window)
+            await self.restore_controls(client, created["id"], controls)
             def switch(db):
                 self.project(db, spec, write=True)
                 self.lookup(db, spec, spec.thread_id, old["route"])
@@ -474,6 +521,7 @@ class Providers:
                     (created["id"], spec.session_id, spec.provider, old["folder"], spec.thread_id))
                 db.execute("UPDATE chat_threads SET thread_id=?,route=? WHERE route=?",
                            (created["id"], new_id("route"), old["route"]))
+                chat_threads.save_controls(db, old, {"window": str(spec.context_window) if spec.context_window else None})
                 return self.lookup(db, spec, created["id"])
             route = await self.host.store.call(switch, transaction=True)
             if client.worker:
@@ -501,15 +549,22 @@ class Providers:
                     return await self.perform(client, "provider.join", Join(**spec.model_dump(), login_id=saved["route"]),
                                               desktop, limited)
                 return self.summary({}, saved)
-            mode = None if saved else spec.launch_mode
-            if mode or desktop or client.registration.spec.isolated:
+            mode = saved["launch_mode"] if saved else spec.launch_mode
+            controls = json.loads(saved["controls_json"]) if saved else {}
+            if saved and mode:
+                require(saved["managed"] and any(item.id == mode for item in client.registration.spec.launch_modes),
+                        "PROVIDER_UNSUPPORTED", "当前插件不再支持这段对话的启动模式。")
+                require(client.authority.commands_enabled, "PERMISSION_DENIED", "电脑已撤销独立启动所需的命令权限。")
+            if mode or controls or desktop or client.registration.spec.isolated:
                 client = Client(client.registration, client.scope, self.emit, client.authority, new_id("worker"))
                 self.clients[client.scope, client.provider, client.worker] = client
             if not desktop:
                 self.paired.add(client)
             try:
                 if saved:
-                    created = await client.call("resume" if saved["managed"] else "resolve", spec.thread_id)
+                    created = await client.call("resume" if saved["managed"] else "resolve", spec.thread_id,
+                                                **({"launch_mode": mode} if mode else {}))
+                    await self.restore_controls(client, spec.thread_id, controls)
                     if saved["last"] and client.worker:
                         client.backlog = saved["id"], saved["last"]
                 else:
@@ -570,6 +625,16 @@ class Providers:
                         db, result, client.backlog, spec.cursor if earlier else None))
             else:
                 result = await client.call(op.removeprefix("provider."), tid, **params)
+            if op == "provider.configure":
+                require(selected_value(result, spec.option) == spec.value, "PROVIDER_ERROR", "插件未确认所选设置，请刷新。")
+                await self.check(client, spec, route, write=True, configured=result)
+                if tid in client.unavailable_controls:
+                    client.unavailable_controls[tid].discard(spec.option)
+                    if spec.option == "model":
+                        client.unavailable_controls[tid].discard("effort")
+            if op in ("provider.controls", "provider.configure") and client.unavailable_controls.get(tid):
+                missing = "、".join(label for key, label in CONTROL_LABELS.items() if key in client.unavailable_controls[tid])
+                result["notice"] = f"上次选择的{missing}当前不可用，请核对设置。" + (result.get("notice") or "")
             if op in ("provider.history", "provider.controls", "provider.children", "provider.child_history"):
                 await self.check(client, spec, route, write=False, history=result if op == "provider.history" else None, limited=limited)
             if op == "provider.history":
@@ -580,15 +645,20 @@ class Providers:
                 return {**result, **self.summary(result, route)}
             return result
 
-    async def check(self, client, spec, route, *, write, history=None, mention=None, limited=False):
+    async def check(self, client, spec, route, *, write, history=None, mention=None, limited=False, configured=None):
         def current(db):
             self.project(db, spec, write=write)
             self.lookup(db, spec, spec.thread_id, route["route"])
             if history is not None:
                 chat_threads.present_mentions(db, history, spec.project_id, spec.session_id)
                 history["usage_summary"] = self.host.usage.conversation(db, route, limited, client.usage_account)
+            if configured is not None:
+                changes = {spec.option: spec.value or None}
+                if spec.option == "model":
+                    changes["effort"] = selected_value(configured, "effort")
+                chat_threads.save_controls(db, route, changes)
             return not mention or unread(db, mention, route["member_id"])
-        ready = await self.host.store.call(current)
+        ready = await self.host.store.call(current, transaction=configured is not None)
         require(not client.closed and not self.closed and self.registry.get(spec.provider) is client.registration,
                 "LOGIN_CHANGED", "会话登录或插件已更换。")
         return ready

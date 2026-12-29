@@ -1,6 +1,6 @@
 import { messageArrived } from "./motion.mjs";
 import { memberDialog, groupMembers } from "./peer-project.mjs";
-import { conversationCounts, conversationStatus, conversationStatuses, receiptNotice } from "./chat-receipts.mjs";
+import { conversationCounts, receiptRows, conversationStatuses, receiptNotice } from "./chat-receipts.mjs";
 import { action, deviceBadge } from "./peer-ui.mjs";
 import { watchEarlier, atLatest, captureReader, mergeMessages } from "./history-window.mjs";
 import { showProjection } from "./peer-provider.mjs";
@@ -327,7 +327,7 @@ async function openTarget(app,button){
 export function deliverySummary(message){
   const deliveries=(message.deliveries||[]).filter(item=>item.kind!=="user"), issues=message.issues||[];
   const queued=deliveries.filter(d=>d.status==="queued_offline").length;
-  const accepted=new Set(deliveries.map(d=>d.run_id).filter(Boolean)).size;
+  const accepted=deliveries.filter(d=>d.work_accepted||d.run_id).length;
   const status=[uiText("已保存","Saved")];
   if(queued)status.push(uiText("离线待送达 {0}","Queued offline {0}",queued));
   if(deliveries.length>queued){
@@ -343,20 +343,7 @@ export function deliverySummary(message){
   return `<span title="${escape(hints.join("\n"))}">${status.join(" · ")}</span>`;
 }
 export function receiptDetails(receipt){
-  const recipients=(receipt.deliveries||[]).filter(d=>d.kind!=="user");
-  const outcomes=new Map((receipt.issues||[]).map(issue=>[issue.target,issue.reason]));
-  const rows=recipients.map(d=>{
-    const recipient=conversationLabel(d.instance_name||d.name||languageLabel("群成员","Group member"));
-    const name=d.registration_no?recipient+" #"+d.registration_no:recipient;
-    const reason=outcomes.get(d.member_id||d.instance_id);
-    const state=d.status==="queued_offline"?uiText("离线待送达","Queued offline"):
-      d.read_at!=null?uiText("已读","Read"):uiText("已送达","Delivered");
-    const detail=conversationStatus(reason)||(reason==="WORK_NOT_ACCEPTED"?uiText("工作未接受","Work not accepted"):"");
-    const parts=reason==="WAKE_EXTERNAL"?[detail]:[state,detail];
-    return `<dt>${escape(name)}</dt><dd>${parts.filter(Boolean).join(" · ")}</dd>`;
-  });
-  return `<div class="v2-message-foot">${deliverySummary(receipt)}</div>`+
-    (rows.length?`<dl class="v2-kv">${rows.join("")}</dl>`:"");
+  return `<div class="v2-message-foot">${deliverySummary(receipt)}</div>`+receiptRows(receipt);
 }
 function applyLatest(view,page){
   const rows=page.items.slice().reverse();

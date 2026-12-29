@@ -64,8 +64,10 @@ class AgentProvider(ABC):
     async def resolve(self, thread_id):
         """Verify the requested identity and project directory, then return its summary."""
 
-    async def resume(self, thread_id):
+    async def resume(self, thread_id, *, launch_mode=None):
         """Reopen an exact conversation previously created through this provider."""
+        if launch_mode is not None:
+            raise RuntimeFault("PROVIDER_UNSUPPORTED", "当前插件无法按原启动模式恢复对话。")
         return await self.resolve(thread_id)
 
     async def prepare(self, thread_id):

@@ -16,6 +16,8 @@ from oea.security.files import atomic_write
 
 
 SCHEMA_18 = "b3a5866e0e4dc2e6cf282ad316398b7c5d4046b8bde18a5d77f08dbb3d8982e8"
+SCHEMA_19 = "bc3bdf69d39f4df8bb5d56d573ba1451bea550252b869138a85a9d0572a8f0c6"
+REVISION_20_START = "ALTER TABLE provider_conversations ADD COLUMN launch_mode"
 
 
 def schema():
@@ -27,16 +29,17 @@ def inspect(db, source):
     metadata = dict(db.execute("SELECT key,value FROM metadata"))
     if metadata.get("protocol_version") != "9.0":
         prior = shared_files.inspect(db, source)
-        return {**prior, "format_version": "9.0", "schema_revision": "19", "changed": True,
+        return {**prior, "format_version": "9.0", "schema_revision": "20", "changed": True,
                 "schema_changed": True, "source_schema_revision": metadata.get("schema_revision"),
                 "existing_project_visibility": "private", "remembered_phone": (source / "mobile-pair.enc").is_file()}
-    prior = metadata.get("schema_revision") == "18"
-    require(metadata.get("schema_revision") in ("18", "19")
-            and metadata.get("schema_sha256") == (SCHEMA_18 if prior else schema()[1]),
+    revision = metadata.get("schema_revision")
+    prior = revision != "20"
+    checksums = {"18": SCHEMA_18, "19": SCHEMA_19, "20": schema()[1]}
+    require(revision in checksums and metadata.get("schema_sha256") == checksums[revision],
             "SCHEMA_MISMATCH", "State schema is not a recognized migration source")
     require(db.execute("PRAGMA integrity_check").fetchone()[0] == "ok" and not db.execute("PRAGMA foreign_key_check").fetchall(),
             "STATE_INTEGRITY", "Source state needs integrity review")
-    return {"format_version": "9.0", "source_protocol": "9.0", "schema_revision": "19",
+    return {"format_version": "9.0", "source_protocol": "9.0", "schema_revision": "20",
             "schema_changed": prior, "changed": prior, "source_schema_revision": metadata["schema_revision"],
             "remembered_phone": False, "applied": False, "ready_for_apply": True,
             "source_sha256": file_sha256(source / "oea.sqlite"), "history_policy": "retain_original",
@@ -71,7 +74,8 @@ def _phone_files(db, source):
 
 
 def convert(db, source, report, *, incomplete=False):
-    existing = report["source_schema_revision"] == "18"
+    revision = report["source_schema_revision"]
+    existing = revision in ("18", "19")
     if not existing and report["source_schema_revision"] != "17":
         shared_files.convert(db, source, report)
     script, checksum = schema()
@@ -79,13 +83,15 @@ def convert(db, source, report, *, incomplete=False):
     db.execute("PRAGMA legacy_alter_table=ON")
     db.execute("BEGIN IMMEDIATE")
     try:
-        with closing(sqlite3.connect(":memory:")) as reference:
-            reference.executescript(script)
-            rebuild(db, reference, "provider_conversations")
-            if not existing:
-                for table in ("runs", "workflow_runs", "participant_deliveries"):
-                    rebuild(db, reference, table)
-        start = "CREATE TABLE usage_preferences" if existing else "ALTER TABLE projects ADD COLUMN visibility"
+        if revision != "19":
+            with closing(sqlite3.connect(":memory:")) as reference:
+                reference.executescript(script[:script.index(REVISION_20_START)])
+                rebuild(db, reference, "provider_conversations")
+                if not existing:
+                    for table in ("runs", "workflow_runs", "participant_deliveries"):
+                        rebuild(db, reference, table)
+        start = {"19": REVISION_20_START, "18": "CREATE TABLE usage_preferences"}.get(
+            revision, "ALTER TABLE projects ADD COLUMN visibility")
         for statement in script[script.index(start):].split(";"):
             if statement.strip():
                 db.execute(statement)
@@ -94,7 +100,7 @@ def convert(db, source, report, *, incomplete=False):
             for table in ("runs", "workflow_runs"):
                 db.execute(f"UPDATE {table} SET execution_version='9.0' WHERE execution_version='8.0'")
         db.executemany("UPDATE metadata SET value=? WHERE key=?", [
-            ("9.0", "protocol_version"), ("19", "schema_revision"),
+            ("9.0", "protocol_version"), ("20", "schema_revision"),
             ("migration-incomplete" if incomplete else checksum, "schema_sha256")])
         if report["remembered_phone"]:
             from oea.peer.store import migrate_mobile

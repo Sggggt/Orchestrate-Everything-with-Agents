@@ -33,7 +33,7 @@ class Writer:
 
 class RemoteWorkspaceTests(PeerCase):
     async def run_patch(self, approve, *, upgrade=False):
-        await self.b.projects.create("Remote", project_id="remote")
+        await self.b.projects.create("Remote", project_id="remote", visibility="shared")
         aid, bid = await self.pair(self.a, self.b)
         await self.catalog(self.a, "remote")
         self.a.model_api = Writer()
@@ -59,7 +59,8 @@ class RemoteWorkspaceTests(PeerCase):
         self.assertFalse(list(self.root.rglob("sample.txt")))
         if upgrade:
             await call(self.b, "peers.workspace_grant", peer_id=aid, project_id="remote",
-                       agent_id=bound["agent_id"], expected_revision=1, policy="allow")
+                       agent_id=bound["agent_id"], expected_revision=1, policy="allow", duration="day",
+                       approve_ids=[item["id"]])
             decision, = (await call(self.b, "inbox.list"))["items"]
             self.assertEqual(decision["status"], "approved")
         else:
@@ -101,14 +102,14 @@ class RemoteWorkspaceTests(PeerCase):
     async def test_scoped_tools_use_remote_files_and_command_sessions(self):
         self.enterContext(patch("oea.workspace.native.executable", return_value=Path(os.environ["OEA_TEST_NATIVE_COMPONENT"])))
         host = await self.open_host("project", allow_commands=True)
-        await host.projects.create("Project", project_id="shared")
+        await host.projects.create("Project", project_id="shared", visibility="shared")
         aid, bid = await self.pair(self.a, host)
         await self.catalog(self.a, "shared")
         await self.a.projects.create("Client", project_id="client")
         await self.a.agents.save(AgentDefinition(id="agent", name="Agent", project_id="client"))
         bound = await self.a.peers.workspace.bind(bid, "shared", "agent", "Copy")
         identity = bound["agent_id"]
-        await host.peers.workspace.grant(aid, "shared", identity, 1, "allow")
+        await host.peers.workspace.grant(aid, "shared", identity, 1, "allow", duration="hour")
         base = {"agent_id": identity, "project_id": "shared", "run_id": "one"}
 
         async def invoke(tool, **args):

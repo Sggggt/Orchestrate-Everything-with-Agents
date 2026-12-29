@@ -220,14 +220,23 @@ class Link:
                 result = await peers.projections.decide_for_owner(peer_id, **args)
             return self.host.redact(result)
         if op.startswith("inbox."):
+            require(owner and peer_id, "PERMISSION_DENIED", "Inbox unavailable")
             if op == "inbox.list":
+                require(set(args) <= {"before", "limit", "cursor", "status", "kind", "binding"},
+                        "INVALID_REQUEST", "Invalid inbox query")
                 return await peers.inbox.page(peer_id, **args)
+            if op == "inbox.revoke":
+                require(self.projects is None, "PERMISSION_DENIED", "Approval unavailable")
+                require(isinstance(args.get("request_id"), str) and type(args.get("expected_revision")) is int,
+                        "INVALID_REQUEST", "Invalid grant")
+                return await peers.workspace.revoke_for_owner(peer_id, args["request_id"], args["expected_revision"])
             if op in {"inbox.resolve", "inbox.read"}:
                 approve = args.get("approve") if op == "inbox.resolve" else None
                 require(op == "inbox.read" or type(approve) is bool, "INVALID_REQUEST", "Invalid decision")
                 always = args.get("always", False)
                 require(type(always) is bool, "INVALID_REQUEST", "Invalid decision")
-                return await peers.inbox.decide(peer_id, args["request_id"], approve, always=always)
+                return await peers.inbox.decide(peer_id, args["request_id"], approve, always=always,
+                                                duration=args.get("duration"), approve_ids=args.get("approve_ids"))
             raise RuntimeFault("PERMISSION_DENIED", "Inbox unavailable")
         if op in {"peers.catalog", "peers.request", "peers.provider_action"}:
             require(owner and self.projects is None, "PERMISSION_DENIED", "Device unavailable")

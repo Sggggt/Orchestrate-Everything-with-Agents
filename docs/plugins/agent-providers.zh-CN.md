@@ -1,6 +1,6 @@
 # 第三方 Agent 对话插件开发指南
 
-适用于 OEA 5.1.0 的 **Agent Provider v2**。本文用一个可安装的本地回显示例，演示手机私聊、群聊 @ 和原生会话绑定。接入新产品时，沿用这套接口即可复用现有的群聊路由和 Android 页面。
+适用于 OEA 5.1.1 的 **Agent Provider v2**。本文用一个可安装的本地回显示例，演示手机私聊、群聊 @ 和原生会话绑定。接入新产品时，沿用这套接口即可复用现有的群聊路由和 Android 页面。
 
 完整实现与安装步骤见 [DeepSeek Harness、Hermes Agent 和 Claude Code 插件源码](../../integrations/README.zh-CN.md)。
 
@@ -165,7 +165,7 @@ logo 固定为 logo.png，最大 256 KiB，宽高均不超过 1024 像素。随�
 | 字段 | 接入时怎么填 |
 | --- | --- |
 | 顶层 `name` 和 `version` | 包名固定为 `provider-<id>`。版本由插件独立维护，更新时保留包名。 |
-| `agent_provider.protocol` | 使用整数 `2`。OEA 5.1.0 使用控制协议 9.0、移动协议 4，版本分别管理。 |
+| `agent_provider.protocol` | 使用整数 `2`。OEA 5.1.1 使用控制协议 9.0、移动协议 4，版本分别管理。 |
 | `id` 和 `name` | `id` 是稳定产品标识，建议使用小写字母、数字和单连字符。`name` 用于界面显示。两者都要避开已登记产品的名称和标识。 |
 | `thread_metadata` | 桌面客户端在 MCP 工具调用中提供的原生会话 ID 路径。模板从手机创建会话，故留空。 |
 | `executable` | 需要本机 CLI 时填程序名，例如 `example`，不带路径、子命令或 `.exe`。纯 API 插件可省略。 |
@@ -190,7 +190,7 @@ OEA 为每个项目目录和产品按需启动独立 Python 进程，同一进�
 | --- | --- |
 | `new(context_window=None)` | 调用供应商创建接口，返回原生会话摘要，例如 `{"thread_id": "native-thread-42", "state": "idle"}`。模板中的 UUID 仅用于本地回显。 |
 | `resolve(thread_id)` | 按 ID 找到唯一会话，核对原生 ID 和真实工作目录。返回原 ID 与当前状态。找不到时抛出 `NOT_FOUND`。 |
-| `resume(thread_id)` | 可选。按原 ID 和当前项目目录恢复插件创建的会话，默认调用 `resolve`。无法恢复时报告真实错误，不新建替代会话。 |
+| `resume(thread_id, *, launch_mode=None)` | 按原 ID 和当前项目目录恢复插件创建的会话。默认实现对普通会话调用 `resolve`，拒绝未实现的独立启动模式。无法恢复时报告真实错误，不新建替代会话。 |
 | `prepare(thread_id)` | 准备向该会话写入。可以恢复原会话或核对当前回合能否追加。此时没有消息正文。托管回合暂忙返回 `PROVIDER_BUSY`，原窗口独占写入返回 `PROVIDER_EXTERNAL_CONTROL`。 |
 | `send(thread_id, text)` | 处理私聊输入。供应商确认开始后可返回 `{"state": "running"}`，完成后更新历史并通知手机。 |
 | `wake(thread_id, message)` | 处理群聊定向请求。把来源、正文、回复地址交给原会话，由 Agent 决定是否公开回复。 |
@@ -284,7 +284,7 @@ Codex 按原生父线程标识逐级核对目录与归属。Antigravity、DeepSe
 
 ### 跨机共享
 
-内置的三款对话插件和随 OEA 5.1.0 提供的 DeepSeek Harness、Hermes 2.1.2 插件支持[跨机使用](../api.md#cross-device-conversations)。通过 `peers.list` 的 `supported_providers` 核对当前已启用的适配器。普通第三方插件保持本机使用，沿用同一名称或声明 `protocol: 2` 不会取得共享资格。
+内置的三款对话插件和随 OEA 5.1.1 提供的 DeepSeek Harness、Hermes 2.1.2 插件支持[跨机使用](../api.md#cross-device-conversations)。通过 `peers.list` 的 `supported_providers` 核对当前已启用的适配器。普通第三方插件保持本机使用，沿用同一名称或声明 `protocol: 2` 不会取得共享资格。
 
 运行机负责限制目录、命令和启动模式。业务问题可交给发起方回答，安全操作只允许运行机主人或未限定项目范围的机主手机确认。协作方不能切换到全盘权限、绕过审批或直接更改运行机的配置。
 
@@ -304,7 +304,9 @@ Codex 按原生父线程标识逐级核对目录与归属。Antigravity、DeepSe
 {"launch_modes": [{"id": "review", "name": "Review", "description": "使用独立进程执行评审。"}]}
 ```
 
-插件的 `new(self, context_window=None, *, launch_mode=None)` 只接受本插件声明的 ID。普通创建仍走原来的默认分支。宿主仅在命令授权有效时提供独立模式，校验选择后创建专用进程。插件自行把选项转换为原生参数，结束对话时回收资源。界面只读名称、说明和标识，不传命令行。需要强调的权限选择可在 `choices` 项中返回 `description` 和 `elevated: true`。
+插件的 `new` 和 `resume` 只接受本插件声明的 `launch_mode`。用户在新建时选择模式，重新打开时宿主核验当前插件声明和命令授权，在独立进程中按原模式恢复。插件需核对原生 ID 和项目目录，不支持原模式时应返回错误。普通会话省略该参数。插件自行把选项转换为原生参数，结束对话时回收资源。界面只读名称、说明和标识，不传命令行。需要强调的权限选择可在 `choices` 项中返回 `description` 和 `elevated: true`。
+
+宿主按会话保存插件已确认的模型、推理强度、上下文窗口、权限和审批方式。用户重新打开时，宿主通过 `configure` 按当前授权恢复设置。插件返回实际生效值和可用选项，当前不可用的设置会在原有提示区说明。重启后不会自动登录群聊或重放工具确认。
 
 将专用协议、权限、事件和工具确认代码放在自己的 `adapter/` 下，入口用相对导入。通过工作台安装即可增加会话提供方。写入桌面客户端配置目录的安装器另有信任边界，只有发行包内声明的 `client_integration` 可用，普通插件不取得该权限。
 

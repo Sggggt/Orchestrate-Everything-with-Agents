@@ -49,7 +49,11 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
         private set
     private var providerApprovals by mutableStateOf<List<InboxEntry>>(emptyList())
     private var incoming by mutableStateOf<List<InboxEntry>>(emptyList())
-    val inbox get() = providerApprovals + incoming
+    var inboxFilter by mutableStateOf("all")
+        private set
+    var inboxCursor by mutableStateOf("")
+        private set
+    val inbox get() = if (inboxFilter in setOf("all", "pending")) providerApprovals + incoming else incoming
     private var inboxUnread by mutableIntStateOf(0)
     val unread get() = inboxUnread + providerApprovals.size
     private var sharedSnapshots = mutableMapOf<List<String?>, Screen>()
@@ -519,20 +523,49 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
 
     private fun clearInbox() {
         incoming = emptyList()
+        inboxCursor = ""
+        inboxFilter = "all"
         providerApprovals = emptyList()
         inboxUnread = 0
         inboxLoading = false
     }
 
-    fun refreshInbox() {
-        if (!screen.online || !inboxAccess) return
-        pending.entries.removeAll { it.value.frame.string("op") in setOf("inbox.list", "peers.hosted_providers") }
+    fun filterInbox(filter: String) {
+        if (filter == inboxFilter || !screen.online) return
+        inboxFilter = filter
+        incoming = emptyList()
+        inboxCursor = ""
+        refreshInbox()
+    }
+
+    fun loadEarlierInbox() {
+        if (!inboxLoading && inboxCursor.isNotEmpty() && screen.online && inboxAccess) loadInbox(inboxCursor)
+    }
+
+    private fun loadInbox(cursor: String = "") {
+        val args = JSONObject()
+        if (cursor.isNotEmpty()) args.put("cursor", cursor)
+        when (inboxFilter) {
+            "pending", "processed" -> args.put("status", inboxFilter)
+            "messages" -> args.put("kind", "messages")
+        }
         inboxLoading = true
-        request("inbox.list", JSONObject()) {
-            incoming = it.rows(::InboxEntry)
+        request("inbox.list", args) {
+            val page = it.rows(::InboxEntry)
+            incoming = if (cursor.isEmpty()) page else (incoming + page).distinctBy { row -> row.id }
+            inboxCursor = it.string("cursor")
             inboxUnread = it.optInt("unread")
             inboxLoading = false
         }
+    }
+
+    fun refreshInbox() {
+        if (!screen.online || !inboxAccess) return
+        pending.entries.removeAll {
+            it.value.frame.string("op") in setOf("inbox.list", "peers.hosted_providers") &&
+                !it.value.frame.getJSONObject("args").has("binding")
+        }
+        loadInbox()
         if (peer?.canApproveProvider == true) request("peers.hosted_providers", JSONObject()) { page ->
             providerApprovals = page.rows { row ->
                 row.optJSONObject("pending")?.let { item ->
@@ -575,7 +608,31 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun decide(id: String, approve: Boolean?, always: Boolean = false) {
+    fun reviewGrant(item: InboxEntry, receive: (List<InboxEntry>) -> Unit) {
+        if (!canGrantWorkspace || !screen.online) return
+        val entries = mutableListOf<InboxEntry>()
+        val binding = JSONArray(listOf(item.peer, item.project, item.agentId))
+        fun load(cursor: String) {
+            val args = JSONObject().put("status", "pending").put("binding", binding)
+            if (cursor.isNotEmpty()) args.put("cursor", cursor)
+            request("inbox.list", args) { result ->
+                entries += result.rows(::InboxEntry)
+                val next = result.string("cursor")
+                if (next.isNotEmpty()) load(next)
+                else if (entries.any { it.id == item.id }) receive(entries.filterNot { it.id == item.id })
+                else refreshInbox()
+            }
+        }
+        load("")
+    }
+
+    fun revokeGrant(item: InboxEntry) {
+        if (!canGrantWorkspace || !screen.online || item.id in deciding) return
+        val args = JSONObject().put("request_id", item.id).put("expected_revision", item.bindingRevision)
+        request("inbox.revoke", args, write = true) { refreshInbox() }
+    }
+
+    fun decide(id: String, approve: Boolean?, duration: String? = null, selected: Set<String> = emptySet()) {
         if (!screen.online || !inboxAccess || id in deciding) return
         val args = JSONObject().put("request_id", id)
         val tool = providerApprovals.find { it.id == id }
@@ -586,7 +643,10 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
             }
             return
         }
-        if (always && canGrantWorkspace) args.put("always", true)
+        if (duration != null) {
+            if (!canGrantWorkspace) return
+            args.put("always", true).put("duration", duration).put("approve_ids", JSONArray(selected))
+        }
         if (approve != null) args.put("approve", approve)
         request(if (approve == null) "inbox.read" else "inbox.resolve", args, write = true) {
             refreshInbox()

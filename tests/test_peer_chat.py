@@ -4,7 +4,7 @@ import secrets
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
-from oea import AgentDefinition, Completion, Model
+from oea import AgentDefinition, Completion, Instructions, Model
 from oea.contracts.errors import RuntimeFault
 from oea.storage.persistence import rows
 
@@ -13,8 +13,33 @@ from test_peer_transport import PeerCase, call, eventually
 
 
 class PeerGroupTests(PeerCase):
+    async def test_unicode_pages_fit_the_stream_and_continue_without_gaps(self):
+        await self.b.projects.create("Shared", project_id="p", visibility="shared")
+        session = await self.b.sessions.create("p")
+        scope = {"project_id": "p", "session_id": session["id"]}
+        for i in range(12):
+            await self.b.agents.save(AgentDefinition(id=f"agent{i}", name=f"Agent {i}", project_id="p",
+                instructions=Instructions(system="文" * 16384)))
+        _, bid = await self.pair(self.a, self.b)
+
+        async def read(op, params):
+            return await call(self.a, "peers.request", peer_id=bid, operation=op, params=params)
+
+        agents = await read("agents.list", {"project_id": "p"})
+        self.assertIsNotNone(agents["cursor"])
+        rest = await read("agents.list", {"project_id": "p", "cursor": agents["cursor"]})
+        self.assertEqual([row["id"] for row in agents["items"] + rest["items"]], [f"agent{i}" for i in range(12)])
+        for i in range(3):
+            await call(self.a, "peers.request", peer_id=bid, operation="messages.send",
+                       params=dict(scope, text=str(i) + "文" * 65000), idempotency_key=secrets.token_hex(16))
+        latest = await read("messages.list", scope)
+        self.assertIsNotNone(latest["cursor"])
+        earlier = await read("messages.list", dict(scope, cursor=latest["cursor"]))
+        self.assertEqual([row["text"][0] for row in earlier["items"] + latest["items"]], list("012"))
+        self.assertIsNone(earlier["cursor"])
+
     async def test_a_desktop_peer_can_start_a_session_and_conversation_without_asset_approval(self):
-        await self.b.projects.create("Shared", project_id="p")
+        await self.b.projects.create("Shared", project_id="p", visibility="shared")
         await self.b.projects.create("Private", project_id="q", visibility="private")
         await self.b.agents.save(AgentDefinition(id="worker", name="Worker", project_id="p"))
         _, bid = await self.pair(self.a, self.b)
@@ -36,7 +61,7 @@ class PeerGroupTests(PeerCase):
         self.assertEqual((await self.b.sessions.list("q"))["items"], [])
 
     async def test_first_group_access_joins_once_but_departure_requires_explicit_reentry(self):
-        await self.b.projects.create("Project", project_id="p")
+        await self.b.projects.create("Project", project_id="p", visibility="shared")
         aid, bid = await self.pair(self.a, self.b)
         for operation in ("messages.list", "members.list", "messages.send"):
             with self.subTest(operation=operation):
@@ -63,7 +88,7 @@ class PeerGroupTests(PeerCase):
         c = await self.open_host("c")
         answer = Completion(text="Handled", usage={"prompt_tokens": 20, "completion_tokens": 3})
         c.model_api = SimpleNamespace(complete=AsyncMock(return_value=answer))
-        await self.b.projects.create("Project", project_id="p")
+        await self.b.projects.create("Project", project_id="p", visibility="shared")
         await c.projects.create("Private", project_id="local", visibility="private")
         model = await register_model(c, Model(base_url="https://example.invalid/v1", model="example"))
         await c.agents.save(AgentDefinition(id="worker", name="Original", project_id="local", model_ref=model))
@@ -90,6 +115,25 @@ class PeerGroupTests(PeerCase):
         self.assertEqual((await mention(groups[0]))["issues"], [])
         result = await eventually(runs, lambda page: page and page[0]["state"] not in {"accepted", "running"})
         self.assertEqual(result, [{"state": "completed", "origin_peer_id": aid}])
+        scope = {key: groups[0][key] for key in ("project_id", "session_id")}
+
+        async def history():
+            page = await call(self.a, "peers.request", peer_id=bid, operation="messages.list", params=scope)
+            return page["items"][0]
+
+        saved = await eventually(history, lambda row: row["deliveries"][0].get("run_state") == "completed")
+        delivery, = saved["deliveries"]
+        self.assertTrue(delivery["work_accepted"])
+        self.assertNotIn("remote_run_id", delivery)
+        self.assertNotIn("Handled", str(saved))
+        # Simulate a terminal notification lost during a disconnect.
+        await self.b.store.call(lambda db: db.execute("UPDATE participant_deliveries SET run_state='accepted' WHERE message_id=?",
+                                                     (saved["id"],)))
+        await self.b.peers.chat.reconcile(self.b.peers.connections[cid])
+        self.assertEqual((await history())["deliveries"][0]["run_state"], "completed")
+        with self.assertRaises(RuntimeFault):
+            await self.b.peers.chat.record_result(aid, dict(scope, message_id=saved["id"], member_id=delivery["member_id"],
+                                                           run_id="run_" + secrets.token_hex(16), state="failed"))
         self.assertEqual({row["peer_id"] for row in (await call(c, "peers.list"))["items"]}, {bid})
         policy = dict(agent_id=bound["agent_id"], wake_scope="paired_peers", excluded_peer_ids=[], expected_revision=1)
         saved = await call(c, "peers.agent_wake_policy", **policy)
@@ -113,7 +157,7 @@ class PeerGroupTests(PeerCase):
 
     async def test_public_attribution_and_delivery_after_disconnect_and_departure(self):
         c = await self.open_host("c")
-        await self.b.projects.create("Shared", project_id="p")
+        await self.b.projects.create("Shared", project_id="p", visibility="shared")
         session = await self.b.sessions.create("p")
         scope = {"project_id": "p", "session_id": session["id"]}
         board = next(row["id"] for row in (await self.b.boards.list(**scope))["items"] if row["scope"] == "session")
@@ -162,6 +206,9 @@ class PeerGroupTests(PeerCase):
         departed = await send("Third", "NOT_DELIVERED")
         self.assertFalse(departed["deliveries"])
         self.assertEqual(departed["issues"][0]["reason"], "NOT_DELIVERED")
+        page = await call(self.a, "peers.request", peer_id=bid, operation="messages.list", params=scope)
+        self.assertEqual(page["items"][-1]["issues"], departed["issues"])
+        self.assertEqual(page["items"][-2]["deliveries"][0]["status"], "queued_offline")
         await call(self.b, "peers.group_member", peer_id=aid, join=False, **scope)
         with self.assertRaises(RuntimeFault) as denied:
             await call(self.a, "peers.request", peer_id=bid, operation="messages.list", params=scope)

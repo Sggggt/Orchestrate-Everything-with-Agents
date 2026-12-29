@@ -76,6 +76,8 @@ def peer(acp):
         elif method in ("session/list", "thread/list"):
             field = "sessionId" if acp else "id"
             batch = [{field: key, "cwd": folder} for key in ("past", "busy", "external", "moved", "review")]
+            if acp:
+                batch.extend({field: path.stem, "cwd": folder} for path in Path(folder).glob("*.acp"))
             batch.append({field: "foreign", "cwd": str(Path(folder).parent)})
             send(id=rid, result={"sessions" if acp else "data": batch})
         elif method in ("thread/read", "thread/resume", "thread/start"):
@@ -102,6 +104,7 @@ def peer(acp):
             if method != "thread/read":
                 assert params["approvalsReviewer"] == "user" and params["sandbox"] == "read-only"
                 assert tid not in ("busy", "moved", "external")
+                window = params.get("config", {}).get("model_context_window")
             send(id=rid, result={"thread": {"id": tid, "cwd": str(Path(folder).parent) if tid == "moved" else folder,
                                            "status": {"type": "notLoaded"}}})
         elif method == "thread/turns/list":
@@ -137,6 +140,7 @@ def peer(acp):
                 "nextCursor": "more" if first else None})
         elif method == "session/load":
             tid = params["sessionId"]
+            assert ("--dangerously-skip-permissions" in sys.argv) == tid.startswith("turbo-")
             update("user_message_chunk", "question")
             if tid == "review":
                 acp_event("tool_call", toolCallId="review", title="Test", kind="execute", status="in_progress")
@@ -146,9 +150,10 @@ def peer(acp):
                 continue
             update("agent_message_chunk", "one")
             update("agent_message_chunk", " two")
-            send(id=rid, result={})
+            send(id=rid, result={"configOptions": options} if Path(tid + ".acp").is_file() else {})
         elif method == "session/new":
             tid = ("turbo-" if "--dangerously-skip-permissions" in sys.argv else "regular-") + secrets.token_hex(8)
+            Path(tid + ".acp").touch()
             acp_event("available_commands_update", availableCommands=[{"name": "goal", "description": "Goal"}])
             send(id=rid, result={"sessionId": tid, "configOptions": options})
         elif method == "session/set_mode":
@@ -209,6 +214,12 @@ def peer(acp):
             turn = {"threadId": tid, "turnId": "turn"}
             send(id=rid, result={"turn": {"id": "turn"}})
             send(method="turn/started", params={"threadId": tid, "turn": {"id": "turn"}})
+            if params["input"][0]["text"] == "verify restored settings":
+                assert params["model"] == "advanced" and params["effort"] == "high"
+                assert params["sandboxPolicy"]["type"] == "workspaceWrite"
+                assert params["approvalsReviewer"] == "auto_review" and window == 8192
+                complete("settings applied")
+                continue
             if params["input"][0]["text"].startswith("OEA group mention"):
                 complete("handled " + tid)
                 continue
@@ -341,12 +352,16 @@ if __name__ == "__main__" and sys.argv[1:2] == ["peer"]:
             assert sys.argv[sys.argv.index("--permission-mode") + 1] == "dontAsk"
         flag = "--resume" if "--resume" in sys.argv else "--session-id"
         tid = sys.argv[sys.argv.index(flag) + 1]
+        model = "default"
         for line in sys.stdin:
             packet = json.loads(line)
             if packet["type"] == "control_request":
+                if packet["request"]["subtype"] == "set_model":
+                    model = packet["request"]["model"]
                 print(json.dumps({"type": "control_response", "response": {"subtype": "success",
                       "request_id": packet["request_id"], "response": {"models": [
-                          {"value": "default", "displayName": "Default"}]}}}), flush=True)
+                          {"value": "default", "displayName": "Default"},
+                          {"value": "advanced", "displayName": "Advanced"}]}}}), flush=True)
                 continue
             assert packet["type"] == "user" and packet["session_id"] == tid
             source = packet["message"]["content"][0].get("source")
@@ -354,6 +369,8 @@ if __name__ == "__main__" and sys.argv[1:2] == ["peer"]:
                 assert source["media_type"] == "image/png" and base64.b64decode(source["data"]).startswith(b"\x89PNG")
             else:
                 assert flag == "--resume"
+                if packet["message"]["content"][0]["text"] == "verify restored settings":
+                    assert model == "advanced" and sys.argv[sys.argv.index("--permission-mode") + 1] == "plan"
             print(json.dumps({"type": "assistant", "session_id": tid, "message": {"content": [
                 {"type": "thinking", "thinking": "hidden"}, {"type": "text", "text": "image accepted"}]}}))
             print(json.dumps({"type": "result", "subtype": "success", "session_id": tid}), flush=True)
@@ -745,13 +762,17 @@ class MobileProvidersTest(unittest.IsolatedAsyncioTestCase):
         await asyncio.wait_for(worker.rpc.process.wait(), 5)
         self.assertFalse((await self.call("threads"))["items"][0]["logged_in"])
 
-    async def test_history_survives_restart_without_restoring_logins(self):
-        original = await self.login("past")
-        number = dict(registration_no=original["registration_no"])
+    async def restart(self):
         root = self.host.root
         await self.host.aclose()
         self.host = await self.enterAsyncContext(Host(root))
         self.providers = self.host.providers
+        self.providers.output = self.receive
+
+    async def test_history_survives_restart_without_restoring_logins(self):
+        original = await self.login("past")
+        number = dict(registration_no=original["registration_no"])
+        await self.restart()
         self.assertEqual([(r["id"], r["logged_in"]) for r in (await self.call("threads"))["items"]],
                          [("past", False)])
         with self.assertRaises(RuntimeFault):
@@ -760,6 +781,69 @@ class MobileProvidersTest(unittest.IsolatedAsyncioTestCase):
             await self.call("open", thread_id="past", provider="antigravity", **number)
         await self.call("open", thread_id="past", **number)
         self.assertEqual((await self.call("history", thread_id="past"))["items"][0]["text"], "newer")
+
+    async def test_private_controls_survive_restart_and_recheck_commands_on_open(self):
+        self.host.tools.providers["exec_command"].commands_enabled = True
+        created = await self.call("new", registration_no=None)
+        settings = dict(permission="workspaceWrite", approval="auto_review", model="advanced", effort="high")
+        for option, value in settings.items():
+            await self.call("configure", thread_id=created["id"], option=option, value=value)
+        new = await self.call("new", thread_id=created["id"], context_window=8192)
+        scope = dict(thread_id=new["id"])
+        self.assertEqual((await self.call("controls", **scope))["effort"]["value"], "high")
+        with self.assertRaises(RuntimeFault):
+            await self.call("configure", **scope, option="model", value="missing")
+        await self.restart()
+        await self.call("open", **scope)
+        narrowed = await self.call("controls", **scope)
+        self.assertEqual(narrowed["model"]["value"], "advanced")
+        self.assertEqual(narrowed["permission"]["value"], "readOnly")
+        self.assertEqual(narrowed["approval"]["value"], "user")
+        self.assertIn("不可用", narrowed["notice"])
+        await self.restart()
+        self.host.tools.providers["exec_command"].commands_enabled = True
+        opened = await self.providers.call("provider.open", dict(scope, project_id="a", session_id=self.sessions["a"],
+            provider="codex", key=secrets.token_hex(16)), desktop=True)
+        self.assertFalse(opened["logged_in"])
+        controls = await self.call("controls", **scope)
+        self.assertEqual({k: controls[k]["value"] for k in settings}, settings)
+        self.assertEqual(controls["context_window"], 8192)
+        await self.call("send", **scope, text="verify restored settings")
+        self.assertEqual((await self.state(scope, "idle"))["items"][-1]["text"], "part settings applied")
+        await self.call("configure", **scope, option="model", value="base")
+        await self.call("configure", **scope, option="window", value="")
+        await self.restart()
+        await self.call("open", **scope)
+        changed = await self.call("controls", **scope)
+        self.assertEqual(changed["model"]["value"], "base")
+        self.assertEqual(changed["effort"]["value"], "low")
+        self.assertIsNone(changed["context_window"])
+
+    async def test_turbo_resume_requires_current_grant_and_exact_isolated_worker(self):
+        self.host.tools.providers["exec_command"].commands_enabled = True
+        provider = "antigravity"
+        fast = await self.call("new", provider=provider, launch_mode="turbo")
+        plain = await self.call("new", provider=provider, registration_no=None)
+        scope = dict(provider=provider, thread_id=fast["id"])
+        normal = dict(provider=provider, thread_id=plain["id"])
+        await self.call("configure", **scope, option="model", value="advanced")
+        await self.call("configure", **normal, option="permission", value="plan")
+        await self.restart()
+        threads = (await self.call("threads", provider=provider))["items"]
+        self.assertFalse(any(t["logged_in"] for t in threads))
+        self.assertIn("Turbo", next(t["title"] for t in threads if t["id"] == fast["id"]))
+        with self.assertRaises(RuntimeFault) as denied:
+            await self.call("open", **scope)
+        self.assertEqual(denied.exception.code, "PERMISSION_DENIED")
+        self.host.tools.providers["exec_command"].commands_enabled = True
+        await self.call("open", **normal)
+        await self.call("open", **scope, registration_no=fast["registration_no"])
+        self.assertEqual((await self.call("controls", **normal))["permission"]["value"], "plan")
+        restored = await self.call("controls", **scope)
+        self.assertEqual(restored["permission"]["value"], "turbo")
+        self.assertEqual(restored["model"]["value"], "advanced")
+        with self.assertRaises(RuntimeFault):
+            await self.call("open", **normal, launch_mode="turbo")
 
     async def test_restricted_device_cannot_manage_unrelated_accounts(self):
         foreign = await self.call("account_create", name="Private", project_id="b")
@@ -804,6 +888,22 @@ class MobileProvidersTest(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(RuntimeFault) as denied:
             await self.call("configure", **thread, option="permission", value="acceptEdits")
         self.assertEqual(denied.exception.code, "PERMISSION_DENIED")
+
+    async def test_claude_resumes_with_saved_permission_and_model(self):
+        self.host.tools.providers["exec_command"].commands_enabled = True
+        created = await self.call("new", provider="claude-code", registration_no=None)
+        scope = dict(provider="claude-code", thread_id=created["id"])
+        await self.call("configure", **scope, option="permission", value="plan")
+        await self.call("configure", **scope, option="model", value="advanced")
+        await self.restart()
+        self.host.tools.providers["exec_command"].commands_enabled = True
+        await self.call("open", **scope)
+        self.assertFalse((await self.call("history", **scope))["items"])
+        view = await self.call("controls", **scope)
+        self.assertEqual(view["permission"]["value"], "plan")
+        self.assertEqual(view["model"]["value"], "advanced")
+        await self.call("send", **scope, text="verify restored settings")
+        self.assertEqual((await self.state(scope, "idle"))["items"][-1]["role"], "assistant")
 
     async def test_image_blocks_and_desktop_group_logins(self):
         from PIL import Image

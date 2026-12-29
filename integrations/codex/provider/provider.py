@@ -3,9 +3,9 @@
 import asyncio
 from contextlib import suppress
 from pathlib import Path
-import hashlib
 
 from oea import __version__
+from oea.budgets.metering import account_key, billing_type
 from oea.contracts.errors import RuntimeFault, require
 from oea.plugins.providers.cli import CLIProvider, Thread, identity, messages
 from .adapter.prompts import permission
@@ -60,17 +60,15 @@ class Provider(CLIProvider):
         params = {"clientInfo": {"name": "oea_mobile", "version": __version__}}
         server = await rpc.request("initialize", params)
         await rpc.write({"method": "initialized", "params": {}})
+        self.billing, self.account = "unknown", ""
         if server.get("userAgent"):
             # Account reads are optional on older app servers and never start a model turn.
             with suppress(RuntimeFault, TimeoutError):
                 async with asyncio.timeout(2):
                     account = (await rpc.request("account/read", {"refreshToken": False})).get("account") or {}
-                if account.get("type") == "apiKey":
-                    self.billing = "api"
-                elif account.get("type") == "chatgpt":
-                    self.billing = "subscription"
-                    if account.get("email"):
-                        self.account = hashlib.sha256(("codex:" + account["email"].strip().casefold()).encode()).hexdigest()
+                self.billing = billing_type(account.get("type"))
+                if self.billing == "subscription":
+                    self.account = account_key("codex", account)
                     async with asyncio.timeout(2):
                         await self.report_limits(await rpc.request("account/rateLimits/read", {}))
 
@@ -126,7 +124,7 @@ class Provider(CLIProvider):
         if option == "window":
             require(not value or (value.isascii() and value.isdigit() and 0 < int(value) < 2**31),
                     "INVALID_REQUEST", "请输入有效的上下文窗口长度。")
-            require(thread.items, "PROVIDER_UNSUPPORTED", "空白对话请在新建时指定上下文窗口。")
+            require(thread.items or not thread.loaded, "PROVIDER_UNSUPPORTED", "空白对话请在新建时指定上下文窗口。")
             if thread.loaded:
                 await self.rpc.request("thread/unsubscribe", {"threadId": thread.id})
                 thread.loaded = False
@@ -320,6 +318,11 @@ class Provider(CLIProvider):
         thread = self.threads.get(params.get("threadId"))
         if "id" in packet:
             await self.requested(thread, packet["id"], method, params)
+        elif method == "account/updated":
+            account = params.get("account") or params
+            self.billing = billing_type(params.get("authMode") or account.get("type"))
+            self.account = account_key("codex", account) if self.billing == "subscription" else ""
+            await self.emit({"kind": "provider.usage", "account": self.account})
         elif method == "account/rateLimits/updated":
             await self.report_limits(params)
         elif method == "skills/changed":
@@ -333,7 +336,8 @@ class Provider(CLIProvider):
             total = usage.get("total", {}).get("totalTokens")
             if total is not None:
                 await self.emit({"kind": "provider.usage", "thread_id": thread.id, "record": [thread.id, total],
-                                 "usage": usage["last"], "model": thread.controls.model, "billing": self.billing})
+                                 "usage": usage["last"], "model": thread.controls.model, "billing": self.billing,
+                                 "account": self.account})
             await thread.changed()
         elif thread and thread.running:
             await self.codex_update(thread, method, params)

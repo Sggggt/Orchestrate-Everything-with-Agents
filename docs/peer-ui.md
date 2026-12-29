@@ -1,6 +1,6 @@
 # Connected devices and shared projects · 已连接设备与共享项目
 
-**OEA 5.1.0**
+**OEA 5.1.1**
 
 ## Connect a device · 连接设备
 
@@ -20,9 +20,9 @@ Use the device list to rename, disconnect, reconnect or remove a device. Disconn
 
 ## Choose who can see a project · 选择项目的可见范围
 
-New projects start as **Shared (Team)**. Choose **Private (Only me)** during creation to keep a project personal. Projects migrated from 4.x start private. With no connected devices, nothing is sent. In **Project settings → Device collaboration**, a shared project with at least two collaboration devices offers **All connected devices**, **Only selected devices** and **Everyone except selected**. Changing visibility leaves the device pairing intact.
+New projects start as **Private (Only me)**. Choose **Shared (Team)** to review which collaborators can view the project and run agents using your model quota. Projects migrated from 4.x start private. With no connected devices, nothing is sent. In **Project settings → Device collaboration**, a shared project with at least two collaboration devices offers **All connected devices**, **Only selected devices** and **Everyone except selected**. Changing visibility leaves the device pairing intact.
 
-新项目默认 **共享（团队可见）**，创建时可以改为 **私密（仅自己可见）**。从 4.x 迁移的项目默认私密。没有连接设备时不会发送内容。在 **项目设置 → 多机协作** 中，已配对两台或更多协作设备时，共享项目可选 **全部已连接设备**、**仅指定设备可见** 或 **除指定设备外均可看**。调整可见范围会保留设备配对。
+新项目默认 **私密（仅自己可见）**。选择 **共享（团队可见）** 时，请核对获准的设备，这些设备可以查看项目、运行助手并消耗模型额度。从 4.x 迁移的项目默认私密。没有连接设备时不会发送内容。在 **项目设置 → 多机协作** 中，已配对两台或更多协作设备时，共享项目可选 **全部已连接设备**、**仅指定设备可见** 或 **除指定设备外均可看**。调整可见范围会保留设备配对。
 
 **Require my approval for changes** starts on. In **Inbox → Needs my attention**, review the device, project and changed fields before approving or declining. Ordinary conversations and runs can continue. A separate amber request shows the file or command an assistant is waiting to use. **Allow once** covers only that action. The computer and an authorized personal phone share the same decision.
 
@@ -56,9 +56,9 @@ In a shared project, a teammate can create sessions and start conversations with
 
 ## Review access on a personal phone · 个人手机审批范围
 
-An unrestricted personal phone can approve local actions requested by a shared tool. For an assistant bound to your project, **Always allow this assistant** approves its waiting action and allows future operations within the same grant. A personal phone limited to selected projects can only review those projects. Other computers’ shared projects, direct messages outside those projects and computer-wide permissions are unavailable.
+An unrestricted personal phone can approve local actions requested by a shared tool. For an assistant bound to your project, **Set up auto-approval** opens a separate review of the device, project, agent, permissions and duration. Only the current request and explicitly checked requests are approved. Revoke auto-approval in Inbox or Device collaboration. A personal phone limited to selected projects can only review those projects. Other computers’ shared projects, direct messages outside those projects and computer-wide permissions are unavailable.
 
-未限定项目的个人手机可以处理共享工具在本机发起的操作确认。对绑定到本项目的助手，**以后自动允许此助手** 会通过当前申请，并在相同授权范围内放行后续操作。限定项目的个人手机仅能查看和审批所选项目，无法接收其他电脑共享的项目、非项目私信或整机授权请求。
+未限定项目的个人手机可以处理共享工具在本机发起的操作确认。对绑定到本项目的助手，点 **设置自动允许** 后，核对设备、项目、助手和沙箱范围，选择有效期并确认。仅本次和勾选的其他操作会获批，未勾选的继续待审。可在收件箱或多机协作设置中撤销。限定项目的个人手机仅能查看和审批所选项目，无法接收其他电脑共享的项目、非项目私信或整机授权请求。
 
 OEA includes Codex, Antigravity and Claude Code adapters. DeepSeek Harness and Hermes use [optional adapters](../integrations/README.md#conversation-providers). Only tools that support sharing on the connected computer can be selected. Other tools are marked **Local only**.
 

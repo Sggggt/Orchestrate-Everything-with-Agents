@@ -5,4 +5,20 @@
     <string name="chat_wake_external">已送达收件箱（由原窗口控制） × %1$d</string>
     <string name="chat_wake_pending">等待对话空闲 × %1$d</string>
     <string name="chat_wake_unconfirmed">唤醒未确认 × %1$d</string>
+    <string name="chat_not_delivered">未送达</string>
+    <string name="chat_not_accepted">工作未接受</string>
+    <string name="chat_choose_recipient">请选择对话</string>
+    <string name="chat_reference_unavailable">引用不可用</string>
+    <string name="chat_receipt_issues">送达异常 %1$d</string>
+    <string name="chat_linked">关联任务 %1$d</string>
+    <string name="chat_notify_only">仅通知</string>
+    <string name="chat_accepted">工作已接受</string>
+    <string name="chat_running">运行中</string>
+    <string name="chat_completed">已完成</string>
+    <string name="chat_failed">执行失败</string>
+    <string name="chat_waiting">等待中</string>
+    <string name="chat_cancelled">已取消</string>
+    <string name="chat_review">待核对</string>
+    <string name="chat_recipient">群成员</string>
+    <string name="chat_receipt_details">送达详情</string>
 </resources>

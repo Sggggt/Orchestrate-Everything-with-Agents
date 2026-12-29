@@ -68,7 +68,7 @@ class PhoneRoleTests(MobileClient, PeerCase):
         self.assertFalse((await self.host.sessions.get(session["id"]))["archived"])
 
     async def test_only_unrestricted_owner_can_persist_a_workspace_grant(self):
-        caller, _, bid = await self.add_computer()
+        caller, aid, bid = await self.add_computer()
         await self.catalog(caller, "p")
         await caller.projects.create("Client", project_id="local")
         await caller.agents.save(AgentDefinition(id="worker", name="Worker", project_id="local"))
@@ -77,23 +77,53 @@ class PhoneRoleTests(MobileClient, PeerCase):
                       tool="apply_patch", arguments={"operation": "add", "path": "request.txt", "content": "sample"})
         prepare = dict(peer_id=bid, operation="workspace.prepare", params=params)
         pending = await call(caller, "peers.request", **prepare, idempotency_key=secrets.token_hex(16))
-        decision = {"request_id": pending["approval_id"], "approve": True, "always": True}
+        decision = {"request_id": pending["approval_id"], "approve": True, "always": True, "duration": "hour"}
         for phone in (await self.pair_phone("owner", ["p"]), await self.pair_phone("peer")):
             denied = await self.rpc(phone, phone, "inbox.resolve", **decision)
             self.assertEqual(denied["code"], "PERMISSION_DENIED")
         self.assertEqual((await call(self.host, "inbox.list"))["items"][0]["status"], "pending")
         owner = await self.pair_phone("owner")
+        selected = [aid, "p", bound["agent_id"]]
+        review = await self.rpc(owner, owner, "inbox.list", status="pending", binding=selected)
+        item, = review["result"]["items"]
+        self.assertEqual((item["project_name"], item["agent_name"], item["preview"]["target"]),
+                         ("Sample", "Copy", "request.txt"))
         result = (await self.rpc(owner, owner, "inbox.resolve", **decision))["result"]
         self.assertEqual(result["status"], "approved")
         later = await call(caller, "peers.request", **prepare, idempotency_key=secrets.token_hex(16))
         self.assertEqual(later["status"], "ready")
+        processed = await self.rpc(owner, owner, "inbox.list", status="processed", kind="workspace")
+        item, = processed["result"]["items"]
+        self.assertEqual(item["policy"], "allow")
+        revoked = await self.rpc(owner, owner, "inbox.revoke", request_id=item["id"],
+                                 expected_revision=item["binding_revision"])
+        self.assertEqual(revoked["result"]["policy"], "confirm")
+        after = await call(caller, "peers.request", **prepare, idempotency_key=secrets.token_hex(16))
+        self.assertEqual(after["status"], "awaiting_approval")
+
+    async def test_phone_filters_before_paginating_across_a_tied_boundary(self):
+        _, peer_id, _ = await self.add_computer()
+        phone = await self.pair_phone("owner")
+        def insert(db):
+            peer = {"peer_id": peer_id, "kind": "desktop"}
+            self.host.peers.inbox.insert(db, peer, "approval", "Review", payload={"op": "agents.save", "project_id": "p"})
+            for index in range(51):
+                self.host.peers.inbox.insert(db, peer, str(index), str(index))
+            db.execute("UPDATE inbox_items SET created_at=CASE WHEN kind='message' THEN 2 ELSE 1 END")
+        await self.host.store.call(insert, transaction=True)
+        page = (await self.rpc(phone, phone, "inbox.list"))["result"]
+        self.assertEqual((page["unread"], len(page["items"])), (52, 50))
+        tail = (await self.rpc(phone, phone, "inbox.list", cursor=page["cursor"]))["result"]
+        self.assertEqual(len({item["id"] for item in page["items"] + tail["items"]}), 52)
+        pending = (await self.rpc(phone, phone, "inbox.list", status="pending"))["result"]
+        self.assertEqual([item["kind"] for item in pending["items"]], ["approval"])
 
     async def test_only_unrestricted_owner_receives_hosted_provider_security_prompts(self):
         self.enterContext(patch("oea.plugins.providers.catalog.command",
             lambda spec: (sys.executable, "-I", "-B", "-u", str(Path(__file__).with_name("test_mobile_providers.py")),
                           "peer", spec.id)))
         caller, aid, bid = await self.add_computer()
-        await caller.projects.create("Client", project_id="local")
+        await caller.projects.create("Client", project_id="local", visibility="shared")
         session = await caller.sessions.create("local")
         await call(self.host, "peers.set_provider_sharing", provider_id="codex", visibility="shared",
                    share_scope="selected_peers", peer_ids=[aid])
@@ -133,7 +163,7 @@ class PhoneRoleTests(MobileClient, PeerCase):
 
     async def test_unrestricted_phone_can_read_cached_group_history_but_cannot_send_offline(self):
         remote, remote_id, _ = await self.add_computer()
-        await remote.projects.create("Team", project_id="team")
+        await remote.projects.create("Team", project_id="team", visibility="shared")
         session = await remote.sessions.create("team")
         scope = dict(project_id="team", session_id=session["id"])
         await remote.peers.publish()
@@ -164,7 +194,7 @@ class PhoneRoleTests(MobileClient, PeerCase):
         self.assertIsNone(state["invitation"])
 
     async def test_dual_roles_partial_owner_scope_and_concurrent_approval(self):
-        await self.host.projects.create("Other", project_id="q")
+        await self.host.projects.create("Other", project_id="q", visibility="shared")
         await self.host.projects.create("Private", project_id="r", visibility="private")
         for project in ("p", "q"):
             await self.host.agents.save(AgentDefinition(id=project, name="Example", project_id=project))

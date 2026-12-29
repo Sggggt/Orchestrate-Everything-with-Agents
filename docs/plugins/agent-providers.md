@@ -44,7 +44,7 @@ The workbench retains a per-group directory of exact native IDs across sign-outs
 
 ### Mentions during an active turn
 
-OEA 5.1.0 checks the original login and calls `prepare(thread_id)` **before** passing a message to the native conversation. If the writer can steer its turn, it can accept the request immediately. Otherwise the adapter reports what it knows about that exact writer.
+OEA 5.1.1 checks the original login and calls `prepare(thread_id)` **before** passing a message to the native conversation. If the writer can steer its turn, it can accept the request immediately. Otherwise the adapter reports what it knows about that exact writer.
 
 | Evidence before sending | Adapter error | Group receipt and next step |
 | --- | --- | --- |
@@ -78,7 +78,7 @@ Reserve stdout for the JSONL protocol. The [transport](../../src/oea/plugins/pro
 | --- | --- |
 | `new(context_window=None)` | Create one native conversation in `self.directory` and return a summary with the declared native ID and `state`. |
 | `resolve(thread_id)` | Verify this ID belongs to the exact project directory. Return its summary. A true `empty` flag allows replacement of an empty mobile thread for window selection. |
-| `resume(thread_id)` | Optional. Reopen a conversation created by this adapter. Defaults to `resolve(thread_id)`. Report unavailable history without creating a replacement. |
+| `resume(thread_id, *, launch_mode=None)` | Reopen the original conversation. The default calls `resolve(thread_id)` for standard sessions and rejects isolated modes. Report unavailable history without creating a replacement. |
 | `prepare(thread_id)` | Acquire the exact writer without receiving the message body. The default calls `resolve`. Reject busy or inaccessible conversations unless the current turn can be steered. |
 | `send(thread_id, text)` | Submit a private turn to the prepared conversation. Return its state. |
 | `wake(thread_id, message)` | Process a directed mention. The message includes `id`, `board_id`, `project_id`, `session_id`, `content`, `reply_to`, `sender`, `recipient_registration_no` and `consumer_id` for a locally registered participant. A projected participant may have no local registration number. Return the actual turn state. Never create a replacement thread or publish a private response automatically. |
@@ -115,7 +115,11 @@ Desktop and Android use the same provider catalog. Android performs dictation on
 
 For clients requiring an exclusive process on every new conversation, set `isolated: true` in `agent_provider`. This option conveys no command grant. The [Claude Code adapter](../../integrations/claude-code/provider/provider.py) uses a dedicated [stream-json](https://code.claude.com/docs/en/cli-reference) session with a specific UUID and validates the native events. It does not import unrelated terminal sessions.
 
-From 4.10.0, declare optional `launch_modes` under `agent_provider`. Each entry supplies a unique `id`, a `name` and a `description`. Accept the optional keyword `launch_mode` on `new`. Only an explicit new conversation can select an advertised mode, with Host command access enabled. The Host dedicates a worker to this login. The plugin owns the native startup arguments and the approval policy. Permission choices may include `description` and `elevated`. Keep implementation modules in the package’s `adapter/` directory and use relative imports. Only bundled declarations may specify client installation profiles.
+Declare optional `launch_modes` under `agent_provider`. Each entry supplies a unique `id`, a `name` and a `description`. Accept the optional keyword `launch_mode` on `new` and `resume`. Users select a mode at creation. When they reopen the conversation, the Host checks the current declaration and command grant before passing the saved mode to a dedicated worker. Verify the original native ID and project directory. Reject an unsupported mode. Standard conversations receive no mode argument.
+
+The Host saves confirmed model, effort, window, permission and approval-policy selections for the exact conversation. On reopening, it applies them through `configure` under current permissions. Return the effective value and available choices. Unavailable settings appear in the existing controls notice. Sign-ins and individual approvals expire with their original session.
+
+The plugin owns the native startup arguments and the approval policy. Permission choices may include `description` and `elevated`. Keep implementation modules in the package’s `adapter/` directory and use relative imports. Only bundled declarations may specify client installation profiles.
 
 ## Changes and recovery
 

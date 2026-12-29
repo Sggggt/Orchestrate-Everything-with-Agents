@@ -1,6 +1,8 @@
 package org.oea.mobile
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
@@ -37,6 +39,14 @@ internal class InboxEntry(row: JSONObject) {
     val id = row.getString("id")
     val name = row.string("display_name")
     val project = row.string("project_id")
+    val peer = row.string("peer_id")
+    val agentId = row.string("agent_id")
+    val subject = listOf(row.string("project_name").ifBlank { project }, row.string("agent_name").ifBlank { agentId })
+        .filter { it.isNotBlank() }.joinToString(" · ")
+    val bindingRevision = row.optLong("binding_revision")
+    val granted = row.string("policy") == "allow"
+    val expiry = if (row.isNull("expires_at")) "长期有效" else
+        java.text.DateFormat.getDateTimeInstance().format(java.util.Date(row.getLong("expires_at"))) + " 到期"
     val title = row.string("title")
     val token = row.string("dir_token")
     val status = row.string("status")
@@ -50,8 +60,22 @@ internal class InboxEntry(row: JSONObject) {
             "input" -> "向运行中的命令发送输入"
             else -> "助手正在等待确认"
         }
-        listOfNotNull(action, preview?.string("target"), preview?.string("detail")).filter { it.isNotBlank() }.joinToString("\n")
+        listOfNotNull(action, preview?.string("operation"), preview?.string("target"), preview?.string("detail"))
+            .filter { it.isNotBlank() }.joinToString("\n")
     }
+    val scope = row.optJSONObject("preview")?.optJSONObject("scope")?.let { access ->
+        buildList {
+            add("原生沙箱 · 可写入私有工作目录")
+            add(if (access.optBoolean("commands")) "可执行命令" else "命令已禁用")
+            add(if (access.string("network") == "allow") "允许联网" else "禁止联网")
+            val folder = access.string("folder")
+            if (folder.isNotBlank()) add((if (access.string("write_scope") == "project") "可写项目目录 " else "项目目录 ") + folder)
+            for ((key, label) in listOf("writable" to "可写", "references" to "只读", "denied" to "禁止访问")) {
+                val paths = access.optJSONArray(key) ?: continue
+                for (i in 0 until paths.length()) add(label + " " + paths.getString(i))
+            }
+        }.joinToString(" · ")
+    } ?: "仅限此设备的此助手在该项目的原生沙箱内操作"
     val waiting = kind in setOf("approval", "workspace", "provider") && status in setOf("pending", "waiting", "awaiting_approval")
     val fields = row.optJSONArray("diff")?.let { changes ->
         List(changes.length()) {
@@ -119,23 +143,21 @@ internal fun Inbox(model: ChatModel, close: () -> Unit) {
 
 @Composable
 internal fun InboxContent(model: ChatModel) {
-    var filter by remember { mutableIntStateOf(0) }
     Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("全部", "待我处理", "协作消息").forEachIndexed { index, title ->
-                    FilterChip(filter == index, { filter = index }, { Text(title) })
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("all" to "全部", "pending" to "待我处理", "processed" to "已处理", "messages" to "协作消息").forEach { (key, title) ->
+                    FilterChip(model.inboxFilter == key, { model.filterInbox(key) }, { Text(title) })
                 }
             }
             if (model.inboxLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
-            val entries = model.inbox.filter { when (filter) {
-                1 -> it.waiting
-                2 -> it.kind == "message" || it.kind == "notice"
-                else -> true
-            } }
+            val entries = model.inbox
             LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
-                if (entries.isEmpty()) item { EmptyView("这里还没有消息") }
+                if (entries.isEmpty() && !model.inboxLoading) item { EmptyView("这里还没有消息") }
                 items(entries, key = { it.id }) { item -> DecisionCard(model, item) }
+                if (model.inboxCursor.isNotEmpty()) item {
+                    TextButton(model::loadEarlierInbox, enabled = !model.inboxLoading && model.screen.online) { Text("加载更早消息") }
+                }
             }
     }
 }
@@ -149,8 +171,10 @@ internal fun DecisionCard(model: ChatModel, item: InboxEntry) {
         border = if (command && item.waiting) androidx.compose.foundation.BorderStroke(1.dp, Color(0xffde9b28)) else null) {
         Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(item.name, color = palette.primary)
+            if (item.kind == "workspace") Text(item.subject, fontWeight = titleWeight)
             if (item.title.isNotBlank()) Text(item.title, fontWeight = titleWeight)
             if (item.summary.isNotBlank()) Text(item.summary)
+            if (item.kind == "workspace") Text(item.scope, style = MaterialTheme.typography.bodySmall)
             for ((field, before, after) in item.fields) {
                 Text(field, fontWeight = titleWeight)
                 Text("−  $before", color = palette.error)
@@ -172,11 +196,51 @@ internal fun DecisionCard(model: ChatModel, item: InboxEntry) {
                 "read" -> "已读"
                 else -> "请刷新查看处理结果"
             }, color = palette.onSurfaceVariant)
-            if (item.waiting && item.kind == "workspace" && model.canGrantWorkspace) {
-                TextButton(onClick = { model.decide(item.id, true, always = true) }, enabled = available) {
-                    Text("始终允许此助手")
+            if (item.kind == "workspace" && item.bindingRevision > 0 && model.canGrantWorkspace) {
+                var pending by remember(item.id) { mutableStateOf<List<InboxEntry>?>(null) }
+                if (item.waiting) TextButton(onClick = { model.reviewGrant(item) { pending = it } }, enabled = available) {
+                    Text("设置自动允许…")
+                }
+                if (item.granted) TextButton(onClick = { model.revokeGrant(item) }, enabled = available) {
+                    Text("撤销自动允许 · ${item.expiry}")
+                }
+                pending?.let { others ->
+                    if (item.waiting) GrantReview(item, others, available, { pending = null }) { duration, selected ->
+                        pending = null
+                        model.decide(item.id, true, duration, selected)
+                    }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun GrantReview(item: InboxEntry, others: List<InboxEntry>, enabled: Boolean, close: () -> Unit,
+                        confirm: (String, Set<String>) -> Unit) {
+    var duration by remember { mutableStateOf("hour") }
+    var selected by remember { mutableStateOf(emptySet<String>()) }
+    AlertDialog(onDismissRequest = close, title = { Text("确认自动允许") }, text = {
+        LazyColumn(Modifier.heightIn(max = 460.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            item {
+                Text(item.name + " · " + item.subject, fontWeight = titleWeight)
+                Text(item.summary)
+                Text(item.scope)
+                Text("此助手可在上述范围内自动写入、执行命令、发送输入和发布文件。到期后恢复逐次确认，可从收件箱撤销。")
+                Text("有效期", fontWeight = titleWeight)
+                for ((key, title) in listOf("hour" to "1 小时", "day" to "24 小时", "week" to "7 天", "permanent" to "长期")) {
+                    FilterChip(duration == key, { duration = key }, { Text(title) })
+                }
+                if (others.isNotEmpty()) Text("同时批准下列操作（可选）。未勾选的操作仍需单独处理。")
+            }
+            items(others, key = { it.id }) { other ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(other.id in selected, { selected = if (it) selected + other.id else selected - other.id })
+                    Text(other.summary)
+                }
+            }
+        }
+    }, confirmButton = {
+        TextButton({ confirm(duration, selected) }, enabled = enabled) { Text("允许本次并开启自动允许") }
+    }, dismissButton = { TextButton(close) { Text("取消") } })
 }

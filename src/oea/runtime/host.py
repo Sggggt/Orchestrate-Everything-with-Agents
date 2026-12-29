@@ -726,11 +726,16 @@ class Host:
             event(db, "run." + state, project_id=instance["project_id"], session_id=instance["session_id"], instance_id=instance["id"], run_id=run_id,
                   data={"state": state, "error": self.redact(error.as_dict()) if error else None, "wait": wait})
             following = self.messages.accept_pending(db, instance) if state in {"completed", "failed", "cancelled"} and locally_stopped and not unresolved else None
-            return run["workflow_run_id"] or True, instance["id"], following, locally_stopped and not unresolved
+            binding = None
+            if self.peers.connections and run["origin_peer_id"] and (agent := self.definitions.get(instance["agent_id"])) and agent.remote_workspace:
+                binding = one(db, "SELECT remote_peer_id FROM remote_agent_bindings WHERE agent_id=?", (agent.id,))
+            return run["workflow_run_id"] or True, instance["id"], following, locally_stopped and not unresolved, binding
         transition = await self.store.call(write, transaction=True)
         if not transition:
             return False
-        changed, instance_id, following, stopped = transition
+        changed, instance_id, following, stopped, binding = transition
+        if binding and self.peers.network:
+            self.peers.network.task(self.peers.chat.publish_result(binding["remote_peer_id"], run_id))
         if self.peers.connections and (context := self.active.get(run_id)) and context.scope.source == "platform":
             self.peers.chat.changed(context.instance["session_id"])
             origin = context.run.get("origin_peer_id")

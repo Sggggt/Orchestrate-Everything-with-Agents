@@ -113,7 +113,7 @@ def migrate_workspaces(data_dir=None, *, backup_dir=None, apply=False):
 
     def report(db, source):
         revision = db.execute("SELECT value FROM metadata WHERE key='schema_revision'").fetchone()
-        require(revision and revision[0] == "19",
+        require(revision and revision[0] == "20",
                 "SCHEMA_MISMATCH", "Run upgrade-state before migrating workspaces")
         value = inspect(db, source)
         plan.extend(_plan(db, source))

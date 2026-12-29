@@ -418,6 +418,7 @@ class Peers:
         await self.workspace.reconcile(connection.peer_id)
         await self.projections.cleanup(connection.peer_id)
         await self.outgoing.reconcile(connection)
+        await self.chat.reconcile(connection)
 
     async def accept_catalog(self, connection, data):
         peer_id = connection.peer_id
@@ -535,6 +536,10 @@ class Peers:
                 (peer_id, params["project_id"], params["session_id"])))
             self.notify()
             return {}
+        if operation == "control.group_result":
+            return await self.chat.record_result(peer_id, params)
+        if operation == "control.group_status":
+            return await self.chat.results(peer_id, params["run_ids"])
         if operation == "control.changed":
             gates = self.connections[peer_id].wake_gates
             if (token := params.get("closed_token")) and (gate := gates.pop(token, None)):
