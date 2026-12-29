@@ -6,7 +6,7 @@ Start Agent work on the computer, follow the response from your phone and answer
 
 ## Install
 
-Choose the wheel and signed APK from [OEA 5.1.1](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v5.1.1). Verify both files against [`SHA256SUMS`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.1.1/SHA256SUMS). For a source build, use the same revision for the [Host](../docs/native/README.md#build-and-package) and the [app](#build).
+Choose the matching desktop Setup and signed APK from [OEA 5.1.1](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v5.1.1). Verify both files against [`SHA256SUMS`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.1.1/SHA256SUMS). For a source build, use the same revision for the [Host](../docs/native/README.md#build-and-package) and the [app](#build).
 
 [Install the Host](../docs/getting-started.md#quick-install) with the `web` extra and install [oea-mobile.apk](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.1.1/oea-mobile.apk) on Android 10 or later. Run `oea start` to launch (or reuse) the Host and open the workbench, or start the Host with `oea serve` and open the workbench with `oea open` in another terminal.
 

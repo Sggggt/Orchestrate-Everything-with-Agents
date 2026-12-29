@@ -16,35 +16,44 @@ def destinations(folder, suffix, name="OEA"):
 
 
 def windows(home, override):
-    from win32com.client.dynamic import Dispatch
+    from win32com.shell import shell, shellcon
+    import pythoncom
 
-    shell = Dispatch("WScript.Shell")
-    desktop = Path(override or shell.SpecialFolders("Desktop"))
+    def shortcut():
+        return pythoncom.CoCreateInstance(shell.CLSID_ShellLink, None, pythoncom.CLSCTX_INPROC_SERVER,
+                                          shell.IID_IShellLink)
+
+    def owned(path):
+        if path.is_symlink() or not path.is_file():
+            return False
+        link = shortcut()
+        try:
+            link.QueryInterface(pythoncom.IID_IPersistFile).Load(str(path))
+            return Path(link.GetPath(shell.SLGP_RAWPATH)[0]) == target
+        except pythoncom.com_error:
+            return False  # Preserve malformed or inaccessible third-party shortcuts.
+
     target = home / "bin/OEA-Workbench.exe"
+    desktop = Path(override or shell.SHGetFolderPath(0, shellcon.CSIDL_DESKTOPDIRECTORY, 0, 0))
     shortcuts = [(desktop, "OEA", "")]
     if not override:
-        shortcuts.append((Path(shell.SpecialFolders("Programs")), "Exit OEA", "--stop"))
+        programs = shell.SHGetFolderPath(0, shellcon.CSIDL_PROGRAMS, 0, 0)
+        shortcuts.append((Path(programs), "Exit OEA", "--stop"))
     for folder, name, arguments in shortcuts:
-        windows_link(shell, folder, target, home, name, arguments)
-
-
-def windows_link(shell, desktop, target, home, name, arguments):
-    for path in destinations(desktop, ".lnk", name):
-        if not os.path.lexists(path):
-            break
-        if path.is_file() and not path.is_symlink() and Path(shell.CreateShortcut(str(path)).TargetPath) == target:
-            break
-    with tempfile.TemporaryDirectory(dir=desktop) as staging:
-        pending = Path(staging) / "OEA.lnk"
-        link = shell.CreateShortcut(str(pending))
-        link.TargetPath = str(target)
-        link.Arguments = arguments
-        link.WorkingDirectory = str(home)
-        link.IconLocation = f"{home / 'bin/oea.ico'},0"
-        link.Description = "Orchestrate Everything with Agents"
-        link.Save()
-        pending.replace(path)
-    print("Desktop:", path)
+        for path in destinations(folder, ".lnk", name):
+            if not os.path.lexists(path) or owned(path):
+                break
+        with tempfile.TemporaryDirectory(dir=folder) as staging:
+            pending = Path(staging) / "OEA.lnk"
+            link = shortcut()
+            link.SetPath(str(target))
+            link.SetArguments(arguments)
+            link.SetWorkingDirectory(str(home))
+            link.SetIconLocation(str(home / "bin/oea.ico"), 0)
+            link.SetDescription("Orchestrate Everything with Agents")
+            link.QueryInterface(pythoncom.IID_IPersistFile).Save(str(pending), True)
+            pending.replace(path)
+        print("Shortcut:", path)
 
 
 def linux(home, override):

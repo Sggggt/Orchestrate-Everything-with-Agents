@@ -62,12 +62,14 @@ def verify_entry(home, desktop, menu, python):
         subprocess.run([python, "-I", "-B", "-X", "utf8", "-c", """
 from pathlib import Path
 import sys
-from win32com.client.dynamic import Dispatch
+from win32com.shell import shell
+import pythoncom
 home, path = map(Path, sys.argv[1:])
-link = Dispatch('WScript.Shell').CreateShortcut(str(path))
-assert Path(link.TargetPath) == home / 'bin/OEA-Workbench.exe'
-assert Path(link.IconLocation.split(',')[0]) == home / 'bin/oea.ico'
-assert Path(link.WorkingDirectory) == home
+link = pythoncom.CoCreateInstance(shell.CLSID_ShellLink, None, pythoncom.CLSCTX_INPROC_SERVER, shell.IID_IShellLink)
+link.QueryInterface(pythoncom.IID_IPersistFile).Load(str(path))
+assert Path(link.GetPath(shell.SLGP_RAWPATH)[0]) == home / 'bin/OEA-Workbench.exe'
+assert Path(link.GetIconLocation()[0]) == home / 'bin/oea.ico'
+assert Path(link.GetWorkingDirectory()) == home
 from PIL import Image
 assert (256,256) in Image.open(home / 'bin/oea.ico').ico.sizes()
 """, home, path], check=True)

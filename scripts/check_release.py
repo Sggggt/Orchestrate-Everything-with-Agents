@@ -42,7 +42,7 @@ ARTIFACT_PATTERNS = (
 TEST_DATA_SUFFIXES = {".csv", ".tsv", ".json", ".jsonl", ".ndjson", ".xml", ".yaml", ".yml",
                       ".parquet", ".arrow", ".feather", ".pkl", ".pickle", ".npy", ".npz", ".xls", ".xlsx"}
 TEXT_SUFFIXES = {".py", ".js", ".mjs", ".cjs", ".css", ".svg", ".html", ".md", ".toml", ".yaml", ".yml", ".txt", ".ps1", ".cmd", ".sql",
-                 ".json", ".jsonl", ".ndjson", ".csv", ".tsv", ".xml", ".ini", ".cfg", ".env", ".ipynb", ".rs", ".lock",
+                 ".json", ".jsonl", ".ndjson", ".csv", ".tsv", ".xml", ".ini", ".cfg", ".env", ".ipynb", ".rs", ".go", ".lock",
                  ".gradle", ".kt", ".kts", ".properties"}
 PRIVATE = {
     "personal Windows path": re.compile(r"[A-Za-z]:[\\/]+Users[\\/]+(?!Public\b|<)[^\\/\s\"']+", re.I),

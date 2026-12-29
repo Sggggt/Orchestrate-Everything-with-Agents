@@ -117,6 +117,9 @@ def confirm_upgrade(data):
             answer = ctypes.windll.user32.MessageBoxW(None, question, "OEA Setup", 0x124) == 6
         elif sys.stdin.isatty():
             answer = input(question + " [y/N] ").strip().lower() in {"y", "yes"}
+        elif shutil.which("zenity"):
+            answer = subprocess.run(["zenity", "--question", "--default-cancel", "--title=OEA Setup",
+                                     "--text", question]).returncode == 0
     if not answer:
         raise ValueError("Your data and program are unchanged. To proceed, authorize backup and migration with --upgrade-state.")
     return True
@@ -126,6 +129,10 @@ def install(home, version):
     if home == home.parent or home == Path.home().resolve():
         raise ValueError("Choose a dedicated OEA home.")
     data = (home / "data").resolve()
+    previous_data = os.environ.get("OEA_DATA_DIR")
+    if previous_data and not os.environ.get("OEA_HOME") and not (data / "oea.sqlite").exists():
+        if (Path(previous_data).expanduser() / "oea.sqlite").is_file():
+            raise ValueError("Relocate the old OEA data directory offline before installing.")
     for path in (home, data):
         check_location(path)
     runtime = home / "runtime"
