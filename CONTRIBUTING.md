@@ -1,6 +1,6 @@
 # Contributing
 
-Use Python 3.12 or newer. Keep the virtual environment, test temporary directories and generated output outside the checkout. Create and activate an external environment using the [Windows PowerShell](docs/getting-started.md#windows-powershell), [Windows Command Prompt](docs/getting-started.md#windows-cmd), or [Linux](docs/getting-started.md#linux-macos) instructions, then install in editable mode from the repository root. Start the platform with `oea serve`.
+Use Python 3.12 or newer for development and Python 3.13 for desktop packaging. Keep virtual environments, test directories and generated files outside the checkout. Create an external environment with `python -m venv PATH_TO_ENV`, then follow the [source development instructions](docs/getting-started.md#development) from the repository root. Start the platform with `oea serve`.
 
 Use an isolated absolute `OEA_HOME` for development and tests; normal user state lives under `~/.oea/data`. Existing production data is never moved by installing a package or changing this variable. Keep `PYTHONDONTWRITEBYTECODE=1` set when using editable source.
 
