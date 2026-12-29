@@ -22,9 +22,9 @@
 
 ## Android 手机直连
 
-首次安装或从 4.7.x 升级时，请用手机打开[5.1.1 签名 APK](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.1.1/oea-mobile.apk)。正式版从 4.8.0 起，在应用启动或跨日回到前台时自动检查更新。手动检查时，在配对页或「设置」中点「检查更新」。发现新版本后点「下载更新」，校验通过再点「安装更新」。首次更新可能需要在 Android 设置中允许 OEA 安装应用，然后按系统提示确认。电脑端仍需单独安装对应平台的 wheel。
+首次安装或从 4.7.x 升级时，请用手机打开[5.1.1 签名 APK](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.1.1/oea-mobile.apk)。正式版从 4.8.0 起，在应用启动或跨日回到前台时自动检查更新。手动检查时，在配对页或「设置」中点「检查更新」。发现新版本后点「下载更新」，校验通过再点「安装更新」。首次更新可能需要在 Android 设置中允许 OEA 安装应用，然后按系统提示确认。电脑端仍需单独安装对应平台的 Setup。
 
-**实验性功能。电脑和手机应使用同版安装包。** 在电脑上[安装 OEA](getting-started.md#quick-install) 并启用 `web` 扩展。Android 10 及以上手机安装同版签名 APK。下载后对照同一发行版本的 `SHA256SUMS` 核对摘要。从 4.7.x 升级后，请重新配对。
+**实验性功能。电脑和手机应使用同版安装包。** 在电脑上[安装 OEA](getting-started.md#quick-install)。Android 10 及以上手机安装同版签名 APK。下载后对照同一发行版本的 `SHA256SUMS` 核对摘要。从 4.7.x 升级后，请重新配对。
 
 1. 在电脑工作台打开「已连接设备 → 添加设备 → 添加手机」。选「我的手机」可限定项目范围，选「协作手机」则按各项目的共享设置授权。选择连接方式，点「生成一次性邀请」。
 2. 手机点「扫码」扫描二维码，或在电脑点「复制邀请」，私下将完整邀请传到手机，点「粘贴邀请」。核对两端六位数字，手机点「连接」，再在电脑点「同意连接」。邀请五分钟内有效，成功后失效。
@@ -147,16 +147,7 @@ flowchart TD
 <a id="install"></a>
 ## 3. 安装与启动
 
-使用 Python 3.12+，安装与 Windows x64 或 Linux x64 匹配的预编译 wheel。把示例中的文件名替换为发布包完整文件名，普通安装不需要 Rust：
-
-MSVC 构建的 Windows wheel 还需要 [Microsoft Visual C++ v14 x64 运行库](getting-started.md#windows-runtime)，其中包含 `VCRUNTIME140.dll`。按链接中的步骤安装或修复并检查，再使用原生工具；OEA 安装器不会自动安装此系统依赖。
-
-```sh
-python -m pip install "./PLATFORM_WHEEL.whl[web,mcp,workbench]"
-oea start --allow-commands
-```
-
-`oea start` 会自动启动（或复用）本机宿主并打开已授权的浏览器工作台（初次默认地址为 `http://127.0.0.1:8890`）。如需在独立终端分别启动与打开，也可在一个终端执行 `oea serve --allow-commands`，在另一个终端执行 `oea open`；使用自定义状态目录时传入相同的 `--data-dir`。Windows 另提供 `Install-OEA.ps1 -Wheel PLATFORM_WHEEL.whl` 与 `Start-Workspace.ps1`，启动器默认开放已配置的命令能力并自动打开一次性登录链接。普通首页访问不授予管理权限。前台宿主可用 Ctrl+C 退出；关闭浏览器不会停止宿主。相同状态目录只由一个 Host 持有，已有宿主使用 PlatformClient 连接。安装环境、源码构建、外部虚拟环境和系统依赖见[安装指南](getting-started.md)。
+在电脑上下载并运行[对应平台的 Setup](getting-started.md#quick-install)。安装包自带 Python、依赖与原生组件。安装结束自动打开工作台，以后双击桌面的 **OEA** 图标即可。已有宿主会被复用，每次打开都会生成一次性登录链接。Linux 也可从应用菜单打开。使用原生工具前请检查[系统要求](native/README.md)。
 
 默认本机状态位于 `~/.oea/data`，必须位于 Git、源码和同步目录之外。`oea paths` 只报告路径；`OEA_HOME` 可显式选择另一个绝对用户根。更新环境不自动移动或迁移数据。源码 editable 模式没有原生组件时，本地原生工具明确不可用。
 
@@ -520,7 +511,7 @@ oea install-integration --client antigravity
 
 修改安装环境和离线备份前先停止宿主。完整保留状态目录，包括数据库、图检查点、秘密及其密钥材料、产物和连接信息。需要保留的外部工作目录与输入目录另行备份，备份按照私有运行数据管理。
 
-宿主停止后，激活其 Python 环境，安装与平台匹配的新版 wheel，按需完成离线状态升级后再运行 `oea serve`。产品、协议或 Schema 变化时，先核对[更新与迁移说明](getting-started.md#update-tool)。可编辑安装直接引用源码，前端修改后刷新浏览器，Python 修改后重启空闲宿主。选择可选 Windows 托管安装方式的用户，在对应宿主停止后将新版 wheel 传给安装器更新。更新安装不会搬迁用户数据。
+先完成在途任务并保存工作。Windows 从开始菜单选择 **Exit OEA**，Linux 从应用快捷菜单选择 **Exit OEA**。关闭客户端 MCP 后运行新版 Setup，按提示决定是否备份并离线升级数据。详见[更新与迁移说明](getting-started.md#update-tool)。
 
 ### 状态升级与迁移
 

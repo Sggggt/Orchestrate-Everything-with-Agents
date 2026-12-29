@@ -1,44 +1,31 @@
 # Getting started
 
-OEA uses the `oea` entry point and Python 3.12+. Native local execution is available for Windows x64 and Linux x64 through matching platform wheels. The wheel includes the Rust component; normal installation does not compile Rust or require Node/.NET for that component.
+Install OEA once for your own account. The desktop installers include a private Python runtime, the application, its dependencies and the matching native sandbox component. Installation works offline. You can remove the download after installation.
 
 <a id="quick-install"></a>
-## Install a platform wheel
+## Install OEA
 
-**Upgrading from 4.x or 5.0.0–5.1.0?** Stop the Host and follow the [offline upgrade guide](migration/README.md#peer-collaboration-in-500) before opening existing state. Projects migrated from 4.x start private. Existing 5.0.x and 5.1.0 sharing choices are preserved. New projects are private by default.
+**Existing installation?** [Exit the Host and review the data upgrade](#update-tool) first. Keep the previous environment available until you have checked your projects and conversations.
 
-Choose the Windows or Linux wheel from [OEA 5.1.1](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v5.1.1). For the experimental [Android workbench](../mobile/README.md#connect), install the signed APK from the same release on Android 10 or later. Verify each download against `SHA256SUMS` before installing.
-
-OEA 5.1.1 uses control protocol 9.0, OAP 1.0, state schema 20 and [Android direct-link protocol 4](mobile.md). See the [release notes](releases/5.1.1.md) and [update instructions](#update-tool).
-
-| System | File for 5.1.1 |
+| Download | How to use it |
 | --- | --- |
-| Windows x64 | [`orchestrate_everything_with_agents-5.1.1-py3-none-win_amd64.whl`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.1.1/orchestrate_everything_with_agents-5.1.1-py3-none-win_amd64.whl) |
-| Linux x64 | [`orchestrate_everything_with_agents-5.1.1-py3-none-linux_x86_64.whl`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.1.1/orchestrate_everything_with_agents-5.1.1-py3-none-linux_x86_64.whl) |
-| Android 10+ (experimental) | [oea-mobile.apk for 5.1.1](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.1.1/oea-mobile.apk) |
-| Android update metadata | [`oea-android.json`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.1.1/oea-android.json) |
-| Source distribution | [`orchestrate_everything_with_agents-5.1.1.tar.gz`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.1.1/orchestrate_everything_with_agents-5.1.1.tar.gz) |
-| Optional client plugins and Agent Provider v2 adapters | [`OEA-client-plugins-5.1.1.zip`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.1.1/OEA-client-plugins-5.1.1.zip) |
-| Integrity check | [`SHA256SUMS`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.1.1/SHA256SUMS) |
+| [Windows x64 Setup](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.1.1/OEA-Setup-5.1.1-windows-x64.exe) | Double-click the executable. Use Windows 11 with the required ProcessContainer capabilities. |
+| [Linux x86_64 Setup](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.1.1/OEA-Setup-5.1.1-linux-x86_64.run) | In file properties, allow executing the file as a program. Open it and choose **Run**. |
+| [Android 10+ signed APK](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.1.1/oea-mobile.apk) | [Pair the phone](../mobile/README.md#connect) with a matching Host. |
+| [Android update metadata](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.1.1/oea-android.json) | The Android client reads this manifest automatically. |
+| [Optional plugins](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.1.1/OEA-client-plugins-5.1.1.zip) | Follow the [integration guide](../integrations/README.md). |
+| [SHA256SUMS](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.1.1/SHA256SUMS) | Compare downloads using file properties or a SHA-256 tool. |
 
-Run the installation command from the directory containing the downloaded file. Windows uses `win_amd64`; Linux uses `linux_x86_64`. The Linux wheel is built on Ubuntu 22.04, requires a compatible C runtime, and is not a manylinux wheel. Native Linux tools also require host policy to permit unprivileged user and network namespaces.
+On first install, Setup opens the workbench. Use the **OEA** desktop icon for later visits. The Windows Start menu also has **Exit OEA**. Linux installs an application menu entry and a shortcut on the configured desktop. Some Linux desktops ask you to trust the shortcut or hide desktop icons. Select **OEA** in the application menu if needed. An existing unrelated shortcut is left in place.
 
-Windows users should complete the [Visual C++ runtime prerequisite](#windows-runtime) before starting native tools.
+A Linux terminal can also run `chmod +x OEA-Setup-5.1.1-linux-x86_64.run` and `./OEA-Setup-5.1.1-linux-x86_64.run`. Headless Linux installs without opening a browser. Use `~/.oea/bin/oea serve` to start a foreground Host. Pass `--no-start` to either installer for unattended installation without opening the workbench. This option declines an older state conversion unless you explicitly add `--upgrade-state`.
 
-To check a file against its entry in `SHA256SUMS`, use `Get-FileHash -Algorithm SHA256 FILE` in PowerShell or `sha256sum FILE` on Linux. Replace `FILE` with the downloaded filename.
-
-```sh
-python -m pip install "./orchestrate_everything_with_agents-5.1.1-py3-none-win_amd64.whl[web,mcp,workbench]"
-oea --version
-oea start --allow-commands
-```
-
-For Linux, use the `linux_x86_64` filename instead. A virtual environment keeps the installation separate from other Python applications. The optional [Windows installer](#windows-shortcuts) manages one for you. For native backend prerequisites and policy limitations, see [native execution](native/README.md). Unsupported platforms or missing capabilities do not silently run commands without isolation.
+Linux Setup targets Ubuntu 22.04 or compatible glibc systems. Native isolated execution needs [Bubblewrap and network namespace support](native/README.md). The Windows installer is not Authenticode-signed. The [Windows runtime prerequisite](#windows-runtime) applies to the native component.
 
 <a id="windows-runtime"></a>
 ### Windows x64 runtime prerequisite
 
-MSVC-built Windows wheels require the **Microsoft Visual C++ v14 Redistributable (x64)**, including `VCRUNTIME140.dll`. Install or repair the [current official x64 package](https://aka.ms/vc14/vc_redist.x64.exe), then follow any restart request from its installer. Microsoft requires a runtime version at least as recent as the MSVC toolset used to build the application; see its [supported runtime guidance](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist). The redistributable provides runtime libraries; Visual Studio and C++ build tools are not required for a prebuilt OEA wheel.
+The Windows sandbox component requires the **Microsoft Visual C++ v14 Redistributable (x64)**, including `VCRUNTIME140.dll`. Install or repair the [current official x64 package](https://aka.ms/vc14/vc_redist.x64.exe), then follow any restart request from its installer. Microsoft requires a runtime version at least as recent as the MSVC toolset used to build the application; see its [supported runtime guidance](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist). The redistributable provides runtime libraries; Visual Studio and C++ build tools are not required for Setup.
 
 You can inspect the registered x64 runtime from PowerShell:
 
@@ -49,12 +36,12 @@ Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\VisualStudio\14.0\VC\Run
 
 `Installed = 1` indicates a registered runtime. After starting OEA, run `oea request host.status` and check `native_component.state` and the backend capability report to verify that the component actually loads. A `VCRUNTIME140.dll` error or native-component startup failure calls for checking this prerequisite. The required Windows 11/PSEC capabilities still apply.
 
-`Install-OEA.ps1` installs OEA's Python environment and wheel; it does not install this system runtime. The OEA wheel does not bundle the Visual C++ runtime DLLs.
+Setup leaves system runtimes unchanged.
 
 <a id="start"></a>
 ## Start the workspace
 
-Run `oea start` to open the workbench in one step. It reuses a running Host for the same directory, or starts one in the foreground. Pass `--allow-commands` at startup to enable authorized command tools. If the default port is occupied by a different service, select an available port with `oea start --port PORT`.
+The desktop shortcut starts OEA with configured command tools enabled. To start it manually without that grant, run `oea start`. It reuses a running Host for the same directory, or starts one in the foreground. Pass `--allow-commands` at startup to enable authorized command tools. If the default port is occupied by a different service, select an available port with `oea start --port PORT`.
 
 For a first conversation without a new model key, create a project and a session. Open group chat, check the available clients and copy the join instructions into an already signed-in Codex or Antigravity client with the [OEA plugin](mcp.md). Select a starter draft and its recipients. By default a directed group request can wake the Codex or Antigravity conversation signed in to that registration number. Choose **Notify only** to deliver without waking.
 
@@ -72,7 +59,7 @@ Create a project, bind a folder and configure an Agent. Choose directory and net
 
 ### Android workbench (experimental)
 
-The `web` extra includes Pillow for image uploads and previews. If you installed only the base package, install the matching wheel with `[web]` before connecting the phone.
+Setup includes image upload and preview support for paired phones.
 
 [Download the signed 5.1.1 APK](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.1.1/oea-mobile.apk). Version 4.8.0 and later offer [on-device updates](../mobile/README.md#updates). Check the matching Host requirements before installing a newer protocol.
 
@@ -81,43 +68,14 @@ Open **Connected devices → Add device → Add phone**. Choose **My phone** for
 Android can work with OEA directly. For private conversations with other products, check the [provider and CLI requirements](../mobile/README.md#provider-setup) on the computer. The Host includes the Codex, Antigravity and Claude Code providers. The [optional bundle](../integrations/README.md) adds DeepSeek Harness and Hermes Agent.
 
 <a id="sdk-installation"></a>
-## Install into a Python environment
+## Use the installed Python SDK
 
-Keep the environment outside the checkout, and use its Python for SDK scripts.
-
-<a id="windows-powershell"></a>
-### Windows PowerShell
-
-```powershell
-python -m venv "$env:USERPROFILE\.venvs\oea"
-& "$env:USERPROFILE\.venvs\oea\Scripts\python.exe" -m pip install "./orchestrate_everything_with_agents-5.1.1-py3-none-win_amd64.whl[web,mcp,workbench]"
-& "$env:USERPROFILE\.venvs\oea\Scripts\oea.exe" start --allow-commands
-```
-
-<a id="windows-cmd"></a>
-### Windows Command Prompt
-
-```bat
-python -m venv "%USERPROFILE%\.venvs\oea"
-"%USERPROFILE%\.venvs\oea\Scripts\python.exe" -m pip install "./orchestrate_everything_with_agents-5.1.1-py3-none-win_amd64.whl[web,mcp,workbench]"
-"%USERPROFILE%\.venvs\oea\Scripts\oea.exe" start --allow-commands
-```
-
-<a id="linux-macos"></a>
-### Linux
-
-```sh
-python3 -m venv "$HOME/.venvs/oea"
-"$HOME/.venvs/oea/bin/python" -m pip install "./orchestrate_everything_with_agents-5.1.1-py3-none-linux_x86_64.whl[web,mcp,workbench]"
-"$HOME/.venvs/oea/bin/oea" start --allow-commands
-```
-
-Linux also requires the native backend's system dependencies. Installing a CLI environment does not make `import oea` available to another interpreter. Native macOS execution is not part of this release.
+Setup installs `oea` in the private environment. For SDK scripts, use `%USERPROFILE%\.oea\runtime\Scripts\python.exe` on Windows or `~/.oea/runtime/bin/python` on Linux. Keep your own dependencies separate. For editable installations, see [source development](#development).
 
 <a id="storage"></a>
 ## Data locations
 
-The default home is `~/.oea`. `data/` contains persistent state, checkpoints, secrets, workspaces and artifacts. The Windows convenience installer uses `runtime/`, `cache/` and `bin/` for its environment, caches and launchers. Other Python installations keep their executable environment wherever it was installed.
+The default home is `~/.oea`. `data/` contains persistent state, checkpoints, secrets, workspaces and artifacts. Setup uses `runtime/` for the application, `bin/` for launchers and `backups/` for previous installations. Windows adds the bin directory to your user PATH. Linux links `~/.local/bin/oea` if that name is free. Use the absolute `~/.oea/bin/oea` path if needed. Other Python installations keep their executable environment wherever it was installed.
 
 State must be on local disk outside source, Git and synchronized folders. `OEA_HOME` explicitly selects another absolute home; `--data-dir` selects a particular state directory. Neither option moves existing data. Retired `OEA_DATA_DIR` and `OEA_PYTHON` variables do not silently select startup locations. If an old location would be abandoned, startup reports relocation requirements instead of creating an empty replacement.
 
@@ -139,30 +97,12 @@ Keep `PYTHONDONTWRITEBYTECODE=1` and all caches/output outside the checkout. Wit
 
 Refresh the browser after static frontend changes and restart an idle host after Python changes. See [contributing](../CONTRIBUTING.md).
 
-<a id="windows-shortcuts"></a>
-## Windows convenience scripts
-
-```powershell
-.\Install-OEA.ps1 -Wheel .\orchestrate_everything_with_agents-5.1.1-py3-none-win_amd64.whl
-.\Start-Workspace.ps1
-```
-
-The installer creates the managed runtime, installs the wheel and places `oea` and launchers in `~/.oea/bin`. It does not install a compiler. Source builders may instead provide `OEA_NATIVE_ASSETS`; `-Editable` is an explicit development mode. Stop the host before updating its Python environment.
-
-The launcher starts or reuses the host and opens the browser. New hosts enable configured command/process tools by default, including when opening `Start-Workspace.cmd`. Use `-AllowCommands:$false` in PowerShell to start without that grant. It supports `-Port`, `-NoBrowser`, `-AllowCommands`, `-DataDir` and `-Python`. Reusing a host preserves its existing grant; `host.status.allow_commands` and `agents.check` report it. Changing that grant requires restarting the host after its active work is handled. The launcher does not migrate state, install dependencies or modify models.
-
 <a id="update-tool"></a>
 ## Update existing data and installations
 
-**Upgrading from 4.x or 5.0.0–5.1.0** requires an offline upgrade to schema 20. Stop the Host and client MCP processes before replacing the wheel. Keep the same data directory and retain the previous installation until you have checked the upgrade.
-
-1. Verify the new wheel against the release `SHA256SUMS`. In the stopped runtime, run `python -m pip install --upgrade "PLATFORM_WHEEL.whl[web,mcp,workbench]"`, substituting the actual wheel path.
-2. Before restarting, inspect the data with `oea upgrade-state --data-dir STATE_DIRECTORY --in-place`. Older schemas, including 17, 18 and 19, require an [offline upgrade](migration/README.md#peer-collaboration-in-500). Protocol-four and newer state supports a backed-up in-place upgrade or a separate target. Earlier formats require a separate target. If an in-place migration or [repair](migration/README.md#controller-settings) is needed, supply a new `--backup-dir` and `--apply`.
-3. Inspect private files with `oea migrate-workspaces --data-dir STATE_DIRECTORY`. If `changed` is true, repeat the command with `--backup-dir NEW_BACKUP_DIRECTORY --apply`. Choose a separate, unused path for this backup. Check that a subsequent inspection reports zero pending instances.
+1. Finish active work and uploads. Save changes in connected tools. For a desktop Host, select **Exit OEA** in the Windows Start menu or the Linux application shortcut menu. A foreground Host stops with Ctrl+C in its own terminal. If an earlier hidden launcher has no exit action, save work, sign out of the OS and sign back in before opening Setup. Close client MCP connections. An active Host blocks installation.
+2. Run the matching Setup. It retains the previous program files in a separate backup. Data from 4.x through 5.1.0 requires an [offline upgrade](migration/README.md#peer-collaboration-in-500) to schema 20. Confirm to create a verified backup before conversion. Declining preserves the existing program and state. On Linux, use a terminal when a desktop file manager cannot show interactive questions. The explicit `--upgrade-state` option authorizes this step for unattended installations.
+3. Open **OEA** and review projects, remembered devices and existing conversations. Projects from 4.x become private. Existing 5.0.x and 5.1.0 sharing settings remain. No automatic conversion is needed for another 5.1.1 installation. If you used custom directories or older migration tools, follow the [migration guide](migration/README.md) for the selected state directory and any pending workspace migration.
 4. Refresh installed client plugins with `oea install-integration --client codex --replace` or `oea install-integration --client antigravity --replace`. The installer backs up the previous integration. [Start the Host](#start) with the original data directory and reload the client. Run `oea request host.status` to check the running service.
 5. If you use DeepSeek Harness, Hermes Agent or Claude Code, extract [the optional bundle](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.1.1/OEA-client-plugins-5.1.1.zip) and refresh the [client files](../integrations/README.md). To upgrade an earlier Harness or Hermes provider to 2.1.2, select **Update plugin** and choose the matching ZIP in `packages/`. Updating ends current logins. Sign back in to the retained conversations.
 6. On Android, verify and install the matching signed APK (5.1.1, build **50101**). Check saved protocol 4 pairings in **Connected devices**. Earlier protocols require a fresh invitation.
-
-To reapply a wheel with the same installed version, stop the Host and client MCP processes, verify the current release checksums, then run `python -m pip install --force-reinstall --no-deps PLATFORM_WHEEL.whl`. The Windows installer also reapplies the selected wheel after resolving dependencies. Use matching Host and SDK package contents; the version string alone does not identify an exact archive. Refresh client plugins and official Skill revisions afterward.
-
-Continue with the [User Guide](user-guide.md), [中文指南](user-guide.zh-CN.md), [SDK](sdk.md) and [workflows](workflows.md).

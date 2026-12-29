@@ -45,7 +45,7 @@ Use `sessions.set_archived` or `agents.set_archived` with `archived=true` to arc
 
 Use `mcp.remove` or `skills.remove` for those registrations. Existing configuration references and original source files remain. Discover each action through `platform_guide` and use `platform_call` to execute it.
 
-The wheel includes the complete native plugin resources for both clients. Local runtime paths and connection selections are written only into the installed copies, never the reusable package.
+Desktop Setup includes the complete native plugin resources for both clients. Local runtime paths and connection selections are written only into the installed copies, never the reusable package.
 
 `MCPServer.expose_to_controller` controls new external Agent calls for every client; Agent grants and caller-owned receipt reads retain their existing behavior. Earlier stored settings use a retired client-specific key. Its [settings transition](migration/README.md#controller-settings) is part of the current [offline upgrade to schema 20](migration/README.md#peer-collaboration-in-500). Stop the Host and inspect older state before applying the upgrade.
 

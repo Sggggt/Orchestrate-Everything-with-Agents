@@ -13,7 +13,7 @@ python -B scripts/check_release.py
 
 Set `TMPDIR`, or Windows `TEMP` and `TMP`, to an external directory. Node is needed for JavaScript tests; browser assets need no bundling. Select relevant tests for a focused change. Generic contract tests use temporary synthetic inputs and protocol stubs, without provider keys or private services.
 
-As an optional Windows convenience alternative, `Install-OEA.ps1 -Editable` prepares the managed external runtime for this checkout, and `Start-Workspace.cmd` selects that runtime automatically. The shared `oea` commands remain the primary documented interface.
+Use an external virtual environment for editable installs. The [desktop installer](docs/getting-started.md) manages its own per-user runtime.
 
 Keep SDK, shared operations, CLI/MCP, browser and relevant module documentation consistent. Add tests for observable regressions. Preserve project ownership, revision checks, receipts and unknown-outcome handling. Code modules and matching interface documents are indexed in [docs/modules.md](docs/modules.md).
 

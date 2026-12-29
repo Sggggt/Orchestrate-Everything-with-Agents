@@ -9,7 +9,7 @@ Start with the **[User Guide](user-guide.md)** or **[中文用户指南](user-gu
 | Guide | What it covers |
 | --- | --- |
 | [User Guide](user-guide.md) · [中文用户指南](user-guide.zh-CN.md) | Concepts, browser walkthroughs, SDK/MCP entry points, results, maintenance and troubleshooting |
-| [Getting started](getting-started.md) | Platform wheels, Python SDK environments, local storage and first project |
+| [Getting started](getting-started.md) | Offline desktop installers, Python SDK environments, local storage and first project |
 | [Android workbench (experimental)](../mobile/README.md) · [Direct-link protocol](mobile.md) | Pair and revoke a phone, follow Agent tasks, edit basic settings and use supported Codex and Antigravity conversations |
 | [Python SDK](sdk.md) | Remote clients, owned hosts and isolated Agent processes |
 | [API Box and model protocols](models/README.md) | Shared model references, OpenAI Chat Completions, Anthropic Messages and streaming contracts |

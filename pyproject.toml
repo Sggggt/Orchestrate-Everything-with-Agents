@@ -40,6 +40,6 @@ path = "scripts/hatch_native.py"
 
 [tool.hatch.build.targets.sdist]
 exclude = ["/skills", "/mcp", "/PROJECT_SPEC.md", "/AGENTS.md"]
-include = ["src/oea/", "native/sandbox/", "docs/", "examples/", "tests/", "integrations/", "scripts/", ".github/", "README.md", "README.zh-CN.md", "CONTRIBUTING.md", "SECURITY.md", "LICENSE", "pyproject.toml", "constraints.txt", "Install-OEA.ps1", "Install-OEA.cmd", "Start-Workspace.ps1", "Start-Workspace.cmd", ".gitignore", ".gitattributes",
+include = ["src/oea/", "native/sandbox/", "docs/", "examples/", "tests/", "integrations/", "scripts/", ".github/", "README.md", "README.zh-CN.md", "CONTRIBUTING.md", "SECURITY.md", "LICENSE", "pyproject.toml", "constraints.txt", ".gitignore", ".gitattributes",
   "mobile/README.md", "mobile/*.gradle", "mobile/gradle.properties", "mobile/app/build.gradle", "mobile/app/src/**/*.kt", "mobile/app/src/**/*.xml",
   "mobile/app/proguard-rules.pro", "mobile/app/src/main/assets/*.txt"]

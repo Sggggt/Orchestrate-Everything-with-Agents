@@ -16,7 +16,7 @@ The overview instance picker and instance management show only instances from th
 
 [Download the signed Android 5.1.1 APK](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.1.1/oea-mobile.apk). Starting with 4.8.0, the app checks on launch and when you return on another day. To check manually, tap **检查更新** on the pairing screen or in **设置**. Tap **下载更新**, then **安装更新** and confirm in Android. Allow OEA as an installation source if prompted. Update the computer separately.
 
-[Install the matching OEA release](getting-started.md#quick-install) with the `web` extra on the computer. On Android 10 or later, install the matching signed APK. Check both downloads against the same release’s `SHA256SUMS`. Pair again after upgrading from 4.7.x. The phone controls are in Chinese.
+[Install the matching OEA release](getting-started.md#quick-install) on the computer. On Android 10 or later, install the matching signed APK. Check both downloads against the same release’s `SHA256SUMS`. Pair again after upgrading from 4.7.x. The phone controls are in Chinese.
 
 1. On the computer, choose **Connected devices → Add device → Add phone**. Choose **My phone** (optionally limited to selected projects) or **Teammate’s phone** (shared projects only). Create a one-time invitation.
 2. On the phone, tap **扫码** and scan the QR code, or use **Copy invitation** and paste it privately with **粘贴邀请**. Compare the six digits, tap **连接** and select **Approve** on the computer within five minutes.
@@ -123,16 +123,7 @@ The browser, SDK client and control MCP connect to the same host. A standalone S
 <a id="install"></a>
 ## 3. Install and start OEA
 
-Use Python 3.12+ and a prebuilt wheel matching Windows x64 or Linux x64. Replace the placeholder with the release filename; normal installation needs no Rust compiler:
-
-MSVC-built Windows wheels also require the [Microsoft Visual C++ v14 Redistributable (x64)](getting-started.md#windows-runtime). Follow the linked installation and inspection steps before using native tools.
-
-```sh
-python -m pip install "./PLATFORM_WHEEL.whl[web,mcp,workbench]"
-oea start --allow-commands
-```
-
-`oea start` starts (or reuses) the local Host and opens an authenticated browser workbench automatically (initial origin `http://127.0.0.1:8890`). To run the Host and browser login in separate terminals, start with `oea serve --allow-commands` and open with `oea open` in another terminal; pass the same `--data-dir` for custom state. Windows also provides `Install-OEA.ps1 -Wheel PLATFORM_WHEEL.whl` and `Start-Workspace.ps1`, which enables configured commands by default and opens a protected login link automatically. Plain homepage access does not grant management permissions. Ctrl+C stops a foreground host; closing the browser does not. One Host owns each state directory. Existing-host clients use PlatformClient. See [installation](getting-started.md) for isolated environments, source builds and backend prerequisites.
+Download and run the [desktop Setup](getting-started.md#quick-install) for your platform. It includes Python, dependencies and the native component. The **OEA** desktop icon opens the workbench with a new one-time sign-in link, reusing a running Host. Linux also provides an application menu entry. Check [native system requirements](native/README.md) before running isolated tools.
 
 Default state is `~/.oea/data`, outside Git, source and synchronized directories. `oea paths` only reports locations. `OEA_HOME` explicitly selects another absolute home; updating the environment does not move or migrate data. Source-only editable mode leaves native local tools unavailable until matching assets are supplied.
 
@@ -499,11 +490,11 @@ Let active work settle or inspect its cancellation and unresolved outcomes befor
 
 Stop the host before changing its installed environment or taking an offline backup. Preserve the complete state directory, including databases, graph checkpoints, secrets and their key material, artifacts and connection information. Back up external work/input directories separately when their contents are needed. Protect backups as private runtime data.
 
-With the host stopped, activate its Python environment and install the new matching platform wheel, and complete any required offline state upgrade before running `oea serve`. Check the [update and migration instructions](getting-started.md#update-tool) for product, protocol and schema changes. An editable installation references the source checkout directly; frontend changes need a browser refresh and Python changes need an idle-host restart. If you chose the optional Windows managed installation, pass the new wheel to its installer while that host is stopped. Installation updates do not relocate user data.
+Finish work and uploads, select **Exit OEA** from the Windows Start menu or Linux application menu, and close client MCP connections. Run the new Setup and review the [backup and upgrade instructions](getting-started.md#update-tool).
 
 ### State upgrades and migration
 
-OEA 5.1.1 uses control protocol 9.0 and state schema 20. Stop the Host before replacing the wheel. State from 4.x and 5.0.0 through 5.1.0 needs conversion. Follow the [offline upgrade instructions](migration/README.md#peer-collaboration-in-500) to check the version, backup and target. Projects migrated from 4.x start private. Existing 5.0.x and 5.1.0 sharing choices are preserved. Original identities, history, receipts, artifacts, checkpoints, credentials and budgets are retained. Retired manager business checkpoints remain on hold for review.
+OEA 5.1.1 uses control protocol 9.0 and state schema 20. Stop the Host before running Setup. State from 4.x and 5.0.0 through 5.1.0 needs conversion. Follow the [offline upgrade instructions](migration/README.md#peer-collaboration-in-500) to check the version, backup and target. Projects migrated from 4.x start private. Existing 5.0.x and 5.1.0 sharing choices are preserved. Original identities, history, receipts, artifacts, checkpoints, credentials and budgets are retained. Retired manager business checkpoints remain on hold for review.
 
 Inspect protocol-2 state with `oea upgrade-state --data-dir SOURCE`, then convert with `--target NEW_TARGET --apply`. Old graphs and unknown effects remain for review and are not replayed. Other supported legacy formats use `oea migrate`, also into a separate new target.
 

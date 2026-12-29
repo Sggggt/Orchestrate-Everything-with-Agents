@@ -14,7 +14,7 @@
 
 <p align="center">
   <sub>
-    <strong>MIT 开源许可</strong> · <strong>本地优先</strong>（<code>127.0.0.1</code> + SQLite）· <strong>Python 3.12+</strong> · <strong>Windows x64 &amp; Linux x64</strong> · <strong>Android 10+</strong> 加密伴侣 · <em>macOS 暂不支持原生沙箱</em>
+    <strong>MIT 开源许可</strong> · <strong>本地优先</strong>（<code>127.0.0.1</code> + SQLite）· <strong>内含 Python</strong> · <strong>Windows x64 &amp; Linux x64</strong> · <strong>Android 10+</strong> 加密伴侣 · <em>macOS 暂不支持原生沙箱</em>
   </sub>
 </p>
 
@@ -159,24 +159,19 @@ OEA 内置 **Codex**、**Antigravity** 与 **Claude Code**，并提供 **DeepSee
 
 ## 快速开始
 
-### 1. 启动本机工作台（Windows x64 / Linux x64，Python 3.12+）
+### 1. 安装并打开工作台
 
-从 [Releases（v5.1.1）](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v5.1.1) 下载对应系统 wheel 并运行（Linux 请将 `win_amd64` 替换为 `linux_x86_64`）：
+下载 [Windows x64 安装程序](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.1.1/OEA-Setup-5.1.1-windows-x64.exe) 或 [Linux x86_64 安装程序](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.1.1/OEA-Setup-5.1.1-linux-x86_64.run)。安装包内含 Python、依赖和原生组件，可离线安装。Windows 双击运行，Linux 在文件属性中允许作为程序执行后打开。
 
-```sh
-python -m pip install "./orchestrate_everything_with_agents-5.1.1-py3-none-win_amd64.whl[web,mcp,workbench]"
-oea start --allow-commands
-```
-
-`oea start` 会启动（或复用）`http://127.0.0.1:8890` 上的本机宿主并自动打开已认证的浏览器工作台。任意页面按 `Ctrl+K` 可快速跳转项目、会话、对话、用量中心、收件箱、已连接设备与外部智能体。
+安装结束会打开工作台。以后双击桌面上的 **OEA** 图标即可。重复打开会复用正在运行的宿主，并为浏览器签发新的一次性登录链接。升级前先保存工作，按[安装与升级指南](docs/getting-started.md#update-tool)退出宿主。
 
 <details>
 <summary><strong>校验摘要、Windows 运行库、macOS 说明与 4.x 至 5.1.0 升级指南</strong></summary>
 
 - 请对照 [`SHA256SUMS`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.1.1/SHA256SUMS) 校验下载包。
-- Windows wheel 已内置预编译原生沙箱组件（无需 Rust），仅需微软 [Visual C++ v14 x64 运行库](docs/getting-started.md#windows-runtime)。
+- Windows 安装程序已内置预编译原生沙箱组件（无需 Rust），仅需微软 [Visual C++ v14 x64 运行库](docs/getting-started.md#windows-runtime)。
 - **macOS：** 暂不支持原生 OS 沙箱；文档、SDK 客户端与外部集成可使用，本地沙箱命令执行需 Windows x64 或 Linux x64。
-- **从 5.0.3 或 5.1.0 升级** 需要先停止宿主和客户端 MCP 进程，安装 5.1.1 wheel，备份并[离线升级到 Schema 20](docs/migration/README.md#peer-collaboration-in-500)，再刷新客户端集成并更新 Android 至构建号 `50101`。已有项目的共享设置保留。
+- **从 5.0.3 或 5.1.0 升级** 需要先停止宿主和客户端 MCP 进程，运行 5.1.1 安装程序，同意备份并[离线升级到 Schema 20](docs/migration/README.md#peer-collaboration-in-500)，再刷新客户端集成并更新 Android 至构建号 `50101`。已有项目的共享设置保留。
 - **从 4.x 或 5.0.0–5.0.2 升级：** 请先停机备份状态目录，并按[离线升级指南](docs/migration/README.md#peer-collaboration-in-500)完成迁移后再重启。从 4.x 迁移的原有项目默认设为 **私密**，5.0.x 已有的共享设置会完整保留。
 
 </details>

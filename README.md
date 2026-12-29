@@ -14,7 +14,7 @@
 
 <p align="center">
   <sub>
-    <strong>MIT License</strong> · <strong>Local-First</strong> (<code>127.0.0.1</code> + SQLite) · <strong>Python 3.12+</strong> · <strong>Windows x64 &amp; Linux x64</strong> · <strong>Android 10+</strong> companion · <em>macOS native sandbox not yet supported</em>
+    <strong>MIT License</strong> · <strong>Local-First</strong> (<code>127.0.0.1</code> + SQLite) · <strong>Python included</strong> · <strong>Windows x64 &amp; Linux x64</strong> · <strong>Android 10+</strong> companion · <em>macOS native sandbox not yet supported</em>
   </sub>
 </p>
 
@@ -159,24 +159,19 @@ Start with a conversation. When a task deserves repeatable structure, open two f
 
 ## Quick Start
 
-### 1. Start the Local Workbench (Windows x64 / Linux x64, Python 3.12+)
+### 1. Install and open the workbench
 
-Download the matching wheel from [Releases (v5.1.1)](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v5.1.1) and run (use `linux_x86_64` on Linux):
+Download [Setup for Windows x64](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.1.1/OEA-Setup-5.1.1-windows-x64.exe) or [Setup for Linux x86_64](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.1.1/OEA-Setup-5.1.1-linux-x86_64.run). Both include Python, dependencies and the native component for offline installation. Double-click the Windows installer. On Linux, allow the downloaded file to run as a program, then open it.
 
-```sh
-python -m pip install "./orchestrate_everything_with_agents-5.1.1-py3-none-win_amd64.whl[web,mcp,workbench]"
-oea start --allow-commands
-```
-
-`oea start` launches (or reuses) the local Host at `http://127.0.0.1:8890` and opens an authenticated browser workbench. Press `Ctrl+K` anywhere to jump between projects, sessions, conversations, Usage, Inbox, Connected devices, and Other agents.
+Setup opens the workbench. Use the **OEA** desktop icon to return. Each launch reuses the existing Host when available and opens a fresh single-use browser login. Save your work and [exit the Host](docs/getting-started.md#update-tool) before upgrading.
 
 <details>
 <summary><strong>Checksums, Windows runtime, macOS status &amp; upgrading from 4.x through 5.1.0</strong></summary>
 
 - Verify downloads against [`SHA256SUMS`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.1.1/SHA256SUMS).
-- Windows wheels bundle the precompiled native sandbox component (no Rust required) and need the [Microsoft Visual C++ v14 x64 Redistributable](docs/getting-started.md#windows-runtime).
+- Windows Setup includes the precompiled native sandbox component (no Rust required) and needs the [Microsoft Visual C++ v14 x64 Redistributable](docs/getting-started.md#windows-runtime).
 - **macOS:** Native OS sandboxing is not yet supported. Documentation, SDK clients, and external integrations work, while local sandboxed command execution requires Windows x64 or Linux x64.
-- **Upgrading from 5.0.3 or 5.1.0** requires an [offline upgrade](docs/migration/README.md#peer-collaboration-in-500) to schema 20. Stop the Host and client MCP processes, install the 5.1.1 wheel, back up and upgrade the state directory, then refresh client integrations and Android (build `50101`). Existing sharing choices are preserved.
+- **Upgrading from 5.0.3 or 5.1.0** requires an [offline upgrade](docs/migration/README.md#peer-collaboration-in-500) to schema 20. Stop the Host and client MCP processes, run Setup and approve the backup and offline upgrade, then refresh client integrations and Android (build `50101`). Existing sharing choices are preserved.
 - **Upgrading from 4.x or 5.0.0–5.0.2:** Stop the Host and client MCP processes, back up your state directory, and run the [offline upgrade](docs/migration/README.md#peer-collaboration-in-500) before restarting. Projects migrated from 4.x start **Private**; existing 5.0.x sharing settings are preserved.
 
 </details>
