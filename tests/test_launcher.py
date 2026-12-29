@@ -1,6 +1,8 @@
 """Setup owns a private runtime and cannot overwrite a live Host or unrelated files."""
 
 import importlib.util
+from contextlib import ExitStack
+import sys
 from pathlib import Path
 import os
 import tempfile
@@ -19,7 +21,10 @@ def setup_module(name):
     return module
 
 
-setup = setup_module("install")
+maintenance = setup_module("maintenance")
+with patch.dict(sys.modules, {"maintenance": maintenance}):
+    setup = setup_module("install")
+    uninstall = setup_module("uninstall")
 desktop = setup_module("desktop")
 
 
@@ -80,10 +85,31 @@ class DesktopSetupTests(unittest.TestCase):
         (folder / "OEA.desktop").write_bytes(b"unrelated")
         home = self.base / "Demo 100% $USER"
         with patch.dict(os.environ, {"XDG_DATA_HOME": str(self.base / "menu")}):
-            desktop.linux(home, folder)
-            desktop.linux(home, folder)
+            for _ in range(2):
+                with tempfile.TemporaryDirectory(dir=self.base) as stage, ExitStack() as undo:
+                    for row in desktop.linux(home, folder, Path(stage)):
+                        maintenance.change_file(undo, Path(row["destination"]),
+                                                (Path(stage) / row["source"]).read_bytes(), 0o755)
+                    undo.pop_all()
         entry = folder / "OEA (2).desktop"
         self.assertTrue(os.access(entry, os.X_OK))
         self.assertIn("100%%", entry.read_text(encoding="utf-8"))
         self.assertEqual((folder / "OEA.desktop").read_bytes(), b"unrelated")
         self.assertEqual(len(list(folder.iterdir())), 2)
+
+    def test_shell_rollback_preserves_existing_and_concurrently_edited_files(self):
+        old, new, edited = (self.base / name for name in ("shortcut", "menu", "edited"))
+        old.write_bytes(b"previous")
+        with ExitStack() as undo:
+            for target in (old, new, edited):
+                maintenance.change_file(undo, target, b"installed")
+            edited.write_bytes(b"user edit")
+        self.assertEqual(old.read_bytes(), b"previous")
+        self.assertFalse(new.exists())
+        self.assertEqual(edited.read_bytes(), b"user edit")
+
+    def test_no_uninstall_of_an_unrecognized_directory(self):
+        with self.assertRaisesRegex(ValueError, "installation record"):
+            uninstall.uninstall(self.home, True)
+        self.assertTrue(self.data.exists())
+        self.assertTrue(self.previous.is_file())

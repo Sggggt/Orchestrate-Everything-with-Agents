@@ -243,10 +243,13 @@ class Host:
         counts, workflow_counts = await self.store.call(read)
         workflows = {row["state"]: row["count"] for row in workflow_counts}
         active_workflows = workflows.get("running", 0) + len(set(self.workflows.computation_owners.values()) & self.workflows.reviewing)
+        workers = set(self.providers.clients.values()) | set(self.peers.projections.workers.values())
         return {"version": __version__, "protocol_version": PROTOCOL_VERSION, "opened": self.opened, "closing": self.closing, "native_component": await inspect_component(),
                 "data_dir": str(self.root), "allow_commands": self.tools.providers["exec_command"].commands_enabled,
                 "active_executions": len(self.active) + active_workflows,
                 "active_agent_executions": len(self.active), "active_workflow_executions": active_workflows,
+                "active_provider_executions": sum(len(worker.active_turns) for worker in workers if not worker.closed),
+                "active_provider_requests": len(self.providers.wakes) + sum(worker.pending_writes for worker in workers),
                 "active_artifact_uploads": len(self.artifacts.receiving),
                 "runs": {row["state"]: row["count"] for row in counts}, "workflows": workflows, "engine": "langgraph"}
 

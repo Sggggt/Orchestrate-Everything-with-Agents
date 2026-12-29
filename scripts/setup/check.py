@@ -93,7 +93,8 @@ def check(setup, wheel, root):
     stub.write_text("import sys,pathlib;pathlib.Path(sys.argv[1]).write_text(sys.argv[2],encoding='utf-8')",encoding="utf-8")
     browser = f'"{Path(sys.executable).as_posix()}" -B "{stub.as_posix()}" "{capture.as_posix()}" %s'
     env = dict(os.environ, OEA_HOME=str(home), XDG_DATA_HOME=str(menu), BROWSER=browser,
-               PIP_NO_INDEX="1", PYTHONDONTWRITEBYTECODE="1", PYTHONUTF8="1")
+               PIP_NO_INDEX="1", PYTHONDONTWRITEBYTECODE="1", PYTHONUTF8="1",
+               OEA_DESKTOP_UPDATES="0")
     env.pop("PYTHONPATH", None)
     desktop.mkdir()
     other = desktop / ("OEA.lnk" if WINDOWS else "OEA.desktop")
@@ -106,7 +107,37 @@ def check(setup, wheel, root):
         if bool(p.returncode) != reject:
             raise RuntimeError((p.stdout + p.stderr).decode("utf-8", "replace")[-2000:])
         return p.stderr
+
+    def registry(root):
+        import winreg
+        suffix = hashlib.sha256(os.fsencode(str(root).casefold())).hexdigest()[:20]
+        snapshot = {}
+        for kind in ("Path", "App"):
+            try:
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, f"Software\\OEA-Test-{kind}-{suffix}") as key:
+                    snapshot[kind] = {k: v for k, v, _ in (winreg.EnumValue(key, i) for i in range(winreg.QueryInfoKey(key)[1]))}
+            except FileNotFoundError:
+                continue
+        return snapshot
+
+    def uninstall(directory, *flags):
+        env["OEA_HOME"] = str(directory)
+        binary = directory / "bin" / ("OEA-Uninstall.exe" if WINDOWS else "OEA-Uninstall")
+        assert binary.is_file()
+        subprocess.run([binary, *flags], env=env, cwd=root, timeout=120, check=True)
+        wait_for(lambda: not (directory / "runtime").exists() and not binary.exists()
+                 and not (directory / "setup.lock").exists(), seconds=120)
+        if WINDOWS:
+            assert not registry(directory)
+
     install()
+    if WINDOWS:
+        installed = registry(home)
+        assert installed["App"]["InstallLocation"] == str(home)
+        assert installed["App"]["UninstallString"] == f'"{home / "bin" / "OEA-Uninstall.exe"}"'
+        assert installed["Path"]["Path"].split(";").count(str(home / "bin")) == 1
+    else:
+        assert "OEA-Uninstall" in (menu / "applications/Uninstall OEA.desktop").read_text(encoding="utf-8")
     version = subprocess.check_output([command,"--version"],cwd=root,env=env,text=True).strip()
     assert version == wheel.name.split("-")[1]
     paths = json.loads(subprocess.check_output([command, "paths"],cwd=root,env=env))
@@ -147,8 +178,32 @@ def check(setup, wheel, root):
     with closing(sqlite3.connect(data / "oea.sqlite")) as db:
         assert db.execute("SELECT value FROM metadata WHERE key='setup_test'").fetchone() == ("preserve",)
     assert verify_entry(home,desktop,menu,python) == launch
-    assert len(list(desktop.iterdir())) == 2
+    assert len(list(desktop.glob("OEA*"))) == 2
     print("Verified desktop exit, stopped upgrade and retained data.",flush=True)
+
+    before_entries = {p: p.read_bytes() for folder in (desktop, menu)
+                      for p in folder.rglob("*") if p.is_file()}
+    before_receipt = (home / "runtime/installation.json").read_bytes()
+    with closing(sqlite3.connect(data / "oea.sqlite")) as db:
+        db.execute("UPDATE metadata SET value='19' WHERE key='schema_revision'")
+        db.commit()
+    # The offline converter rejects the mismatched checksum after shell changes.
+    assert b"upgrade" in install("--upgrade-state", reject=True).lower()
+    assert before_receipt == (home / "runtime/installation.json").read_bytes()
+    assert before_entries == {p: p.read_bytes() for folder in (desktop, menu)
+                              for p in folder.rglob("*") if p.is_file()}
+    if WINDOWS:
+        assert registry(home) == installed
+    with closing(sqlite3.connect(data / "oea.sqlite")) as db:
+        db.execute("UPDATE metadata SET value='20' WHERE key='schema_revision'")
+        db.commit()
+    uninstall(home, "--keep-data")
+    assert other.read_bytes() == b"unrelated" and not command.exists()
+    assert [p for p in desktop.rglob("*") if p.is_file()] == [other]
+    assert not [p for p in menu.rglob("*") if p.is_file()]
+    with closing(sqlite3.connect(data / "oea.sqlite")) as db:
+        assert db.execute("SELECT value FROM metadata WHERE key='setup_test'").fetchone() == ("preserve",)
+    print("Verified late failure rollback and uninstall with retained state.", flush=True)
 
     # Simulate a stopped schema-19 installation using its original table definitions.
     legacy = root / "previous"
@@ -171,6 +226,18 @@ def check(setup, wheel, root):
     before = hashlib.sha256(database.read_bytes()).digest()
     assert b"--upgrade-state" in install(reject=True)
     assert hashlib.sha256(database.read_bytes()).digest() == before and not (legacy / "runtime").exists()
+    with closing(sqlite3.connect(database)) as db:
+        db.execute("UPDATE metadata SET value='invalid' WHERE key='schema_sha256'")
+        db.commit()
+    assert b"upgrade" in install("--upgrade-state", reject=True).lower()
+    assert not (legacy / "runtime").exists()
+    assert not [p for folder in (desktop, legacy / "menu") for p in folder.rglob("*") if p.is_file()]
+    if WINDOWS:
+        assert not registry(legacy)
+    with closing(sqlite3.connect(database)) as db:
+        db.execute("UPDATE metadata SET value=? WHERE key='schema_sha256'", (previous,))
+        db.commit()
+    before = hashlib.sha256(database.read_bytes()).digest()
     install("--upgrade-state")
     saved, = (legacy / "backups").glob("setup-*/data/oea.sqlite")
     assert hashlib.sha256(saved.read_bytes()).digest() == before
@@ -178,6 +245,11 @@ def check(setup, wheel, root):
         assert db.execute("SELECT value FROM metadata WHERE key='schema_revision'").fetchone() == ("20",)
         assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
     print("Verified declined upgrade, original backup and offline conversion.", flush=True)
+    retained = legacy / "keep.txt"
+    retained.write_text("unrelated", encoding="utf-8")
+    uninstall(legacy, "--delete-data", "--confirm-delete-data")
+    assert not state.exists() and saved.exists() and retained.read_text(encoding="utf-8") == "unrelated"
+    print("Verified confirmed data removal while retaining backups and unrelated files.", flush=True)
 
 
 if __name__ == "__main__":

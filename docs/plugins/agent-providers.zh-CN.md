@@ -1,6 +1,6 @@
 # 第三方 Agent 对话插件开发指南
 
-适用于 OEA 5.1.1 的 **Agent Provider v2**。本文用一个可安装的本地回显示例，演示手机私聊、群聊 @ 和原生会话绑定。接入新产品时，沿用这套接口即可复用现有的群聊路由和 Android 页面。
+适用于 OEA 5.1.2 的 **Agent Provider v2**。本文用一个可安装的本地回显示例，演示手机私聊、群聊 @ 和原生会话绑定。接入新产品时，沿用这套接口即可复用现有的群聊路由和 Android 页面。
 
 完整实现与安装步骤见 [DeepSeek Harness、Hermes Agent 和 Claude Code 插件源码](../../integrations/README.zh-CN.md)。
 
@@ -165,7 +165,7 @@ logo 固定为 logo.png，最大 256 KiB，宽高均不超过 1024 像素。随�
 | 字段 | 接入时怎么填 |
 | --- | --- |
 | 顶层 `name` 和 `version` | 包名固定为 `provider-<id>`。版本由插件独立维护，更新时保留包名。 |
-| `agent_provider.protocol` | 使用整数 `2`。OEA 5.1.1 使用控制协议 9.0、移动协议 4，版本分别管理。 |
+| `agent_provider.protocol` | 使用整数 `2`。OEA 5.1.2 使用控制协议 9.0、移动协议 4，版本分别管理。 |
 | `id` 和 `name` | `id` 是稳定产品标识，建议使用小写字母、数字和单连字符。`name` 用于界面显示。两者都要避开已登记产品的名称和标识。 |
 | `thread_metadata` | 桌面客户端在 MCP 工具调用中提供的原生会话 ID 路径。模板从手机创建会话，故留空。 |
 | `executable` | 需要本机 CLI 时填程序名，例如 `example`，不带路径、子命令或 `.exe`。纯 API 插件可省略。 |
@@ -284,7 +284,7 @@ Codex 按原生父线程标识逐级核对目录与归属。Antigravity、DeepSe
 
 ### 跨机共享
 
-内置的三款对话插件和随 OEA 5.1.1 提供的 DeepSeek Harness、Hermes 2.1.2 插件支持[跨机使用](../api.md#cross-device-conversations)。通过 `peers.list` 的 `supported_providers` 核对当前已启用的适配器。普通第三方插件保持本机使用，沿用同一名称或声明 `protocol: 2` 不会取得共享资格。
+内置的三款对话插件和随 OEA 5.1.2 提供的 DeepSeek Harness、Hermes 2.1.2 插件支持[跨机使用](../api.md#cross-device-conversations)。通过 `peers.list` 的 `supported_providers` 核对当前已启用的适配器。普通第三方插件保持本机使用，沿用同一名称或声明 `protocol: 2` 不会取得共享资格。
 
 运行机负责限制目录、命令和启动模式。业务问题可交给发起方回答，安全操作只允许运行机主人或未限定项目范围的机主手机确认。协作方不能切换到全盘权限、绕过审批或直接更改运行机的配置。
 

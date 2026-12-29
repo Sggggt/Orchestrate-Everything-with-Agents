@@ -1,6 +1,6 @@
 # Getting started
 
-Install OEA once for your own account. The desktop installers include a private Python runtime, the application, its dependencies and the matching native sandbox component. Installation works offline. You can remove the download after installation.
+Install OEA once for your own account. The desktop installers include a private Python runtime, the application, its dependencies and the matching native sandbox component. The application installs offline once system prerequisites are available. You can remove the download after installation.
 
 <a id="quick-install"></a>
 ## Install OEA
@@ -9,34 +9,25 @@ Install OEA once for your own account. The desktop installers include a private 
 
 | Download | How to use it |
 | --- | --- |
-| [Windows x64 Setup](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.1.1/OEA-Setup-5.1.1-windows-x64.exe) | Double-click the executable. Use Windows 11 with the required ProcessContainer capabilities. |
-| [Linux x86_64 Setup](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.1.1/OEA-Setup-5.1.1-linux-x86_64.run) | In file properties, allow executing the file as a program. Open it and choose **Run**. |
-| [Android 10+ signed APK](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.1.1/oea-mobile.apk) | [Pair the phone](../mobile/README.md#connect) with a matching Host. |
-| [Android update metadata](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.1.1/oea-android.json) | The Android client reads this manifest automatically. |
-| [Optional plugins](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.1.1/OEA-client-plugins-5.1.1.zip) | Follow the [integration guide](../integrations/README.md). |
-| [SHA256SUMS](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.1.1/SHA256SUMS) | Compare downloads using file properties or a SHA-256 tool. |
+| [Windows x64 Setup](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.1.2/OEA-Setup-5.1.2-windows-x64.exe) | Double-click the executable. Use Windows 11 with the required ProcessContainer capabilities. |
+| [Linux x86_64 Setup](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.1.2/OEA-Setup-5.1.2-linux-x86_64.run) | In file properties, allow executing the file as a program. Open it and choose **Run**. |
+| [Android 10+ signed APK](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.1.2/oea-mobile.apk) | [Pair the phone](../mobile/README.md#connect) with a matching Host. |
+| [Android update metadata](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.1.2/oea-android.json) | The Android client reads this manifest automatically. |
+| [Optional plugins](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.1.2/OEA-client-plugins-5.1.2.zip) | Follow the [integration guide](../integrations/README.md). |
+| [SHA256SUMS](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.1.2/SHA256SUMS) | Compare downloads using file properties or a SHA-256 tool. |
 
-On first install, Setup opens the workbench. Use the **OEA** desktop icon for later visits. The Windows Start menu also has **Exit OEA**. Linux installs an application menu entry and a shortcut on the configured desktop. Some Linux desktops ask you to trust the shortcut or hide desktop icons. Select **OEA** in the application menu if needed. An existing unrelated shortcut is left in place.
+Choose a dedicated local installation folder in the wizard. Keep the detected folder when updating. Setup shows progress and reports installation errors. Use the option to open the workbench when finished. Use the **OEA** desktop icon for later visits. The system tray provides **Open workbench**, **Status and background tasks** and **Exit OEA**. The Windows Start menu also has **Exit OEA**. Linux installs an application menu entry and a shortcut on the configured desktop. Some Linux desktops ask you to trust the shortcut or hide desktop icons. Select **OEA** in the application menu if needed. The Linux tray needs GTK 3 and Ayatana AppIndicator, AppIndicator or an X11 tray with XEmbed support. On desktops without a tray, use the application menu. Setup preserves unrelated shortcuts.
 
-A Linux terminal can also run `chmod +x OEA-Setup-5.1.1-linux-x86_64.run` and `./OEA-Setup-5.1.1-linux-x86_64.run`. Headless Linux installs without opening a browser. Use `~/.oea/bin/oea serve` to start a foreground Host. Pass `--no-start` to either installer for unattended installation without opening the workbench. This option declines an older state conversion unless you explicitly add `--upgrade-state`.
+A Linux terminal can also run `chmod +x OEA-Setup-5.1.2-linux-x86_64.run` and `./OEA-Setup-5.1.2-linux-x86_64.run`. Headless Linux installs without opening a browser. Use `~/.oea/bin/oea serve` to start a foreground Host. Pass `--no-start` to either installer for unattended installation without opening the workbench. This option declines an older state conversion unless you explicitly add `--upgrade-state`. See [download automation and the 5.1.1 transition](releases/desktop-downloads.md).
 
 Linux Setup targets Ubuntu 22.04 or compatible glibc systems. Native isolated execution needs [Bubblewrap and network namespace support](native/README.md). The Windows installer is not Authenticode-signed. The [Windows runtime prerequisite](#windows-runtime) applies to the native component.
 
 <a id="windows-runtime"></a>
 ### Windows x64 runtime prerequisite
 
-The Windows sandbox component requires the **Microsoft Visual C++ v14 Redistributable (x64)**, including `VCRUNTIME140.dll`. Install or repair the [current official x64 package](https://aka.ms/vc14/vc_redist.x64.exe), then follow any restart request from its installer. Microsoft requires a runtime version at least as recent as the MSVC toolset used to build the application; see its [supported runtime guidance](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist). The redistributable provides runtime libraries; Visual Studio and C++ build tools are not required for Setup.
+Before installation, Setup checks the registered Microsoft Visual C++ v14 x64 runtime version and loads the required system DLLs. The minimum comes from the build toolchain and the bundled Python interpreter. No Visual Studio installation is required.
 
-You can inspect the registered x64 runtime from PowerShell:
-
-```powershell
-Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64' |
-    Select-Object Installed, Version
-```
-
-`Installed = 1` indicates a registered runtime. After starting OEA, run `oea request host.status` and check `native_component.state` and the backend capability report to verify that the component actually loads. A `VCRUNTIME140.dll` error or native-component startup failure calls for checking this prerequisite. The required Windows 11/PSEC capabilities still apply.
-
-Setup leaves system runtimes unchanged.
+If the runtime is missing or too old, choose **Yes** to download the installer directly from Microsoft, check its Microsoft signature and open it. This step needs an internet connection and may request administrator permission. Choose **No** to open the [official x64 download](https://aka.ms/vc14/vc_redist.x64.exe) in a browser and retry after installing or repairing it. **Cancel** exits Setup. If Microsoft requests a restart, restart Windows and run OEA Setup again. In unattended mode, install the runtime first. See [Microsoft’s runtime version guidance](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist/).
 
 <a id="start"></a>
 ## Start the workspace
@@ -61,7 +52,7 @@ Create a project, bind a folder and configure an Agent. Choose directory and net
 
 Setup includes image upload and preview support for paired phones.
 
-[Download the signed 5.1.1 APK](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.1.1/oea-mobile.apk). Version 4.8.0 and later offer [on-device updates](../mobile/README.md#updates). Check the matching Host requirements before installing a newer protocol.
+[Download the signed 5.1.2 APK](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.1.2/oea-mobile.apk). Version 4.8.0 and later offer [on-device updates](../mobile/README.md#updates). Check the matching Host requirements before installing a newer protocol.
 
 Open **Connected devices → Add device → Add phone**. Choose **My phone** for personal access or **Teammate’s phone** for shared projects. Create a one-time invitation, scan the QR code or paste the invitation on the phone, verify the six digits and tap **加密连接**. Select **Approve** on the computer. See [pairing, access and revocation](../mobile/README.md#connect).
 
@@ -75,7 +66,7 @@ Setup installs `oea` in the private environment. For SDK scripts, use `%USERPROF
 <a id="storage"></a>
 ## Data locations
 
-The default home is `~/.oea`. `data/` contains persistent state, checkpoints, secrets, workspaces and artifacts. Setup uses `runtime/` for the application, `bin/` for launchers and `backups/` for previous installations. Windows adds the bin directory to your user PATH. Linux links `~/.local/bin/oea` if that name is free. Use the absolute `~/.oea/bin/oea` path if needed. Other Python installations keep their executable environment wherever it was installed.
+The default home is `~/.oea`. A custom installation saves the selected location in `~/.oea/install-location`. Restore access to a missing drive before opening OEA. `data/` contains persistent state, checkpoints, secrets, workspaces and artifacts. Setup uses `runtime/` for the application, `bin/` for launchers and `backups/` for previous installations. Windows adds the bin directory to your user PATH. Linux links `~/.local/bin/oea` if that name is free. Use the absolute `~/.oea/bin/oea` path if needed. Other Python installations keep their executable environment wherever it was installed.
 
 State must be on local disk outside source, Git and synchronized folders. `OEA_HOME` explicitly selects another absolute home; `--data-dir` selects a particular state directory. Neither option moves existing data. Retired `OEA_DATA_DIR` and `OEA_PYTHON` variables do not silently select startup locations. If an old location would be abandoned, startup reports relocation requirements instead of creating an empty replacement.
 
@@ -100,9 +91,23 @@ Refresh the browser after static frontend changes and restart an idle host after
 <a id="update-tool"></a>
 ## Update existing data and installations
 
+### Desktop updates
+
+When the tray is available, OEA checks GitHub for a new stable version about once a day. Choose **Check for updates** to check manually, or **Disable automatic checks** to stop automatic checks. Set `OEA_DESKTOP_UPDATES=0` before launching the desktop application to suppress the update controls and network checks.
+
+OEA downloads the matching Setup and checks its size and SHA-256 against the release. Choose **Install update** and confirm before the installer takes over. Finish active Agent work, workflows, uploads and provider turns or confirmations first. The updater uses the existing installation location. Without a tray, download the new Setup from [the release page](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases).
+
+### Manual update
+
 1. Finish active work and uploads. Save changes in connected tools. For a desktop Host, select **Exit OEA** in the Windows Start menu or the Linux application shortcut menu. A foreground Host stops with Ctrl+C in its own terminal. If an earlier hidden launcher has no exit action, save work, sign out of the OS and sign back in before opening Setup. Close client MCP connections. An active Host blocks installation.
-2. Run the matching Setup. It retains the previous program files in a separate backup. Data from 4.x through 5.1.0 requires an [offline upgrade](migration/README.md#peer-collaboration-in-500) to schema 20. Confirm to create a verified backup before conversion. Declining preserves the existing program and state. On Linux, use a terminal when a desktop file manager cannot show interactive questions. The explicit `--upgrade-state` option authorizes this step for unattended installations.
-3. Open **OEA** and review projects, remembered devices and existing conversations. Projects from 4.x become private. Existing 5.0.x and 5.1.0 sharing settings remain. No automatic conversion is needed for another 5.1.1 installation. If you used custom directories or older migration tools, follow the [migration guide](migration/README.md) for the selected state directory and any pending workspace migration.
+2. Run the matching Setup. It retains the previous program files in a separate backup. If installation fails before completion, Setup restores the prior runtime, shortcuts and registration changes. Data from 4.x through 5.1.0 requires an [offline upgrade](migration/README.md#peer-collaboration-in-500) to schema 20. Confirm to create a verified backup before conversion. Declining preserves the existing program and state. On Linux, use a terminal when a desktop file manager cannot show interactive questions. The explicit `--upgrade-state` option authorizes this step for unattended installations.
+3. Open **OEA** and review projects, remembered devices and existing conversations. Projects from 4.x become private. Existing 5.0.x and 5.1.0 sharing settings remain. Upgrading from 5.1.1 keeps schema 20 and requires no data conversion. If you used custom directories or older migration tools, follow the [migration guide](migration/README.md) for the selected state directory and any pending workspace migration.
 4. Refresh installed client plugins with `oea install-integration --client codex --replace` or `oea install-integration --client antigravity --replace`. The installer backs up the previous integration. [Start the Host](#start) with the original data directory and reload the client. Run `oea request host.status` to check the running service.
-5. If you use DeepSeek Harness, Hermes Agent or Claude Code, extract [the optional bundle](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.1.1/OEA-client-plugins-5.1.1.zip) and refresh the [client files](../integrations/README.md). To upgrade an earlier Harness or Hermes provider to 2.1.2, select **Update plugin** and choose the matching ZIP in `packages/`. Updating ends current logins. Sign back in to the retained conversations.
-6. On Android, verify and install the matching signed APK (5.1.1, build **50101**). Check saved protocol 4 pairings in **Connected devices**. Earlier protocols require a fresh invitation.
+5. If you use DeepSeek Harness, Hermes Agent or Claude Code, extract [the optional bundle](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.1.2/OEA-client-plugins-5.1.2.zip) and refresh the [client files](../integrations/README.md). To upgrade an earlier Harness or Hermes provider to 2.1.2, select **Update plugin** and choose the matching ZIP in `packages/`. Updating ends current logins. Sign back in to the retained conversations.
+6. On Android, verify and install the matching signed APK (5.1.2, build **50102**). Check saved protocol 4 pairings in **Connected devices**. Earlier protocols require a fresh invitation.
+
+## Uninstall
+
+Exit OEA first. On Windows open **Settings → Apps → Installed apps → OEA → Uninstall**. On Linux select **Uninstall OEA** in the application menu. For a headless installation the executable is `bin/OEA-Uninstall` under the installation folder. Use `--keep-data` for unattended removal that preserves state.
+
+Uninstall keeps data by default. Reinstall in the same folder to use it again. Removing data requires a separate choice and a second confirmation. It permanently removes the managed data directory, including database, keys, artifacts and private workspaces. User backups, external workspaces and original project directories are retained. A recognized existing data link to a managed directory under the same OEA home can be kept during updates. Uninstall refuses to delete the linked original.

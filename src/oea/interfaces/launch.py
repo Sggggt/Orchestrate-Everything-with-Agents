@@ -16,7 +16,8 @@ async def _open(url):
         print("Could not start a browser. Run oea open --print-url in another terminal.")
 
 
-def serve(data_dir=None, *, host="127.0.0.1", port=None, allow_commands=False, open_browser=False):
+def serve(data_dir=None, *, host="127.0.0.1", port=None, allow_commands=False, open_browser=False,
+          desktop_ready=None):
     root = resolve_data_dir(data_dir)
     saved = None
     if (root / "client.json").is_file():
@@ -51,6 +52,8 @@ def serve(data_dir=None, *, host="127.0.0.1", port=None, allow_commands=False, o
         async def startup(self, sockets=None):
             await super().startup(sockets=sockets)
             if self.started:
+                if desktop_ready:
+                    desktop_ready(self)
                 ticket = app.state.browser_logins.issue()["ticket"]
                 await _open(url + "/#oea-login=" + ticket)
 

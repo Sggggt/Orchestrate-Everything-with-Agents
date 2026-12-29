@@ -50,6 +50,8 @@ class Client:
         self.provider = registration.spec.id
         self.authority = authority
         self.locks = {}
+        self.active_turns = set()
+        self.pending_writes = 0
         self.unavailable_controls = {}
         self.wake_gates = {}
         self.opening = asyncio.Lock()
@@ -72,6 +74,7 @@ class Client:
     async def receive(self, packet):
         event = packet["params"]
         if isinstance(event, dict) and event.get("kind") == "provider" and event.get("turn_idle"):
+            self.active_turns.discard(event.get("thread_id"))
             gate = self.wake_gates.get(event.get("thread_id"))
             if gate:
                 gate.signal()
@@ -98,6 +101,7 @@ class Client:
             await self.emit({**event, "provider": self.provider, "project_id": self.project})
 
     async def disconnected(self):
+        self.active_turns.clear()
         self.end_waits()
         # Do not infer a cancelled turn from the worker disappearing.
         if self.signed_out is not None:
@@ -158,8 +162,29 @@ class Client:
         if self.projection:
             params["_projected_commands"] = self.authority.host.tools.providers["exec_command"].commands_enabled
             params["_managed_write"] = self.authority.managed_write(self)
-        result = await self.rpc.request(method, {**params, "_commands": self.authority.commands_enabled})
+        starting = method in ("send", "wake") and tid not in self.active_turns
+        writing = method in {"new", "prepare", "send", "wake", "resume", "stop", "approve", "configure"}
+        if writing:
+            self.pending_writes += 1
+        if starting:
+            # Idle can arrive on the reader before the submission response.
+            self.active_turns.add(tid)
+        try:
+            result = await self.rpc.request(method, {**params, "_commands": self.authority.commands_enabled})
+        except RuntimeFault as error:
+            if starting and error.code not in ("PROVIDER_TIMEOUT", "PROVIDER_DISCONNECTED"):
+                self.active_turns.discard(tid)
+            raise
+        finally:
+            if writing:
+                self.pending_writes -= 1
         require(isinstance(result, dict), "PROVIDER_ERROR", "插件响应格式无效。")
+        if method in ("send", "wake", "history", "resolve", "stop", "resume", "approve") and tid:
+            if result.get("state") in {"idle", "completed", "failed", "cancelled", "interrupted"}:
+                self.active_turns.discard(tid)
+            elif (method in ("resume", "resolve", "history") and result.get("state") in {"running", "waiting"}
+                  and not result.get("read_only")):
+                self.active_turns.add(tid)
         if method in ("children", "child_history"):
             require(result.pop("thread_id", None) == tid and isinstance(result.get("items"), list)
                     and (method == "children" or result.get("id") == params.get("child_id") and result.get("read_only") is True),
@@ -175,6 +200,7 @@ class Client:
 
     async def close(self):
         self.closed = True
+        self.active_turns.clear()
         self.end_waits()
         if self.signed_out is not None:
             self.signed_out.set()

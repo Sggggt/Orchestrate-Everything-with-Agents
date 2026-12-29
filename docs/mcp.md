@@ -1,6 +1,6 @@
 # MCP and client Skills
 
-OEA 5.1.1 uses control protocol 9.0, state schema 20 and OAP 1.0. Install the matching OEA package with the `mcp` extra. On the workbench MCP page choose **Install client plugin** and select your client, or use the corresponding CLI command below.
+OEA 5.1.2 uses control protocol 9.0, state schema 20 and OAP 1.0. Install the matching OEA package with the `mcp` extra. On the workbench MCP page choose **Install client plugin** and select your client, or use the corresponding CLI command below.
 
 The plugin lets an external Agent operate OEA. **MCP** exposes operation discovery, calls and receipts. The bundled **Skill** guides the Agent to the relevant workflow and verification steps. The Host enforces access. A Skill cannot grant permissions.
 

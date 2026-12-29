@@ -52,6 +52,21 @@ class UserHomeTests(unittest.TestCase):
         self.assertEqual(missing.exception.code, "HOST_NOT_CONFIGURED")
         self.assertFalse(expected.exists(), "A client must not create another host's state")
 
+    def test_setup_location_is_shared_by_cli_and_sdk_and_missing_targets_fail_closed(self):
+        location = self.root / ".oea/install-location"
+        location.parent.mkdir()
+        custom = self.root / "示例 OEA"
+        custom.mkdir()
+        location.write_text(str(custom), encoding="utf-8")
+        with patch("pathlib.Path.home", return_value=self.root):
+            self.assertEqual(user_home(), self.root / "home")
+            with patch.dict(os.environ, {"OEA_HOME": ""}):
+                self.assertEqual(installation_paths()["home"], str(custom))
+                self.assertEqual(resolve_data_dir(), custom / "data")
+                custom.rmdir()
+                with self.assertRaises(RuntimeFault):
+                    user_home()
+
     def test_home_override_must_be_absolute_and_state_remains_outside_git(self):
         with patch.dict(os.environ, {"OEA_HOME": "relative-home"}), self.assertRaises(RuntimeFault):
             user_home()

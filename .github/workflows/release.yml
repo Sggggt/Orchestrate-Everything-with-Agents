@@ -8,14 +8,13 @@ on:
         required: true
         type: string
 
-      wheel_run:
-        description: Optional successful tagged Release packages run for a branch-only installer rebuild
+      android_run:
+        description: Contracts run for the same tag that supplied the locally signed Android APK
         required: false
         type: string
 
 permissions:
   contents: read
-  actions: read
 
 jobs:
   build:
@@ -25,11 +24,13 @@ jobs:
         os: [ubuntu-22.04, windows-latest]
     runs-on: ${{ matrix.os }}
     env:
-      WHEEL_RUN: ${{ inputs.wheel_run }}
+      OEA_DESKTOP_UPDATES: '0'
       PYTHONUTF8: '1'
       PYTHONDONTWRITEBYTECODE: '1'
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
@@ -38,7 +39,6 @@ jobs:
           go-version: '1.26.1'
           cache: false
       - name: Prepare pinned toolchain
-        if: inputs.wheel_run == ''
         env:
           PIP_CACHE_DIR: ${{ runner.temp }}/pip-cache
           CARGO_HOME: ${{ runner.temp }}/cargo
@@ -61,7 +61,6 @@ jobs:
               output.write('RUSTUP_TOOLCHAIN=' + toolchain + '\n')
               output.write('SOURCE_DATE_EPOCH=' + subprocess.check_output(['git', 'log', '-1', '--format=%ct'], text=True).strip() + '\n')
       - name: Install build dependencies
-        if: inputs.wheel_run == ''
         run: python -m pip install 'build>=1.2,<2' 'hatchling>=1.26,<2'
       - name: Install Linux sandbox dependencies
         if: runner.os == 'Linux'
@@ -70,10 +69,9 @@ jobs:
           sudo apt-get install -y bubblewrap slirp4netns iproute2 iptables
           unshare --user --map-root-user --net sh -c 'ip address add 127.0.0.1/8 dev lo && ip link set lo up'
       - name: Build and inspect internal distribution files
-        if: inputs.wheel_run == ''
         shell: python {0}
         run: |
-          import os, pathlib, subprocess, sys
+          import hashlib, os, pathlib, subprocess, sys
           root = pathlib.Path.cwd()
           output = pathlib.Path(os.environ['RUNNER_TEMP']) / 'oea-release'
           output.mkdir()
@@ -92,45 +90,18 @@ jobs:
           if sys.platform == 'linux':
               install.append('--native')
           subprocess.run(install, check=True)
-      - name: Verify and reuse a tagged platform wheel
-        if: inputs.wheel_run != ''
-        shell: python {0}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PACKAGE_NAME: package-${{ matrix.os }}
-        run: |
-          import hashlib, io, json, os, pathlib, subprocess, sys, tomllib, zipfile
-          def api(endpoint):
-              return subprocess.check_output(['gh','api','repos/' + os.environ['GITHUB_REPOSITORY'] + '/' + endpoint])
-          run = os.environ['WHEEL_RUN']
-          if os.environ['GITHUB_REF_TYPE'] != 'branch' or not run.isdigit():
-              raise SystemExit('Reuse requires a branch build and a numeric workflow run ID')
-          version = tomllib.loads(pathlib.Path('pyproject.toml').read_text())['project']['version']
-          tag = 'v' + version
-          workflow = json.loads(api('actions/runs/' + run))
-          ref = json.loads(api('git/ref/tags/' + tag))
-          if (workflow['path'] != '.github/workflows/release.yml' or workflow['conclusion'] != 'success'
-              or workflow['head_branch'] != tag or workflow['head_sha'] != ref['object']['sha']):
-              raise SystemExit('The wheel build must match the published version tag')
-          artifacts = json.loads(api('actions/runs/' + run + '/artifacts'))['artifacts']
-          artifact, = [a for a in artifacts if a['name'] == os.environ['PACKAGE_NAME'] and not a['expired']]
-          data = api('actions/artifacts/' + str(artifact['id']) + '/zip')
-          if 'sha256:' + hashlib.sha256(data).hexdigest() != artifact['digest']:
-              raise SystemExit('Unexpected Actions artifact digest')
-          dist = pathlib.Path(os.environ['RUNNER_TEMP']) / 'oea-release/dist'
-          dist.mkdir(parents=True)
-          with zipfile.ZipFile(io.BytesIO(data)) as bundle:
-              name, = [name for name in bundle.namelist() if name.endswith('.whl')]
-              if pathlib.Path(name).name != name:
-                  raise SystemExit('Unexpected wheel path')
-              wheel = dist / name
-              wheel.write_bytes(bundle.read(name))
-          print('Original wheel SHA-256', hashlib.sha256(wheel.read_bytes()).hexdigest())
-          subprocess.run([sys.executable, '-B', 'scripts/check_release.py', '--wheel', str(wheel)], check=True)
+          print('Internal wheel SHA-256', hashlib.sha256(wheel.read_bytes()).hexdigest())
+      - uses: actions/upload-artifact@v7
+        if: github.ref_type == 'tag'
+        with:
+          name: install-verification-${{ matrix.os }}
+          path: ${{ runner.temp }}/oea-release/dist/*
+          if-no-files-found: error
+          retention-days: 1
       - name: Build and install the offline desktop Setup
         shell: python {0}
         run: |
-          import os, pathlib, subprocess, sys
+          import os, pathlib, shutil, subprocess, sys
           base = pathlib.Path(os.environ['RUNNER_TEMP']) / 'oea-release'
           wheel, = (base / 'dist').glob('*.whl')
           output = base / 'desktop'
@@ -138,6 +109,15 @@ jobs:
           subprocess.run(py + ['-m', 'pip', 'install', 'resvg-py==0.6.0'], check=True)
           subprocess.run(py + ['scripts/setup/build.py', '--wheel', str(wheel), '--work', str(base / 'package'),
                                '--output', str(output)], check=True)
+          stage = base / 'package/compile'
+          platform = 'windows' if sys.platform == 'win32' else 'linux'
+          tests = ['setup_test.go']
+          if platform == 'windows':
+              tests.append('setup_windows_test.go')
+          for name in tests:
+              shutil.copyfile(pathlib.Path('scripts/setup') / name, stage / name)
+          subprocess.run(['go', 'test', '-count=1', 'main.go', 'setup_' + platform + '.go', *tests],
+                         cwd=stage, check=True)
           setup, = output.iterdir()
           subprocess.run(py + ['scripts/setup/check.py', '--setup', str(setup), '--wheel', str(wheel),
                                '--work', str(base / 'setup-check')], check=True)
@@ -156,8 +136,11 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      actions: read
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -172,14 +155,31 @@ jobs:
           RELEASE_TAG: ${{ github.ref_name }}
           RELEASE_DIST: ${{ runner.temp }}/oea-release
           ANDROID_SHA256: ${{ inputs.android_sha256 }}
+          ANDROID_RUN: ${{ inputs.android_run }}
         shell: python {0}
         run: |
-          import hashlib, os, pathlib, subprocess, sys, tomllib
+          import hashlib, json, os, pathlib, subprocess, sys, tomllib
           sys.path.insert(0, str(pathlib.Path('scripts').resolve()))
           from android_update import android_manifest
           from build_agent_plugins import build_archive
           dist = pathlib.Path(os.environ['RELEASE_DIST'])
           version = tomllib.loads(pathlib.Path('pyproject.toml').read_text())['project']['version']
+          tag, commit = os.environ['RELEASE_TAG'], os.environ['GITHUB_SHA']
+          run = os.environ['ANDROID_RUN']
+          if tag != 'v' + version or not run.isdigit():
+              raise SystemExit('Provide the Android Contracts run for this exact version tag')
+          def api(path):
+              endpoint = 'repos/' + os.environ['GITHUB_REPOSITORY'] + '/' + path
+              return json.loads(subprocess.check_output(['gh', 'api', endpoint]))
+          if api('git/ref/tags/' + tag)['object']['sha'] != commit:
+              raise SystemExit('The release tag no longer identifies this commit')
+          source = api('actions/runs/' + run)
+          if (source['path'] != '.github/workflows/ci.yml' or source['event'] != 'push'
+              or source['head_sha'] != commit or source['head_branch'] != tag):
+              raise SystemExit('Desktop and Android must come from the same tag and source commit')
+          artifacts = api('actions/runs/' + run + '/artifacts')['artifacts']
+          if not any(a['name'] == 'android-unsigned-' + commit and not a['expired'] for a in artifacts):
+              raise SystemExit('Missing the matching checked Android artifact')
           expected = {f'OEA-Setup-{version}-{target}' for target in ('windows-x64.exe', 'linux-x86_64.run')}
           files = sorted(dist.iterdir())
           if {path.name for path in files} != expected:
@@ -197,7 +197,8 @@ jobs:
           digests['oea-mobile.apk'] = android
           checksums.write_text(''.join(f'{digest}  {name}\n' for name, digest in sorted(digests.items())), encoding='utf-8')
           notes = pathlib.Path(f'docs/releases/{version}.md')
-          notes_args = ['--notes-file', str(notes)] if notes.is_file() else ['--generate-notes']
+          if not notes.is_file():
+              raise SystemExit('Add version-specific release notes before tagging')
           subprocess.run(['gh', 'release', 'create', os.environ['RELEASE_TAG'], '--verify-tag', '--draft',
-                          '--title', 'OEA ' + version, *notes_args,
+                          '--title', 'OEA ' + version, '--notes-file', str(notes),
                           *map(str, files), str(checksums)], check=True)

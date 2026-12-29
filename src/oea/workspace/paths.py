@@ -42,6 +42,10 @@ def user_home() -> Path:
     """One application-owned root, independent of the caller's cache and cwd."""
     override = os.environ.get("OEA_HOME")
     root = Path(override).expanduser() if override else Path.home() / ".oea"
+    if not override and (location := root / "install-location").is_file():
+        root = Path(location.read_text(encoding="utf-8"))
+        require(root.is_absolute() and root.is_dir(), "INVALID_DATA_DIRECTORY",
+                "The configured OEA installation is unavailable. Restore it or select OEA_HOME.")
     require(root.is_absolute(), "INVALID_DATA_DIRECTORY", "OEA_HOME must be an absolute path")
     return root.resolve()
 

@@ -4,7 +4,7 @@
 
 [Connected devices](peer-ui.md) pairs personal and teammate phones using mobile protocol 4. An owner phone can access private projects. Restricting it to selected projects hides other computers’ projects, non-project messages and computer-wide approvals. A teammate’s phone follows each project’s sharing settings.
 
-Both devices must use protocol 4. Pair again after upgrading from 4.7.x. Restricted owner phones have read-only global Agent settings. Archived sessions are read-only. Application data and private workflow execution stay outside this scope. OEA 5.1.1 uses control protocol 9.0, OAP 1.0 and state schema 20.
+Both devices must use protocol 4. Pair again after upgrading from 4.7.x. Restricted owner phones have read-only global Agent settings. Archived sessions are read-only. Application data and private workflow execution stay outside this scope. OEA 5.1.2 uses control protocol 9.0, OAP 1.0 and state schema 20.
 
 ## Pairing and transport
 

@@ -14,7 +14,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
+	"strconv"
+	"strings"
 )
 
 //go:embed python.tar.gz
@@ -26,6 +27,45 @@ var bundle []byte
 var digest, version string
 var upgradeState = flag.Bool("upgrade-state", false, "back up and upgrade stopped older state")
 var desktop = flag.String("desktop-dir", "", "override the desktop shortcut directory")
+var waitFor = flag.Int("wait-for", 0, "wait for the previous OEA desktop process to exit")
+
+func installationHome() (string, error) {
+	if home := os.Getenv("OEA_HOME"); home != "" {
+		if !filepath.IsAbs(home) {
+			return "", errors.New("OEA_HOME must be an absolute path")
+		}
+		return filepath.Clean(home), nil
+	}
+	user, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	base := filepath.Join(user, ".oea")
+	data, err := os.ReadFile(filepath.Join(base, "install-location"))
+	if os.IsNotExist(err) {
+		return base, nil
+	}
+	if err != nil {
+		return "", err
+	}
+	home := strings.TrimRight(string(data), "\r\n")
+	if !filepath.IsAbs(home) {
+		return "", errors.New("the saved OEA location is invalid. Check install-location or specify OEA_HOME")
+	}
+	if !installed(home) {
+		return "", fmt.Errorf("the saved OEA installation is unavailable at %s. Reconnect the drive or specify the original OEA_HOME", home)
+	}
+	return filepath.Clean(home), nil
+}
+
+func installed(home string) bool {
+	for _, item := range []string{"data/oea.sqlite", "bin/" + workbench} {
+		if info, err := os.Stat(filepath.Join(home, item)); err == nil && info.Mode().IsRegular() {
+			return true
+		}
+	}
+	return false
+}
 
 func unpack(dir string) error {
 	root, err := os.OpenRoot(dir)
@@ -79,80 +119,78 @@ func unpack(dir string) error {
 	}
 }
 
-func install(home string, noStart bool) (err error) {
+func prepare(dir string) error {
 	h := sha256.New()
 	h.Write(python)
 	h.Write(bundle)
 	if fmt.Sprintf("%x", h.Sum(nil)) != digest {
 		return errors.New("damaged Setup payload, download Setup again")
 	}
+	if err := unpack(dir); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, "setup.pyz"), bundle, 0600)
+}
+
+func run(gui bool) (err error) {
+	home, err := installationHome()
+	if err != nil {
+		return err
+	}
+	if *waitFor != 0 {
+		if err := waitForExit(*waitFor); err != nil {
+			return err
+		}
+	}
+	if err := prerequisites(gui); err != nil {
+		return err
+	}
 	dir, err := os.MkdirTemp("", "oea-setup-")
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, os.RemoveAll(dir)) }()
-	fmt.Println("Preparing the private Python runtime...")
-	if err = unpack(dir); err != nil {
+	fmt.Println("Preparing OEA Setup", version)
+	if err := progress(gui, "OEA Setup · Preparing the installer…", func() error { return prepare(dir) }); err != nil {
 		return err
 	}
-	installer := filepath.Join(dir, "setup.pyz")
-	if err = os.WriteFile(installer, bundle, 0600); err != nil {
-		return err
-	}
-	py := filepath.Join(dir, "python", "bin", "python3")
-	if runtime.GOOS == "windows" {
-		py = filepath.Join(dir, "python", "python.exe")
-	}
-	mode := "ask"
-	if noStart {
-		mode = "decline"
+	args := []string{"-I", "-B", "-X", "utf8"}
+	mode := "decline"
+	if gui {
+		args = append(args, "-c", "import sys; sys.path.insert(0, sys.argv[1]); import wizard; sys.exit(wizard.main(*sys.argv[1:]))")
+		mode = "wizard"
 	}
 	if *upgradeState {
 		mode = "approve"
 	}
-	cmd := exec.Command(py, "-I", "-B", "-X", "utf8", installer, home, version, *desktop, mode)
-	cmd.Stdin = os.Stdin
+	args = append(args, filepath.Join(dir, "setup.pyz"), home, version, *desktop, mode)
+	if gui {
+		auto := *waitFor > 0 && os.Getenv("OEA_HOME") != "" && installed(home)
+		args = append(args, strconv.FormatBool(auto))
+	}
+	cmd := exec.Command(filepath.Join(dir, "python", pythonPath), args...)
 	cmd.Dir = dir
+	hide(cmd)
+	if gui {
+		var diagnostic bytes.Buffer
+		cmd.Stderr = &diagnostic
+		if err := cmd.Run(); err != nil {
+			if cmd.ProcessState != nil && cmd.ProcessState.ExitCode() == 3 {
+				return reported
+			}
+			return fmt.Errorf("Could not open the installation wizard (%w). %s", err, diagnostic.String())
+		}
+		return nil
+	}
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
-	return cmd.Run()
+	if err := cmd.Run(); err != nil {
+		return err
+	}
+	fmt.Println("Installed:", filepath.Join(home, "bin", workbench))
+	return nil
 }
 
-func run(noStart bool) error {
-	home := os.Getenv("OEA_HOME")
-	if home == "" {
-		user, err := os.UserHomeDir()
-		if err != nil {
-			return err
-		}
-		home = filepath.Join(user, ".oea")
-	}
-	if !filepath.IsAbs(home) {
-		return errors.New("OEA_HOME must be an absolute path")
-	}
-	fmt.Println("OEA Setup", version)
-	if err := install(home, noStart); err != nil {
-		return err
-	}
-	exe := "OEA-Workbench"
-	if runtime.GOOS == "windows" {
-		exe += ".exe"
-	}
-	path := filepath.Join(home, "bin", exe)
-	fmt.Println("Installed:", path)
-	if noStart {
-		return nil
-	}
-	if runtime.GOOS == "linux" && os.Getenv("DISPLAY") == "" && os.Getenv("WAYLAND_DISPLAY") == "" {
-		fmt.Println("No graphical session. Start the Host with", filepath.Join(home, "bin", "oea"), "serve")
-		return nil
-	}
-	cmd := exec.Command(path)
-	cmd.Dir = home
-	if err := cmd.Start(); err != nil {
-		return err
-	}
-	return cmd.Process.Release()
-}
+var reported = errors.New("installation stopped in the wizard")
 
 func main() {
 	noStart := flag.Bool("no-start", false, "install without starting the Host or opening a browser")
@@ -162,16 +200,16 @@ func main() {
 		fmt.Println(version)
 		return
 	}
-	if flag.NArg() != 0 || (*desktop != "" && !filepath.IsAbs(*desktop)) {
+	if flag.NArg() != 0 || (*desktop != "" && !filepath.IsAbs(*desktop)) ||
+		*waitFor < 0 || *waitFor > 0x7fffffff || *waitFor == os.Getpid() {
 		flag.Usage()
 		os.Exit(2)
 	}
-	if err := run(*noStart); err != nil {
+	gui := !*noStart && hasDesktop()
+	if err := run(gui); err != nil {
 		fmt.Fprintln(os.Stderr, "OEA Setup:", err)
-		if runtime.GOOS == "windows" && !*noStart {
-			fmt.Println("Press Enter to close.")
-			var line string
-			fmt.Scanln(&line)
+		if gui && !errors.Is(err, reported) {
+			showFailure(err.Error())
 		}
 		os.Exit(1)
 	}

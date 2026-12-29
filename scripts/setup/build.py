@@ -9,11 +9,12 @@ import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import tomllib
 from urllib.request import urlopen
 from zipfile import ZipFile, ZIP_STORED
 
-from branding import resources, apply_resources
+from branding import resources, apply_resources, png
 
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
@@ -42,6 +43,39 @@ def download(path, url, expected):
     return path
 
 
+def windows_runtime(stage, python):
+    """Use the higher of the active MSVC redist and the private interpreter's CRT."""
+    from ctypes import WinDLL, byref, c_uint, c_void_p, cast, create_string_buffer, POINTER, WinError
+
+    def file_version(path):
+        lib = WinDLL("version", use_last_error=True)
+        data = create_string_buffer(lib.GetFileVersionInfoSizeW(str(path), None))
+        ptr, length = c_void_p(), c_uint()
+        if not lib.GetFileVersionInfoW(str(path), 0, len(data), data) or not lib.VerQueryValueW(
+                data, "\\", byref(ptr), byref(length)):
+            raise WinError()
+        info = cast(ptr, POINTER(c_uint))
+        return info[2] >> 16, info[2] & 65535, info[3] >> 16, info[3] & 65535
+
+    vswhere = Path(os.environ["ProgramFiles(x86)"]) / "Microsoft Visual Studio/Installer/vswhere.exe"
+    vs = subprocess.check_output([vswhere, "-latest", "-products", "*", "-requires",
+                                  "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
+                                  "-property", "installationPath", "-utf8"], encoding="utf-8").strip()
+    vc = Path(vs) / "VC"
+    redist = (vc / "Auxiliary/Build/Microsoft.VCRedistVersion.default.txt").read_text().strip()
+    compiler, = (vc / "Redist/MSVC" / redist / "x64").glob("Microsoft.VC*.CRT/vcruntime140.dll")
+    private = stage / "python-crt.dll"
+    with tarfile.open(python) as archive:
+        private.write_bytes(archive.extractfile("python/vcruntime140.dll").read())
+    return ".".join(map(str, max(file_version(compiler), file_version(private))))
+
+
+def compile_program(cwd, output, files, flags, entries):
+    subprocess.run(["go", "build", "-trimpath", "-buildvcs=false", "-ldflags", flags, "-o", output, *files],
+                   env=dict(os.environ, CGO_ENABLED="0", GOARCH="amd64"), cwd=cwd, check=True)
+    apply_resources(output, entries)
+
+
 def build(wheel, work, output):
     if sys.version_info[:2] != (3, 13):
         raise ValueError("Use CPython 3.13 to resolve the installer dependencies")
@@ -65,17 +99,24 @@ def build(wheel, work, output):
     stage.mkdir(exist_ok=True)
     shutil.copyfile(HERE / "main.go", stage / "main.go")
     shutil.copyfile(python, stage / "python.tar.gz")
-    notice = {"runtime": url, "python_sha256": expected, "wheels": {}}
+    notice = {"version": VERSION, "runtime": url, "python_sha256": expected, "wheels": {}}
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        notice.update(source_commit=os.environ["GITHUB_SHA"], source_ref=os.environ["GITHUB_REF"])
     windows = sys.platform == "win32"
     launcher = stage / ("OEA-Workbench.exe" if windows else "OEA-Workbench")
+    uninstaller = stage / ("OEA-Uninstall.exe" if windows else "OEA-Uninstall")
     icon = stage / ("oea.ico" if windows else "oea.png")
     entries = resources(stage)
     flags = "-s -w -H windowsgui" if windows else "-s -w"
     window = "window_windows.go" if windows else "window_linux.go"
-    subprocess.run(["go", "build", "-trimpath", "-buildvcs=false", "-ldflags", flags,
-                    "-o", launcher, "main.go", window], cwd=HERE / "launcher",
-                   env=dict(os.environ, CGO_ENABLED="0", GOARCH="amd64"), check=True)
-    apply_resources(launcher, entries)
+    compile_program(HERE / "launcher", launcher, ["main.go", window], flags, entries)
+    compile_program(HERE, uninstaller, ["uninstall.go"], flags, entries)
+    platform_go = "setup_windows.go" if windows else "setup_linux.go"
+    shutil.copyfile(HERE / platform_go, stage / platform_go)
+    if windows:
+        notice["vc_minimum"] = windows_runtime(stage, python)
+        flags += " -X main.vcMinimum=" + notice["vc_minimum"]
+        print("VC++ runtime minimum", notice["vc_minimum"])
     bundle = stage / "setup.pyz"
     with ZipFile(bundle, "w", compression=ZIP_STORED) as package:
         package.write(HERE / "install.py", "__main__.py")
@@ -84,7 +125,9 @@ def build(wheel, work, output):
             if not schema:
                 raise ValueError("The wheel must declare its state revision")
             package.writestr("schema.txt", schema[1])
-        for entry in (HERE / "desktop.py", launcher, icon):
+        package.writestr("wizard.png", png(128))
+        for entry in (HERE / "desktop.py", HERE / "wizard.py", HERE / "maintenance.py",
+                      HERE / "uninstall.py", launcher, uninstaller, icon):
             package.write(entry, entry.name)
         for path in sorted(wheels.glob("*.whl")):
             notice["wheels"][path.name] = hashlib.sha256(path.read_bytes()).hexdigest()
@@ -98,11 +141,9 @@ def build(wheel, work, output):
         package.writestr("notices/components.json", json.dumps(notice, indent=2))
     digest = hashlib.sha256(python.read_bytes())
     digest.update(bundle.read_bytes())
-    flags = f"-s -w -X main.digest={digest.hexdigest()} -X main.version={VERSION}"
+    flags += f" -X main.digest={digest.hexdigest()} -X main.version={VERSION}"
     target = output / f"OEA-Setup-{VERSION}-{suffix}"
-    subprocess.run(["go", "build", "-trimpath", "-buildvcs=false", "-ldflags", flags, "-o", target, "main.go"],
-                   env=dict(os.environ, CGO_ENABLED="0", GOARCH="amd64"), cwd=stage, check=True)
-    apply_resources(target, entries)
+    compile_program(stage, target, ["main.go", platform_go], flags, entries)
     print(target)
 
 
