@@ -147,6 +147,7 @@ class Host:
                                      ("plugins", self.plugins, ("list", "get", "catalog", "install", "update", "set_enabled", "remove", "bind", "configure_component", "build", "export", "sources", "add_source", "refresh_source", "remove_source"))):
             for name in names:
                 self.registry.register(area + "." + name, getattr(service, name), read_only=name in {"get", "list", "catalog", "sources"})
+        self.registry.register("projects.git_review", self.projects.git_review, read_only=True)
         self.registry.register("workspace.edit", self.file_changes.execute)
         self.registry.register("workspace.changes", self.file_changes.inspect, read_only=True)
         self.registry.register("configuration.render", ConfigurationFiles.render, read_only=True)

@@ -131,6 +131,7 @@ class Connection:
             if previous.preferred and not self.preferred and previous.raw.close_reason() is None:
                 return
             previous.raw.close(0, b"replaced")
+            self.service.handoffs.disconnected(previous)
         group[self.peer_id] = self
         self.service.notify()
         heartbeat = asyncio.create_task(self.heartbeat())
@@ -146,6 +147,7 @@ class Connection:
             await asyncio.gather(heartbeat, return_exceptions=True)
             if group.get(self.peer_id) is self:
                 del group[self.peer_id]
+                self.service.handoffs.disconnected(self)
                 self.service.notify()
                 await asyncio.gather(self.service.projections.connection_lost(self.peer_id),
                                      self.service.workspace.stop(self.peer_id),

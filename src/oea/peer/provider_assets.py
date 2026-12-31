@@ -35,19 +35,60 @@ def project_settings(host, db, pid):
     return row, settings, limits
 
 
-def choices(host, db, pid):
+def choices(host, db, pid, link=None):
     row, _, limits = project_settings(host, db, pid)
     result = dict(limits, mcp_servers=[], skills=[], has_folder=bool(row["folder"]))
-    result["plugins"] = rows(db, """SELECT id,name FROM plugins p WHERE enabled AND NOT removed AND EXISTS
-        (SELECT 1 FROM plugin_components WHERE plugin_id=p.id AND kind IN ('mcp','skill')) ORDER BY name""")
+    result["plugins"] = rows(db, """SELECT id,name,revision FROM plugins p WHERE enabled AND NOT removed AND EXISTS
+        (SELECT 1 FROM plugin_components WHERE plugin_id=p.id AND kind IN ('mcp','skill')) ORDER BY name,id""")
+    versions = {key: {} for key in GROUPS}
+    parts = {}
+    for plugin in result["plugins"]:
+        versions["plugins"][plugin["id"]] = plugin.pop("revision")
+        parts[plugin["id"]] = []
+    for part in rows(db, """SELECT c.plugin_id,c.kind,c.target_id FROM plugin_components c
+                     JOIN plugins p ON p.id=c.plugin_id WHERE p.enabled AND NOT p.removed
+                     AND c.kind IN ('mcp','skill') ORDER BY c.plugin_id,c.kind,c.target_id"""):
+        group = "mcp_servers" if part["kind"] == "mcp" else "skills"
+        parts[part["plugin_id"]].append((group, part["target_id"]))
+    discovered = {row["server_id"] for row in rows(db, """SELECT server_id FROM mcp_catalogs c
+        JOIN mcp_servers s ON s.id=c.server_id AND s.revision=c.revision""")}
     for group in ("mcp_servers", "skills"):
         condition, args = ("AND removed=0 AND (project_id IS NULL OR project_id=?)", (pid,)) if group == "skills" else ("", ())
-        for item in rows(db, f"""SELECT id,config_json FROM {group}
-                         WHERE json_extract(config_json,'$.plugin_owner') IS NULL {condition} ORDER BY id""", args):
+        for item in rows(db, f"""SELECT id,revision,config_json FROM {group} WHERE 1 {condition} ORDER BY id""", args):
             config = json.loads(item["config_json"])
             if config.get("enabled", True) and not config.get("removed") and config.get("expose_to_controller", True):
-                result[group].append({"id": item["id"], "name": config.get("name") or item["id"]})
+                if group == "mcp_servers" and item["id"] not in discovered:
+                    continue
+                versions[group][item["id"]] = item["revision"]
+                if not config.get("plugin_owner"):
+                    result[group].append({"id": item["id"], "name": config.get("name") or item["id"]})
+    for item in result["plugins"]:
+        item["requires_network"] = any(group == "mcp_servers" for group, _ in parts[item["id"]])
+    result["plugins"] = [item for item in result["plugins"]
+                         if all(key in versions[group] for group, key in parts[item["id"]])]
+    if link:
+        binding = json.loads(link["workspace_json"])
+        selected, pinned = binding["selection"], binding["assets"]
+        stale = {key: [] for key in GROUPS}
+        for group in GROUPS:
+            available = {row["id"] for row in result[group]}
+            for key in selected[group]:
+                components = parts.get(key, ()) if group == "plugins" else ()
+                if key not in available or any(versions[kind].get(identity) != pinned[kind].get(identity)
+                                                for kind, identity in [(group, key), *components]):
+                    stale[group].append(key)
+        # Bind consent to what this editor actually saw, including referenced services.
+        revision = fingerprint([link["id"], binding.get("generation", 0), row["folder"], row["workspace_json"],
+                                versions, parts])
+        result.update(workspace=selected, workspace_revision=revision, stale=stale)
     return result
+
+
+def catalog_revision(binding):
+    # Changing a route to the same pinned service does not change the native tool catalog.
+    pinned, selected = binding["assets"], binding["selection"]
+    return fingerprint([pinned["mcp_servers"], pinned["skills"],
+                        sorted(set(selected["skills"]) & set(selected["required"]))])
 
 
 def selected_assets(host, db, pid, selection, pinned_before=None):

@@ -117,7 +117,7 @@ DeepSeek Harness and Hermes use the
 [optional provider packages](../../integrations/README.md#conversation-providers).
 The host checks the installed adapter before offering it for sharing.
 For projects on a different computer, a separate workspace compatibility check
-applies. See [5.2.1 support](../releases/5.2.1.md). The project computer owns
+applies. See [5.2.2 support](../releases/5.2.2.md). The project computer owns
 the sandbox, permissions, tools, files and approval receipts. The program
 computer owns the native login and records model usage.
 Approve work on the project computer. Configure model credentials only on
@@ -140,10 +140,18 @@ another recipient. A reply acknowledges only the message it quotes. When the
 original window controls a conversation, the request remains in the inbox
 and the group shows that status until the recipient acknowledges it.
 
-All five [compatible programs](../releases/5.2.1.md#working-with-a-project) support native
+All five [compatible programs](../releases/5.2.2.md#working-with-a-project) support native
 child conversations. Open a verified child conversation from the
 parent activity or the conversation header. The dialog preserves the parent
 draft and reading position. A remote view is limited to public content and
 navigation. The project owner reviews work requests. The program owner manages
 login permissions. See [child conversations](../plugins/agent-providers.md#child-conversations)
 for the supported native relationships.
+
+## Conversation control
+
+`provider.conversations` keeps its existing `items` and adds `handoffs`. The project computer checks the current project and session. The program computer checks the original binding and the requesting device's access to that program. Both checks apply to history and actions. The original program computer may use its own program. A shared project alone does not grant access to a third party's program.
+
+Use `peers.request` on the project computer connection with `project_id`, `session_id` and `link_id` in `params`. Read `handoff.history` for the current `control` and opaque `revision`. Supply that revision for `handoff.take`, `handoff.release`, `handoff.send`, `handoff.answer`, `handoff.stop` and `handoff.review`. Preserve the idempotency key for a retry of the same write. Re-read history when control changes. Only the holder can request a Git list or patch through this route.
+
+Control belongs to the current connection. Reclaim, disconnect or withdrawal of either share invalidates it. The program computer retains sign-in and the project computer retains tool selection and work approvals. No device can forward control to an unpaired device. Use matching 5.2.2 hosts for handoff and workspace updates.

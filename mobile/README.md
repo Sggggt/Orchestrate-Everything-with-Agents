@@ -1,4 +1,4 @@
-# OEA for Android 5.2.1
+# OEA for Android 5.2.2
 
 Start Agent work on the computer, follow the response from your phone and answer a question without reopening the desktop workbench. The app supports Chinese and English navigation. Some controls use Chinese labels. [中文使用指南](../docs/user-guide.zh-CN.md#android-手机直连)
 
@@ -6,9 +6,9 @@ Start Agent work on the computer, follow the response from your phone and answer
 
 ## Install
 
-Choose the matching desktop Setup and signed APK from [OEA 5.2.1](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v5.2.1). Verify both files against [`SHA256SUMS`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.2.1/SHA256SUMS). For a source build, use the same revision for the [Host](../docs/native/README.md#build-and-package) and the [app](#build).
+Choose the matching desktop Setup and signed APK from [OEA 5.2.2](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v5.2.2). Verify both files against [`SHA256SUMS`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.2.2/SHA256SUMS). For a source build, use the same revision for the [Host](../docs/native/README.md#build-and-package) and the [app](#build).
 
-[Install the Host](../docs/getting-started.md#quick-install) with the `web` extra and install [oea-mobile.apk](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.2.1/oea-mobile.apk) on Android 10 or later. Run `oea start` to launch (or reuse) the Host and open the workbench, or start the Host with `oea serve` and open the workbench with `oea open` in another terminal.
+[Install the Host](../docs/getting-started.md#quick-install) with the `web` extra and install [oea-mobile.apk](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.2.2/oea-mobile.apk) on Android 10 or later. Run `oea start` to launch (or reuse) the Host and open the workbench, or start the Host with `oea serve` and open the workbench with `oea open` in another terminal.
 
 After upgrading from 4.7.x, pair again. Android checks the app’s signing identity and version code. The app removes saved pairings from protocols 2 and 3 and prompts for a fresh invitation.
 
@@ -88,7 +88,7 @@ Antigravity reports the standard session modes through ACP. With command access 
 
 ## Build
 
-The Android package is `org.oea.mobile` with `versionName` 5.2.1 and `versionCode` 50201. Use JDK 21, Gradle 8.14.3 and Android SDK Platform 36. Set `ANDROID_HOME`. Copy the mobile source directory to an empty external build directory and set `GRADLE_USER_HOME` outside the checkout. Run these commands in the copy.
+The Android package is `org.oea.mobile` with `versionName` 5.2.2 and `versionCode` 50202. Use JDK 21, Gradle 8.14.3 and Android SDK Platform 36. Set `ANDROID_HOME`. Copy the mobile source directory to an empty external build directory and set `GRADLE_USER_HOME` outside the checkout. Run these commands in the copy.
 
 ```sh
 gradle :app:assembleDebug
@@ -112,3 +112,7 @@ Only an increasing Android version code offers an upgrade. The app derives the t
 ### Usage center
 
 Tap **用量** in the bottom bar. The account card shows remaining quota. Select a computer or tap its row to filter cost and tokens. **Connected computer** identifies the paired Host. Usage follows the computer running the Agent or projected tool. Phone actions have no separate usage row. In a subscription chat, tap the most constrained limit for details. See [usage and privacy](../docs/budgets/README.md#usage-center).
+
+## Continuing work on Android
+
+An unrestricted personal phone can select an existing projected chat, edit its workspace tools, reclaim control and review Git changes. For an authorized shared project, choose an existing conversation and take control to continue. Tap a line, then a second line in the same hunk for a range. Add the review to the draft and send it when ready. [Permissions and roles](../docs/peer-ui.md) apply on every request.

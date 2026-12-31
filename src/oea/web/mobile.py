@@ -233,11 +233,11 @@ class Link:
                 return await peers.inbox.decide(peer_id, args["request_id"], approve)
             raise RuntimeFault("PERMISSION_DENIED", "Inbox unavailable")
         if op in {"peers.catalog", "peers.request", "peers.provider_action", "peers.provider_workspace",
-                  "peers.project_provider", "peers.projected_providers"}:
+                  "peers.project_provider", "peers.projected_providers", "peers.reclaim_provider", "projects.git_review"}:
             require(owner and self.projects is None, "PERMISSION_DENIED", "Device unavailable")
             if op == "peers.provider_action":
                 require(args.get("action") in {"history", "send", "stop", "answer", "children", "child_history", "join", "leave",
-                                               "controls", "configure", "logout", "resume", "delete"},
+                                               "controls", "configure", "logout", "resume", "delete", "update_workspace"},
                         "PERMISSION_DENIED", "Action unavailable")
             return await self.host.registry.call(op, args, user_initiated=True)
         if self.projects is not None and op not in {"projects", "models"} and not (op == "watch" and not args):

@@ -27,20 +27,19 @@ export function workspaceFields(catalog,selected){
       `<label><input type="checkbox" name="${id}" ${selected||!catalog[id]?"disabled":""} ${active[id]?"checked":""}>${t(zh,en)}</label>`
     ).join("")}</div></fieldset>
     ${extensions.map(([id,zh,en])=>{
-      const items=catalog[id]||[],chosen=selected?.[id]||[];
-      if(selected){
-        if(!chosen.length)return "";
-        const names=new Map(items.map(row=>[row.id,row.name]));
-        return `<div class="peer-column"><strong>${t(zh,en)}</strong>${chosen.map(value=>
-          `<span>${e(names.get(value))||t("已不可用","No longer available")}${selected.required?.includes(value)?t(" · 必需"," · Required"):""}</span>`).join("")}</div>`;
-      }
-      if(!items.length)return "";
+      const items=catalog[id]||[],chosen=new Set(active[id]),stale=new Set(catalog.stale?.[id]);
+      const missing=[...chosen].filter(value=>!items.some(row=>row.id===value));
+      if(!items.length&&!missing.length)return "";
       return `<fieldset class="peer-field"><legend>${t(zh,en)}</legend>
-        ${id==="mcp_servers"?`<p data-network-required>${t("需允许联网","Network access required")}</p>`:""}
-        <div data-selection>${items.map(row=>`<div class="peer-row">
-          <label class="peer-space"><input type="checkbox" name="${id}" value="${e(row.id)}">${e(row.name)}</label>
-          <label data-required hidden><input type="checkbox" name="required" value="${e(row.id)}" ${uiAttr("aria-label","必需 · {0}","Require {0}",row.name)}>${t("必需","Required")}</label>
-        </div>`).join("")}</div>
+        ${id==="mcp_servers"&&items.length?`<p data-network-required>${t("需允许联网","Network access required")}</p>`:""}
+        <div data-selection>${items.map(row=>{
+          const changed=stale.has(row.id),on=chosen.has(row.id)&&!changed;
+          const network=id==="mcp_servers"||row.requires_network;
+          return `<div class="peer-row">
+            <label class="peer-space"><input type="checkbox" name="${id}" value="${e(row.id)}" ${on?"checked":""} ${network?"data-network":""}>${e(row.name)}${changed?`<span data-stale>${t("已更新，请重新选择","Updated, reselect to use")}</span>`:""}</label>
+            <label data-required ${on?"":"hidden"}><input type="checkbox" name="required" value="${e(row.id)}" ${on&&active.required?.includes(row.id)?"checked":""} ${uiAttr("aria-label","必需 · {0}","Require {0}",row.name)}>${t("必需","Required")}</label>
+          </div>`;
+        }).join("")}${missing.length?t("已不可用（{0}）","Unavailable ({0})",missing.length):""}</div>
       </fieldset>`;
     }).join("")}`;
 }
@@ -53,13 +52,15 @@ export function readWorkspace(form){
   ]);
 }
 
-export function workspaceDialog(project,device,product,selected,start,disabled=[]){
+export function workspaceDialog(project,device,product,link,start,disabled=[]){
   const body=element(`<form class="peer-form" data-lock>${skeleton()}</form>`);
-  const close=modal(selected?message("工作环境","Workspace"):message("新建 {0} 对话","New {0} conversation",product),body);
+  const close=modal(link?message("工作环境","Workspace"):message("新建 {0} 对话","New {0} conversation",product),body);
   const controller=new AbortController();
   close.onclose=()=>controller.abort();
-  rpc("peers.provider_workspace",{project_id:project.id},controller.signal).then(catalog=>{
+  const scope={project_id:project.id,...(link?{link_id:link.id}:{})};
+  const refresh=()=>rpc("peers.provider_workspace",scope,controller.signal).then(catalog=>{
     if(controller.signal.aborted)return;
+    const selected=catalog.workspace;
     if(!selected&&catalog.has_folder===false){
       body.innerHTML=t("请先在项目设置中选择文件夹。","Choose a folder in project settings first.");
       return;
@@ -69,38 +70,67 @@ export function workspaceDialog(project,device,product,selected,start,disabled=[
     body.innerHTML=`<strong>${t("运行于 {0} · 工作于本机","Runs on {0} · Works on this computer",device)} · ${e(project.name)}${scope}</strong>
       ${selected?"":`<p>${t("对话和任务所需的文件片段、工具结果会发送给 {0} 上的程序及所选模型服务。","Messages, relevant file excerpts and tool results go to the app on {0} and the selected model service.",device)}</p>`}
       ${workspaceFields(catalog,selected)}
-      ${selected?"":`<button class="btn primary" type="submit">${icon("chat")}${t("新建对话","Start conversation")}</button>`}`;
-    if(selected)return;
+      <button class="btn primary" type="submit">${selected?icon("check")+t("保存","Save"):icon("chat")+t("新建对话","Start conversation")}</button>`;
     let intent=crypto.randomUUID().replaceAll("-","");
     const network=$("[data-network-required]",body);
+    const save=$("button[type=submit]",body);
+    function syncSave(){
+      if(!selected)return;
+      save.disabled=[...extensions.map(([id])=>id),"required"].every(id=>
+        JSON.stringify(checked(body,id).sort())===JSON.stringify([...selected[id]].sort()))&&
+        !Object.values(catalog.stale).some(items=>items.length);
+    }
     function showRequired(input){
-      const required=$("[data-required]",input.closest(".peer-row"));
+      const row=input.closest(".peer-row"),required=$("[data-required]",row),stale=$("[data-stale]",row);
       required.hidden=!input.checked;
+      if(stale){
+        stale.hidden=input.checked;
+        if(input.checked)$("input",required).checked=selected.required.includes(input.value);
+      }
       if(required.hidden)$("input",required).checked=false;
     }
     function syncNetwork(){
-      if(!network)return;
-      network.hidden=body.elements.network.checked;
-      for(const input of body.querySelectorAll('[name="mcp_servers"]')){
-        input.disabled=!network.hidden;
+      const allowed=body.elements.network.checked;
+      if(network)network.hidden=allowed;
+      for(const input of body.querySelectorAll('[data-network]')){
+        input.disabled=!allowed;
         if(input.disabled){input.checked=false;showRequired(input);}
       }
     }
     syncNetwork();
+    syncSave();
     body.onchange=({target})=>{
       intent=crypto.randomUUID().replaceAll("-","");
       if(target===body.elements.network)syncNetwork();
       else if(extensions.some(([id])=>target.name===id))showRequired(target);
+      syncSave();
     };
     body.onsubmit=event=>{
       event.preventDefault();
+      if(save.disabled)return;
       const workspace=readWorkspace(body);
-      action($("button[type=submit]",body),async()=>{
-        await start({workspace,idempotency_key:intent},controller.signal);
+      action(save,async()=>{
+        if(selected){
+          for(const [flag] of permissions)delete workspace[flag];
+          let result;
+          try{
+            result=await rpc("peers.provider_action",{link_id:link.id,action:"update_workspace",
+              params:{expected_revision:catalog.workspace_revision,workspace},idempotency_key:intent},controller.signal);
+          }catch(error){
+            if(error.code!=="REVISION_CONFLICT")throw error;
+            notify(message("工作环境已变化，请核对最新选项。","Workspace changed. Review the latest choices."),true);
+            await refresh();
+            return;
+          }
+          if(controller.signal.aborted)return;
+          notify(message("已保存，新增工具和 Skills 将在下次发送时加载。","Saved. New tools and Skills load on the next turn."));
+          await start(result,controller.signal);
+        }else await start({workspace,idempotency_key:intent},controller.signal);
         close();
       },null);
     };
   }).catch(error=>{close();failure(error);});
+  refresh();
   return close;
 }
 

@@ -8,6 +8,8 @@ import { readHistory, updateHistory } from "./peer-pages.mjs";
 import { attachImages, openImage } from "./composer-images.mjs";
 import { drawApproval, messageRow } from "./provider-thread.mjs";
 import { settingsDialog, workspaceDialog } from "./projection-settings.mjs";
+import { reviewButton } from "./git-review.mjs";
+import { mountHandoff } from "./peer-handoff.mjs";
 
 const key=()=>crypto.randomUUID().replaceAll("-","");
 const operation=(link,action,params={},idempotency_key=key(),signal)=>rpc("peers.provider_action",{
@@ -114,6 +116,7 @@ export function renderProjection(app,root){
   root.innerHTML=`<header class="native-header">
     <button class="icon-btn" data-back ${uiAttr("aria-label","返回对话列表","Back to conversations")}>${icon("chevron")}</button>
     <div class="native-title"><strong>${e(product.name)}</strong><div class="projection-host" data-host></div></div>
+    <button class="btn" data-reclaim hidden></button>
     <button class="btn" data-children hidden></button>
     <button class="btn" data-join hidden></button>
     <details class="context-menu native-actions">
@@ -149,9 +152,12 @@ export function renderProjection(app,root){
   const form=find("form"),input=find("textarea"),submit=find("[type=submit]"),stop=find("[data-stop]");
   const status=find(".native-status"),feed=find(".native-scroll"),log=find(".native-log"),approval=find(".native-approval");
   const earlier=find("[data-earlier]"),membership=find("[data-join]"),login=find("[data-login]"),settings=find("[data-settings]");
+  const review=reviewButton({projectId:tab.project,input});
+  find(".native-controls").append(review);
+  const workspace=find("[data-workspace]");
   const updateLatest=latestButton(feed,find(".child-jump"));
   app.disposeProvider=()=>{
-    active=false;read?.abort();children?.close();dialog?.();optionsDialog?.();
+    active=false;read?.abort();children?.close();dialog?.();optionsDialog?.();review.dismiss?.();
     app.disposeProvider=null;app.onPeerChange=null;
   };
   feed.addEventListener("scroll",()=>{if(painted)tab.scroll=atLatest(feed)?null:feed.scrollTop;},{passive:true});
@@ -215,7 +221,10 @@ export function renderProjection(app,root){
       !tool?"missing":link.workspace_protocol!==1?"upgrade_required":tool.reason;
     const name=device?.display_name||link.display_name;
     find("[data-host]").innerHTML=t("运行于 {0} · 工作于本机","Runs on {0} · Works on this computer",name);
-    find("[data-workspace]").onclick=()=>{dialog=workspaceDialog(s.project,name,product.name,link.workspace,null,link.disabled);};
+    workspace.onclick=()=>{dialog=workspaceDialog(s.project,name,product.name,link,async summary=>{
+      Object.assign(link,summary);
+      await load();
+    },link.disabled);};
     if(!ready)lock();
     login.hidden=!ready;
     status.innerHTML=archived?t("已归档 · 只读","Archived · Read-only"):ready?"":reasonText(reason);
@@ -224,11 +233,16 @@ export function renderProjection(app,root){
       if(signal.aborted)return;
       if(history.projection)Object.assign(link,history.projection);
       const signedOut=link.state==="signed_out";
+      mountHandoff(app,find("[data-reclaim]"),link,load);
+      login.hidden=!ready||!!link.handoff;
+      find("[data-remove]").hidden=archived||!!link.handoff;
+      workspace.disabled=archived;
       login.innerHTML=signedOut?t("恢复会话","Resume conversation"):t("登出会话","Sign out of conversation");
-      canWrite=ready&&canProject(link)&&link.state==="active"&&!history.read_only;
+      canWrite=ready&&canProject(link)&&link.state==="active"&&!history.read_only&&!link.handoff;
       if(!canWrite){
         lock();
-        if(ready)status.innerHTML=reasonText(link.reason);
+        if(link.handoff)status.innerHTML=t("由 {0} 控制","Controlled by {0}",link.handoff);
+        else if(ready)status.innerHTML=reasonText(link.reason);
       }
       if(supports("images")&&!photos)photos=attachImages(form,input,stop,draft,tab.project,tab.session,paintInput);
       if(typeof history.joined==="boolean")link.joined=history.joined;

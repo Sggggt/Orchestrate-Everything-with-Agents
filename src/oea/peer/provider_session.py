@@ -1,8 +1,10 @@
 """Native session settings and callbacks on the program computer."""
 
+import asyncio
 from collections import Counter
 import json
 import re
+import secrets
 
 from oea.contracts.errors import RuntimeFault, require
 from oea.peer.server import fingerprint
@@ -20,23 +22,26 @@ def policy(response):
 def bind_names(tools, binding):
     """Preserve registered names even if a sibling service disappears after a restart."""
     aliases = binding.setdefault("tool_aliases", {})
-    if "qualified_tools" not in binding:
-        counts = Counter(item["upstream_name"] for item in tools if "id" in item)
-        binding["qualified_tools"] = sorted(name for name, count in counts.items() if count > 1)
-    qualified = set(binding["qualified_tools"])
-    reserved = {item["name"] for item in tools}
+    counts = Counter(item["upstream_name"] for item in tools if "id" in item)
+    qualified = set(binding.get("qualified_tools", ()))
+    qualified.update(name for name, count in counts.items() if count > 1)
+    owners = binding.setdefault("web_owners", {})
+    reserved = {item["name"] for item in tools} | set(aliases.values())
+    taken = set(aliases.values())
     used = set()
     for tool in tools:
         if "id" not in tool:
             continue
-        if tool["upstream_name"] in qualified:
+        upstream, service = tool["upstream_name"], tool["service"]
+        if upstream in {"web_search", "web_fetch", "web_extract", "WebSearch", "WebFetch",
+                        "search_web", "read_url_content"} and owners.setdefault(upstream, service) != service:
+            qualified.add(upstream)
+        if upstream in qualified:
             tool["qualified"] = True
         name = tool["name"]
         if tool["id"] in aliases:
             name = aliases[tool["id"]]
-        elif name in used or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", name):
-            upstream = tool["upstream_name"]
-            service = tool["service"]
+        elif name in taken or name in used or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", name):
             action = re.sub(r"[^A-Za-z0-9_-]", "_", upstream) or "tool"
             prefix = service[:max(20, 62 - len(action))]
             base = prefix + "__" + action[:62 - len(prefix)]
@@ -50,23 +55,77 @@ def bind_names(tools, binding):
         require(name not in used, "PROVIDER_UNSUPPORTED", "Project tool name conflict")
         used.add(name)
         tool["name"] = name
+    binding["qualified_tools"] = sorted(qualified)
 
 
-async def attach(worker, binding, expected=None):
+async def reset_writer(worker):
+    """Retire only the idle process and its private MCP route. Keep the per-thread lock."""
+    projections = worker.authority
+    require(not worker.active_turns and not worker.work_turn and not worker.pending_writes,
+            "PROVIDER_BUSY", "Wait for the current turn")
+    projections.routes.pop(worker.projection, None)
+    worker.signed_out = asyncio.Event()
+    try:
+        for task in worker.callbacks:
+            task.cancel()
+        if worker.callbacks:
+            await asyncio.gather(*worker.callbacks, return_exceptions=True)
+        await worker.rpc.close(timeout=5)
+    finally:
+        worker.signed_out = None
+    require(not worker.closed and projections.workers.get(worker.worker) is worker,
+            "PROVIDER_DISCONNECTED", "Conversation changed")
+    worker.rpc = None
+    worker.projection = secrets.token_hex(24)
+    projections.routes[worker.projection] = worker, worker.project
+
+
+async def attach(worker, binding, expected=None, *, revision=None):
     """No native operation, including resume and automatic discovery, precedes this handshake."""
     builds = catalog.workspace_build(worker.registration)
     offered = binding["build"]
     compatible = offered == builds if expected is None else catalog.accepts_build(builds, offered)
     require(builds and compatible and binding["revision"] == worker.registration.revision,
             "PROVIDER_UNSUPPORTED", "The client or adapter changed")
+    previous = worker.workspace
     worker.workspace = binding
     env = binding["environment"]
-    if env.get("project_catalog"):
+    if expected and not revision and not binding.get("catalog_revision"):
+        # An older saved binding may predate workspace edits. Probe only on its first restoration.
+        description = await work_call(worker.authority, worker, None, {"action": "describe"})
+        binding["catalog_revision"] = description.get("catalog_revision")
+    if expected and (revision or binding.get("catalog_revision")):
+        snapshot = await work_call(worker.authority, worker, None,
+                                   {"action": "catalog", "declarations": True, "snapshot": True})
+        require(not revision or snapshot["catalog_revision"] == revision,
+                "REVISION_CONFLICT", "Project grants changed before submission")
+        binding["catalog_revision"] = snapshot["catalog_revision"]
+        tools = snapshot["tools"]
+        env.pop("required_skills", None)
+        if snapshot["required_skills"]:
+            env["required_skills"] = snapshot["required_skills"]
+        env["project_catalog"] = bool(tools)
+    elif env.get("project_catalog"):
         # Resolve the pinned selections again on resume. Public declarations
         # live in this worker only, never in the saved native session binding.
         tools = await work_call(worker.authority, worker, None, {"action": "catalog", "declarations": True})
+    else:
+        tools = []
+    if "catalog_revision" in env:
+        binding["catalog_revision"] = env.pop("catalog_revision")
+    if tools:
         bind_names(tools, binding)
         env = dict(env, tools=[*env["tools"], *tools])
+    if (expected and worker.provider in {"deepseek-harness", "hermes"} and not env["commands"]
+            and env["network"] == "allow" and not any(t.get("id") for t in tools)):
+        env = dict(env, network="deny")
+    if previous:
+        if previous.get("reload"):
+            updated = await worker.call("workspace_reload", worker.thread_id, environment=env)
+            if updated.get("reloaded") is True:
+                worker.workspace = dict(binding, environment=env)
+                return "live"
+        await reset_writer(worker)
     result = await worker.call("bind_workspace", environment=env)
     require(catalog.accepts_build(offered, result.get("build")) and isinstance(result.get("account"), str) and result["account"],
             "PROVIDER_UNSUPPORTED", "A verified client and login are required")
@@ -94,9 +153,12 @@ async def attach(worker, binding, expected=None):
     preferred = result.get("preferred_tools", [])
     require(isinstance(preferred, list) and all(isinstance(name, str) for name in preferred),
             "PROVIDER_UNSUPPORTED", "Invalid project tool names")
-    binding.update(build=result["build"], account=account, policy=policy(result), routes=routes, preferred_tools=preferred)
+    binding.update(build=result["build"], account=account, routes=routes, preferred_tools=preferred,
+                   reload=result.get("reload") is True)
+    if expected is None:
+        binding["policy"] = policy(result)
     worker.workspace = dict(binding, environment=env)
-    return binding
+    return "resumed" if expected else "created"
 
 
 def options(response, allowed):
@@ -186,7 +248,7 @@ async def work_call(projections, worker, turn, params):
             arguments = {k: v for k, v in arguments.items() if k != "opening"}
         conn = projections.service.connections.get(owner)
         require(conn, "PEER_OFFLINE", "Project computer offline")
-        scope = dict(arguments, dir_token=token, turn_id=turn)
+        scope = dict(arguments, dir_token=token, turn_id=turn or worker.preparing_turn)
         try:
             return await conn.call("provider.work_" + method, scope)
         except RuntimeFault as error:

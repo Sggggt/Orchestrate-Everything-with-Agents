@@ -113,6 +113,9 @@ def main():
                                   else Path(value) if value is not None else None for key, value in values.items()})
         if request["operation"] == "workspace_read":
             print(json.dumps(workspace_read(request, paths)))
+        elif request["operation"] == "git_review":
+            from oea.workspace.git_review import inspect_changes
+            print(json.dumps(inspect_changes(request, paths), ensure_ascii=False))
         elif request["operation"] == "patch":
             print(json.dumps(apply_patch(request["arguments"], paths, baseline=request.get("baseline"), collect=request.get("collect", False)), ensure_ascii=False))
         elif request["operation"] == "file_snapshot":

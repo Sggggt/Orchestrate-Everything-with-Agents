@@ -335,12 +335,20 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
         releaseService()
     }
 
+    private fun handoffRequest(method: String, params: JSONObject, key: String? = null): JSONObject {
+        params.put("project_id", route.project!!.id).put("session_id", route.session!!.id)
+            .put("link_id", route.target!!.id)
+        if (method != "history") params.put("revision", screen.handoffRevision)
+        return JSONObject().put("peer_id", route.project!!.computer).put("operation", "handoff.$method")
+            .put("params", params).put("idempotency_key", key)
+    }
+
     private fun request(
         op: String, args: JSONObject, write: Boolean = false, keyed: Boolean = false,
         receive: (JSONObject) -> Unit
     ) {
         val id = UUID.randomUUID().toString().replace("-", "")
-        if (keyed) args.put(if (op == "peers.project_provider") "idempotency_key" else "key", id)
+        if (keyed) args.put(if (op.startsWith("peers.")) "idempotency_key" else "key", id)
         val frame = JSONObject().put("id", id).put("op", op).put("args", args)
         if (op.startsWith("provider.") && (sharedTools || route.linked)) {
             if (route.projected && !canProject) return errorMessage(usageText("当前手机未获授权", "This phone does not have access"))
@@ -367,11 +375,17 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
                 val method = action.removePrefix("shared.")
                 args.remove("project_id")
                 args.remove("session_id")
-                val params = if (remote == null) {
-                    JSONObject().put("link_id", args.remove("dir_token")).put("action", method)
-                } else JSONObject().put("peer_id", remote).put("operation", "provider.$method")
-                if (write) params.put("idempotency_key", id)
-                frame.put("op", if (remote == null) "peers.provider_action" else "peers.request").put("args", params.put("params", args))
+                if (route.handoff) {
+                    if (method !in setOf("history", "send", "answer", "stop") || write && !screen.canChat) return
+                    args.remove("dir_token")
+                    frame.put("op", "peers.request").put("args", handoffRequest(method, args, id.takeIf { write }))
+                } else {
+                    val params = if (remote == null) {
+                        JSONObject().put("link_id", args.remove("dir_token")).put("action", method)
+                    } else JSONObject().put("peer_id", remote).put("operation", "provider.$method")
+                    if (write) params.put("idempotency_key", id)
+                    frame.put("op", if (remote == null) "peers.provider_action" else "peers.request").put("args", params.put("params", args))
+                }
             } else frame.put("op", action)
         }
         val computer = route.project?.computer
@@ -428,6 +442,18 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
             val op = call.frame.getString("op")
             val action = if (op == "peers.request") call.frame.getJSONObject("args").string("operation") else op
             val accessError = providerAccessError(frame.string("code"))
+            if (op == "projects.git_review" || action == "handoff.review") {
+                if (screen.panel == Panel.GitReview) screen = screen.copy(changes = JSONObject().put("state", "unavailable"))
+                return
+            }
+            if (action.startsWith("handoff.") && call.route.identity() == route.identity()) {
+                screen = screen.copy(loading = false)
+                if (action == "handoff.history" && frame.string("code") in setOf("NOT_FOUND", "PERMISSION_DENIED"))
+                    open(route.back())
+                else if (action != "handoff.history") refresh()
+                else screen = screen.copy(handoffState = "", handoffRevision = "")
+                return errorMessage(usageText("对话控制已变化，请刷新后再试。", "Conversation access changed. Refresh to try again."))
+            }
             if (op in setOf("peers.project_provider","peers.provider_workspace")) {
                 val message = accessError ?: when (frame.string("code")) {
                     "MCP_NOT_DISCOVERED" -> usageText("请在工作电脑上刷新所选 MCP 服务的工具列表。", "Refresh the MCP server’s tools on the work computer first.")
@@ -450,6 +476,10 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
                     screen = screen.copy(loading = false, feed = screen.feed.copy(task = Task(readOnly = true)))
                 }
                 if (method == "send") runQueue = false
+                if (method == "update_workspace" && frame.string("code") == "REVISION_CONFLICT") {
+                    if (screen.panel is Panel.Workspace) panel(screen.panel)
+                    return errorMessage(usageText("工作环境已变化，请核对后保存。", "The workspace changed. Review it before saving."))
+                }
                 if (method == "configure" && frame.string("code") == "REVISION_CONFLICT") {
                     readProjectionOptions()
                     return errorMessage(usageText("设置已变化，请核对最新选项。", "Settings changed. Review the latest options."))
@@ -870,8 +900,13 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
                     Entry(it.provider, it.name) to it.sharedCapabilities
                 }
                 val names = products.associate { it.first.id to it.first.name }
+                val handoffs = list.optJSONArray("handoffs").objects().map { item ->
+                    val provider = item.getString("provider_id")
+                    Entry(item.getString("id"), titleForUi(names[provider] ?: item.string("display_name")),
+                        computer = provider, handoff = true, canStop = item.optBoolean("can_stop"))
+                }
                 screen = screen.copy(sharedCapabilities = products.associate { it.first.id to it.second },
-                    tools = products.map { it.first }, sharedChats = chats.map { item ->
+                    tools = products.map { it.first }, sharedChats = handoffs + chats.map { item ->
                         val provider = item.string("provider_id")
                         Entry(item.getString("dir_token"), names[provider] ?: item.string("display_name"), computer = provider)
                     })
@@ -886,6 +921,12 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
         val args = route.args().put("cursor", cursor)
         request(route.source, args) { result ->
             val priorProjection = screen.projection
+            if (route.handoff && cursor == null) {
+                val control = result.string("control")
+                if (control != "self" && screen.panel == Panel.GitReview) panel(null)
+                if (control != "self") runQueue = false
+                screen = screen.copy(handoffState = control, handoffRevision = result.string("revision"))
+            }
             if (route.projected && cursor == null) result.optJSONObject("projection")?.let { summary ->
                 val current = Projection(summary)
                 screen = screen.copy(projections = listOf(current))
@@ -1022,13 +1063,16 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
         val source = choicesSource()
         pending.entries.removeAll { it.value.frame.string("op") == source }
         screen = screen.copy(panel = next, choices = Directory(), accounts = emptyList(), picking = false, error = null,
-            workspace = null, options = null)
+            workspace = null, options = null, changes = null)
         when (next) {
             is Panel.Workspace -> if (canProject) request("peers.provider_workspace",
-                JSONObject().put("project_id", route.project!!.id)) { data ->
+                JSONObject().put("project_id", route.project!!.id).apply {
+                    if (next.tool.workspace != null) put("link_id", next.tool.id)
+                }) { data ->
                 if (screen.panel == next) screen = screen.copy(workspace = data)
             }
             Panel.ProjectionSettings -> readProjectionOptions()
+            Panel.GitReview -> reviewChanges()
             null -> Unit
             else -> loadChoices()
         }
@@ -1102,6 +1146,49 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
                 screen = screen.copy(recent = screen.recent.filterNot { it.identity() == route.identity() })
                 open(scope)
             }
+        }
+    }
+
+    fun updateWorkspace(tool: Projection, revision: String, workspace: JSONObject) {
+        if (!canProject || !route.projected || tool.id != route.target?.id) return
+        val params = JSONObject().put("workspace", workspace).put("expected_revision", revision)
+        write("peers.provider_action", JSONObject().put("link_id", tool.id).put("action", "update_workspace")
+            .put("params", params)) { summary, same ->
+            if (same) {
+                screen = screen.copy(projections = listOf(Projection(summary)))
+                panel(null)
+                notice(usageText("工作环境已更新", "Workspace updated"))
+                refresh()
+            }
+        }
+    }
+
+    fun changeControl() {
+        if (route.archived || busy || !screen.online) return
+        if (route.handoff && screen.handoffState in setOf("available", "self")) {
+            val change = if (screen.handoffState == "self") "release" else "take"
+            write("peers.request", handoffRequest(change, JSONObject())) { result, same ->
+                if (same) {
+                    screen = screen.copy(handoffState = result.string("control"), handoffRevision = result.string("revision"))
+                    refresh()
+                }
+            }
+        } else if (canProject && screen.projection?.controller != null) {
+            write("peers.reclaim_provider", JSONObject().put("link_id", route.target!!.id), keyed = false) { _, same ->
+                if (same) refresh()
+            }
+        }
+    }
+
+    private var reviewRequest = 0
+    fun reviewChanges(file: JSONObject? = null) {
+        if (screen.panel != Panel.GitReview || !screen.online || !screen.canChat || !(canProject || route.handoff)) return
+        val version = ++reviewRequest
+        screen = screen.copy(changes = null)
+        val params = JSONObject().put("section", file?.getString("section")).put("path", file?.getString("path"))
+        val args = if (route.handoff) handoffRequest("review", params) else params.put("project_id", route.project!!.id)
+        request(if (route.handoff) "peers.request" else "projects.git_review", args) { result ->
+            if (screen.panel == Panel.GitReview && reviewRequest == version) screen = screen.copy(changes = result)
         }
     }
 
@@ -1484,7 +1571,7 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
     fun sendQueued() {
         val text = queued.firstOrNull() ?: return
         val key = route.identity()
-        if (route.page != Page.Thread || !screen.loaded || screen.feed.task.request.isNotEmpty()) return
+        if (route.page != Page.Thread || !screen.loaded || !screen.canChat || screen.feed.task.request.isNotEmpty()) return
         write("provider.send", route.args().put("text", text)) { _, same ->
             val remaining = followUps[key].orEmpty().drop(1)
             if (remaining.isEmpty()) followUps.remove(key) else followUps[key] = remaining

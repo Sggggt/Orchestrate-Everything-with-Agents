@@ -105,7 +105,7 @@ class AgentProvider(ABC):
     async def handle(self, method, params):
         if method in {"new", "resolve", "resume", "prepare", "history", "send", "wake", "controls",
                       "configure", "approve", "stop", "children", "child_history", "bind_workspace",
-                      "workspace_controls", "workspace_configure"}:
+                      "workspace_reload", "workspace_controls", "workspace_configure"}:
             operation = getattr(self, method, None)
             if operation:
                 return await operation(**params)

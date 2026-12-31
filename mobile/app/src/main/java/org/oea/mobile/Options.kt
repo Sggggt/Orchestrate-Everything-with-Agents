@@ -52,6 +52,7 @@ internal fun Options(panel: Panel, model: ChatModel) {
         is Panel.Workspace -> if (panel.tool.workspace != null) usageText("工作环境", "Workspace")
             else usageText("新建 ${panel.tool.name} 对话", "New ${panel.tool.name} conversation")
         Panel.ProjectionSettings -> usageText("会话设置", "Conversation settings")
+        Panel.GitReview -> usageText("审阅 Git 变更", "Review Git changes")
         Panel.Members -> usageText("@ 群聊成员", "Mention group members")
         Panel.NewAgent -> usageText("选择助手","Choose an agent")
         Panel.Model -> usageText("选择模型", "Choose a model")
@@ -74,6 +75,7 @@ internal fun Options(panel: Panel, model: ChatModel) {
             when (panel) {
                 is Panel.Workspace -> ProjectWorkspace(panel, model, enabled)
                 Panel.ProjectionSettings -> ProjectionOptions(model, enabled && state.canChat)
+                Panel.GitReview -> GitReview(model, enabled && state.canChat)
                 is Panel.Accounts -> AccountPicker(panel, model, enabled && !state.picking)
                 Panel.Members, Panel.NewAgent -> PickMembers(panel == Panel.Members, model, enabled)
                 else -> ConversationOptions(panel, model, enabled)

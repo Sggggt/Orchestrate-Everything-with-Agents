@@ -1,20 +1,35 @@
 """One authenticated loopback transport for the projection's selected MCP services."""
 
 from contextlib import AsyncExitStack, asynccontextmanager
+import hashlib
 import json
 import secrets
 import socket
 
+import tomlkit
+
 from oea.contracts.errors import RuntimeFault, require
+from oea.security.files import atomic_write
+from oea.storage.persistence import encode
 
 
 class ProjectMCP:
-    def __init__(self, executor):
+    def __init__(self, executor, *, original=None, previous=None):
         self.client, self.project = executor.client, executor.project
+        self.key = previous.key if previous else "PROJECT_MCP_" + secrets.token_hex(12).upper()
+        self.token = previous.token if previous else secrets.token_urlsafe(32)
+        # Only thread/start accepts dynamicTools. Publish changed declarations through the
+        # reloadable native MCP catalog while retaining the original thread and its history.
+        current = {name: hashlib.sha256(encode(item).encode()).hexdigest()
+                   for name, item in self.project.tools.items()
+                   if name in executor.direct and (name == "load_skill" or item.get("id"))}
+        self.original = original if original is not None else current
         self.services = {}
         for name, item in self.project.tools.items():
-            if name not in executor.direct:
-                self.services.setdefault(item["service"], {})[item["upstream_name"]] = name
+            if name not in executor.direct or name in current and current[name] != self.original.get(name):
+                # Project service IDs start with a lowercase letter.
+                service = item.get("service", "_skills")
+                self.services.setdefault(service, {})[item.get("upstream_name", name)] = name
         self.server = None
 
     async def invoke(self, tools, name, arguments, meta):
@@ -61,6 +76,7 @@ class ProjectMCP:
         return StreamableHTTPSessionManager(api, stateless=True, json_response=True)
 
     async def open(self, settings, env):
+        env[self.key] = self.token
         if not self.services:
             return
         import uvicorn
@@ -70,8 +86,6 @@ class ProjectMCP:
         from starlette.routing import Mount
 
         routes = {"/" + service: self.endpoint(service, tools) for service, tools in self.services.items()}
-        token = secrets.token_urlsafe(32)
-        key = "PROJECT_MCP_" + secrets.token_hex(12).upper()
 
         @asynccontextmanager
         async def lifespan(app):
@@ -86,7 +100,7 @@ class ProjectMCP:
             endpoint = routes.get(scope["path"])
             if (not endpoint or headers.getlist("host") != [address] or "origin" in headers
                     or len(headers.getlist("authorization")) != 1 or not secrets.compare_digest(
-                        headers["authorization"].encode("latin-1"), ("Bearer " + token).encode())):
+                        headers["authorization"].encode("latin-1"), ("Bearer " + self.token).encode())):
                 return await Response(status_code=403)(scope, receive, send)
             if request.method != "POST":
                 return await Response(status_code=405)(scope, receive, send)
@@ -109,13 +123,26 @@ class ProjectMCP:
             listener.close()
             raise
         self.server = server
-        env[key] = token
         # Every call is authorized and, when required, approved once by the project Host.
         settings["mcp_servers"] = {
             service: {"url": f"http://{address}/{service}", "required": True,
-                      "bearer_token_env_var": key, "default_tools_approval_mode": "approve"}
+                      "bearer_token_env_var": self.key, "default_tools_approval_mode": "approve"}
             for service in self.services
         }
+
+    async def reload(self, thread_id):
+        config = self.client.directory / "profile" / "config.toml"
+        require(not config.is_symlink(), "PERMISSION_DENIED", "Invalid profile file")
+        settings = tomlkit.parse(config.read_text(encoding="utf-8"))
+        settings.pop("mcp_servers", None)
+        await self.open(settings, {})
+        atomic_write(config, tomlkit.dumps(settings).encode())
+        await self.client.rpc.request("config/mcpServer/reload", None)
+        status = await self.client.rpc.request("mcpServerStatus/list", {"threadId": thread_id})
+        # An accepted reload request alone does not prove this thread uses the new transport.
+        expected = settings.get("mcp_servers", {})
+        observed = {row["name"]: row.get("httpUrl") for row in status["data"]}
+        return not status.get("nextCursor") and observed == {name: entry["url"] for name, entry in expected.items()}
 
     async def close(self):
         if self.server:

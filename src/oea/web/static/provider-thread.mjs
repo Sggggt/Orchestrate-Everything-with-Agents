@@ -1,4 +1,5 @@
 import { messageArrived } from "./motion.mjs";
+import { reviewButton } from "./git-review.mjs";
 import { usageHint } from "./usage.mjs";
 import { childPanel } from "./subagents.mjs";
 import { watchEarlier, followReader, atLatest, latestButton, mergeMessages } from "./history-window.mjs";
@@ -123,6 +124,8 @@ export function renderProviderThread(app,root){
   const stop=find("[data-stop]"),leave=find("[data-leave]"),signOut=find("[data-logout]");
   const feed=find(".native-scroll"),log=find(".native-log"),status=find("[role=status]"),live=find(".native-live");
   const options=find(".native-controls"),notice=find("[data-notice]"),earlier=find("[data-earlier]");
+  const review=app.state.project?.folder?reviewButton({projectId:project,input:editor}):null;
+  if(review)options.append(review);
   const updateLatest=latestButton(feed,find(".child-jump"));
   const approval=find(".native-approval");
   const canEdit=()=>active&&!locked&&!draft.sending&&!changing&&!releasing;
@@ -206,6 +209,7 @@ export function renderProviderThread(app,root){
       };
       options.append(field);
     }
+    if(review)options.append(review);
     if(!view.permission&&!view.approval&&!view.notice)notice.textContent=label("请在原应用中调整权限","Permissions are managed by the client");
     paint();
   }
@@ -371,6 +375,7 @@ export function renderProviderThread(app,root){
   signOut.onclick=()=>release("logout");
   leave.onclick=()=>release("leave");
   app.disposeProvider=()=>{
+    review?.dismiss?.();
     document.removeEventListener("oea-language-change",updateHint);
     active=false;stream?.close();children?.close();tab.painted=false;
     tab.scroll=atLatest(feed)?null:feed.scrollTop;

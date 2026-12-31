@@ -85,6 +85,70 @@ class ProviderWork:
         env = assets.environment(self.host, db, pid, binding, scope_id(link), run_id(link, "initial"))
         return link["id"], board, binding, env
 
+    async def update(self, lookup, params, key):
+        """Replace the project-owned grants without changing a writer, directory or native policy."""
+        def change(db):
+            link = lookup(db)
+            peer, pid = link["remote_peer_id"], link["local_project_id"]
+            request = dict(params, link_id=link["id"], project_id=pid)
+            prior = receipt(db, peer, "link.workspace", key, request)
+            if prior:
+                return prior, []
+            options = params.get("workspace")
+            check_fields(options, set(assets.GROUPS + assets.FLAGS) | {"required"})
+            require(set(assets.GROUPS) | {"required"} <= options.keys(), "INVALID_REQUEST",
+                    "Supply the complete extension selection")
+            current = json.loads(link["workspace_json"])
+            original = current["selection"]
+            require(all(k not in options or options[k] is original[k] for k in assets.FLAGS),
+                    "PERMISSION_DENIED", "Project execution permissions are fixed for this conversation")
+            view = assets.choices(self.host, db, pid, link)
+            require(params.get("expected_revision") == view["workspace_revision"],
+                    "REVISION_CONFLICT", "Review the latest workspace choices")
+            updated = assets.bind(self.host, db, pid, original | options)
+            require(updated["revision"] == current["revision"], "REVISION_CONFLICT", "Project permissions changed")
+            cancelled = []
+            if any(current[field] != updated[field] for field in ("selection", "assets")):
+                cancelled = self.narrow(db, link, current, updated["assets"])
+                current.update(updated, generation=current.get("generation", 0) + 1)
+                link["workspace_json"] = encode(current)
+                db.execute("UPDATE remote_provider_links SET workspace_json=? WHERE id=?", (link["workspace_json"], link["id"]))
+                event(db, "provider.changed", project_id=pid, session_id=link["local_session_id"],
+                      data={"provider": link["remote_provider"]})
+            result = self.projections.summary(link)
+            record(db, peer, "link.workspace", key, request, result)
+            db.execute("UPDATE peer_receipts SET project_id=? WHERE peer_id=? AND op='link.workspace' AND key=?",
+                       (pid, peer, key))
+            return result, cancelled
+        result, cancelled = await self.store.call(change, transaction=True)
+        self.wake_cancelled(cancelled)
+        self.host.notify()
+        self.peers.notify()
+        return result
+
+    def narrow(self, db, link, current, after):
+        """Once removed, a grant cannot be reacquired by the same in-flight turn."""
+        cancelled = []
+        turns = rows(db, "SELECT turn_id,policy_json FROM provider_work_turns WHERE link_id=? AND state='active'",
+                     (link["id"],))
+        if not turns:
+            return cancelled
+        before = assets.selected_assets(self.host, db, link["local_project_id"],
+                                        dict(current["selection"], required=[]), current["assets"])
+        for turn in turns:
+            policy = json.loads(turn["policy_json"])
+            ceiling = policy.get("assets", before)
+            policy["assets"] = {kind: {k: v for k, v in grants.items() if before[kind].get(k) == v == after[kind].get(k)}
+                                for kind, grants in ceiling.items()}
+            db.execute("UPDATE provider_work_turns SET policy_json=? WHERE link_id=? AND turn_id=?",
+                       (encode(policy), link["id"], turn["turn_id"]))
+            cancelled.extend(item["id"] for item in rows(db, """UPDATE remote_workspace_approvals
+                SET status='cancelled',resolved_at=? WHERE peer_id=? AND remote_run_id=? AND status='pending'
+                AND tool_name='mcp' AND json_extract(payload_json,'$.server_id') NOT IN (SELECT key FROM json_each(?))
+                RETURNING id""", (now_ms(), link["remote_peer_id"], run_id(link, turn["turn_id"]),
+                                  encode(policy["assets"]["mcp_servers"]))))
+        return cancelled
+
     def reserve(self, db, peer, key, params, identity, binding):
         """Enable read-only discovery while the native client creates its first thread."""
         prior = receipt(db, peer, "link.prepare", key, params)
@@ -114,11 +178,17 @@ class ProviderWork:
             link = dict(id=saved["id"], local_project_id=row["project_id"], local_session_id=saved["session"],
                         remote_provider=saved["provider"])
             binding = saved["binding"]
+            current = one(db, "SELECT workspace_json FROM remote_provider_links WHERE id=?", (link["id"],))
+            if current:
+                require(json.loads(current["workspace_json"]).get("generation") == binding.get("generation"),
+                        "REVISION_CONFLICT", "Project grants changed during resume")
         else:
             link = one(db, """SELECT l.* FROM remote_provider_links l
                        WHERE l.remote_peer_id=? AND l.remote_dir_token=? AND l.state='active'
                        AND l.workspace_json IS NOT NULL AND (? OR EXISTS (
-                           SELECT 1 FROM provider_work_turns t WHERE t.link_id=l.id AND t.state='active'))""",
+                           SELECT 1 FROM provider_work_turns t WHERE t.link_id=l.id AND t.state='active'))
+                       AND NOT EXISTS (SELECT 1 FROM provider_work_turns t WHERE t.link_id=l.id
+                           AND t.state='active' AND json_type(t.policy_json,'$.assets') IS NOT NULL)""",
                        (peer, params["dir_token"], int((peer, params["dir_token"]) in self.opening)))
             require(link, "PERMISSION_DENIED", "Binding unavailable")
             binding = json.loads(link["workspace_json"])
@@ -141,6 +211,7 @@ class ProviderWork:
         pid = current["local_project_id"]
         self.projections.local_group(db, pid, current["local_session_id"])
         device(db, current["remote_peer_id"])
+        pinned = binding["assets"]
         self.check_assets(db, pid, binding)
         env = assets.environment(self.host, db, pid, binding, scope_id(link), run_id(link, key))
         env.available()
@@ -151,6 +222,8 @@ class ProviderWork:
             self.host.artifacts.uploaded_images(db, pid, current["local_session_id"], images)
         db.execute("""INSERT INTO provider_work_turns VALUES(?,?,?,'active',?,?)""",
                    (link["id"], key, fingerprint(params), encode(dict(binding["policy"], images=images)), now_ms()))
+        if binding.get("generation") or binding["assets"] != pinned:
+            return dict(binding["policy"], catalog_revision=assets.catalog_revision(binding))
         return binding["policy"]
 
     async def not_started(self, link_id, key):
@@ -163,13 +236,13 @@ class ProviderWork:
 
     def authorize_service(self, db, intent, service):
         """A controller connection can finish opening after a turn is stopped."""
-        link = one(db, """SELECT l.* FROM remote_provider_links l JOIN provider_work_turns t ON t.link_id=l.id
+        link = one(db, """SELECT l.*,t.policy_json FROM remote_provider_links l JOIN provider_work_turns t ON t.link_id=l.id
                      WHERE l.id=? AND l.local_project_id=? AND l.state='active' AND t.turn_id=? AND t.state='active'""",
                    (intent["consumer_id"].removeprefix("provider:"), intent["project_id"], service["workspace_turn"]))
         require(link, "PERMISSION_DENIED", "Workspace turn ended")
         device(db, link["remote_peer_id"])
         self.projections.local_group(db, intent["project_id"], link["local_session_id"])
-        binding = json.loads(link["workspace_json"])
+        binding, _ = self.turn_binding(link)
         assets.authorized_settings(self.host, db, intent["project_id"], binding)
         self.check_assets(db, intent["project_id"], binding)
         require(binding["assets"]["mcp_servers"].get(service["server_id"]) == service["revision"],
@@ -198,12 +271,23 @@ class ProviderWork:
                               WHERE id=? AND status='pending'""", (now_ms(), row["id"]))
                 cancelled.append(row["id"])
             return cancelled
-        cancelled = await self.store.call(cancel, transaction=True)
+        self.wake_cancelled(await self.store.call(cancel, transaction=True))
+
+    def wake_cancelled(self, cancelled):
         for identity in cancelled:
             if identity in self.waiters:
                 self.waiters[identity][1].set()
         if cancelled:
             self.peers.inbox.notify()
+
+    @staticmethod
+    def turn_binding(link):
+        binding, policy = json.loads(link["workspace_json"]), json.loads(link["policy_json"])
+        if "assets" in policy:
+            binding["assets"] = policy["assets"]
+            # Newly required components only gate the next submission.
+            binding["selection"]["required"] = []
+        return binding, policy
 
     def validate(self, db, peer, request):
         device(db, peer)
@@ -214,9 +298,9 @@ class ProviderWork:
         require(link and link["workspace_json"], "PERMISSION_DENIED", "Turn unavailable")
         pid = link["local_project_id"]
         self.projections.local_group(db, pid, link["local_session_id"])
-        binding = json.loads(link["workspace_json"])
+        binding, policy = self.turn_binding(link)
         env = assets.environment(self.host, db, pid, binding, scope_id(link), run_id(link, request["turn_id"]))
-        return link, binding, json.loads(link["policy_json"]), env
+        return link, binding, policy, env
 
     async def finish(self, peer, token, turn=None, *, state="stopped"):
         def stop(db):
@@ -285,7 +369,11 @@ class ProviderWork:
                 return row["status"]
             payload = json.loads(row["payload_json"])
             require("turn_id" in payload, "PERMISSION_DENIED", "Legacy request unavailable")
-            self.validate(db, row["peer_id"], payload)
+            _, binding, _, _ = self.validate(db, row["peer_id"], payload)
+            if row["tool_name"] == "mcp" and approve:
+                self.check_assets(db, row["project_id"], binding)
+                require(payload.get("server_id") in binding["assets"]["mcp_servers"],
+                        "PERMISSION_DENIED", "Project service changed")
             status = "approved" if approve else "rejected"
             db.execute("UPDATE remote_workspace_approvals SET status=?,resolved_at=? WHERE id=?",
                        (status, now_ms(), request_id))
@@ -444,7 +532,7 @@ class ProviderWork:
             return await self.result(peer, params)
         declarations = action == "catalog" and params.get("declarations") is True
         if declarations:
-            check_fields(params, common | {"declarations"})
+            check_fields(params, common | {"declarations", "snapshot"})
 
         def load(db):
             if action in DISCOVERY and params.get("turn_id") is None:
@@ -455,7 +543,12 @@ class ProviderWork:
             if action in {"catalog", "skill"}:
                 self.check_assets(db, pid, binding)
             if declarations:
-                return assets.extension_tools(db, binding)
+                tools = assets.extension_tools(db, binding)
+                if params.get("snapshot") is True:
+                    selected = binding["selection"]
+                    return {"tools": tools, "catalog_revision": assets.catalog_revision(binding),
+                            "required_skills": sorted(set(selected["skills"]) & set(selected["required"]))}
+                return tools
             return link, binding, policy, env
         resolved = await self.store.call(load)
         if declarations:
@@ -465,7 +558,7 @@ class ProviderWork:
         args = {k: v for k, v in params.items() if k not in common}
         if action == "describe":
             check_fields(args, set())
-            return assets.description(env, binding)
+            return dict(assets.description(env, binding), catalog_revision=assets.catalog_revision(binding))
         if action == "inspect":
             check_fields(args, {"path", "operation", "offset"})
             require(type(args.get("offset", 0)) is int and 0 <= args.get("offset", 0) < 2**63,
@@ -481,7 +574,9 @@ class ProviderWork:
             revision = binding["assets"]["skills"].get(args["skill_id"])
             require(revision, "PERMISSION_DENIED", "Skill unavailable")
             result = await self.host.skills.read(project_id=pid, revision=revision, **args)
-            await self.store.call(load)
+            _, latest, _, _ = await self.store.call(load)
+            require(latest["assets"]["skills"].get(args["skill_id"]) == revision,
+                    "PERMISSION_DENIED", "Skill unavailable")
             return {k: result[k] for k in ("text", "next_offset")}
         if action == "pull":
             check_fields(args, {"offset", "artifact_id"})

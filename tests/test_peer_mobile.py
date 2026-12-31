@@ -107,6 +107,45 @@ class PhoneRoleTests(MobileClient, PeerCase):
         pending = (await self.rpc(phone, phone, "inbox.list", status="pending"))["result"]
         self.assertEqual([item["kind"] for item in pending["items"]], ["approval"])
 
+    async def test_only_unrestricted_owner_can_change_projection_assets_reclaim_and_review(self):
+        from oea import SkillSource
+
+        caller, aid, bid = await self.add_computer()
+        install_conversation_peer(self, caller)
+        await call(caller, "peers.set_provider_sharing", provider_id="codex", visibility="shared",
+                   share_scope="selected_peers", peer_ids=[bid])
+        await eventually(lambda: call(self.host, "peers.catalog"), lambda data: data["providers"])
+        folder = self.host.root.parent / "project"
+        folder.mkdir()
+        await self.host.projects.create("Example", project_id="example", folder=folder, visibility="shared")
+        scope = dict(project_id="example", session_id=(await self.host.sessions.create("example"))["id"])
+        link = await call(self.host, "peers.project_provider", **scope, peer_id=aid, provider_id="codex",
+                          idempotency_key=secrets.token_hex(16))
+        skill = folder / "instructions"
+        skill.mkdir()
+        (skill / "SKILL.md").write_text("Check arithmetic", encoding="utf-8")
+        await self.host.skills.register(SkillSource(id="check", project_id="example", path=skill))
+        view = await call(self.host, "peers.provider_workspace", project_id="example", link_id=link["id"])
+        args = dict(link_id=link["id"], action="update_workspace", idempotency_key=secrets.token_hex(16),
+                    params=dict(expected_revision=view["workspace_revision"],
+                                workspace=dict(skills=["check"], required=["check"], plugins=[], mcp_servers=[])))
+        for phone in (await self.pair_phone("owner", ["example"]), await self.pair_phone("peer")):
+            for op, params in (("peers.provider_action", args), ("peers.reclaim_provider", {"link_id": link["id"]}),
+                               ("projects.git_review", {"project_id": "example"})):
+                self.assertEqual((await self.rpc(phone, phone, op, **params))["code"], "PERMISSION_DENIED")
+        owner = await self.pair_phone("owner")
+        result = await self.rpc(owner, owner, "peers.provider_action", **args)
+        self.assertEqual(result["result"]["workspace"]["skills"], ["check"])
+        params = dict(scope, link_id=link["id"])
+        history = await caller.peers.request(bid, "handoff.history", params)
+        await caller.peers.request(bid, "handoff.take", dict(params, revision=history["revision"]), secrets.token_hex(16))
+        self.assertTrue(self.host.peers.handoffs.controller(link["id"]))
+        response = await self.rpc(owner, owner, "peers.reclaim_provider", link_id=link["id"])
+        self.assertEqual(response["result"]["status"], "released")
+        self.assertIsNone(self.host.peers.handoffs.controller(link["id"]))
+        response = await self.rpc(owner, owner, "projects.git_review", project_id="p")
+        self.assertEqual(response["result"]["state"], "no_folder")
+
     async def test_only_unrestricted_owner_receives_hosted_provider_security_prompts(self):
         install_conversation_peer(self, self.host)
         caller, aid, bid = await self.add_computer()

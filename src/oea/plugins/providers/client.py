@@ -41,6 +41,7 @@ class Client:
         self.registration = registration
         self.projection = projection
         self.workspace = self.work_turn = self.preparation = None
+        self.preparing_turn = None
         self.group_message = None
         self.callbacks = set()
         self.scope, self.worker, self.emit = scope, worker, emit
@@ -168,7 +169,7 @@ class Client:
         if self.projection:
             require((method in {"new", "resume", "prepare", "send", "wake", "history", "stop", "approve",
                                 "children", "child_history"} or self.workspace is not None and method in {
-                                    "bind_workspace", "workspace_controls", "workspace_configure"})
+                                    "bind_workspace", "workspace_reload", "workspace_controls", "workspace_configure"})
                     and not params.get("launch_mode") and not params.get("session"),
                     "PERMISSION_DENIED", "The projected session cannot change its permission mode")
         if method not in ("send", "wake"):

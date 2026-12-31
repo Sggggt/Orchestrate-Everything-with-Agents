@@ -6,7 +6,7 @@ Use the [Android workbench](#android) to follow tasks from your phone.
 
 Start with [device pairing, sharing and approvals](peer-ui.md). Projects start private. Choose **Shared** to review the devices that can run agents using your model quota. [Offline conversion](migration/README.md#peer-collaboration-in-500) keeps existing 5.0.x and 5.1.x sharing choices and makes projects from 4.x private.
 
-This guide describes OEA 5.2.1 for local conversations, tools, collaboration and workflows. Control protocol is 9.0, OAP is 1.0 and state schema is revision 21. Browser labels appear alongside English descriptions. Use the matching source or installed-package version when following the SDK and MCP examples.
+This guide describes OEA 5.2.2 for local conversations, tools, collaboration and workflows. Control protocol is 9.0, OAP is 1.0 and state schema is revision 21. Browser labels appear alongside English descriptions. Use the matching source or installed-package version when following the SDK and MCP examples.
 
 
 The overview instance picker and instance management show only instances from the selected session, including when loading more entries. Workflow instances belong to their engine-owned sessions and remain available in the workflow interface.
@@ -14,7 +14,7 @@ The overview instance picker and instance management show only instances from th
 <a id="android"></a>
 ## Android workbench
 
-[Download the signed Android 5.2.1 APK](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.2.1/oea-mobile.apk). Starting with 4.8.0, the app checks on launch and when you return on another day. To check manually, tap **检查更新** on the pairing screen or in **设置**. Tap **下载更新**, then **安装更新** and confirm in Android. Allow OEA as an installation source if prompted. Update the computer separately.
+[Download the signed Android 5.2.2 APK](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.2.2/oea-mobile.apk). Starting with 4.8.0, the app checks on launch and when you return on another day. To check manually, tap **检查更新** on the pairing screen or in **设置**. Tap **下载更新**, then **安装更新** and confirm in Android. Allow OEA as an installation source if prompted. Update the computer separately.
 
 [Install the matching OEA release](getting-started.md#quick-install) on the computer. On Android 10 or later, install the matching signed APK. Check both downloads against the same release’s `SHA256SUMS`. Pair again after upgrading from 4.7.x. Some phone controls use Chinese labels.
 
@@ -496,7 +496,7 @@ Finish work and uploads, select **Exit OEA** from the Windows Start menu or Linu
 
 ### State upgrades and migration
 
-OEA 5.2.1 uses control protocol 9.0 and state schema 21. Stop the Host before running Setup. State from 4.x and 5.0.0 through 5.1.2 needs conversion. Follow the [offline upgrade instructions](migration/README.md#peer-collaboration-in-500) to check the version, backup and target. Projects migrated from 4.x start private. Existing 5.0.x and 5.1.x sharing choices are preserved. Original identities, history, receipts, artifacts, checkpoints, credentials and budgets are retained. Retired manager business checkpoints remain on hold for review.
+OEA 5.2.2 uses control protocol 9.0 and state schema 21. Stop the Host before running Setup. State from 4.x and 5.0.0 through 5.1.2 needs conversion. Follow the [offline upgrade instructions](migration/README.md#peer-collaboration-in-500) to check the version, backup and target. Projects migrated from 4.x start private. Existing 5.0.x and 5.1.x sharing choices are preserved. Original identities, history, receipts, artifacts, checkpoints, credentials and budgets are retained. Retired manager business checkpoints remain on hold for review.
 
 Inspect protocol-2 state with `oea upgrade-state --data-dir SOURCE`, then convert with `--target NEW_TARGET --apply`. Old graphs and unknown effects remain for review and are not replayed. Other supported legacy formats use `oea migrate`, also into a separate new target.
 
@@ -629,4 +629,11 @@ Share a program with selected devices on the computer where it runs. On the proj
 
 All five supported programs can delegate to a native child with the project’s permissions. Open **Subagents** in the conversation header to view progress and returned answers. Claude Code and Antigravity support a foreground project task with no further delegation.
 
-Check [client versions and model connections](releases/5.2.1.md#compatible-main-conversations) before opening the main conversation. Approve work on the project computer. Network access uses project commands or selected MCP services. Messages, file excerpts and tool results reach the program and its model service. Usage is attributed to the computer running the program. See [Connected devices](peer-ui.md).
+Check [client versions and model connections](releases/5.2.2.md#compatible-main-conversations) before opening the main conversation. Approve work on the project computer. Network access uses project commands or selected MCP services. Messages, file excerpts and tool results reach the program and its model service. Usage is attributed to the computer running the program. See [Connected devices](peer-ui.md).
+
+## Continue a conversation, review code and change tools
+
+1. Share the project from the project computer. Share the original program with both the project computer and the device that will take control. The program computer already owns its own program. A device with both permissions can read the existing projected conversation, including earlier messages. Check both sharing lists before granting access.
+2. On the other device, open the shared project and session, select the conversation and choose **Take control**. One device at a time can send, answer questions or stop work. Choose **Release control** when done. The project computer can **Take back control**. Disconnecting or revoking access ends control. The project computer still approves file changes and commands.
+3. Choose **Review** to see staged, unstaged and untracked Git changes. Select lines in one hunk, add a comment to your draft and send when ready. The project must be the root of a regular Git repository. Reviewing files does not stage, overwrite or commit them.
+4. On the project computer, open **Workspace** in the existing conversation. Add or remove plugins, MCP servers and Skills, and mark required items. Select updated components again to approve the new version. Removed tools can no longer be called. Additions load on the next turn. Some programs resume the original thread to refresh their tool list. File, command and network permissions stay fixed.

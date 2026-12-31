@@ -8,6 +8,7 @@ import { followReader, latestButton, watchEarlier } from "./history-window.mjs";
 import { readDirectory, readHistory, updateHistory } from "./peer-pages.mjs";
 import { drawApproval, messageRow } from "./provider-thread.mjs";
 import { inviteDialog, updateDevice } from "./mobile.mjs";
+import { handoffButton, renderHandoff } from "./peer-handoff.mjs";
 
 export const remoteKey=p=>JSON.stringify([p.peer_id,p.project_id]);
 const key=()=>crypto.randomUUID().replaceAll("-","");
@@ -74,7 +75,7 @@ export function renderShared(app,root){
   s.peerCache.set(id,cache);
   const controller=new AbortController(),signal=controller.signal;
   app.disposePeers=()=>{
-    controller.abort();app.remoteChildren?.close();app.remoteChildren=null;app.disposePeers=null;
+    controller.abort();app.remoteChildren?.close();app.remoteChildren=null;app.refreshHandoff=null;app.disposePeers=null;
   };
   const query=(operation,params)=>request(p,operation,{project_id:p.project_id,...params},undefined,signal);
   const refresh=()=>{if(!signal.aborted)app.render();};
@@ -109,7 +110,8 @@ export function renderShared(app,root){
     const scope={session_id:cache.session};
     let instances={items:[]};
     if(session){
-      const link=cache.providers.some(row=>row.dir_token===cache.target&&row.session_id===session.id);
+      const link=cache.providers.some(row=>row.dir_token===cache.target&&row.session_id===session.id)||
+        cache.handoffs?.some(row=>row.id===cache.target);
       instances=await directory("instances.list",scope,cache.instances,link?[]:[cache.target]).catch(error=>{
         if(["NOT_FOUND","PERMISSION_DENIED"].includes(error.code))return {items:[]};
         throw error;
@@ -120,11 +122,19 @@ export function renderShared(app,root){
       const histories=await query("provider.conversations",scope);
       if(signal.aborted)return;
       cache.providers=histories.items.map(row=>({...row,session_id:session.id}));
+      const received=histories.handoffs||[];
+      const visible=new Set(received.map(row=>row.id));
+      for(const row of cache.handoffs||[]){
+        if(row.session_id===session.id&&!visible.has(row.id))cache.threads.delete(JSON.stringify([row.session_id,row.id]));
+      }
+      cache.handoffs=received.map(row=>({...row,session_id:session.id}));
     }
+    const handoffs=p.online?(cache.handoffs||[]).filter(row=>row.session_id===cache.session):[];
+    const handoff=handoffs.find(row=>row.id===cache.target);
     const target=instances.items.find(row=>row.id===cache.target);
     const provider=cache.providers.find(row=>row.dir_token===cache.target&&row.session_id===cache.session);
     const tools=s.peerCatalog.providers.filter(d=>d.peer_id===p.peer_id);
-    const group=!target&&!provider;
+    const group=!target&&!provider&&!handoff;
     if(group)cache.target=null;
     const pending=(s.outgoing||[]).filter(row=>row.peer_id===p.peer_id&&row.project_id===p.project_id);
     const threadId=JSON.stringify([scope.session_id,cache.target||null]);
@@ -139,7 +149,7 @@ export function renderShared(app,root){
         cursor,signal,through);
     };
     let members={items:thread.members};
-    if(session&&(p.online||!provider&&!savedThread)){
+    if(session&&!handoff&&(p.online||!provider&&!savedThread)){
       try{
         const [history,people]=await Promise.all([historyPage(),
           group?directory("members.list",scope,thread.memberView,thread.selected):members]);
@@ -176,6 +186,7 @@ export function renderShared(app,root){
           ${directoryControls("instances",instances,cache.instances,["搜索对话","Search conversations"])}
           <div class="peer-column" data-instances>${instanceRows()}</div>`:t("暂无会话","No sessions")}
         ${cache.providers.map((link,i)=>link.session_id===cache.session?`<button class="btn ${provider===link?"primary":""}" data-thread="${i}">${e(link.display_name)}${deviceBadge(p)}</button>`:"").join("")}
+        ${handoffs.map((link,i)=>handoffButton(app,link,i,link===handoff)).join("")}
         ${session&&!session.archived?tools.map((tool,i)=>`<button class="btn" data-tool="${i}" ${disabled}>${icon("plus")}${t("新建 {0} 对话","New {0} conversation",tool.name)}</button>`).join(""):""}
       </div>
       <div class="peer-column">
@@ -199,6 +210,7 @@ export function renderShared(app,root){
       if(button){cache.target=button.dataset.target;refresh();}
     });
     for(const b of host.querySelectorAll("[data-thread]"))b.onclick=()=>{cache.target=cache.providers[b.dataset.thread].dir_token;refresh();};
+    for(const b of host.querySelectorAll("[data-handoff]"))b.onclick=()=>{cache.target=handoffs[b.dataset.handoff].id;refresh();};
     for(const b of host.querySelectorAll("[data-tool]")){
       const intent=key(),params={project_id:p.project_id,session_id:cache.session,provider_id:tools[b.dataset.tool].provider_id};
       b.onclick=()=>action(b,async()=>{
@@ -219,6 +231,8 @@ export function renderShared(app,root){
     bindDirectory(host,"instances",instances,cache.instances,matches=>{$("[data-instances]",host).innerHTML=instanceRows(matches);});
     selector.onchange=event=>{cache.session=event.target.value;cache.target=null;cache.instances={};refresh();};
     const box=$("[data-remote-chat]",host);
+    if(handoff)return renderHandoff(app,box,{p,session,link:handoff,thread,signal,
+      refresh:()=>{cache.target=null;refresh();}});
     if(thread.locked){
       box.innerHTML=`<p class="peer-banner">${group?t("你已退出此群聊，可随时重新加入。","You left this group. Rejoin at any time."):t("此对话已不可用。","This conversation is unavailable.")}</p>
         ${group&&!session.archived?`<button class="btn" data-rejoin ${disabled}>${t("重新加入群聊","Rejoin group")}</button>`:""}`;

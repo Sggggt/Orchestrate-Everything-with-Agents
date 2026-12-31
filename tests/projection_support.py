@@ -4,11 +4,51 @@ from dataclasses import replace
 from http.server import BaseHTTPRequestHandler
 import os
 from pathlib import Path
+import secrets
 import shutil
 import sys
 from unittest.mock import patch
 
 from oea.plugins.providers import catalog
+
+
+async def editable_skills(case, provider, folder, markers):
+    """Open an empty project catalog, so the first new tool must be discovered after startup."""
+    from oea import SkillSource
+    from test_peer_transport import call, eventually
+
+    await case.b.projects.create("Example", project_id="p", folder=folder)
+    session = await case.b.sessions.create("p")
+    for identity, text in markers.items():
+        source = case.root / identity
+        source.mkdir()
+        (source / "SKILL.md").write_text(text, encoding="utf-8")
+        await case.b.skills.register(SkillSource(id=identity, project_id="p", path=source))
+    aid, bid = await case.pair(case.a, case.b)
+    await call(case.a, "peers.set_provider_sharing", provider_id=provider, visibility="shared",
+               share_scope="selected_peers", peer_ids=[bid])
+    await eventually(lambda: call(case.b, "peers.catalog"), lambda page: page["providers"])
+    link = await call(case.b, "peers.project_provider", peer_id=aid, provider_id=provider, project_id="p",
+                      session_id=session["id"], idempotency_key=secrets.token_hex(16))
+    worker, = case.a.peers.projections.workers.values()
+    thread = worker.thread_id
+
+    async def action(name, **params):
+        return await call(case.b, "peers.provider_action", link_id=link["id"], action=name,
+                          params=params, idempotency_key=secrets.token_hex(16))
+
+    async def send(text, skills=None):
+        if skills is not None:
+            view = await call(case.b, "peers.provider_workspace", project_id="p", link_id=link["id"])
+            await action("update_workspace", expected_revision=view["workspace_revision"],
+                         workspace=dict(plugins=[], mcp_servers=[], skills=skills, required=[]))
+        result = await action("send", text=text)
+        page = await eventually(lambda: action("history"), lambda p: p["state"] in {"idle", "failed"}, 45)
+        case.assertEqual(page["state"], "idle")
+        case.assertEqual(worker.thread_id, thread)
+        case.assertIn(text, [item["text"] for item in page["items"]])
+        return result, page
+    return send
 
 
 WEB_SERVICE = '''

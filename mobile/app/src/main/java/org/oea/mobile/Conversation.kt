@@ -154,6 +154,10 @@ internal fun Conversation(state: Screen, model: ChatModel) {
             Text(when {
                 route.remoteOffline -> usageText("离线只读", "Offline · Read-only")
                 route.archived -> usageText("已归档 · 只读", "Archived · Read-only")
+                route.handoff && state.handoffState == "available" -> usageText("接管后可继续对话", "Take over to continue")
+                route.handoff && state.handoffState.isEmpty() -> usageText("正在同步对话…", "Syncing conversation…")
+                route.handoff -> usageText("由其他设备控制", "Controlled by another device")
+                state.projection?.controller != null -> usageText("由 ${state.projection?.controller} 控制", "Controlled by ${state.projection?.controller}")
                 route.projected -> state.projection?.let { projectionReason(it.reason) }.orEmpty()
                 else -> usageText("对话已在其他窗口打开", "Open in another window")
             },

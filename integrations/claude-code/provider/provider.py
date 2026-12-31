@@ -128,10 +128,33 @@ class Provider(CLIProvider):
             self.delegation = ProjectChildren(self)
             await self.delegation.prepare()
         policy = self.settings.policy()
-        return {"build": build, "account": account, "write": policy["write"], "confirm": policy["confirm"],
+        return {"build": build, "account": account, "write": policy["write"], "confirm": policy["confirm"], "reload": True,
                 "routes": {"files": "project", "commands": "project", "tools": "project",
                            "instructions": "project", "network": "project",
                            "children": "project" if self.delegation else "disabled", "background": "disabled"}}
+
+    async def workspace_reload(self, thread_id, environment):
+        thread = await self.native_thread(thread_id)
+        require(thread.loaded and not thread.running and not thread.stopping and not self.workspace_tasks,
+                "PROVIDER_BUSY", "Wait for the current turn")
+        current = self.workspace_server
+        # Child tool names, SDK aliases and required instructions were supplied at CLI initialization.
+        if current.environment.get("required_skills") or environment.get("required_skills"):
+            return {"reloaded": False}
+        updated = WorkspaceServer(environment, self.workspace_call)
+        if self.delegation and current.tools.keys() != updated.tools.keys():
+            return {"reloaded": False}
+        if current.search:
+            updated.search = True
+            for name, tool in updated.tools.items():
+                if not updated.project.tools[name].get("id"):
+                    tool["_meta"] = {"anthropic/alwaysLoad": True}
+        # An unchanged SDK server name alone does not invalidate the CLI's tools/list cache.
+        removed = await self.rpc.control("mcp_set_servers", servers={})
+        if removed.get("errors"):
+            return {"reloaded": False}
+        self.workspace_server = updated
+        return {"reloaded": await updated.reconnect(self.rpc)}
 
     async def children(self, thread_id, parent_id=None, cursor=None):
         await self.native_thread(thread_id)

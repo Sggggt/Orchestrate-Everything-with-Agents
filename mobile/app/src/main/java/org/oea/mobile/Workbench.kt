@@ -209,7 +209,19 @@ private fun Header(state: Screen, model: ChatModel, section: Section, back: () -
                 Text(titleForUi(context, usageText("已连接", "Connected")), color = palette.onSurfaceVariant, fontSize = 12.sp,
                     maxLines = if (route.projected) 2 else 1, overflow = TextOverflow.Ellipsis)
         }
-        if (route.page == Page.Thread && state.canChat && !state.joined) {
+        if (route.handoff || state.projection?.controller != null) {
+            val available = state.handoffState == "available"
+            val mine = state.handoffState == "self"
+            FilledTonalButton(onClick = model::changeControl, enabled = state.online && !model.busy &&
+                !route.archived && (!route.handoff || available || mine),
+                contentPadding = PaddingValues(horizontal = 12.dp), shape = RoundedCornerShape(12.dp)) {
+                Text(when {
+                    !route.handoff -> usageText("收回控制", "Reclaim")
+                    mine -> usageText("交还控制", "Release")
+                    else -> usageText("接管", "Take over")
+                }, maxLines = 1, fontSize = 13.sp)
+            }
+        } else if (route.page == Page.Thread && state.canChat && !state.joined) {
             FilledTonalButton(onClick = { model.joinGroup() }, enabled = state.online && !model.busy,
                 contentPadding = PaddingValues(horizontal = 12.dp), shape = RoundedCornerShape(12.dp)) {
                 Text(usageText("加入群聊", "Join group"), maxLines = 1, fontSize = 13.sp)
@@ -247,15 +259,18 @@ private fun Header(state: Screen, model: ChatModel, section: Section, back: () -
                         onClick = { menu = false; model.download(file) })
                 }
                 if (route.page == Page.Thread) {
+                    if ((model.canProject || route.handoff) && state.canChat)
+                        DropdownMenuItem(text = { Text(usageText("审阅 Git 变更", "Review Git changes")) },
+                            enabled = state.online, onClick = { menu = false; model.panel(Panel.GitReview) })
                     state.projection?.let { tool ->
                         if (tool.workspace != null) DropdownMenuItem(text = { Text(usageText("工作环境","Workspace")) },
                             enabled = state.online, onClick = { menu = false; model.panel(Panel.Workspace(tool)) })
-                        if (!route.archived && (tool.available || tool.signedOut)) DropdownMenuItem(
+                        if (!route.archived && tool.controller == null && (tool.available || tool.signedOut)) DropdownMenuItem(
                             text = { Text(if (tool.signedOut) usageText("恢复会话","Resume conversation")
                                 else usageText("登出会话","Sign out of conversation")) },
                             enabled = state.online && !model.busy && !state.feed.task.running,
                             onClick = { menu = false; model.changeProjection(if (tool.signedOut) "resume" else "logout") })
-                        if (!route.archived) DropdownMenuItem(text = { Text(usageText("删除对话","Delete conversation"), color = palette.error) },
+                        if (!route.archived && tool.controller == null) DropdownMenuItem(text = { Text(usageText("删除对话","Delete conversation"), color = palette.error) },
                             enabled = state.online && !model.busy, onClick = { menu = false; deleting = true })
                     }
                     if (model.managesProviders) {
@@ -501,7 +516,8 @@ private fun DirectoryPage(state: Screen, model: ChatModel) {
             }
             if (model.sharedTools) {
                 items(state.sharedChats) { chat ->
-                    Shortcut(R.drawable.terminal, chat.name, enabled = state.online) { model.sharedConversation(chat) }
+                    Shortcut(R.drawable.terminal, chat.name, enabled = state.online,
+                        subtitle = if (chat.handoff) usageText("可接管的对话", "Shared conversation") else null) { model.sharedConversation(chat) }
                 }
                 items(state.tools) { tool ->
                     OutlinedButton({ model.sharedConversation(tool, true) }, enabled = state.online && !model.busy && !route.archived,

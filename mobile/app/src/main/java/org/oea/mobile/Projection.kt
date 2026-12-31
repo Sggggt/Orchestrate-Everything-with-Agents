@@ -29,6 +29,7 @@ internal class Projection(row: JSONObject) {
     val reason = row.string("reason")
     val created = row.optLong("created_at")
     val workspace = row.optJSONObject("workspace")
+    val controller = row.string("handoff").takeIf { it.isNotBlank() }
     val allowSettings = row.optBoolean("allow_settings")
     val disabled = row.optJSONArray("disabled")?.values().orEmpty()
     val capabilities = row.optJSONArray("capabilities")?.values().orEmpty() - disabled
@@ -57,8 +58,7 @@ internal fun computers(runner: String, work: String) = usageText("运行于 $run
 
 @Composable
 internal fun ProjectWorkspace(panel: Panel.Workspace, model: ChatModel, enabled: Boolean) {
-    val selected = panel.tool.workspace
-    val create = selected == null
+    val create = panel.tool.workspace == null
     val tool = if (create) model.remoteTools.find {
         it.computer == panel.tool.computer && it.provider == panel.tool.provider
     } else panel.tool
@@ -71,12 +71,24 @@ internal fun ProjectWorkspace(panel: Panel.Workspace, model: ChatModel, enabled:
         if (model.screen.error == null) LinearProgressIndicator(Modifier.fillMaxWidth())
         return
     }
+    val selected = catalog.optJSONObject("workspace") ?: panel.tool.workspace
+    val revision = catalog.string("workspace_revision")
+    val editable = create || revision.isNotEmpty() && !model.screen.route.archived
     val choices = remember(panel) { mutableStateMapOf<String, Boolean>() }
-    val extensions = remember(panel) { mutableStateMapOf<String, Set<String>>() }
-    val required = remember(panel) {
+    val extensions = remember(panel, catalog) {
+        mutableStateMapOf<String, Set<String>>().apply {
+            for (key in listOf("plugins", "skills", "mcp_servers")) {
+                val current = selected?.optJSONArray(key)?.values().orEmpty()
+                val stale = catalog.optJSONObject("stale")?.optJSONArray(key)?.values().orEmpty()
+                val available = catalog.optJSONArray(key).objects().map { it.getString("id") }
+                put(key, current.intersect(available.toSet()) - stale)
+            }
+        }
+    }
+    val required = remember(panel, catalog) {
         val saved = selected?.optJSONArray("required")
         mutableStateMapOf<String, Boolean>().apply {
-            if (saved != null) for (i in 0 until saved.length()) put(saved.getString(i), true)
+            saved?.values()?.forEach { put(it, true) }
         }
     }
     val hasFolder = catalog.optBoolean("has_folder", true)
@@ -98,51 +110,61 @@ internal fun ProjectWorkspace(panel: Panel.Workspace, model: ChatModel, enabled:
                 choices[key] = !value
                 if (key == "network" && value) {
                     extensions.remove("mcp_servers")?.forEach { required.remove(it) }
+                    val offline = catalog.optJSONArray("plugins").objects().filter { it.optBoolean("requires_network") }
+                    offline.forEach { required.remove(it.getString("id")) }
+                    extensions["plugins"] = extensions["plugins"].orEmpty() - offline.map { it.getString("id") }.toSet()
                 }
             }
         }
         val groups = listOf("plugins" to usageText("插件", "Plugins"), "mcp_servers" to usageText("MCP 服务", "MCP servers"),
             "skills" to "Skills")
         for ((key, title) in groups) {
-            val entries = catalog.optJSONArray(key).objects().associate { it.getString("id") to it.string("name") }
-            val saved = selected?.optJSONArray(key)?.let { list -> List(list.length()) { list.getString(it) } }
-            val ids = saved ?: entries.keys
-            if (ids.isEmpty()) continue
+            val entries = catalog.optJSONArray(key).objects().associateBy { it.getString("id") }
+            val saved = selected?.optJSONArray(key)?.values().orEmpty()
+            val ids = if (editable) entries.keys else saved
+            val missing = saved - entries.keys
+            if (ids.isEmpty() && missing.isEmpty()) continue
             HorizontalDivider()
             Text(title, fontWeight = titleWeight, fontSize = 16.sp)
-            val active = key != "mcp_servers" || tool.permits(catalog, "network") && choices["network"] == true
-            if (!active && create) Text(usageText("需允许联网", "Network access required"), color = palette.onSurfaceVariant)
+            val network = selected?.optBoolean("network") ?: (choices["network"] == true)
+            if (!network && key == "mcp_servers" && entries.isNotEmpty()) {
+                Text(usageText("需允许联网", "Network access required"), color = palette.onSurfaceVariant)
+            }
             val current = extensions[key].orEmpty()
+            val stale = catalog.optJSONObject("stale")?.optJSONArray(key)?.values().orEmpty()
             for (id in ids) {
-                val name = entries[id]?.let { titleForUi(it, title) } ?: usageText("已不可用", "No longer available")
+                val entry = entries[id] ?: continue
+                val active = network || key != "mcp_servers" && !entry.optBoolean("requires_network")
+                val name = titleForUi(entry.string("name"), title) +
+                    if (id in stale && id !in current) usageText(" · 已更新，请重新选择", " · Updated, reselect to use") else ""
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (create) Box(Modifier.weight(1f)) {
-                        AccessRow(name, active && id in current, enabled && active) {
+                    Box(Modifier.weight(1f)) {
+                        AccessRow(name, active && id in current, enabled && editable && active) {
                             if (id in current) required.remove(id)
                             extensions[key] = if (id in current) current - id else current + id
                         }
-                    } else Text(name, Modifier.weight(1f))
-                    if (create && active && id in current) {
+                    }
+                    if (active && id in current) {
                         FilterChip(required[id] == true, { required[id] = required[id] != true },
-                            label = { Text(usageText("必需", "Required")) }, enabled = enabled)
-                    } else if (!create && required[id] == true) Text(usageText("必需", "Required"))
+                            label = { Text(usageText("必需", "Required")) }, enabled = enabled && editable)
+                    }
                 }
             }
+            if (missing.isNotEmpty()) Text(usageText("已不可用（${missing.size}）", "Unavailable (${missing.size})"))
         }
-        if (create) Button(onClick = {
+        val selection = groups.flatMap { extensions[it.first].orEmpty() }.toSet()
+        val mandatory = selection.filter { required[it] == true }.toSet()
+        val changed = groups.any { (id, _) -> selected?.optJSONArray(id)?.values().orEmpty() != extensions[id].orEmpty() } ||
+            mandatory != selected?.optJSONArray("required")?.values().orEmpty() ||
+            groups.any { (id, _) -> catalog.optJSONObject("stale")?.optJSONArray(id)?.length()?.let { it > 0 } == true }
+        if (editable) Button(onClick = {
             val options = JSONObject()
-            val mandatory = mutableSetOf<String>()
-            for ((key, _) in permissions) options.put(key, tool.permits(catalog, key) && choices[key] == true)
-            for ((key, _) in groups) {
-                if (key == "mcp_servers" && !options.getBoolean("network")) continue
-                val ids = extensions[key].orEmpty()
-                options.put(key, JSONArray(ids))
-                mandatory += ids.filter { required[it] == true }
-            }
+            if (create) for ((key, _) in permissions) options.put(key, tool.permits(catalog, key) && choices[key] == true)
+            for ((key, _) in groups) options.put(key, JSONArray(extensions[key].orEmpty()))
             options.put("required", JSONArray(mandatory))
-            model.startProjection(tool, options)
-        }, enabled = enabled, modifier = Modifier.fillMaxWidth().height(50.dp)) {
-            Text(usageText("新建对话", "Start conversation"))
+            if (create) model.startProjection(tool, options) else model.updateWorkspace(tool, revision, options)
+        }, enabled = enabled && (create || changed), modifier = Modifier.fillMaxWidth().height(50.dp)) {
+            Text(if (create) usageText("新建对话", "Start conversation") else usageText("保存", "Save"))
         }
     }
 }

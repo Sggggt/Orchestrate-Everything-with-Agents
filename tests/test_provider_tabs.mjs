@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { closeProvider,openProvider,providerTabs,resetProviderTabs } from "../src/oea/web/static/provider-tabs.mjs";
 import { canProject, showProjection } from "../src/oea/web/static/peer-provider.mjs";
-import { optionChanges, readWorkspace } from "../src/oea/web/static/projection-settings.mjs";
+import { optionChanges, readWorkspace, workspaceFields } from "../src/oea/web/static/projection-settings.mjs";
 
 function workbench(){
   const state={project:{id:"project"},session:{id:"group"},page:"overview"};
@@ -86,4 +86,16 @@ test("native option updates include only edits, including explicit resets to inh
   assert.deepEqual({...optionChanges(form,{options})},{approval:null});
   values[0]="read";values[1]="ask";values[3]="main";
   assert.deepEqual({...optionChanges(form,{options})},{permission:"read",model:"main"});
+});
+
+test("editing a projected workspace keeps stable grants and requires a new selection for changed sources",()=>{
+  const catalog={network:true,plugins:[{id:"index",name:"Index",requires_network:true}],
+    skills:[{id:"review",name:"Review <guide>"}],stale:{skills:["review"]}};
+  const selected={network:true,plugins:["index"],skills:["review","removed"],required:["index","review"]};
+  const html=workspaceFields(catalog,selected);
+  assert.match(html,/name="network" disabled checked/);
+  assert.match(html,/name="plugins" value="index" checked data-network/);
+  assert.match(html,/name="required" value="index" checked/);
+  assert.doesNotMatch(html,/value="review" checked|removed|<guide>/);
+  assert.match(html,/Review &lt;guide&gt;/);
 });

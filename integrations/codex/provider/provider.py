@@ -73,7 +73,9 @@ class Provider(CLIProvider):
         require(version.returncode == 0 and output.decode().strip() == self.workspace_build,
                 "PROVIDER_CHANGED", "Codex version unavailable or changed")
         self.executor = ExecServer(self, environment)
-        self.services = ProjectMCP(self.executor)
+        selection = self.directory / "selection.json"
+        original = json.loads(selection.read_bytes()).get("dynamic", {}) if selection.is_file() else None
+        self.services = ProjectMCP(self.executor, original=original)
         self.launch_environment, selected, self.profile_identity, key, self.model_ids = await launch_profile(
             home, self.services)
         self.model_provider = selected
@@ -97,10 +99,28 @@ class Provider(CLIProvider):
         remote = await self.rpc.request("environment/info", {"environmentId": "workspace"})
         require(self.executor.decode(remote["cwd"]) == str(self.executor.path(environment["project_dir"])),
                 "PROVIDER_UNSUPPORTED", "Codex did not select the project environment")
-        return {"build": output.decode().strip(), "account": self.account, "write": False, "confirm": True,
+        return {"build": output.decode().strip(), "account": self.account, "write": False, "confirm": True, "reload": True,
                 "routes": {"files": "project", "commands": "project", "tools": "project",
                            "instructions": "project", "network": "project" if environment["network"] == "allow" else "disabled",
                            "children": "project", "background": "project"}}
+
+    async def workspace_reload(self, thread_id, environment):
+        thread = await self.native_thread(thread_id)
+        require(self.executor and thread.loaded and not thread.running and not thread.stopping,
+                "PROVIDER_BUSY", "Wait for the current turn")
+        if await required_skills(environment, self.workspace_call) != self.project_skills:
+            return {"reloaded": False}
+        candidate = ExecServer(self, environment)
+        old = self.services
+        replacement = ProjectMCP(candidate, original=old.original, previous=old)
+        try:
+            if (old.services or replacement.services) and not await replacement.reload(thread_id):
+                return {"reloaded": False}
+            self.executor.env, self.executor.project, self.executor.direct = environment, candidate.project, candidate.direct
+            self.services = replacement
+        finally:
+            await (old if self.services is replacement else replacement).close()
+        return {"reloaded": True}
 
     async def disconnected(self):
         self.delegation.clear()
@@ -171,7 +191,8 @@ class Provider(CLIProvider):
         return await self.workspace_controls(thread_id)
 
     def save_selection(self, thread_id):
-        state = {"thread": thread_id, "defaults": self.executor.native_defaults, "overrides": self.overridden}
+        state = {"thread": thread_id, "defaults": self.executor.native_defaults, "overrides": self.overridden,
+                 "dynamic": self.services.original}
         atomic_write(self.directory / "selection.json", encode(state).encode())
 
     async def update_workspace(self, thread_id, overrides):
@@ -402,6 +423,7 @@ class Provider(CLIProvider):
             if self.executor:
                 options.pop("environments")
                 options["runtimeWorkspaceRoots"] = []
+                options["developerInstructions"] = self.project_skills
             result = await self.rpc.request("thread/resume", {**options, "threadId": thread.id,
                                                               "excludeTurns": True}, writer_id=thread.id)
             if self.executor:

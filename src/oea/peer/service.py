@@ -53,6 +53,8 @@ class Peers:
         self.chat = PeerChat(self)
         from oea.peer.providers import Projections
         self.projections = Projections(self)
+        from oea.peer.handoff import Handoffs
+        self.handoffs = Handoffs(self)
         from oea.peer.remote_workspace import RemoteWorkspace
         self.workspace = RemoteWorkspace(self)
         for name in ("list", "invite", "cancel", "connect", "confirm", "update", "pause_all", "sharing", "set_sharing",
@@ -295,6 +297,8 @@ class Peers:
                     keys.put(peer_id, None)
             if action in {"pause", "scope", "block", "revoke"}:
                 await self.disconnect(peer_id, revoke=action in {"block", "revoke"})
+                if row["kind"] == "desktop":
+                    await self.publish()
             if action in {"scope", "connect"} and not self.paused and row["state"] == "active":
                 if not self.network or not self.network.endpoint:
                     await self.open()
@@ -319,6 +323,7 @@ class Peers:
             await link.closing
         connection = self.connections.pop(peer_id, None)
         if connection:
+            self.handoffs.disconnected(connection)
             try:
                 if revoke:
                     async with asyncio.timeout(2):
@@ -376,6 +381,8 @@ class Peers:
             return removed
         removed = await self.store.call(write, transaction=True)
         for identity in removed:
+            if conn := self.connections.get(identity):
+                self.handoffs.watchers.pop(conn, None)
             await self.workspace.stop(identity, project_id)
         if removed:
             await self.projections.revalidate()
@@ -474,23 +481,25 @@ class Peers:
             await self.projections.work.revalidate(peer_id)
         connection.providers = data["providers"]
         connection.epoch = data["epoch"]
+        await self.handoffs.revalidate(connection)
         self.notify()
 
-    async def publish(self):
+    async def publish(self, *, exclude=None):
+        await self.handoffs.revalidate()
         self.sequence += 1
         async def update(conn):
             try:
                 await conn.call("control.catalog_changed", await self.directory(conn.peer_id))
             except RuntimeFault:
                 conn.raw.close(0, b"")
-        await asyncio.gather(*(update(c) for c in tuple(self.connections.values())))
+        await asyncio.gather(*(update(c) for c in tuple(self.connections.values()) if c.peer_id != exclude))
         for link in tuple(self.mobile.values()):
             if link.spec.role == "peer":
                 await link.refresh_access()
         self.notify(phones=False)
 
     async def request(self, peer_id: str, operation: str, params: dict, idempotency_key: str | None = None):
-        require(not operation.startswith(("control.", "provider.work_")) and operation != "workflows.run"
+        require(not operation.startswith(("control.", "provider.work_", "provider.handoff")) and operation != "workflows.run"
                 and (not operation.startswith("agents.") or operation == "agents.list")
                 and (not operation.startswith("workspace.") or operation in {"workspace.status", "workspace.detach"})
                 and operation not in {"peers.bind", "peers.join_agent", "peers.workspace_grant", "peers.agent_wake_policy"},
@@ -529,15 +538,20 @@ class Peers:
         if operation == "group.leave" and not params.get("member_id"):
             return await self.chat.change(params["project_id"], params["session_id"], peer_id, False)
         if operation == "provider.conversations":
+            pid, sid = params["project_id"], params["session_id"]
             def read(db):
-                pid, sid = params["project_id"], params["session_id"]
-                self.projections.group(db, peer_id, pid, sid, write=False)
+                links = self.handoffs.links(db, peer_id, pid, sid)
                 peer = device(db, peer_id)
                 items = rows(db, """SELECT provider AS provider_id,dir_token,provider AS display_name
                                   FROM hosted_provider_projections WHERE owner_peer_id=? AND local_project_id=?
                                   AND remote_session_id=? AND state='active'""", (peer_id, pid, sid))
-                return {"items": [item for item in items if can_use_provider(db, peer, item["provider_id"])]}
-            return await self.store.call(read)
+                return [item for item in items if can_use_provider(db, peer, item["provider_id"])], links
+            items, links = await self.store.call(read)
+            return {"items": items, "handoffs": await self.handoffs.listing(peer_id, pid, sid, links)}
+        if operation.startswith("handoff."):
+            return await self.handoffs.dispatch(peer_id, operation.removeprefix("handoff."), params, key)
+        if operation.startswith("provider.handoff"):
+            return await self.handoffs.program(peer_id, operation, params, key)
         if operation == "group.leave":
             await self.store.call(lambda db: db.execute("""UPDATE remote_session_members SET left_at=? WHERE session_id=?
                 AND peer_id=? AND id=? AND left_at IS NULL""", (now_ms(), params["session_id"], peer_id, params["member_id"])))
@@ -552,6 +566,9 @@ class Peers:
             await self.projections.revalidate()
             await self.workspace.stop(peer_id)
             self.network.keys.put(peer_id, None)
+            if conn := self.connections.get(peer_id):
+                self.handoffs.disconnected(conn)
+            await self.publish(exclude=peer_id)
             self.notify()
             return {}
         if operation == "control.decision":
@@ -573,7 +590,10 @@ class Peers:
                 gate.signal(close=True)
             elif (token := params.get("ready_token")) and (gate := gates.get(token)):
                 gate.signal()
-            self.notify()
+            if params.get("projection_token"):
+                self.handoffs.changed(peer_id, params["projection_token"])
+            else:
+                self.notify()
             return {}
         if operation == "control.ping":
             return {"epoch": self.epoch}

@@ -25,8 +25,14 @@ class Provider(Conversation):
             raise RuntimeFault("PROVIDER_ERROR", "Startup must be read-only")
         self.overrides = {}
         routes = dict.fromkeys(("files", "commands", "network", "tools", "instructions", "children"), "project")
-        return {"build": "fixture-v1", "account": "synthetic", "write": False, "confirm": True,
+        return {"build": "fixture-v1", "account": "synthetic", "write": False, "confirm": True, "reload": True,
                 "routes": dict(routes, background="disabled")}
+
+    async def workspace_reload(self, thread_id, environment):
+        if self.threads[thread_id].running:
+            raise RuntimeFault("PROVIDER_BUSY", "The active turn still owns its catalog")
+        self.environment = environment
+        return {"reloaded": True}
 
     async def workspace_controls(self, thread_id):
         options = [{"id": key, "name": key.title(), "value": self.overrides.get(key, values[0]),

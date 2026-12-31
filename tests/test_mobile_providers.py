@@ -272,11 +272,12 @@ def peer(acp):
                     "serverName": "fixture", "message": "Unsupported", "mode": "openai/form",
                     "requestedSchema": {"type": "object", "properties": {"nested": {"type": "object"}}}})
                 continue
-            if params["input"][0]["text"] == "questions":
-                send(id=1, method="mcpServer/elicitation/request", params={**turn, "serverName": "fixture",
-                    "message": "Number", "mode": "form", "requestedSchema": {"type": "object",
-                        "required": ["n"], "properties": {"n": {"type": "integer", "minimum": 1},
-                            "flag": {"type": "boolean"}, "tags": {"type": "array", "items": {"enum": ["a", "b"]}}}}})
+            if params["input"][0]["text"] in {"questions", "business question"}:
+                if params["input"][0]["text"] == "questions":
+                    send(id=1, method="mcpServer/elicitation/request", params={**turn, "serverName": "fixture",
+                        "message": "Number", "mode": "form", "requestedSchema": {"type": "object",
+                            "required": ["n"], "properties": {"n": {"type": "integer", "minimum": 1},
+                                "flag": {"type": "boolean"}, "tags": {"type": "array", "items": {"enum": ["a", "b"]}}}}})
                 send(id=2, method="item/tool/requestUserInput", params={**turn, "questions": [
                     {"id": "q", "question": "Choice", "options": [{"label": "one"}, {"label": "two"}]},
                     {"id": "b", "question": "Text", "options": None}]})

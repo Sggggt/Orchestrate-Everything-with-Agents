@@ -152,6 +152,29 @@ class NativeHermesTests(PeerCase):
         self.session, self.group = session, group
         self.markers = marker, rule, skill, other, key
 
+    async def test_changed_grants_rebind_native_tools_without_losing_the_private_session(self):
+        link, = (await call(self.b, "peers.projected_providers", **self.group))["items"]
+        thread = self.worker.thread_id
+        async def change(skills):
+            view = await call(self.b, "peers.provider_workspace", project_id="p", link_id=link["id"])
+            await self.action("update_workspace", expected_revision=view["workspace_revision"],
+                              workspace=dict(plugins=[], mcp_servers=[], skills=skills, required=[]))
+        async def submit(text):
+            await self.action("send", text=text)
+            await eventually(lambda: self.action("history"), lambda page: page["state"] == "idle", 35)
+            self.assertEqual(self.worker.thread_id, thread)
+            return self.server.requests[-1]
+        first = secrets.token_hex(12)
+        await submit(first)
+        await change([])
+        restricted = await submit("Check the available tools.")
+        self.assertNotIn("load_skill", {item["function"]["name"] for item in restricted["tools"]})
+        await change(["review"])
+        self.server.plan.append(("load_skill", {"skill_id": "review"}))
+        result = await submit("Read the selected Skill.")
+        self.assertIn(first, json.dumps(result["messages"]))
+        self.assertIn(self.markers[2], json.dumps(result["messages"]))
+
     async def test_web_tools_reach_only_the_project_for_parent_and_child(self):
         origin = self.enterContext(ThreadingHTTPServer(("127.0.0.1", 0), WebOrigin))
         origin.hits = []

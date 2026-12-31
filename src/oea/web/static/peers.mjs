@@ -73,6 +73,9 @@ export function initPeers(app){
         else device.online=false;
       }
       app.onPeerChange?.();
+      if(s.page==="shared"&&app.refreshHandoff&&s.remote?.online){
+        app.refreshHandoff();return;
+      }
       if(s.page==="shared"&&app.remoteChildren?.open()&&s.remote?.online){
         app.remoteChildren.refresh();return;
       }

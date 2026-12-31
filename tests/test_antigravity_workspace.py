@@ -20,7 +20,7 @@ from oea import MCPServer, SkillSource
 from oea.contracts.configuration import ProjectWorkspace
 from oea.contracts.errors import RuntimeFault
 from oea.plugins.providers import catalog
-from projection_support import WEB_SERVICE, WebOrigin
+from projection_support import WEB_SERVICE, WebOrigin, editable_skills
 from test_optional_agent_plugins import load_entry
 from test_peer_transport import PeerCase, call, eventually
 from test_upstream_mcp import SERVER
@@ -331,6 +331,20 @@ class AntigravityIntegration(PeerCase):
         self.addAsyncCleanup(stop)
         await eventually(lambda: asyncio.sleep(0, result=web.started), bool)
         return server
+
+    async def test_updated_project_tools_use_the_same_native_conversation(self):
+        server = await self.open_service(GeminiMessages)
+        server.tasks = [None, ("call_mcp_tool", {"ServerName": "project", "ToolName": "load_skill",
+                                                  "Arguments": {"skill_id": "guide"}})]
+        folder = self.root / "project"
+        folder.mkdir()
+        send = await editable_skills(self, "antigravity", folder, {"guide": server.markers["skill"]})
+        await send("Begin this project.")
+        result, page = await send("Read the guide.", ["guide"])
+        self.assertEqual(result["workspace_reload"], "resumed")
+        self.assertIn("skill", server.observed[-1]["results"])
+        self.assertTrue(server.observed[-1]["restored"])
+        self.assertIn("Begin this project.", [item["text"] for item in page["items"]])
 
     async def test_native_checkpoint_resume_and_independent_session_settings(self):
         server = await self.open_service(ContinuityMessages)

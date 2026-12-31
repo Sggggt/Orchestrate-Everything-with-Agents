@@ -21,7 +21,7 @@ from oea.plugins.providers.client import Client
 from oea.storage.persistence import encode, event, new_id, now_ms, one, rows
 
 
-Action = Literal["join", "leave", "history", "children", "child_history", "send", "stop", "resume", "logout", "answer", "delete", "controls", "configure"]
+Action = Literal["join", "leave", "history", "children", "child_history", "send", "stop", "resume", "logout", "answer", "delete", "controls", "configure", "update_workspace"]
 READ = {"children", "child_history", "history", "controls"}
 FIELDS = {"join": set(), "leave": set(), "children": {"parent_id", "cursor"}, "child_history": {"child_id", "cursor"},
           "history": {"cursor"}, "send": {"text", "image_ids"}, "controls": set(),
@@ -89,9 +89,17 @@ class Projections:
         plugin = self.host.providers.registry.get(provider)
         return bool(plugin and plugin.projectable)
 
-    async def provider_workspace(self, project_id: str):
+    async def provider_workspace(self, project_id: str, link_id: str | None = None):
         """List eligible project resources without exposing launch settings or credentials."""
-        return await self.store.call(lambda db: provider_assets.choices(self.host, db, project_id))
+        def read(db):
+            link = None
+            if link_id is not None:
+                link = one(db, "SELECT * FROM remote_provider_links WHERE id=? AND local_project_id=?", (link_id, project_id))
+                require(link and link["workspace_json"], "NOT_FOUND", "Conversation unavailable")
+                self.local_group(db, project_id, link["local_session_id"])
+                device(db, link["remote_peer_id"])
+            return provider_assets.choices(self.host, db, project_id, link)
+        return await self.store.call(read)
 
     @staticmethod
     def settings_allowed(db, provider):
@@ -300,6 +308,7 @@ class Projections:
                 "display_name": link.get("device_name") or link["display_name"], "tool_name": link["display_name"],
                 "state": link["state"], "joined": bool(link.get("joined")), "created_at": link["created_at"],
                 "workspace": workspace["selection"] if workspace else None, "workspace_protocol": 1 if workspace else None,
+                "handoff": self.service.handoffs.controller(link["id"]),
                 "available": available, "online": available, "capabilities": tool.get("capabilities", []),
                 "disabled": tool.get("disabled", []),
                 "allow_settings": tool.get("allow_settings", False),
@@ -347,6 +356,7 @@ class Projections:
         params = {"project_id": project_id, "session_id": session_id, "provider_id": provider_id,
                   "board_id": board, "private": private, "workspace_protocol": 1,
                   "environment": provider_assets.description(env, binding), "binding": fingerprint(binding)}
+        params["environment"]["catalog_revision"] = provider_assets.catalog_revision(binding)
         if binding["assets"]["mcp_servers"] or binding["assets"]["skills"]:
             params["environment"]["project_catalog"] = True
         await self.store.call(lambda db: self.work.reserve(db, peer_id, idempotency_key, params, identity, binding),
@@ -399,9 +409,15 @@ class Projections:
 
     async def provider_action(self, link_id: str, action: Action, params: dict | None = None,
                               idempotency_key: str | None = None):
+        return await self.service.handoffs.local(link_id, action, params, idempotency_key)
+
+    async def _provider_action(self, link_id, action, params=None, idempotency_key=None, *, request=None):
+        request = request or self.service.request
         params = {} if params is None else params
-        require(action in FIELDS and action != "wake", "PERMISSION_DENIED", "Operation unavailable")
-        check_fields(params, FIELDS[action])
+        # Workspace grants are local project decisions. Never add them to the peer operation table.
+        updating = action == "update_workspace"
+        require(updating or action in FIELDS and action != "wake", "PERMISSION_DENIED", "Operation unavailable")
+        check_fields(params, {"workspace", "expected_revision"} if updating else FIELDS[action])
         if action == "delete":
             return await self.remove(link_id, idempotency_key)
         def lookup(db):
@@ -414,14 +430,15 @@ class Projections:
             self.local_group(db, link["local_project_id"], link["local_session_id"], write=action not in READ)
             if action != "history":
                 require(link["workspace_json"], "PROVIDER_UNSUPPORTED", "Start a new workspace conversation")
-                require(link["state"] == "active" or action == "resume", "NOT_FOUND", "Conversation signed out")
+                require(link["state"] == "active" or action == "resume" or updating, "NOT_FOUND", "Conversation signed out")
                 device(db, link["remote_peer_id"])
             return link
+        if updating:
+            return await self.work.update(lookup, params, idempotency_key)
         if action in ("join", "leave"):
             if action == "leave":
                 link = await self.store.call(lookup)
-                page = await self.service.request(link["remote_peer_id"], "provider.history",
-                                                  {"dir_token": link["remote_dir_token"]})
+                page = await request(link["remote_peer_id"], "provider.history", {"dir_token": link["remote_dir_token"]})
                 require(page.get("state") not in ("running", "waiting"), "PROVIDER_BUSY", "请先结束当前回合。")
             def change(db):
                 link = lookup(db)
@@ -448,7 +465,7 @@ class Projections:
             policy = await self.store.call(lambda db: self.work.begin(db, link, idempotency_key, params), transaction=True)
             if policy is None:
                 # A closed turn must never reopen a writer or submit a second generation.
-                return await self.service.request(peer, "provider.delivery", payload, idempotency_key)
+                return await request(peer, "provider.delivery", payload, idempotency_key)
             payload["work_policy"] = policy
         if action in {"stop", "logout"}:
             await self.work.finish(peer, token)
@@ -462,7 +479,7 @@ class Projections:
         connection = self.service.connections.get(peer)
         try:
             with self.work.discovery_scope(peer, token, action):
-                result = await self.service.request(peer, "provider." + action, payload, idempotency_key)
+                result = await request(peer, "provider." + action, payload, idempotency_key)
         except RuntimeFault as error:
             if action == "history":
                 # The peer can be online while the original login, executable
@@ -478,7 +495,7 @@ class Projections:
             if action == "send":
                 if error.code == "UNCERTAIN" and connection and self.service.connections.get(peer) is connection:
                     try:
-                        return await connection.call("provider.delivery", dict(params, dir_token=token), idempotency_key)
+                        return await request(peer, "provider.delivery", dict(params, dir_token=token), idempotency_key)
                     except RuntimeFault as lookup_error:
                         await self.work.finish(peer, token, idempotency_key, state="uncertain")
                         if lookup_error.code not in {"PEER_OFFLINE", "UNCERTAIN"}:
@@ -523,7 +540,7 @@ class Projections:
         if result["status"] in {"busy", "WAKE_EXTERNAL", "settings_changed"}:
             await self.work.not_started(link_id, key)
         if result["status"] == "settings_changed":
-            await self.provider_action(link_id, "controls")
+            await self._provider_action(link_id, "controls")
 
     async def wake(self, member, receipt, origin_peer_id):
         peer_id = member["peer_id"]
@@ -784,6 +801,7 @@ class Projections:
                         change = {"ready_token": token} if event.get("turn_idle") else {}
                         if disconnected:
                             change = {"closed_token": token}
+                        change["projection_token"] = token
                         self.service.network.task(self.service.connections[owner].call("control.changed", change))
                     if disconnected and worker.workspace and self.workers.get(token) is worker:
                         # The reader that detected EOF cannot wait for its own shutdown.
@@ -804,6 +822,39 @@ class Projections:
             from oea.plugins.providers import group_reply
             return await group_reply.invoke(self, worker, turn, params["arguments"])
         return await provider_session.work_call(self, worker, turn, params)
+
+    async def attach_existing(self, worker, check, action, key, revision):
+        """Restore a verified writer on its original native thread, under the writer lock."""
+        row = await self.store.call(check)
+        binding = json.loads(row["workspace_json"])
+        if action == "resume":
+            worker.preparation = key
+        elif action in {"send", "wake"}:
+            worker.preparing_turn = key
+        try:
+            mode = await provider_session.attach(worker, binding, binding["account"], revision=revision)
+            if mode == "resumed":
+                last = await self.store.call(lambda db: one(db,
+                    "SELECT max(position) AS last FROM projection_messages WHERE dir_token=?", (worker.worker,))["last"])
+                if last:
+                    worker.backlog = worker.worker, last
+                if action != "resume":
+                    await worker.call("resume", worker.thread_id)
+            def save(db):
+                current = check(db)
+                require(current["workspace_json"] == row["workspace_json"], "REVISION_CONFLICT", "Conversation changed")
+                encoded = encode(binding)
+                if encoded != row["workspace_json"]:
+                    db.execute("UPDATE hosted_provider_projections SET workspace_json=? WHERE dir_token=?",
+                               (encoded, worker.worker))
+            await self.store.call(save, transaction=True)
+            return mode
+        except BaseException:
+            if self.workers.get(worker.worker) is worker:
+                await self.retire(worker.worker)
+            raise
+        finally:
+            worker.preparing_turn = None
 
     async def create(self, owner, params, key):
         require(params.get("workspace_protocol") == 1 and isinstance(params.get("environment"), dict),
@@ -838,8 +889,9 @@ class Projections:
         creating = False
         try:
             worker.preparation = key
-            binding = await provider_session.attach(worker, {"environment": params["environment"],
-                "binding": params["binding"], "revision": registration.revision, "build": catalog.workspace_build(registration)})
+            binding = {"environment": params["environment"], "binding": params["binding"],
+                       "revision": registration.revision, "build": catalog.workspace_build(registration)}
+            await provider_session.attach(worker, binding)
             creating = True
             created = await worker.call("new")
             worker.preparation = None
@@ -917,7 +969,7 @@ class Projections:
         return (row["wake_scope"] == "project_members" or origin == row["owner_peer_id"]
                 or row["wake_scope"] == "paired_peers" and bool(peer and peer["state"] == "active"))
 
-    async def dispatch(self, peer_id, operation, params, key):
+    async def dispatch(self, peer_id, operation, params, key, *, controller=None):
         if operation.startswith("provider.work_"):
             return await self.work.dispatch(peer_id, operation.removeprefix("provider.work_"), params)
         if operation == "mcp.call":
@@ -931,6 +983,8 @@ class Projections:
             check_fields(params, FIELDS[submitted] | {"dir_token"})
             def delivery(db):
                 row = self.hosted(db, peer_id, params["dir_token"])
+                if controller:
+                    self.service.handoffs.check_program(db, row, controller)
                 require(not row["local_project_id"], "PERMISSION_DENIED", "Project workspace required")
                 return receipt(db, peer_id, "provider." + submitted, key, params)
             saved = await self.store.call(delivery)
@@ -941,15 +995,21 @@ class Projections:
             return await self.delete(peer_id, params, key)
         action = operation.removeprefix("provider.")
         require(action in FIELDS, "PERMISSION_DENIED", "Operation unavailable")
+        revision = None
         if action in {"send", "wake"}:
             # Transport metadata belongs to this attempt, never to the original
             # message identity. Delivery lookup must survive later settings changes.
             params = dict(params)
             expected_policy = params.pop("work_policy", None)
+            if isinstance(expected_policy, dict):
+                expected_policy = dict(expected_policy)
+                revision = expected_policy.pop("catalog_revision", None)
         check_fields(params, FIELDS[action] | {"dir_token"})
         token = params["dir_token"]
         def check(db):
             row = self.hosted(db, peer_id, token, action)
+            if controller:
+                self.service.handoffs.check_program(db, row, controller)
             if action == "wake":
                 require(self.wake_allowed(db, row, params["origin_peer_id"]), "NOT_FOUND", "Member unavailable")
                 message = params["message"]
@@ -1003,23 +1063,17 @@ class Projections:
                 self.host.notify()
                 return result
         async with worker.lock(tid):
-            if not row["local_project_id"] and worker.workspace is None and action != "logout":
+            mode = None
+            if action in {"send", "wake"}:
+                previous = await self.store.call(lambda db: receipt(db, peer_id, operation, key, params))
+                if previous:
+                    return previous
+                if not row["local_project_id"] and (worker.work_turn or tid in worker.active_turns):
+                    return {"status": "busy"}
+            if not row["local_project_id"] and action != "logout" and (
+                    worker.workspace is None or revision and revision != worker.workspace.get("catalog_revision")):
                 require(action != "stop", "PROVIDER_INACTIVE", "No connected writer to stop")
-                binding = json.loads(row["workspace_json"])
-                if action == "resume":
-                    worker.preparation = key
-                try:
-                    await provider_session.attach(worker, binding, binding["account"])
-                    last = await self.store.call(lambda db: one(db,
-                        "SELECT max(position) AS last FROM projection_messages WHERE dir_token=?", (token,))["last"])
-                    if last:
-                        worker.backlog = token, last
-                    if action != "resume":
-                        await worker.call("resume", tid)
-                        await self.store.call(check)
-                except BaseException:
-                    await self.retire(token)
-                    raise
+                mode = await self.attach_existing(worker, check, action, key, revision)
             if action in {"controls", "configure"}:
                 require("controls" in registration.spec.capabilities, "PROVIDER_UNSUPPORTED", "Settings unavailable")
                 if action == "controls":
@@ -1046,11 +1100,6 @@ class Projections:
                     return dict(public_history(page), joined=bool(row["member_id"])) if row["local_project_id"] else public_history(page)
                 return public_children(action, page)
             if action in {"wake", "send"}:
-                previous = await self.store.call(lambda db: receipt(db, peer_id, operation, key, params))
-                if previous:
-                    return previous
-                if not row["local_project_id"] and (worker.work_turn or tid in worker.active_turns):
-                    return {"status": "busy"}
                 if action == "send":
                     text = params.get("text", "")
                     require(isinstance(text, str) and len(text) <= 65536 and (text.strip() or params.get("image_ids")),
@@ -1113,6 +1162,8 @@ class Projections:
                 finally:
                     worker.preparation = None
             result = {"status": "delivered" if action in ("wake", "send") else "accepted"}
+            if revision and mode:
+                result["workspace_reload"] = mode
             def finish(db):
                 if action in ("logout", "resume"):
                     db.execute("UPDATE hosted_provider_projections SET state=? WHERE dir_token=? AND state!='deleting'",

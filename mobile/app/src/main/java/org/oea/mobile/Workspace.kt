@@ -26,7 +26,8 @@ internal fun titleForUi(raw: String, fallback: String = usageText("对话", "Con
 
 internal data class Entry(val id: String, val name: String, val archived: Boolean = false,
                           val registration: Long? = null, val loginId: String? = null,
-                          val computer: String? = null, val lastRegistration: Long? = null, val privateId: String? = null) {
+                          val computer: String? = null, val lastRegistration: Long? = null, val privateId: String? = null,
+                          val handoff: Boolean = false, val canStop: Boolean = false) {
     constructor(row: JSONObject) : this(row.getString("id"), row.string("name").ifBlank {
         val title = row.string("title").ifBlank { usageText("新对话", "New chat") }
         if (row.has("conversation_key")) {
@@ -69,6 +70,7 @@ internal data class Route(
 ) {
     val isChat get() = page == Page.Group || page == Page.Agent || page == Page.Thread
     val projected get() = linked && project?.computer == null
+    val handoff get() = linked && project?.computer != null && target?.handoff == true
     val remoteOffline get() = project?.computer != null && project.archived
     val archived get() = session?.archived == true || remoteOffline
     val title get() = when (page) {
@@ -392,6 +394,7 @@ internal sealed interface Panel {
     data object Window : Panel
     data class Workspace(val tool: Projection) : Panel
     data object ProjectionSettings : Panel
+    data object GitReview : Panel
 }
 
 internal data class Screen(
@@ -406,13 +409,17 @@ internal data class Screen(
     val usage: JSONObject? = null, val days: Int = 7, val joined: Boolean = false,
     val usageSettings: JSONObject? = null, val projections: List<Projection> = emptyList(),
     val workspace: JSONObject? = null, val options: JSONObject? = null,
+    val handoffState: String = "", val handoffRevision: String = "", val changes: JSONObject? = null,
     val leftGroup: Boolean = false, val contact: Message? = null, val children: List<Child> = emptyList(),
     val childView: ChildView? = null, val sharedCapabilities: Map<String, Set<String>> = emptyMap()
 ) {
     val projection get() = if (route.projected) projections.find { it.id == route.target?.id } else null
     val providerInfo get() = if (route.linked) null else providers.find { it.id == route.provider }
-    val canChat get() = !feed.task.readOnly && !route.archived && (!route.projected || projection?.available == true)
+    val canChat get() = !feed.task.readOnly && !route.archived &&
+        (!route.projected || projection?.available == true && projection?.controller == null) &&
+        (!route.handoff || handoffState == "self")
     fun supports(name: String) = when {
+        route.handoff -> if (route.target?.canStop == true) setOf("stop") else emptySet()
         route.projected -> projection?.capabilities
         else -> providerInfo?.capabilities ?: sharedCapabilities[route.provider]
     }?.contains(name) == true

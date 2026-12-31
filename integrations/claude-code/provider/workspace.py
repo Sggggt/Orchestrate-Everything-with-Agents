@@ -333,6 +333,10 @@ class WorkspaceServer:
     def permits(self, name):
         return isinstance(name, str) and (name in self.tools or self.group is not None and name == "reply_to_group")
 
+    async def reconnect(self, rpc):
+        result = await rpc.control("mcp_set_servers", servers={SERVER: {"name": SERVER, "type": "sdk"}})
+        return not result.get("errors")
+
     async def group_access(self, rpc, active):
         if (self.group is not None) == active:
             return

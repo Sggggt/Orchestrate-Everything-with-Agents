@@ -22,7 +22,7 @@ from oea.plugins.providers.catalog import BUNDLED_ROOTS
 from oea.plugins.providers.cli import Thread
 from oea.workspace.service import SCHEMAS, DESCRIPTIONS
 from test_optional_agent_plugins import load_entry
-from projection_support import WEB_SERVICE, WebOrigin
+from projection_support import WEB_SERVICE, WebOrigin, editable_skills
 from test_peer_transport import PeerCase, call, eventually
 from test_upstream_mcp import SERVER
 
@@ -399,6 +399,8 @@ class LocalMessages(BaseHTTPRequestHandler):
             "project": server.project.name in serialized and server.instruction in serialized,
             "foreign": any(value in serialized for value in server.forbidden),
             "tools": declared,
+            "skill_ids": {identity for item in body.get("tools", []) if item["name"] == "load_skill"
+                          for identity in item["input_schema"]["properties"]["skill_id"].get("enum", ())},
             "deferred": {item["name"] for item in body.get("tools", []) if item.get("defer_loading")},
             "references": {item["tool_name"] for result in results if isinstance(result.get("content"), list)
                            for item in result["content"] if item.get("type") == "tool_reference"},
@@ -475,6 +477,25 @@ class ClaudeWorkspaceIntegration(PeerCase):
                         HOME=str(self.root), USERPROFILE=str(self.root), NO_PROXY="*")
         self.enterContext(patch.dict(os.environ, selected, clear=True))
         return server
+
+    async def test_updated_skill_catalog_matches_the_cli_on_resume_and_in_place(self):
+        server = self.model_server()
+        server.calls = [None, ("load_skill", {"skill_id": "guide"}), None,
+                        ("load_skill", {"skill_id": "review"}), None]
+        server.markers["review"] = secrets.token_hex(12)
+        send = await editable_skills(self, "claude-code", server.project,
+                                     {"guide": server.markers["skill"], "review": server.markers["review"]})
+        await send("Open this project.")
+        self.assertNotIn("load_skill", server.observed[-1]["tools"])
+        result, _ = await send("Read the guide.", ["guide"])
+        self.assertEqual(result["workspace_reload"], "resumed")
+        self.assertEqual(server.observed[-1]["skill_ids"], {"guide"})
+        self.assertIn("skill", server.observed[-1]["markers"])
+        result, page = await send("Read the review.", ["review"])
+        self.assertEqual(result["workspace_reload"], "live")
+        self.assertEqual(server.observed[-1]["skill_ids"], {"review"})
+        self.assertIn("review", server.observed[-1]["markers"])
+        self.assertIn("Open this project.", [item["text"] for item in page["items"]])
 
     async def test_cli_uses_project_tools_and_resumes_its_own_native_session(self):
         server = self.model_server()

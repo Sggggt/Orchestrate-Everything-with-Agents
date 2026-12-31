@@ -99,6 +99,8 @@ class Responses(BaseHTTPRequestHandler):
                 del item["name"]
             elif name == "lookup":
                 item["namespace"] = "mcp__stock"
+            elif name == "project_skill":
+                item.update(name="load_skill", namespace="mcp___skills")
         else:
             item = dict(type="message", role="assistant", phase="final_answer",
                         content=[dict(type="output_text", text=summary if summary and not tools else "Done")])
@@ -386,6 +388,44 @@ class NativeCodex(PeerCase):
                 await self.b.mcp.save(self.service.model_copy(update={"enabled": False}), expected_revision=1)
             self.assertEqual(origin.hits, [("/search?q=sample", "project"), ("/page", "project")])
         self.assertFalse(self.a.mcp.connections)
+
+    async def test_project_changes_reload_native_mcp_and_skill_discovery_on_the_same_thread(self):
+        await self.setup_projection(inventory=True)
+        server, thread = self.server, self.worker.thread_id
+        await self.submit("Start this conversation.")
+        instructions = self.root / "review"
+        instructions.mkdir()
+        marker = secrets.token_hex(12)
+        (instructions / "SKILL.md").write_text(marker, encoding="utf-8")
+        await self.b.skills.register(SkillSource(id="review", project_id="p", path=instructions))
+        link, = (await call(self.b, "peers.projected_providers", project_id="p", session_id=self.sid))["items"]
+
+        async def change(servers, skills):
+            view = await call(self.b, "peers.provider_workspace", project_id="p", link_id=link["id"])
+            await self.action("update_workspace", expected_revision=view["workspace_revision"],
+                              workspace=dict(plugins=[], mcp_servers=servers, skills=skills, required=[]))
+
+        await change([], [])
+        server.plan[len(server.requests)] = ("tool_search", {"query": "cobalt", "limit": 1})
+        await self.submit("Continue without project services.")
+        self.assertNotIn("mcp__stock", str(server.requests[-1]["last"]))
+        await change(["stock"], ["review"])
+        start = len(server.requests)
+        rpc = self.worker.rpc
+        server.plan.update({
+            start: ("tool_search", {"query": "cobalt", "limit": 1}),
+            start + 1: ("lookup", {"item": "count"}),
+            start + 2: ("tool_search", {"query": "load_skill", "limit": 1}),
+            start + 3: ("project_skill", {"skill_id": "review"}),
+        })
+        result = await self.action("send", text="Check inventory and read the selected instructions.")
+        await eventually(lambda: self.action("history"), lambda p: p["state"] == "idle", 40)
+        self.assertEqual(self.worker.thread_id, thread)
+        self.assertEqual(result["workspace_reload"], "live")
+        self.assertIs(self.worker.rpc, rpc)
+        self.assertIn("Start this conversation.", server.requests[-1]["catalog"])
+        self.assertEqual((self.root / "calls").read_text().splitlines(), ["count"])
+        self.assertIn(marker, server.requests[-1]["catalog"])
 
     async def test_native_mcp_discovery_approval_child_and_model_switch(self):
         await self.setup_projection(selection=True, inventory=True)

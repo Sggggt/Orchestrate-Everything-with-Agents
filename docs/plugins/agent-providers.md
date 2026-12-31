@@ -44,7 +44,7 @@ The workbench retains a per-group directory of exact native IDs across sign-outs
 
 ### Mentions during an active turn
 
-OEA 5.2.1 checks the original login and calls `prepare(thread_id)` **before** passing a message to the native conversation. If the writer can steer its turn, it can accept the request immediately. Otherwise the adapter reports what it knows about that exact writer.
+OEA 5.2.2 checks the original login and calls `prepare(thread_id)` **before** passing a message to the native conversation. If the writer can steer its turn, it can accept the request immediately. Otherwise the adapter reports what it knows about that exact writer.
 
 | Evidence before sending | Adapter error | Group receipt and next step |
 | --- | --- | --- |
@@ -133,7 +133,7 @@ The optional Provider v2 workspace handshake runs before opening a native thread
 
 During a bound turn, use `workspace_call` with `describe`, `catalog`, `skill`, `inspect`, `invoke`, `result` or `pull`. Tool invocations carry a capability ID, arguments and native action identity. The project Host derives the destination, checks the grant, records the outcome and serves large results in parts.
 
-File and terminal callbacks alone cannot establish exclusive routing. Verify startup discovery, network tools, native children and recovery separately. See [compatibility](../releases/5.2.1.md), [Codex Exec Server](https://github.com/openai/codex/tree/main/codex-rs/exec-server), [AgentReach environment selection](https://github.com/bojieli/agentreach/blob/main/docs/harnesses/codex.md), [ACP terminal support](https://agentclientprotocol.com/protocol/terminals) and [Claude Code CLI options](https://code.claude.com/docs/en/cli-reference).
+File and terminal callbacks alone cannot establish exclusive routing. Verify startup discovery, network tools, native children and recovery separately. See [compatibility](../releases/5.2.2.md), [Codex Exec Server](https://github.com/openai/codex/tree/main/codex-rs/exec-server), [AgentReach environment selection](https://github.com/bojieli/agentreach/blob/main/docs/harnesses/codex.md), [ACP terminal support](https://agentclientprotocol.com/protocol/terminals) and [Claude Code CLI options](https://code.claude.com/docs/en/cli-reference).
 
 ### Reusable adapter template
 
@@ -200,3 +200,7 @@ Correlate each task with its native parent and completion event. A remote reader
 Claude Code and Antigravity automatically add details about their runtime computer to child requests. The adapter starts a private [model connection](../../src/oea/plugins/providers/model_channel.py) for this conversation. It accepts a session credential and only the configured model routes. The adapter uses the owner's API key to connect to the selected model service. Redirects are refused. The connection closes with the worker.
 
 Claude Code uses the [Messages gateway configuration](https://code.claude.com/docs/en/llm-gateway-protocol). The client omits its optional attribution block for system content adaptation. The adapter substitutes the project’s verified environment in the child system prompt. After native compaction, it omits the generated local transcript pointer only when the CLI confirms its session and summary boundary. Antigravity uses its [Gemini endpoint setting](https://antigravity.google/docs/install/?tab=cli) and a [fixed reviewer definition](https://antigravity.google/docs/subagents/?tab=cli). The adapter maps generated workspace and log metadata and checks proposed actions against the active parent. Both adapters retain user content, project instructions, business results and signed model fields. Check compatibility again when a client changes its environment format.
+
+## Updating tools in an existing conversation
+
+The project computer owns tool selection. When a selection changes, the next turn loads a fresh catalog after checking the current grants. A client that supports updating its tools in place can keep the worker. If the program binds its catalog to its process, the adapter resumes the original native thread. A failed resume must not create a replacement conversation or run work on the program computer. A removed tool cannot be invoked by an outstanding turn, even if it is added back before that turn finishes.

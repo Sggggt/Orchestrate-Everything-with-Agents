@@ -1,6 +1,6 @@
 # Connected devices and shared projects · 已连接设备与共享项目
 
-**OEA 5.2.1** · Remote work and remote collaboration are experimental. 远程工作和远程协作均为实验性功能。
+**OEA 5.2.2** · Remote work and remote collaboration are experimental. 远程工作和远程协作均为实验性功能。
 
 ## Connect a device · 连接设备
 
@@ -58,9 +58,9 @@ After an upgrade, ask the project owner to select the assistants you can use. Th
 
 升级后，请项目所有者选择允许协作的助手。项目所属电脑保留历史消息和回执。旧的助手修改申请会失效，跨机复制的助手不能再启动新任务。
 
-See [version compatibility](releases/5.2.1.md) before choosing a tool for a project on a different computer. Changing the project’s visibility does not enable an incompatible program.
+See [version compatibility](releases/5.2.2.md) before choosing a tool for a project on a different computer. Changing the project’s visibility does not enable an incompatible program.
 
-选择另一台电脑上的程序前，请核对[版本兼容性](releases/5.2.1.md)。无需为了借用程序而公开整个项目。项目电脑负责工作确认，运行电脑处理登录和账号操作。
+选择另一台电脑上的程序前，请核对[版本兼容性](releases/5.2.2.md)。无需为了借用程序而公开整个项目。项目电脑负责工作确认，运行电脑处理登录和账号操作。
 
 ## Review access on a personal phone · 个人手机审批范围
 
@@ -81,3 +81,9 @@ In a supported conversation, open **Subagents** in the header or **View subagent
 When you scroll up, incoming messages leave your reading position intact. Choose **Jump to latest** to follow new messages again. This interaction follows the [Stream Chat message list](https://getstream.io/chat/docs/sdk/react/component-reference/message-list/virtualizedmessagelist/) and [Virtuoso message list](https://virtuoso.dev/message-list/tutorial/receive-messages/) guidance.
 
 向上翻阅时，新消息不会打断阅读。点 **回到最新** 可继续跟随新消息。这项交互参考了 [Stream Chat 消息列表](https://getstream.io/chat/docs/sdk/react/component-reference/message-list/virtualizedmessagelist/) 和 [Virtuoso 消息列表](https://virtuoso.dev/message-list/tutorial/receive-messages/) 的阅读位置处理方式。
+
+## Continuing a conversation · 接管已有对话
+
+In a shared project, select the session and an existing projected conversation. **Take control** lets you continue the same native thread. The project computer can reclaim it, and the holder can release it. The program must still be shared with the project computer. Only devices allowed to use both this project and this program can see the thread. A third computer needs a direct grant from the program owner. Review [the steps for handoff, Git review and tools](user-guide.md#continue-a-conversation-review-code-and-change-tools).
+
+在共享项目里选择会话和已有投影对话，点 **接管对话** 即可续聊。项目电脑可以收回控制，接管设备也可主动交还。原程序仍须对项目电脑开放。只有同时获准访问项目和使用该程序的设备能看到原对话。第三台电脑须直接获得运行电脑的程序授权。[查看接管、审阅与工具管理操作](user-guide.zh-CN.md#接管对话审阅改动和调整工具)。

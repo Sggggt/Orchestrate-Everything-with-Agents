@@ -562,6 +562,48 @@ class NativeHarnessWorkspace(PeerCase):
             await host.skills.register(SkillSource(id="guide", path=skill))
         return origin, base, index, installed["id"]
 
+    async def test_workspace_edits_reopen_only_the_same_thread_with_new_mcp_and_skill_grants(self):
+        model, _, initial = await self.open_project(WebMessages, network="allow")
+        model.declarations, model.tool_text = [], []
+        origin, base, _, plugin = await self.web_services(model)
+        await initial("logout")
+        action = await self.conversation(network=True)
+        worker, = self.a.peers.projections.workers.values()
+        thread = worker.thread_id
+        link, = [link for link in (await call(self.b, "peers.projected_providers", **self.group))["items"]
+                 if link["state"] == "active"]
+
+        async def change(plugins, servers, skills):
+            view = await call(self.b, "peers.provider_workspace", project_id="p", link_id=link["id"])
+            await action("update_workspace", expected_revision=view["workspace_revision"],
+                         workspace=dict(plugins=plugins, mcp_servers=servers, skills=skills, required=skills))
+
+        async def send(text, *steps):
+            model.calls.extend([*steps, None])
+            result = await action("send", text=text)
+            page = await eventually(lambda: action("history"), lambda h: h["state"] in ("idle", "failed"), 45)
+            self.assertEqual(page["state"], "idle")
+            self.assertEqual(worker.thread_id, thread)
+            return result, page
+
+        await action("configure", expected_revision=(await action("controls"))["revision"], changes={"review": "never"})
+        model.markers["first"] = key = secrets.token_hex(12)
+        await send(key)
+        await change([plugin], ["index"], ["guide"])
+        result, page = await send("Read project resources.", ("web_search", {"queries": ["sample"]}),
+                                  ("web_fetch", {"url": base + "/page"}),
+                                  ("load_skill", {"skill_id": "guide", "path": "note.md"}))
+        self.assertEqual(result["workspace_reload"], "resumed")
+        self.assertTrue({"index", "page", "body", "reference", "first"} <= model.observed[-1]["markers"])
+        self.assertTrue(any(item["text"] == key for item in page["items"]))
+        self.assertEqual(origin.hits, [("/search?q=sample", "project"), ("/page", "project")])
+        await change([], [], [])
+        result, _ = await send("Check the available tools.")
+        self.assertEqual(result["workspace_reload"], "resumed")
+        self.assertFalse({"web_search", "web_fetch", "load_skill"} & model.observed[-1]["tools"])
+        self.assertIn("first", model.observed[-1]["markers"])
+        self.assertTrue(all(row["auth"] and not row["foreign"] for row in model.observed))
+
     async def test_web_tools_use_only_the_selected_services_across_revocation(self):
         model, _, action = await self.open_project(WebMessages, network="allow")
         model.declarations, model.tool_text = [], []

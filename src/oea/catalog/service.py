@@ -65,6 +65,12 @@ class Projects:
     async def get(self, project_id: str):
         return self.view(await self.host.store.call(lambda db: need(db, "projects", project_id)))
 
+    async def git_review(self, project_id: str, *, section: Literal["staged", "unstaged", "untracked"] | None = None,
+                         path: str | None = None):
+        """List Git changes or read one current change by its section and project-relative path."""
+        from oea.workspace.git_review import review
+        return await review(self.host, project_id, section, path)
+
     async def update(self, project_id: str, name: str, *, workspace: ProjectWorkspace | None = None, folder: Path | None = None, expected_revision: int | None = None):
         """Rename a project or change inherited execution defaults, without moving files."""
         require(0 < len(name.strip()) <= 80, "INVALID_REQUEST", "Project name must contain 1 to 80 characters")
