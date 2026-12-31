@@ -1,8 +1,8 @@
 # Documentation
 
-[OEA 5.2.0](releases/5.2.0.md) uses control protocol 9.0, state schema 21, OAP 1.0 and MXC SDK 1.0.1. See the [usage center](budgets/README.md#usage-center), [peer collaboration](peer/README.md), [device and sharing controls](peer-ui.md) and [offline upgrades](migration/README.md#peer-collaboration-in-500).
+[OEA 5.2.1](releases/5.2.1.md) uses control protocol 9.0, state schema 21, OAP 1.0 and MXC SDK 1.0.1. See the [usage center](budgets/README.md#usage-center), [peer collaboration](peer/README.md), [device and sharing controls](peer-ui.md) and [offline upgrades](migration/README.md#peer-collaboration-in-500).
 
-The [Android workbench](../mobile/README.md) uses [direct-link protocol 4](mobile.md). Upgrade both devices. Earlier mobile protocols require a fresh invitation. See the [release notes](releases/5.2.0.md), [downloads](getting-started.md#quick-install), [update instructions](getting-started.md#update-tool) and [uninstall options](getting-started.md#uninstall).
+The [Android workbench](../mobile/README.md) uses [direct-link protocol 4](mobile.md). Upgrade both devices. Earlier mobile protocols require a fresh invitation. See the [release notes](releases/5.2.1.md), [downloads](getting-started.md#quick-install), [update instructions](getting-started.md#update-tool) and [uninstall options](getting-started.md#uninstall).
 
 Start with the **[User Guide](user-guide.md)** or **[中文用户指南](user-guide.zh-CN.md)** for a complete path from installation and a first task to tools, collaboration, workflows and troubleshooting. Use the focused guides below for more detail.
 

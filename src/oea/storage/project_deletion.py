@@ -57,14 +57,15 @@ def delete_project(db, project_id: str, confirm_name: str, key_hash: str, input_
         deleted_instances = {row["id"] for row in rows(db,INSTANCES,params)}
         exceptions = {identity:values for identity,values in json.loads(protected["value"]).items() if identity not in deleted_instances}
         db.execute("UPDATE metadata SET value=? WHERE key='protected_storage_exceptions'",(encode(exceptions),))
+    params["cleanup_time"] = now_ms()
     statements = (
         """INSERT INTO peer_pending_cleanups(id,peer_id,kind,target_json,idempotency_key,created_at)
            SELECT 'cleanup_'||lower(hex(randomblob(16))),remote_peer_id,'provider_dir',
-                  json_object('dir_token',remote_dir_token),lower(hex(randomblob(16))),unixepoch('subsec')*1000
+                  json_object('dir_token',remote_dir_token),lower(hex(randomblob(16))),:cleanup_time
            FROM remote_provider_links WHERE local_project_id=:project_id AND workspace_json IS NOT NULL""",
         """INSERT INTO peer_pending_cleanups(id,peer_id,kind,target_json,idempotency_key,created_at)
            SELECT 'cleanup_'||lower(hex(randomblob(16))),b.remote_peer_id,'remote_binding_detach',
-                  json_object('project_id',b.remote_project_id,'agent_id',b.agent_id),lower(hex(randomblob(16))),unixepoch('subsec')*1000
+                  json_object('project_id',b.remote_project_id,'agent_id',b.agent_id),lower(hex(randomblob(16))),:cleanup_time
            FROM remote_agent_bindings b JOIN agent_definitions a ON a.id=b.agent_id WHERE a.project_id=:project_id""",
         "DELETE FROM inbox_items WHERE project_id=:project_id",
         "DELETE FROM workspace_file_drafts WHERE project_id=:project_id",

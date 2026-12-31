@@ -115,7 +115,10 @@ class PeerStateTests(unittest.IsolatedAsyncioTestCase):
             db.execute("""INSERT INTO remote_workspace_approvals VALUES
                        ('old','first','p','run','act','apply_patch','','{}','pending',NULL,5,NULL)""")
             db.execute("""INSERT INTO remote_session_members VALUES
-                       ('m','p','s','first','remote_agent','remote','Guest',NULL,3,NULL)""")
+                       ('m','p','s','first','remote_agent','remote','Guest',NULL,3,NULL),
+                       ('provider','p','s','first','remote_provider','thread','Tool','example',3,NULL),
+                       ('left','p','s','first','remote_provider','old','Prior','example',3,5),
+                       ('user','p','s','first','remote_user','user','User',NULL,3,NULL)""")
             db.execute("""INSERT INTO remote_provider_links VALUES
                        ('link','p','s','first','example','thread',NULL,'dir','Example',NULL,'active',2)""")
         original = (source / "oea.sqlite").read_bytes()
@@ -132,7 +135,11 @@ class PeerStateTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(db.execute("""SELECT json_extract(result_json,'$.reason') FROM peer_receipts
                                           WHERE key='key'""").fetchone(), ("AGENT_HOST_ONLY",))
             self.assertEqual(db.execute("SELECT status FROM remote_workspace_approvals").fetchone(), ("cancelled",))
-            self.assertIsNotNone(db.execute("SELECT left_at FROM remote_session_members").fetchone()[0])
+            departures = dict(db.execute("SELECT id,left_at FROM remote_session_members"))
+            self.assertGreater(departures["m"], 3)
+            self.assertEqual(departures["provider"], departures["m"])
+            self.assertEqual(departures["left"], 5)
+            self.assertIsNone(departures["user"])
             self.assertEqual(db.execute("SELECT remote_thread_id,state,workspace_json FROM remote_provider_links").fetchone(),
                              ("thread", "unavailable", None))
             self.assertEqual(db.execute("""SELECT status,result_json FROM peer_receipts WHERE op='workspace.invoke'

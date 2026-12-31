@@ -44,7 +44,7 @@ The workbench retains a per-group directory of exact native IDs across sign-outs
 
 ### Mentions during an active turn
 
-OEA 5.2.0 checks the original login and calls `prepare(thread_id)` **before** passing a message to the native conversation. If the writer can steer its turn, it can accept the request immediately. Otherwise the adapter reports what it knows about that exact writer.
+OEA 5.2.1 checks the original login and calls `prepare(thread_id)` **before** passing a message to the native conversation. If the writer can steer its turn, it can accept the request immediately. Otherwise the adapter reports what it knows about that exact writer.
 
 | Evidence before sending | Adapter error | Group receipt and next step |
 | --- | --- | --- |
@@ -133,7 +133,7 @@ The optional Provider v2 workspace handshake runs before opening a native thread
 
 During a bound turn, use `workspace_call` with `describe`, `catalog`, `skill`, `inspect`, `invoke`, `result` or `pull`. Tool invocations carry a capability ID, arguments and native action identity. The project Host derives the destination, checks the grant, records the outcome and serves large results in parts.
 
-File and terminal callbacks alone cannot establish exclusive routing. Verify startup discovery, network tools, native children and recovery separately. See [compatibility](../releases/5.2.0.md), [Codex Exec Server](https://github.com/openai/codex/tree/main/codex-rs/exec-server), [AgentReach environment selection](https://github.com/bojieli/agentreach/blob/main/docs/harnesses/codex.md), [ACP terminal support](https://agentclientprotocol.com/protocol/terminals) and [Claude Code CLI options](https://code.claude.com/docs/en/cli-reference).
+File and terminal callbacks alone cannot establish exclusive routing. Verify startup discovery, network tools, native children and recovery separately. See [compatibility](../releases/5.2.1.md), [Codex Exec Server](https://github.com/openai/codex/tree/main/codex-rs/exec-server), [AgentReach environment selection](https://github.com/bojieli/agentreach/blob/main/docs/harnesses/codex.md), [ACP terminal support](https://agentclientprotocol.com/protocol/terminals) and [Claude Code CLI options](https://code.claude.com/docs/en/cli-reference).
 
 ### Reusable adapter template
 

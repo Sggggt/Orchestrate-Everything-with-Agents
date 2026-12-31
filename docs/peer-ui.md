@@ -1,6 +1,6 @@
 # Connected devices and shared projects · 已连接设备与共享项目
 
-**OEA 5.2.0** · Remote work and remote collaboration are experimental. 远程工作和远程协作均为实验性功能。
+**OEA 5.2.1** · Remote work and remote collaboration are experimental. 远程工作和远程协作均为实验性功能。
 
 ## Connect a device · 连接设备
 
@@ -58,9 +58,9 @@ After an upgrade, ask the project owner to select the assistants you can use. Th
 
 升级后，请项目所有者选择允许协作的助手。项目所属电脑保留历史消息和回执。旧的助手修改申请会失效，跨机复制的助手不能再启动新任务。
 
-See [version compatibility](releases/5.2.0.md) before choosing a tool for a project on a different computer. Changing the project’s visibility does not enable an incompatible program.
+See [version compatibility](releases/5.2.1.md) before choosing a tool for a project on a different computer. Changing the project’s visibility does not enable an incompatible program.
 
-选择另一台电脑上的程序前，请核对[版本兼容性](releases/5.2.0.md)。无需为了借用程序而公开整个项目。项目电脑负责工作确认，运行电脑处理登录和账号操作。
+选择另一台电脑上的程序前，请核对[版本兼容性](releases/5.2.1.md)。无需为了借用程序而公开整个项目。项目电脑负责工作确认，运行电脑处理登录和账号操作。
 
 ## Review access on a personal phone · 个人手机审批范围
 

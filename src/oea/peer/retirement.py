@@ -22,8 +22,8 @@ def retire_agent_sharing(db):
     db.execute("""UPDATE remote_workspace_approvals SET status='cancelled',resolved_at=?,
                   payload_json=json_set(payload_json,'$.reason','AGENT_HOST_ONLY')
                   WHERE status='pending'""", (stamp,))
-    db.execute("""UPDATE remote_session_members SET left_at=? WHERE member_kind='remote_agent'
-                  AND left_at IS NULL""", (stamp,))
+    db.execute("""UPDATE remote_session_members SET left_at=?
+                  WHERE member_kind IN ('remote_agent','remote_provider') AND left_at IS NULL""", (stamp,))
     # Old clients could select an existing name. Never assign an ambiguous conversation
     # or a host conversation to a peer based on a name or a single sent message.
     db.execute("""WITH creators AS (

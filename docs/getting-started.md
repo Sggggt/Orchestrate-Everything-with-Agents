@@ -5,22 +5,22 @@ Install OEA once for your own account. The desktop installers include a private 
 <a id="quick-install"></a>
 ## Install OEA
 
-Use the matching OEA 5.2.0 packages below. Review [supported program versions and the schema upgrade](releases/5.2.0.md) before connecting computers.
+Use the matching OEA 5.2.1 packages below. Review [supported program versions and the schema upgrade](releases/5.2.1.md) before connecting computers.
 
 **Existing installation?** [Exit the Host and review the data upgrade](#update-tool) first. Keep the previous environment available until you have checked your projects and conversations.
 
 | Download | How to use it |
 | --- | --- |
-| [Windows x64 Setup](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.2.0/OEA-Setup-5.2.0-windows-x64.exe) | Double-click the executable. Use Windows 11 with the required ProcessContainer capabilities. |
-| [Linux x86_64 Setup](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.2.0/OEA-Setup-5.2.0-linux-x86_64.run) | In file properties, allow executing the file as a program. Open it and choose **Run**. |
-| [Android 10+ signed APK](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.2.0/oea-mobile.apk) | [Pair the phone](../mobile/README.md#connect) with a matching Host. |
-| [Android update metadata](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.2.0/oea-android.json) | The Android client reads this manifest automatically. |
-| [Optional plugins](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.2.0/OEA-client-plugins-5.2.0.zip) | Follow the [integration guide](../integrations/README.md). |
-| [SHA256SUMS](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.2.0/SHA256SUMS) | Compare downloads using file properties or a SHA-256 tool. |
+| [Windows x64 Setup](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.2.1/OEA-Setup-5.2.1-windows-x64.exe) | Double-click the executable. Use Windows 11 with the required ProcessContainer capabilities. |
+| [Linux x86_64 Setup](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.2.1/OEA-Setup-5.2.1-linux-x86_64.run) | In file properties, allow executing the file as a program. Open it and choose **Run**. |
+| [Android 10+ signed APK](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.2.1/oea-mobile.apk) | [Pair the phone](../mobile/README.md#connect) with a matching Host. |
+| [Android update metadata](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.2.1/oea-android.json) | The Android client reads this manifest automatically. |
+| [Optional plugins](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.2.1/OEA-client-plugins-5.2.1.zip) | Follow the [integration guide](../integrations/README.md). |
+| [SHA256SUMS](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.2.1/SHA256SUMS) | Compare downloads using file properties or a SHA-256 tool. |
 
 Choose a dedicated local installation folder in the wizard. Keep the detected folder when updating. Setup shows progress and reports installation errors. Use the option to open the workbench when finished. Use the **OEA** desktop icon for later visits. The system tray provides **Open workbench**, **Status and background tasks** and **Exit OEA**. The Windows Start menu also has **Exit OEA**. Linux installs an application menu entry and a shortcut on the configured desktop. Some Linux desktops ask you to trust the shortcut or hide desktop icons. Select **OEA** in the application menu if needed. The Linux tray needs GTK 3 and Ayatana AppIndicator, AppIndicator or an X11 tray with XEmbed support. On desktops without a tray, use the application menu. Setup preserves unrelated shortcuts.
 
-A Linux terminal can also run `chmod +x OEA-Setup-5.2.0-linux-x86_64.run` and `./OEA-Setup-5.2.0-linux-x86_64.run`. Headless Linux installs without opening a browser. Use `~/.oea/bin/oea serve` to start a foreground Host. Pass `--no-start` to either installer for unattended installation without opening the workbench. This option declines an older state conversion unless you explicitly add `--upgrade-state`. See [download automation and the 5.1.1 transition](releases/desktop-downloads.md).
+A Linux terminal can also run `chmod +x OEA-Setup-5.2.1-linux-x86_64.run` and `./OEA-Setup-5.2.1-linux-x86_64.run`. Headless Linux installs without opening a browser. Use `~/.oea/bin/oea serve` to start a foreground Host. Pass `--no-start` to either installer for unattended installation without opening the workbench. This option declines an older state conversion unless you explicitly add `--upgrade-state`. See [download automation and the 5.1.1 transition](releases/desktop-downloads.md).
 
 Linux Setup targets Ubuntu 22.04 or compatible glibc systems. Native isolated execution needs [Bubblewrap and network namespace support](native/README.md). The Windows installer is not Authenticode-signed. The [Windows runtime prerequisite](#windows-runtime) applies to the native component.
 
@@ -54,7 +54,7 @@ Create a project, bind a folder and configure an Agent. Choose directory and net
 
 Setup includes image upload and preview support for paired phones.
 
-[Download the signed 5.2.0 APK](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.2.0/oea-mobile.apk). Version 4.8.0 and later offer [on-device updates](../mobile/README.md#updates). Check the matching Host requirements before installing a newer protocol.
+[Download the signed 5.2.1 APK](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.2.1/oea-mobile.apk). Version 4.8.0 and later offer [on-device updates](../mobile/README.md#updates). Check the matching Host requirements before installing a newer protocol.
 
 Open **Connected devices → Add device → Add phone**. Choose **My phone** for personal access or **Teammate’s phone** for shared projects. Create a one-time invitation, scan the QR code or paste the invitation on the phone, verify the six digits and tap **加密连接**. Select **Approve** on the computer. See [pairing, access and revocation](../mobile/README.md#connect).
 
@@ -106,7 +106,7 @@ OEA downloads the matching Setup and checks its size and SHA-256 against the rel
 3. Open **OEA** and review projects, remembered devices and existing conversations. Projects from 4.x become private. Existing 5.0.x and 5.1.x sharing settings remain. Review the interaction permissions for each assistant. If you used custom directories or older migration tools, follow the [migration guide](migration/README.md) for the selected state directory and any pending workspace migration.
 4. Refresh installed client plugins with `oea install-integration --client codex --replace` or `oea install-integration --client antigravity --replace`. The installer backs up the previous integration. [Start the Host](#start) with the original data directory and reload the client. Run `oea request host.status` to check the running service.
 5. For DeepSeek Harness and Hermes, use the 2.2.0 packages from the matching [plugin build](../integrations/README.md). Choose **Update plugin** and sign back in after updating.
-6. Match the Android app and desktop version. The 5.2.0 source builds Android version code 50200. Check protocol 4 pairings in **Connected devices**.
+6. Match the Android app and desktop version. The 5.2.1 source builds Android version code 50201. Check protocol 4 pairings in **Connected devices**.
 
 ## Uninstall
 

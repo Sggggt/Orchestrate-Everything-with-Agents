@@ -117,7 +117,7 @@ DeepSeek Harness and Hermes use the
 [optional provider packages](../../integrations/README.md#conversation-providers).
 The host checks the installed adapter before offering it for sharing.
 For projects on a different computer, a separate workspace compatibility check
-applies. See [5.2.0 support](../releases/5.2.0.md). The project computer owns
+applies. See [5.2.1 support](../releases/5.2.1.md). The project computer owns
 the sandbox, permissions, tools, files and approval receipts. The program
 computer owns the native login and records model usage.
 Approve work on the project computer. Configure model credentials only on
@@ -140,7 +140,7 @@ another recipient. A reply acknowledges only the message it quotes. When the
 original window controls a conversation, the request remains in the inbox
 and the group shows that status until the recipient acknowledges it.
 
-All five [compatible programs](../releases/5.2.0.md#working-with-a-project) support native
+All five [compatible programs](../releases/5.2.1.md#working-with-a-project) support native
 child conversations. Open a verified child conversation from the
 parent activity or the conversation header. The dialog preserves the parent
 draft and reading position. A remote view is limited to public content and

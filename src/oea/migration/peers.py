@@ -103,8 +103,6 @@ def convert(db, source, report, *, incomplete=False):
         from oea.peer.retirement import retire_agent_sharing
         retire_agent_sharing(db)
         db.execute("UPDATE remote_provider_links SET state='unavailable' WHERE workspace_json IS NULL")
-        db.execute("""UPDATE remote_session_members SET left_at=unixepoch('subsec')*1000
-                      WHERE member_kind='remote_provider' AND left_at IS NULL""")
         if not existing:
             db.execute("UPDATE projects SET visibility='private'")
             for table in ("runs", "workflow_runs"):

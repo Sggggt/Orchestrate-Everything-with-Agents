@@ -12,11 +12,11 @@ The original 5.1.1 tag predates the change to desktop installers. Its old wheel 
 | Linux x86_64 wheel | [Linux Setup](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.1.1/OEA-Setup-5.1.1-linux-x86_64.run) |
 | Standalone source distribution | [Source tree at the tag](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/tree/v5.1.1) |
 
-The Windows and Linux installers include Python and the SDK. For an existing 5.1.1 installation, exit the Host and run [5.2.0 Setup](../getting-started.md#quick-install) in the original folder. Follow the [offline backup and upgrade instructions](../getting-started.md#update-tool) to convert schema 20 to 21.
+The Windows and Linux installers include Python and the SDK. For an existing 5.1.1 installation, exit the Host and run [5.2.1 Setup](../getting-started.md#quick-install) in the original folder. Follow the [offline backup and upgrade instructions](../getting-started.md#update-tool) to convert schema 20 to 21.
 
 ## Automated downloads
 
-1. Read the [latest stable release](https://api.github.com/repos/Sggggt/Orchestrate-Everything-with-Agents/releases/latest) or the [pinned release](https://api.github.com/repos/Sggggt/Orchestrate-Everything-with-Agents/releases/tags/v5.2.0). Take the version from `tag_name` without its leading `v`.
+1. Read the [latest stable release](https://api.github.com/repos/Sggggt/Orchestrate-Everything-with-Agents/releases/latest) or the [pinned release](https://api.github.com/repos/Sggggt/Orchestrate-Everything-with-Agents/releases/tags/v5.2.1). Take the version from `tag_name` without its leading `v`.
 2. Select the exact asset `OEA-Setup-{version}-windows-x64.exe` or `OEA-Setup-{version}-linux-x86_64.run` and `SHA256SUMS` from that same release. Use their `browser_download_url` fields and verify the file's SHA-256 against the matching entry. Versioned filenames change at each release.
 3. Replace the old wheel installation step with Setup's `--no-start` option for noninteractive installation. On Linux, first mark the installer executable. Ensure the Host is stopped and system prerequisites are present. A required state migration needs separate consent. Use the [installed SDK interpreter](../getting-started.md#sdk-installation) for Python automation.
 

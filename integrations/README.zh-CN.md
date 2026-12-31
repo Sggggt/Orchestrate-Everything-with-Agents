@@ -28,9 +28,9 @@ python -B scripts/build_agent_plugins.py --output ../oea-plugins
 
 ## 安装对话插件
 
-OEA 5.2.0 内置 Codex、Antigravity 和 Claude Code 对话插件。共享 DeepSeek Harness 和 Hermes 或在私密项目中使用另一台电脑上的这两款程序，需要本版附带的 **2.2.0** 对话插件。已有 2.0.0、2.1.0 或 2.1.1 插件可继续在本机使用。更新插件会结束当前登录，保留会话记录，更新后请重新登录。宿主会核对插件包内容，自定义或修改过的适配器只在本机使用。详见[跨机对话](../docs/api.md#cross-device-conversations)和[手机确认](../docs/mobile.md#provider-operations)。
+OEA 5.2.1 内置 Codex、Antigravity 和 Claude Code 对话插件。共享 DeepSeek Harness 和 Hermes 或在私密项目中使用另一台电脑上的这两款程序，需要本版附带的 **2.2.0** 对话插件。已有 2.0.0 或 2.1.x 插件可继续在本机使用。更新插件会结束当前登录，保留会话记录，更新后请重新登录。宿主会核对插件包内容，自定义或修改过的适配器只在本机使用。详见[跨机对话](../docs/api.md#cross-device-conversations)和[手机确认](../docs/mobile.md#provider-operations)。
 
-1. 在电脑上启动带 MCP 支持的 OEA 5.2.0，在原生客户端配置好模型。Harness 在 Windows 上使用当前用户的默认桌面安装位置，其他系统需要能从 PATH 找到 `dsh`。Hermes 需要支持 ACP 的 `hermes` 可执行文件。Claude Code 需要本机 CLI。
+1. 在电脑上启动带 MCP 支持的 OEA 5.2.1，在原生客户端配置好模型。Harness 在 Windows 上使用当前用户的默认桌面安装位置，其他系统需要能从 PATH 找到 `dsh`。Hermes 需要支持 ACP 的 `hermes` 可执行文件。Claude Code 需要本机 CLI。
 2. 在工作台「构建 → 插件」中按需导入 `packages/provider-deepseek-harness-2.2.0.zip` 或 `packages/provider-hermes-2.2.0.zip` 并确认启用。已有同名登记时使用「更新插件」。Claude Code 对话插件已随宿主提供。
 3. 为项目绑定本地目录。在电脑端主页或已配对手机的会话中打开「外部智能体」，选择产品即可私聊。需要协作时点「加入群聊」使用群聊身份。在群聊中定向提及该注册号并选择「请求处理」即可唤醒会话。登出会释放注册号，历史会话继续留在列表中。
 
