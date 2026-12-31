@@ -90,9 +90,7 @@ class Runs:
             require(architecture is None, "MANAGER_ARCHITECTURE_FIXED", "OEA owns the manager architecture")
             snapshot = manager_snapshot(snapshot)
         scope = self.host.applications.scope(db, instance["session_id"])
-        if definition.remote_workspace:
-            require(scope.source == "platform" and not definition.execution.program and instance["role"] == "main",
-                    "PERMISSION_DENIED", "Remote workspaces require a platform model Agent")
+        require(not definition.remote_workspace, "PERMISSION_DENIED", "Remote Agent bindings are archived")
         if scope.source == "application":
             from oea.applications.execution import assemble
             require(instance["role"] == "main" and not any((spec.parent_run_id, spec.budget_id, workflow_run_id, source_message_id, model_probe, architecture)),
@@ -205,12 +203,23 @@ class Runs:
         db.execute("INSERT INTO runs(id,instance_id,root_run_id,root_workflow_run_id,parent_run_id,workflow_run_id,budget_id,state,input_json,idempotency_key,input_hash,model_role,created_at,updated_at,config_json,source_message_id) VALUES(?,?,?,?,?,?,?,'accepted',?,?,?,?,?,?,?,?)",
                    (identity, spec.instance_id, root_run_id, root_workflow_run_id, spec.parent_run_id, workflow_run_id, budget_id,
                     encode(self.host.redact(spec.input)), spec.idempotency_key, fingerprint, instance["role"], now_ms(), now_ms(), snapshot.model_dump_json(), source_message_id))
-        origin_peer_id = input_origin.get("peer_id")
-        if scope.source == "platform" and caller.get("origin_peer_id"):
-            from oea.peer.store import device, project as peer_project
+        origin_peer_id = parent["origin_peer_id"] if parent else None
+        if source_message_id:
+            origin_peer_id = source["origin_peer_id"] or origin_peer_id
+            if origin_peer_id and input_origin["kind"] in {"remote_user", "external"}:
+                from oea.peer.access import mention_access
+                mention_access(db, origin_peer_id, instance["project_id"], instance["agent_id"])
+                if input_origin["kind"] == "remote_user":
+                    self.host.peers.chat.member(db, origin_peer_id, instance["session_id"], input_origin["member_id"])
+        elif not parent and scope.source == "platform" and caller.get("origin_peer_id"):
+            from oea.peer.access import allowed_agents
+            from oea.peer.store import device, is_owner, project as peer_project
             origin_peer_id = caller["origin_peer_id"]
             remote = device(db, origin_peer_id)
-            peer_project(db, remote, instance["project_id"])
+            current = peer_project(db, remote, instance["project_id"])
+            if not is_owner(remote):
+                require(instance["chat_peer_id"] == origin_peer_id and instance["agent_id"] in allowed_agents(current, "allow_chat"),
+                        "PERMISSION_DENIED", "Conversation unavailable")
             input_origin.update(name=remote["display_name"], peer_id=origin_peer_id)
         db.execute("UPDATE runs SET execution_version=?,origin_peer_id=? WHERE id=?", (PROTOCOL_VERSION, origin_peer_id, identity))
         event(db, "run.accepted", project_id=instance["project_id"], session_id=instance["session_id"], instance_id=instance["id"], run_id=identity,
@@ -531,6 +540,7 @@ class Runs:
         instance = need(db, "instances", run["instance_id"])
         require(instance["removed_at"] is None, "INSTANCE_REMOVED", "This instance no longer accepts work")
         current = AgentDefinition.model_validate_json(need(db, "agent_definitions", instance["agent_id"])["config_json"])
+        require(not current.remote_workspace, "PERMISSION_DENIED", "Remote Agent bindings are archived")
         require(current.enabled, "AGENT_DISABLED", "Agent is disabled")
         require(not need(db, "sessions", instance["session_id"])["archived"], "SESSION_ARCHIVED", "Restore the session before resuming work")
         if instance["role"] == "manager" and instance["purpose"] == "work":

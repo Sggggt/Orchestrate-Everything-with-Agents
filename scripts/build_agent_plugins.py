@@ -38,6 +38,12 @@ def build_provider(product, out):
     # These ACP event and permission adapters are also used by the bundled client.
     shared = INTEGRATIONS / "antigravity/provider/adapter"
     files = {name: source / name for name in ("plugin.json", "provider.py", "logo.png", "LOGO-LICENSE.txt")}
+    if product == "deepseek-harness":
+        files["workspace.mjs"] = source / "workspace.mjs"
+        files["policy.mjs"] = source / "policy.mjs"
+    if product == "hermes":
+        files["terminal.py"] = source / "terminal.py"
+        files["engine.py"] = source / "engine.py"
     files["LICENSE"] = ROOT / "LICENSE"
     for folder, names in ((shared, ("__init__.py", "activity.py", "prompts.py")),
                           (INTEGRATIONS / "acp", ("acp.py", "bridge.py", "options.py"))):

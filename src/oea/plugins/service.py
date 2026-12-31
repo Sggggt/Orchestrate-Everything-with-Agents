@@ -104,6 +104,8 @@ class Plugins:
         else:
             self.current = {row["id"]: row for row in values}
         await self.host.providers.refresh(self.current, plugin_id)
+        if plugin_id:
+            await self.host.peers.projections.work.revalidate_approvals()
 
     async def get(self, plugin_id: str):
         row = self.need(plugin_id, available=False)

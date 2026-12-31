@@ -191,6 +191,8 @@ class UpstreamMCP:
         revision = await self.host.store.call(write, transaction=True)
         self.configurations[definition.id] = (definition, revision)
         self.retiring.add(definition.id)
+        if revision > 1:
+            await self.host.peers.projections.work.revalidate_approvals(definition.id)
         await self.retire_idle()
         self.host.notify()
         return {"definition": definition.model_dump(mode="json"), "revision": revision}
@@ -354,12 +356,17 @@ class UpstreamMCP:
 
     async def authorize_intent(self, intent_id, name):
         self.host.assert_open()
-        intent = await self.host.store.call(lambda db: one(db, "SELECT * FROM tool_intents WHERE id=?", (intent_id,)))
-        require(intent is not None and intent["name"] == name,
-                "PERMISSION_DENIED", "Controller intent does not grant this tool", call_id=intent_id)
+        def read(db):
+            intent = one(db, "SELECT * FROM tool_intents WHERE id=?", (intent_id,))
+            require(intent is not None and intent["name"] == name,
+                    "PERMISSION_DENIED", "Controller intent does not grant this tool", call_id=intent_id)
+            binding = json.loads(intent["binding_json"])
+            if "workspace_turn" in binding:
+                self.host.peers.projections.work.authorize_service(db, intent, binding)
+            return intent, binding
+        intent, binding = await self.host.store.call(read)
         self.host.assert_project_available(intent["project_id"])
         require(intent["cancel_requested_at"] is None, "CALL_CANCELLED", "Controller intent no longer permits dispatch", call_id=intent_id)
-        binding = json.loads(intent["binding_json"])
         saved = await self.get(binding["server_id"])
         definition = MCPServer.model_validate(saved["definition"])
         require(definition.enabled and saved["revision"] == binding["revision"],
@@ -372,30 +379,43 @@ class UpstreamMCP:
     async def call(self, server_id: str, tool_name: str, arguments: dict, idempotency_key: str, *, project_id: str,
                    consumer_id: str | None = None, wait: bool = True):
         """Try one business tool through the common gateway and original receipt."""
+        consumer = self.consumer(consumer_id)
+        require(not consumer.startswith("provider:projection_"), "PERMISSION_DENIED", "Reserved workspace identity")
+        return await self._call(server_id, tool_name, arguments, idempotency_key, project_id, consumer, wait)
+
+    async def call_workspace(self, server_id, tool_name, arguments, key, *, request, revision):
+        """Only the project executor supplies the accepted link, turn and catalog revision."""
+        return await self._call(server_id, tool_name, arguments, key, request["project_id"],
+                                "provider:" + request["agent_id"], True, request["turn_id"], revision)
+
+    async def _call(self, server_id, tool_name, arguments, idempotency_key, project_id, consumer, wait,
+                    turn=None, revision=None):
         self.host.assert_project_available(project_id)
         task = asyncio.current_task()
         self.calling[task] = project_id
         try:
             return await self._call_current(server_id, tool_name, arguments, idempotency_key,
-                                            project_id=project_id, consumer_id=consumer_id, wait=wait)
+                                            project_id=project_id, consumer=consumer, wait=wait, turn=turn, revision=revision)
         finally:
             self.calling.pop(task, None)
 
-    async def _call_current(self, server_id, tool_name, arguments, idempotency_key, *, project_id, consumer_id, wait):
+    async def _call_current(self, server_id, tool_name, arguments, idempotency_key, *, project_id, consumer, wait,
+                            turn, revision):
         self.host.assert_open()
-        consumer = self.consumer(consumer_id)
         require(0 < len(idempotency_key) <= 256, "INVALID_REQUEST", "Use one stable tool intent key")
         prior = await self.host.store.call(lambda db: one(db, "SELECT * FROM tool_intents WHERE project_id=? AND consumer_id=? AND idempotency_key=?", (project_id, consumer, idempotency_key)))
         if prior:
             encoded = encode(arguments)
             fingerprint = hashlib.sha256(encoded.encode("utf-8")).hexdigest()
             binding = json.loads(prior["binding_json"])
-            require(prior["input_hash"] == fingerprint and binding["server_id"] == server_id and binding["tool_name"] == tool_name,
+            require(prior["input_hash"] == fingerprint and binding["server_id"] == server_id and binding["tool_name"] == tool_name
+                    and binding.get("workspace_turn") == turn and (revision is None or binding["revision"] == revision),
                     "IDEMPOTENCY_CONFLICT", "Tool intent key has different input", call_id=prior["id"])
             prepared = PreparedTool(prior["name"], json.loads(encoded), encoded, fingerprint)
             intent = prior
         else:
             saved = await self.get(server_id)
+            require(revision is None or revision == saved["revision"], "REVISION_CONFLICT", "Selected tool changed")
             require(saved["definition"]["enabled"], "PERMISSION_DENIED", "MCP service is not currently granted")
             definition = MCPServer.model_validate(saved["definition"])
             require(definition.expose_to_controller and (definition.allowed_tools is None or tool_name in definition.allowed_tools),
@@ -407,11 +427,14 @@ class UpstreamMCP:
             prepared = self.host.tools.prepare(tool["spec"]["name"], arguments)
             require(len(prepared.encoded.encode("utf-8")) <= 1024 * 1024, "INVALID_REQUEST", "Supply large tool inputs by reference")
             binding = {"server_id": server_id, "revision": saved["revision"], "tool_name": tool_name}
+            if turn is not None:
+                binding["workspace_turn"] = turn
             def accept(db):
                 previous = one(db, "SELECT * FROM tool_intents WHERE project_id=? AND consumer_id=? AND idempotency_key=?", (project_id, consumer, idempotency_key))
                 if previous:
                     original = json.loads(previous["binding_json"])
-                    require(previous["input_hash"] == prepared.fingerprint and original["server_id"] == server_id and original["tool_name"] == tool_name,
+                    require(previous["input_hash"] == prepared.fingerprint and original["server_id"] == server_id and original["tool_name"] == tool_name
+                            and original.get("workspace_turn") == turn and (revision is None or original["revision"] == revision),
                             "IDEMPOTENCY_CONFLICT", "Tool intent key has different input", call_id=previous["id"])
                     return previous
                 project = one(db, "SELECT archived FROM projects WHERE id=?", (project_id,))
@@ -551,6 +574,13 @@ class UpstreamMCP:
     def controller_scope(project_id, consumer_id):
         return encode(["controller", project_id, consumer_id])
 
+    async def close_workspace(self, project_id, link_id):
+        """Close just this conversation's private transports, including shared-service overrides."""
+        scope = self.controller_scope(project_id, "provider:" + link_id)
+        clients = [self.connections.pop(key) for key in tuple(self.connections) if key[2] == scope]
+        if clients:
+            await asyncio.gather(*(client.aclose() for client in clients))
+
     async def connection(self, server_id, revision, *, consumer=None):
         self.host.assert_open()
         self.host.plugins.authorize_component("mcp", server_id)
@@ -560,7 +590,8 @@ class UpstreamMCP:
         if consumer is None:
             context = operation_context.get() or {}
             consumer = self.controller_scope(None, context.get("consumer_id") or "local")
-        application = json.loads(consumer)[0] == "application"
+        scope = json.loads(consumer)
+        application = scope[0] == "application" or (scope[0] == "controller" and str(scope[-1]).startswith("provider:"))
         key = server_id, revision, "shared" if definition.session_scope == "shared" and not application else consumer
         connection = self.connections.get(key)
         if connection is None or connection.task.done() or connection.stop.is_set():

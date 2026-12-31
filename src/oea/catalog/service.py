@@ -161,6 +161,7 @@ class Agents:
         return {"definition": definition.model_dump(mode="json"), "revision": revision, "model_summary": self.host.model_profiles.summaries(definition)}
 
     def _save(self, db, definition, expected_revision):
+        require(not definition.remote_workspace, "PERMISSION_DENIED", "Remote Agent bindings are archived")
         require(not definition.removed and definition.archived_enabled is None, "INVALID_REQUEST", "Use Agent lifecycle operations")
         if definition.project_id:
             need(db, "projects", definition.project_id)
@@ -234,6 +235,7 @@ class Agents:
         saved = need(db, "agent_definitions", agent_id)
         definition = AgentDefinition.model_validate_json(saved["config_json"])
         require(definition.project_id in {None, project_id}, "PERMISSION_DENIED", "Agent belongs to another project")
+        require(action != "restore" or not definition.remote_workspace, "PERMISSION_DENIED", "Remote Agent bindings are archived")
         revision = saved["revision"]
         archived = definition.archived_enabled is not None
         deleted = definition.removed and not archived
@@ -573,7 +575,7 @@ class Instances:
         self.host = host
 
     def _create(self, db, session_id, agent_id, *, name=None, role="main", model_ref=None, purpose="work",
-                workflow_run_id=None, node_id=None, item_key=None, parent_instance_id=None):
+                workflow_run_id=None, node_id=None, item_key=None, parent_instance_id=None, chat_peer_id=None):
         require(role in {"main", "manager"}, "INVALID_REQUEST", "Choose main or manager")
         require(role != "manager" or model_ref is None, "INVALID_REQUEST", "Manager model selection is only available in settings")
         model_ref = self.host.model_profiles.lookup(model_ref)["id"] if model_ref else None
@@ -592,6 +594,7 @@ class Instances:
         project = need(db, "projects", session["project_id"])
         current = need(db, "agent_definitions", agent_id)
         definition = AgentDefinition.model_validate_json(current["config_json"])
+        require(not definition.remote_workspace, "PERMISSION_DENIED", "Remote Agent bindings are archived")
         require(definition.project_id in {None, session["project_id"]}, "PROJECT_MISMATCH", "Agent belongs to another project")
         require(definition.enabled, "AGENT_DISABLED", "Agent is disabled")
         if role == "manager":
@@ -599,6 +602,7 @@ class Instances:
                     "MANAGER_UNAVAILABLE", "Enable collaborative mode and configure this manager")
         previous = one(db, "SELECT * FROM instances WHERE session_id=? AND agent_id=? AND name=? AND role=? AND purpose=? AND removed_at IS NULL", (session_id, agent_id, name, role, purpose))
         if previous:
+            require(previous["chat_peer_id"] == chat_peer_id, "PERMISSION_DENIED", "Conversation unavailable")
             require(previous.get("workflow_run_id") == workflow_run_id and previous.get("workflow_node_id") == node_id,
                     "PERMISSION_DENIED", "Instance identity belongs to another workflow node")
             return previous
@@ -619,8 +623,8 @@ class Instances:
         config = definition.model_dump(mode="json")
         if scope.source != "application" and not config["workspace"]["project"]:
             config["workspace"]["project"] = project["folder"]
-        db.execute("INSERT INTO instances(id,project_id,session_id,agent_id,name,role,purpose,config_json,workspace_json,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
-                   (identity, session["project_id"], session_id, agent_id, name, role, purpose, encode(config), "{}", now_ms()))
+        db.execute("INSERT INTO instances(id,project_id,session_id,agent_id,name,role,purpose,config_json,workspace_json,created_at,chat_peer_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                   (identity, session["project_id"], session_id, agent_id, name, role, purpose, encode(config), "{}", now_ms(), chat_peer_id))
         if scope.source == "workflow":
             parent = need(db, "instances", parent_instance_id) if parent_instance_id else None
             require(parent is None or (parent["workflow_run_id"], parent["workflow_node_id"]) == (workflow_run_id, node_id),

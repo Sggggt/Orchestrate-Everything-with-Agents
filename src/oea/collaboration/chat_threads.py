@@ -170,7 +170,7 @@ def record(db, event):
                         if item["role"] in ("user", "assistant")))
 
 
-def older(db, result, backlog, cursor):
+def older(db, result, backlog, cursor, *, projected=False):
     conversation, last = backlog
     if cursor:
         value = cursor.removeprefix("saved:")
@@ -178,8 +178,9 @@ def older(db, result, backlog, cursor):
                 "INVALID_REQUEST", "历史位置无效。")
         last = int(value)
         result["items"] = []
-    stored = db.execute("""SELECT position,item_json FROM provider_messages
-            WHERE conversation_id=? AND position<=? ORDER BY position DESC LIMIT ?""", (conversation, last, HISTORY_ROWS + 1))
+    source = ("projection_messages WHERE dir_token=?" if projected else "provider_messages WHERE conversation_id=?")
+    stored = db.execute(f"SELECT position,item_json FROM {source} AND position<=? ORDER BY position DESC LIMIT ?",
+                        (conversation, last, HISTORY_ROWS + 1))
     items, position = history_window(((row["position"], json.loads(row["item_json"])) for row in stored), result["items"])
     result["items"][:0] = items
     result["cursor"] = f"saved:{position}" if position else None

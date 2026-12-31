@@ -4,6 +4,7 @@ import asyncio
 import importlib.util
 import json
 import os
+import secrets
 from pathlib import Path
 import sys
 
@@ -47,14 +48,39 @@ async def serve():
     if first["method"] != "initialize" or protocol not in (1, 2):
         return
     settings = first["params"]
+    build = settings.pop("workspace_build", None)
     settings["directory"] = Path(settings["directory"])
     plugin = module.Provider(**settings, emit=emit)
     plugin.projected = bool(os.environ.get("OEA_PROJECTED_PROVIDER"))
+    if build:
+        plugin.workspace_build = build
+    replies = {}
+
+    async def workspace_call(method, **params):
+        identity = secrets.token_hex(16)
+        replies[identity] = future = asyncio.get_running_loop().create_future()
+        try:
+            write({"method": "workspace", "id": identity, "params": dict(params, action=method)})
+            return await future
+        finally:
+            replies.pop(identity, None)
+
+    if plugin.projected:
+        plugin.workspace_call = workspace_call
     write({"id": first["id"], "result": {"protocol": protocol}})
     pending = set()
     try:
         while line := await asyncio.to_thread(sys.stdin.buffer.readline):
-            task = asyncio.create_task(dispatch(plugin, json.loads(line)))
+            packet = json.loads(line)
+            if "method" not in packet:
+                reply = replies.get(packet.get("id"))
+                if reply and not reply.done():
+                    if "error" in packet:
+                        reply.set_exception(RuntimeFault(packet["error"], "Workspace action unavailable"))
+                    else:
+                        reply.set_result(packet["result"])
+                continue
+            task = asyncio.create_task(dispatch(plugin, packet))
             pending.add(task)
             task.add_done_callback(pending.discard)
     finally:

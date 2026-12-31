@@ -109,7 +109,8 @@ class ACP(ACPChildren, CLIProvider):
         await self.attach(thread, result)
 
     async def prepare(self, thread_id):
-        require(self.commands or self.projected_commands, "PERMISSION_DENIED", "电脑未授权命令执行，目前仅可读取历史。")
+        require(self.commands or self.projected_commands or getattr(self, "workspace_client", None),
+                "PERMISSION_DENIED", "电脑未授权命令执行，目前仅可读取历史。")
         require(not (await self.native_thread(thread_id)).running, "PROVIDER_BUSY", "请等待原会话回合结束。")
         return await super().prepare(thread_id)
 
@@ -140,7 +141,8 @@ class ACP(ACPChildren, CLIProvider):
             await self.emit({"kind": "provider.transcript", "thread_id": thread.id, "items": items})
 
     async def submit(self, thread, text, images=()):
-        require((self.commands or self.projected_commands) and not self.closed, "PERMISSION_DENIED", "电脑端授权已撤销。")
+        require((self.commands or self.projected_commands or getattr(self, "workspace_client", None)) and not self.closed,
+                "PERMISSION_DENIED", "电脑端授权已撤销。")
         require(not thread.running, "PROVIDER_BUSY", "请等待当前回合结束。")
         mode = thread.controls.options.get("permission")
         require(not self.projected or not mode or mode[1]["value"] == "ask",

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { renderShared } from "../src/oea/web/static/peer-project.mjs";
 import { readDirectory, updateHistory } from "../src/oea/web/static/peer-pages.mjs";
+import { bindSharing } from "../src/oea/web/static/peer-ui.mjs";
 
 // The real shared-project renderer replaces the feed after loading a new page.
 // Fixed-height rows make the expected scroll compensation deterministic.
@@ -119,6 +120,30 @@ test("a refreshed tail updates receipts and removes transient rows without reset
   updateHistory(thread,{items:[{id:"second",read:1},{id:"third"}],cursor:"saved:80"});
   assert.deepEqual(thread.messages,[{id:"first"},{id:"second",read:1},{id:"third"}]);
   assert.equal(thread.cursor,"saved:40");
+});
+
+test("conversation history keeps publications on overlapping pages and drops displaced windows",()=>{
+  const transcript={messages:[]};
+  updateHistory(transcript,{items:[{id:"now"}],artifacts:[{id:"current"}],cursor:2});
+  updateHistory(transcript,{items:[{id:"prior"}],artifacts:[{id:"older"},{id:"current"}],cursor:null},true);
+  updateHistory(transcript,{items:[{id:"now"}],artifacts:[{id:"current"}],cursor:2});
+  assert.deepEqual(transcript.artifacts.map(file=>file.id),["older","current"]);
+  updateHistory(transcript,{items:[{id:"later"}],cursor:3});
+  assert.deepEqual(transcript.artifacts,[]);
+});
+
+test("chat and group access stay independent from the devices selected for sharing",()=>{
+  const selected={peer_ids:["desktop"],chat:["0"],mentions:["1"]};
+  const form={
+    elements:{visibility:{value:"shared"},share_scope:{value:"selected_peers"}},
+    querySelector:()=>({}),
+    querySelectorAll:selector=>selected[selector.match(/name="([^"]+)"/)[1]].map(value=>({value})),
+  };
+  const read=bindSharing(form,{agents:[{id:"first"},{id:"second"}]},[]);
+  assert.deepEqual(read(),{visibility:"shared",share_scope:"selected_peers",peer_ids:["desktop"],
+    agent_access:[{agent_id:"first",allow_chat:true,allow_mentions:false},{agent_id:"second",allow_chat:false,allow_mentions:true}]});
+  form.elements.allow_settings={checked:true};
+  assert.deepEqual(read(),{visibility:"shared",share_scope:"selected_peers",peer_ids:["desktop"],allow_settings:true});
 });
 
 test("a burst spanning multiple shared group pages keeps the older reading position",async t=>{

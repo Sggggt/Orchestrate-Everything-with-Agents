@@ -119,7 +119,7 @@ class Host:
         for name in ("plugin_options", "create_agent", "build_plugin"):
             self.tools.register(FactoryTool(self, name))
         for name in SCHEMAS:
-            self.tools.register(LocalTool(name, resolve_run=self.resolve_workspace, remote=self.remote_workspace, publish=self.artifacts.publish, commands_enabled=allow_commands, file_writes=self.file_writes, image_artifact=self.artifacts.image_for_run, sessions=self.command_sessions, changes=self.file_changes))
+            self.tools.register(LocalTool(name, resolve_run=self.resolve_workspace, publish=self.artifacts.publish, commands_enabled=allow_commands, file_writes=self.file_writes, image_artifact=self.artifacts.image_for_run, sessions=self.command_sessions, changes=self.file_changes))
         self.tools.register(ProcessAgentTool(self, enabled=allow_commands))
         for name in BUILTIN_SCHEMAS:
             self.tools.register(BuiltinTool(self, name))
@@ -508,10 +508,6 @@ class Host:
         return replace(paths, private_directories=private, protected_storage_roots=storage, storage_work_roots=exceptions,
                        native_scope=NativeScope(self.native_scopes, instance_id))
 
-    def remote_workspace(self, run_id):
-        context = self.active.get(run_id)
-        return context.remote if context else None
-
     async def resolve_workspace(self, run_id):
         context = self.active.get(run_id)
         require(context is not None, "STALE_RUN", "Run no longer owns this workspace")
@@ -560,6 +556,8 @@ class Host:
             changed = owner["record"]["environment"]["revision"] != ExecutionEnvironment(paths, settings).describe()["revision"]
             if changed or not current.enabled or "exec_command" not in current.tools.local:
                 await self.command_sessions.stop(owner, "permission_changed")
+        if project_id and self.peers:
+            await self.peers.projections.work.revalidate(project_id=project_id)
         await self.native_scopes.revalidate_programs(agent_id=agent_id,project_id=project_id,app_id=app_id,binding_id=binding_id)
 
     def launch(self, run_id):
@@ -618,6 +616,7 @@ class Host:
         graph = config = None
         try:
             definition = RunConfiguration.model_validate_json(run["config_json"])
+            require(not definition.remote_workspace, "PERMISSION_DENIED", "Remote Agent bindings are archived")
             if scope.source == "application":
                 self.applications.current_grant(scope)
             graph = await self.agent_graphs.resolve_execution(definition.execution, instance["project_id"],
@@ -628,8 +627,6 @@ class Host:
             await self.store.call(lambda db: db.execute("UPDATE instances SET workspace_json=? WHERE id=?", (encode(paths.as_dict()), instance["id"])), transaction=True)
             self.private_workspace_roots.pop(instance["id"], None)
             context = RunContext(self, run, instance, definition, paths, resumption=resumption, deadline=deadline, scope=scope, project=project)
-            if definition.remote_workspace:
-                await self.peers.workspace.attach(context)
             self.active[run_id] = context
             await self.mcp.bind(context)
             self.notify()
@@ -665,8 +662,6 @@ class Host:
                 await self.finish(run_id, "waiting", wait=wait)
                 if wait.get("kind") == "runs":
                     self.dependencies.watch(run_id, wait)
-                if wait.get("approval_id") and context.remote and self.peers.network:
-                    self.peers.network.task(self.peers.workspace.resume(context.remote.peer_id, run_id, wait["approval_id"]))
             else:
                 await self.finish(run_id, "completed")
         except asyncio.CancelledError:
@@ -700,12 +695,6 @@ class Host:
     async def finish(self, run_id, state, *, error=None, wait=None, expected_state=None):
         if state not in {"waiting", "needs_review"}:
             await self.command_sessions.stop_run(run_id)
-            remote = self.remote_workspace(run_id)
-            if remote and remote.started_command:
-                try:
-                    await remote.request("workspace.stop", {})
-                except RuntimeFault as fault:
-                    state, error = "needs_review", fault
         locally_stopped = not self.tools.has_inflight(run_id) and not self.command_sessions.has_live(run_id)
         def write(db):
             run = need(db, "runs", run_id)

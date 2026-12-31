@@ -17,6 +17,29 @@ from oea.storage.persistence import one, rows
 from test_host import BarrierModel
 
 
+READBACK_BARRIER = r"""
+import sys, time
+from pathlib import Path
+sys.path.insert(0, sys.argv.pop(1))
+from oea.workspace import patches, worker
+
+original = patches.digest_file
+
+def pause_before_readback(paths, path):
+    signal = Path(path).with_suffix(".ready")
+    signal.touch(exist_ok=False)
+    deadline = time.monotonic() + 15
+    while signal.exists():
+        if time.monotonic() > deadline:
+            raise TimeoutError("No external writer")
+        time.sleep(.01)
+    return original(paths, path)
+
+patches.digest_file = pause_before_readback
+worker.main()
+"""
+
+
 class SharedFileTests(unittest.IsolatedAsyncioTestCase):
     sandbox = "trusted"
     async def asyncSetUp(self):
@@ -349,21 +372,50 @@ class SharedFileTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(second["offset"],first["next_offset"])
 
     async def test_external_overwrite_between_atomic_write_and_readback_is_unknown(self):
-        if self.sandbox == "native":
-            self.skipTest("The deliberate Python helper interleave is covered before the native transport")
         first,second = await self.active("one"),await self.active("two")
         await self.invoke(second,"read",path=str(self.path))
         from oea.workspace.patches import digest_file
         readbacks = []
-        def overwrite_before_readback(paths,path):
+        def overwrite(path):
             # Both the Win32 atomic_write and POSIX dir_fd/os.replace paths
             # reach this boundary after replacement and before stable readback.
             self.assertEqual(Path(path).read_bytes(),b"value = 'next'\n")
             Path(path).write_bytes(b"value = 'else'\n")
             readbacks.append(path)
+        def overwrite_before_readback(paths,path):
+            overwrite(path)
             return digest_file(paths,path)
-        with patch("oea.workspace.patches.digest_file",side_effect=overwrite_before_readback):
-            result = await self.host.tools.invoke(first.id,"apply_patch",{"path":str(self.path),"operation":"update","hunks":[{"old_text":"'base'","new_text":"'next'"}]},"overlapped-write")
+
+        async def update():
+            return await self.host.tools.invoke(first.id, "apply_patch", {
+                "path": str(self.path), "operation": "update",
+                "hunks": [{"old_text": "'base'", "new_text": "'next'"}]}, "overlapped-write")
+
+        if self.sandbox == "native":
+            # The worker is a separate interpreter. Pause that interpreter at
+            # the same boundary and let the test process perform the overwrite.
+            spawn = ExecutionEnvironment.spawn
+            async def coordinate(env, argv, *args, **kwargs):
+                if kwargs.get("kind") == "file":
+                    argv = [*argv]
+                    argv[argv.index("-c") + 1] = READBACK_BARRIER
+                return await spawn(env, argv, *args, **kwargs)
+
+            signal = self.path.with_suffix(".ready")
+            with patch.object(ExecutionEnvironment, "spawn", coordinate):
+                task = asyncio.create_task(update())
+                try:
+                    async with asyncio.timeout(15):
+                        while not signal.exists() and not task.done():
+                            await asyncio.sleep(.01)
+                    if signal.exists():
+                        overwrite(str(self.path))
+                finally:
+                    signal.unlink(missing_ok=True)
+                    result = await task
+        else:
+            with patch("oea.workspace.patches.digest_file", side_effect=overwrite_before_readback):
+                result = await update()
         self.assertEqual(readbacks,[str(self.path)])
         self.assertTrue(result["write_completed"])
         self.assertTrue(result["source_changed_after_write"])

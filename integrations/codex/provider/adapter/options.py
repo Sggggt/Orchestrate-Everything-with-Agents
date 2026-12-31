@@ -14,11 +14,14 @@ DESCRIPTIONS = {
 }
 
 
-async def codex_models(rpc):
+async def codex_models(rpc, *, provider=None):
     catalog = {}
     cursor = None
     while True:
-        page = await rpc.request("model/list", {"limit": 100, "cursor": cursor})
+        params = {"limit": 100, "cursor": cursor}
+        if provider is not None:
+            params["modelProvider"] = provider
+        page = await rpc.request("model/list", params)
         for row in page["data"]:
             if not row.get("hidden"):
                 catalog[row["model"]] = row

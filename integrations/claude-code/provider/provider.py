@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import os
 from pathlib import Path
 from uuid import uuid4
 
@@ -9,9 +10,13 @@ from oea.budgets.metering import account_key, claude_billing
 from oea.contracts.errors import RuntimeFault, require
 from oea.plugins.providers.activity import activity
 from oea.plugins.providers.cli import CLIProvider, Thread, identity, messages
+from oea.plugins.providers.group_reply import prompt as group_prompt
 from oea.plugins.providers.options import selection
 from oea.plugins.providers.prompts import Prompt
 from oea.plugins.providers.transport import Connection, writer_conflict
+from oea.stdio.process_tree import OwnedProcessTree
+from .adapter.children import ProjectChildren
+from .workspace import SessionSettings, WorkspaceServer, verify_access, verify_client
 
 
 DENY = {"behavior": "deny", "message": "The requested operation was declined."}
@@ -53,6 +58,15 @@ def projected_arguments(provider):
 
 class Stream(Connection):
     """Claude control envelopes and native events share one ordered pipe."""
+
+    tree = None
+
+    async def close(self, timeout=2):
+        try:
+            await super().close(timeout)
+        finally:
+            if self.tree:
+                self.tree.close()
 
     async def control(self, subtype, *, writer_id=None, **options):
         key = identity()
@@ -97,6 +111,49 @@ class Provider(CLIProvider):
     chunked_messages = True
     projected = False
     projected_commands = False
+    workspace_server = None
+    delegation = None
+
+    async def bind_workspace(self, environment):
+        require(self.projected and not self.rpc and not self.threads, "PERMISSION_DENIED", "Session already open")
+        self.launch_environment, build, account = await verify_client(self.executable, self.directory)
+        expected = getattr(self, "workspace_build", None)
+        require(not expected or expected == build, "PROVIDER_UNSUPPORTED", "Unverified Claude Code build")
+        self.settings = SessionSettings(self.directory, environment)
+        self.workspace_server = WorkspaceServer(environment, self.workspace_call)
+        self.workspace_tasks = {}
+        self.workspace_init = await self.workspace_server.initialization()
+        if expected and environment.get("os_version"):
+            self.workspace_server.enable_search(self.launch_environment)
+            self.delegation = ProjectChildren(self)
+            await self.delegation.prepare()
+        policy = self.settings.policy()
+        return {"build": build, "account": account, "write": policy["write"], "confirm": policy["confirm"],
+                "routes": {"files": "project", "commands": "project", "tools": "project",
+                           "instructions": "project", "network": "project",
+                           "children": "project" if self.delegation else "disabled", "background": "disabled"}}
+
+    async def children(self, thread_id, parent_id=None, cursor=None):
+        await self.native_thread(thread_id)
+        if not self.delegation:
+            return {"thread_id": thread_id, "items": [], "cursor": None}
+        return self.delegation.children(thread_id, parent_id, cursor)
+
+    async def child_history(self, thread_id, child_id, cursor=None):
+        await self.native_thread(thread_id)
+        require(self.delegation, "NOT_FOUND", "No projected tasks")
+        return self.delegation.history(thread_id, child_id, cursor)
+
+    async def workspace_controls(self, thread_id):
+        require(self.workspace_server, "PERMISSION_DENIED", "No bound work environment")
+        await self.native_thread(thread_id)
+        return self.settings.view(await self.settings.read())
+
+    async def workspace_configure(self, thread_id, changes):
+        require(self.workspace_server, "PERMISSION_DENIED", "No bound work environment")
+        thread = await self.native_thread(thread_id)
+        require(not thread.running, "PROVIDER_BUSY", "Wait for the current turn")
+        return await self.settings.update(changes)
 
     async def new(self, context_window=None, *, launch_mode=None):
         require(not launch_mode, "PERMISSION_DENIED", "Choose the standard launch mode")
@@ -110,26 +167,54 @@ class Provider(CLIProvider):
         require(not self.threads, "LOGIN_CHANGED", "该进程已有对话。")
         self.thread = self.threads[thread_id] = Thread(self, thread_id)
         # Viewing the saved transcript must not start a new CLI turn.
+        if self.workspace_server:
+            await self.start("--resume")
+            if self.delegation:
+                self.delegation.restore(thread_id)
         return self.thread.summary()
 
     async def start(self, flag):
         self.billing, self.account, self.limits = "unknown", "", {}
         self.authorized = self.commands
-        if self.projected:
+        if self.workspace_server:
+            await verify_access(self.launch_environment)
+            if self.delegation:
+                await self.delegation.start()
+            self.permission = "default"
+        elif self.projected:
             self.permission = "manual"
         elif not self.authorized:
             self.permission = "dontAsk"
         args = [*self.executable, "-p", "--verbose", "--input-format", "stream-json",
                 "--output-format", "stream-json", "--include-partial-messages",
                 flag, self.thread.id, "--permission-mode", self.permission]
-        if self.projected:
+        if self.workspace_server:
+            args.extend(self.workspace_server.arguments(children=bool(self.delegation)))
+        elif self.projected:
             args.extend(projected_arguments(self))
         elif not self.commands:
             args.extend(["--safe-mode", "--setting-sources", "", "--strict-mcp-config", "--tools", "Read,Glob,Grep"])
         self.rpc = Stream(self.receive, self.disconnected, None)
-        await self.rpc.open(self.directory, args)
+        await self.rpc.open(self.directory, args, env=self.launch_environment if self.workspace_server else None)
         try:
-            hello = await self.rpc.control("initialize", writer_id=self.thread.id if flag == "--resume" else None)
+            if self.delegation and os.name == "nt":
+                # An IDE discovery helper may otherwise outlive the CLI and
+                # retain the private working directory after sign-out.
+                try:
+                    self.rpc.tree = OwnedProcessTree(self.rpc.process)
+                except OSError:
+                    raise RuntimeFault("PROVIDER_UNAVAILABLE", "Cannot manage the Claude Code helper processes") from None
+            hello = await self.rpc.control("initialize", writer_id=self.thread.id if flag == "--resume" else None,
+                                           **(self.workspace_init if self.workspace_server else {}))
+            if self.workspace_server:
+                account = hello.get("account") or {}
+                require(account.get("apiKeySource") == "ANTHROPIC_API_KEY" and account.get("tokenSource") == "none",
+                        "LOGIN_CHANGED", "Claude Code did not use the selected API key")
+                if self.delegation:
+                    require([agent["name"] for agent in hello.get("agents", [])] == ["project"],
+                            "PROVIDER_UNSUPPORTED", "Unexpected native agent catalog")
+                await self.settings.attach(self.rpc, hello.get("models", []),
+                                           self.launch_environment.get("ANTHROPIC_MODEL"), resume=flag == "--resume")
         except (RuntimeFault, asyncio.CancelledError):
             await self.rpc.close()
             self.rpc = None
@@ -141,6 +226,8 @@ class Provider(CLIProvider):
 
     async def disconnected(self):
         if not self.closed:
+            if self.delegation:
+                self.delegation.finish()
             self.thread.loaded = False
             self.thread.read_only = True
             await self.thread.finish("unknown", "Claude Code 已断开，请在电脑端核对原会话。")
@@ -191,6 +278,17 @@ class Provider(CLIProvider):
         self.model = value
         return await self.controls(thread_id)
 
+    async def send(self, thread_id, text, images=()):
+        if self.workspace_server:
+            await self.workspace_server.group_access(self.rpc, False)
+        return await super().send(thread_id, text, images)
+
+    async def wake(self, thread_id, message, images=()):
+        if not self.workspace_server:
+            return await super().wake(thread_id, message, images)
+        await self.workspace_server.group_access(self.rpc, True)
+        return await super().send(thread_id, group_prompt(message), images)
+
     async def submit(self, thread, text, images=()):
         await self.prepare(thread.id)
         blocks = [{"type": "image", "source": {"type": "base64", "media_type": i["mime_type"],
@@ -228,16 +326,39 @@ class Provider(CLIProvider):
 
     async def close(self):
         self.closed = True
+        if self.workspace_server:
+            tasks = tuple(self.workspace_tasks.values())
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
         if self.rpc:
             await self.rpc.close()
+        if self.delegation and self.delegation.channel:
+            await self.delegation.channel.close()
 
     async def respond(self, request, result):
         await self.rpc.write({"type": "control_response", "response": {
             "request_id": request, "subtype": "success", "response": result}})
 
+    async def workspace_response(self, request, body):
+        try:
+            try:
+                response = await self.workspace_server.handle(self.thread, body)
+            except (RuntimeFault, ValueError, KeyError, TypeError):
+                await self.rpc.write({"type": "control_response", "response": {
+                    "request_id": request, "subtype": "error", "error": "Invalid project request"}})
+            else:
+                await self.respond(request, response)
+        finally:
+            self.workspace_tasks.pop(request, None)
+
     async def requested(self, packet):
         thread = self.thread
         request, body = packet["request_id"], packet["request"]
+        if self.workspace_server and body.get("subtype") == "mcp_message":
+            if request not in self.workspace_tasks:
+                self.workspace_tasks[request] = asyncio.create_task(self.workspace_response(request, body))
+            return
         if body.get("subtype") != "can_use_tool":
             await self.rpc.write({"type": "control_response", "response": {
                 "request_id": request, "subtype": "error", "error": "Unsupported request"}})
@@ -248,6 +369,13 @@ class Provider(CLIProvider):
         if any(p.request == request for p in thread.pending.values()):
             return
         yes = {"behavior": "allow", "updatedInput": data}
+        if self.workspace_server:
+            if self.delegation and tool == "Agent":
+                return await self.respond(request, yes if self.delegation.permit(body) else DENY)
+            if body.get("agent_id") and not (self.delegation and body["agent_id"] in self.delegation.active
+                                              and tool in self.delegation.tools):
+                return await self.respond(request, DENY)
+            return await self.respond(request, yes if self.workspace_server.permits(tool) else DENY)
         if tool == "AskUserQuestion":
             try:
                 questions = business_questions(data)
@@ -320,11 +448,21 @@ class Provider(CLIProvider):
             require(packet.get("session_id", thread.id) == thread.id, "LOGIN_CHANGED", "会话身份已更换。")
             if kind == "control_request":
                 return await self.requested(packet)
+            if self.workspace_server and (task := self.workspace_tasks.get(packet["request_id"])):
+                task.cancel()
+                return
             for token, prompt in tuple(thread.pending.items()):
                 if prompt.request == packet["request_id"]:
                     del thread.pending[token]
                     thread.state = "waiting" if thread.pending else "running"
                     await thread.changed()
+            return
+        if self.delegation and (kind == "user" or packet.get("parent_tool_use_id") or
+                                kind == "system" and packet.get("subtype") in {
+                                    "task_started", "task_notification", "compact_boundary"}):
+            require(packet.get("session_id") == thread.id, "LOGIN_CHANGED", "Claude Code session changed")
+            if thread.running and not packet.get("parent_tool_use_id"):
+                await self.delegation.event(thread, packet)
             return
         if kind not in {"assistant", "result", "stream_event"} and not (kind == "system" and packet.get("subtype") == "init"):
             return
@@ -333,6 +471,8 @@ class Provider(CLIProvider):
             return
         if kind == "system":
             self.identify(packet)
+            if self.workspace_server and packet.get("model"):
+                self.model = packet["model"]
         if kind == "stream_event":
             delta = packet["event"].get("delta", {})
             if delta.get("type") == "text_delta":
@@ -350,6 +490,8 @@ class Provider(CLIProvider):
                     await thread.progress(activity(part["id"], "tool", part["name"], state="requested"))
             await thread.changed()
         elif kind == "result":
+            if self.delegation:
+                self.delegation.finish()
             # Streaming results cover this turn. modelUsage and total_cost_usd include
             # previous turns and restored history. Per-step output can be a placeholder.
             if packet.get("usage"):

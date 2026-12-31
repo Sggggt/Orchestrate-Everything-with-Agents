@@ -1,8 +1,18 @@
 {
   "providers": ["antigravity", "claude-code", "codex"],
+  "provider_commands": {
+    "codex": {
+      "executable": "codex",
+      "windows_package": {"family": "OpenAI.Codex_2p2nqsd0c76g0", "binary": "app/resources/codex.exe"}
+    },
+    "deepseek-harness": {
+      "windows_files": ["Programs/DeepSeek Harness/DeepSeek Harness.exe", "Programs/DeepSeek Harness/resources/app.asar"],
+      "posix_command": "dsh"
+    }
+  },
   "projection_digests": {
-    "hermes": "67fe30ba8d3f3f5b66b6a5447e3a25e49bc73e0cfea31badd1cb6a1aa8218abd",
-    "deepseek-harness": "6ee546f62bcadfb450e45fc091581d7f6ba71ddc2e9503e4c01b13d5d9852718"
+    "hermes": "f238769498d84685e31849c969372885924c79b6bfe2a615fc563927d0c481b4",
+    "deepseek-harness": "bdf78497057d984218b299df88b6fcab2375453bca651ec2389ff12051d93f6f"
   },
   "legacy_identities": [
     {"match": "claude code", "key": "claude code", "name": "Claude Code"}

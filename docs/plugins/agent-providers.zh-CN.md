@@ -1,6 +1,6 @@
 # 第三方 Agent 对话插件开发指南
 
-适用于 OEA 5.1.2 的 **Agent Provider v2**。本文用一个可安装的本地回显示例，演示手机私聊、群聊 @ 和原生会话绑定。接入新产品时，沿用这套接口即可复用现有的群聊路由和 Android 页面。
+适用于 OEA 5.2.0 的 **Agent Provider v2**。本文用一个可安装的本地回显示例，演示手机私聊、群聊 @ 和原生会话绑定。接入新产品时，沿用这套接口即可复用现有的群聊路由和 Android 页面。
 
 完整实现与安装步骤见 [DeepSeek Harness、Hermes Agent 和 Claude Code 插件源码](../../integrations/README.zh-CN.md)。
 
@@ -165,14 +165,14 @@ logo 固定为 logo.png，最大 256 KiB，宽高均不超过 1024 像素。随�
 | 字段 | 接入时怎么填 |
 | --- | --- |
 | 顶层 `name` 和 `version` | 包名固定为 `provider-<id>`。版本由插件独立维护，更新时保留包名。 |
-| `agent_provider.protocol` | 使用整数 `2`。OEA 5.1.2 使用控制协议 9.0、移动协议 4，版本分别管理。 |
+| `agent_provider.protocol` | 使用整数 `2`。OEA 5.2.0 使用控制协议 9.0、移动协议 4，版本分别管理。 |
 | `id` 和 `name` | `id` 是稳定产品标识，建议使用小写字母、数字和单连字符。`name` 用于界面显示。两者都要避开已登记产品的名称和标识。 |
 | `thread_metadata` | 桌面客户端在 MCP 工具调用中提供的原生会话 ID 路径。模板从手机创建会话，故留空。 |
 | `executable` | 需要本机 CLI 时填程序名，例如 `example`，不带路径、子命令或 `.exe`。纯 API 插件可省略。 |
 | `home_tool` 和 `windows_npm` | 可选。前者把 OEA 用户根下的 `tools/<id>/` 加入查找范围，后者指定 Windows npm 安装时 `node_modules` 下的相对二进制目录模式。 |
 | `capabilities` | 只列出已实现的可选能力。空数组已可完成新建、私聊、群聊唤醒和历史读取。 |
 
-OEA 为每个项目目录和产品按需启动独立 Python 进程，同一进程可处理多条会话。入口类固定为 `Provider`。把供应商连接代码放在 `provider.py`，也可放进 `adapter/` 并用 `from .adapter import ...` 相对导入。导出插件时会保留入口和 `adapter/` 中的 Python 源码。
+OEA 为每个项目目录和产品按需启动独立 Python 进程，同一进程可处理多条会话。入口类固定为 `Provider`。把供应商连接代码放在 `provider.py`，也可放进 `adapter/` 并用 `from .adapter import ...` 相对导入。导出插件时会保留入口和 `adapter/` 中的 Python 源码。未修改且不含项目组件的受信可选插件保留原包文件。接收端仍按自己的安装清单独立核验远程工作资格。
 
 插件以桌面用户身份运行，执行 Agent 的原生沙箱不覆盖插件进程。用 `self.directory` 指定供应商的工作目录，用 `self.executable` 获取已解析的启动参数序列。每次请求按 `self.commands` 核对当前命令权限。
 
@@ -284,7 +284,7 @@ Codex 按原生父线程标识逐级核对目录与归属。Antigravity、DeepSe
 
 ### 跨机共享
 
-内置的三款对话插件和随 OEA 5.1.2 提供的 DeepSeek Harness、Hermes 2.1.2 插件支持[跨机使用](../api.md#cross-device-conversations)。通过 `peers.list` 的 `supported_providers` 核对当前已启用的适配器。普通第三方插件保持本机使用，沿用同一名称或声明 `protocol: 2` 不会取得共享资格。
+内置的三款对话插件和随 OEA 5.2.0 提供的 DeepSeek Harness、Hermes 2.2.0 插件支持[跨机使用](../api.md#cross-device-conversations)。通过 `peers.list` 的 `supported_providers` 核对当前已启用的适配器。普通第三方插件保持本机使用，沿用同一名称或声明 `protocol: 2` 不会取得共享资格。
 
 运行机负责限制目录、命令和启动模式。业务问题可交给发起方回答，安全操作只允许运行机主人或未限定项目范围的机主手机确认。协作方不能切换到全盘权限、绕过审批或直接更改运行机的配置。
 
@@ -324,3 +324,41 @@ Codex 按原生父线程标识逐级核对目录与归属。Antigravity、DeepSe
 | 手机断线后恢复 | 通过 `history` 补读，不重复提交消息，也不自动将私聊内容公开。 |
 
 入口缺失时先检查插件启用状态、项目目录和 CLI 可用性。历史条目缺失时，检查所选群聊、项目目录及客户端是否提供了原生 ID。条目存在但打不开时，检查当前账号以及 `resolve` 或 `resume` 的结果。可对照[第三方插件契约测试](../../tests/test_provider_plugins.py)和[内置客户端测试](../../tests/test_mobile_providers.py)定位问题。
+
+## 项目工作环境
+
+Provider v2 的可选工作环境握手在原生会话创建前完成。宿主先校验受信安装包和已验证的原生版本。独立插件进程通过 `bind_workspace(environment)` 核对运行版本、登录身份、写入权限与审核方式，通过 `workspace_controls` 和 `workspace_configure` 读取、修改并回读当前会话的有效设置。调用 `workspace_call` 时，项目电脑从连接、会话和当前轮次确定权限。
+
+文件与终端回调只覆盖部分工作。启动时的自动发现、联网、插件、原生子代理与恢复也须遵守同一权限。请查阅[版本兼容性](../releases/5.2.0.md)和[适配接口](agent-providers.md#project-workspaces)。
+
+### 插件接入模板
+
+沿用 [Provider v2 会话示例](../../examples/provider-example-chat/provider.py)。在受信插件的 `agent_provider.workspace` 下声明协议、接入方式、运行系统对应的原生版本以及工作系统范围。选择 `native` 接管原生执行后端，选择 `mcp` 提供项目业务工具，或用 `hybrid` 组合两种方式。插件清单本身不能授予信任。每个运行系统可以声明一个精确版本或多个分别验证过的版本。新建时插件按 `workspace_build` 核对程序版本，返回本次实际启动的单个 `build`。恢复时仅接受原版本。Antigravity 仅对本会话进程关闭自动更新。
+
+模板提供 [WorkspaceTools](../../src/oea/plugins/providers/workspace.py) 的工具声明和名称映射。产品有原生文件或终端后端时，保留它的参数、输出和会话语义。对需要补齐的能力，使用 `self.workspace_call` 或会话专属的 stdio MCP。群聊接口与工作工具各自核验权限。
+
+ACP 客户端可复用 [ACPWorkspaceProvider](../../src/oea/plugins/providers/acp_workspace.py) 的文件、终端与设置回调。用 `project_instructions` 读取项目指令和用户明确选为必需的 Skill 正文。原生客户端已通过执行后端读取项目指令时，只调用 `required_skills(environment, self.workspace_call)` 补充必需正文。其他正文和引用文件按需读取。需要主动关闭的子代理、后台操作等写入 `disabled` 并在启动时核验。
+
+工作电脑选择的 MCP 服务可保留原生工具名。例如 `WorkspaceTools(..., preferred={"WebSearch", "WebFetch"})` 仅在上游名称精确且唯一时采用短名，重名则保留服务名。参数和说明沿用服务声明。对于原生参数格式不同的客户端，独立进程中的 `serve_workspace(product, adapter=...)` 只翻译已绑定的调用。行范围读取和文本替换可复用 [ProjectText](../../src/oea/plugins/providers/text_tools.py)，按同一版本读取，基于原始草稿提交。
+
+使用独立 stdio 桥接时，可在工作环境握手中用 `preferred_tools` 返回与原生工具目录相同的候选名称。只有唯一匹配的项目服务可使用原名，重名时保留各自服务名。工具修订、实际执行与撤权仍由项目机管理。五款产品的网页工具要求见[兼容表](../releases/5.2.0.md#working-with-a-project)和[参数说明](agent-providers.md#project-workspaces)。
+
+### 项目工具发现
+
+首次创建和重新连接工作进程时，程序端从项目端读取当前仍然有效的声明。大目录按帧传输，绑定只保存修订与必要的名称映射。多项服务曾经重名时，撤销其中一项后，另一项仍保留原限定名。原始工具名见 `upstream_name`，所选服务见 `service`，兼容短函数名见 `name`。调用成功送达后仍可能收到业务失败，插件须保留原有 `isError`、`content` 和可选 `structuredContent`。
+
+- Codex 按模型支持情况使用原生 MCP 搜索。只有需要业务 MCP 时才在工作进程内启动带临时身份的本机连接。它只提供当前绑定的工具目录和调用，核对当前主会话或子任务及其轮次。业务操作仍由项目机核验和确认。
+- Claude Code 保持核心操作可直接调用。使用官方默认连接和默认模型时，选中至少十个业务工具后开启[原生搜索](https://code.claude.com/docs/en/agent-sdk/tool-search)。自定义网关与模型别名需要运行机明确开启。支持 `ENABLE_TOOL_SEARCH=true` 和 `false`。搜索可能增加一次模型交互，启动时不另发测量目录大小的请求。
+- Harness 用 Cordis 工具注册表呈现原服务名和工具名。命令继续运行或仍有未读输出时会保留句柄和读写位置，已结束且输出完整时只返回正文和必要的失败信息。
+
+无法自行恢复可见消息的客户端，每次新增用户消息或助手答复时发送一次 `provider.transcript`，带上原生 `thread_id` 和稳定的消息 `items`。宿主按绑定分页恢复历史。原生已有历史回放的客户端不发送此事件。系统指令、内部摘要、记忆和私有工具结果不进入展示消息。
+
+每个产品单独实现 `verify_workspace` 或覆盖 `bind_workspace`，检查当前版本与登录，分别验证文件、命令、联网、业务工具、项目指令、子代理及后台操作。未经核对的路径报告 `unsupported`。设置按原生生效值回读。接入前还要对照模型实际收到的目录、工具名和错误内容。详见[声明与回调示例](agent-providers.md#reusable-adapter-template)。
+
+### 原生子任务的工作环境
+
+插件按原生启动和完成事件核对父子关系。远程读者只能查看获准公开的最终答复。连接中断不代表外部写入已撤销。
+
+Claude Code 与 Antigravity 会自动向子任务附加运行电脑的信息。插件在独立进程里创建本次会话的[模型连接](../../src/oea/plugins/providers/model_channel.py)，只接收本机临时凭据和指定模型请求，使用原 API 密钥连接原有模型服务。它不跟随重定向，不改变系统代理或其他会话的配置。
+
+Claude Code 使用[官方模型网关配置](https://code.claude.com/docs/en/llm-gateway-protocol)，由客户端关闭可选的归属块后，插件只替换已核验的自动环境段。原生压缩后，插件核验会话身份与摘要边界，仅省略程序生成的本地记录路径。Antigravity 使用[兼容模型端点](https://antigravity.google/docs/install/?tab=cli)和固定的[原生审核子代理](https://antigravity.google/docs/subagents/?tab=cli)，转换自动生成的工作目录与日志元数据，并核验当前任务实际允许的操作。用户原文、项目规则、业务返回内容与签名字段保留。遇到不能识别的格式或客户端版本，须重新完成适配验证。

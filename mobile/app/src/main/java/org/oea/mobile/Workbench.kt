@@ -36,8 +36,11 @@ internal val palette @Composable get() = MaterialTheme.colorScheme
 internal val titleWeight = FontWeight.SemiBold
 internal val cardShape = RoundedCornerShape(16.dp)
 
-private enum class Section(val title: String) {
-    Projects("项目"), Recent("最近"), Inbox("收件箱"), Usage("用量"), Preferences("设置")
+private enum class Section(private val zh: String, private val en: String) {
+    Projects("项目", "Projects"), Recent("最近", "Recent"), Inbox("收件箱", "Inbox"),
+    Usage("用量", "Usage"), Preferences("设置", "Settings");
+
+    val title get() = usageText(zh, en)
 }
 
 @Composable
@@ -79,11 +82,11 @@ internal fun Workbench(state: Screen, model: ChatModel, checkUpdate: () -> Unit)
     var inbox by remember { mutableStateOf(false) }
     state.childView?.let { ChildSheet(it, model) }
     state.contact?.let { sender ->
-        AlertDialog(onDismissRequest = { model.closeContact() }, title = { Text(titleForUi(sender.name, "群成员")) },
-            text = { Text("可以在群聊中联系这位成员。") },
+        AlertDialog(onDismissRequest = { model.closeContact() }, title = { Text(titleForUi(sender.name, usageText("群成员", "Group member"))) },
+            text = { Text(usageText("可以在群聊中联系这位成员。", "You can reach this person in the group chat.")) },
             confirmButton = { TextButton(onClick = { model.closeContact(reply = true) }, enabled = state.online && !route.archived) {
-                Text("在群里回复")
-            } }, dismissButton = { TextButton(onClick = { model.closeContact() }) { Text("关闭") } })
+                Text(usageText("在群里回复", "Reply in group"))
+            } }, dismissButton = { TextButton(onClick = { model.closeContact() }) { Text(usageText("关闭", "Close")) } })
     }
     if (inbox && model.inboxAccess) Inbox(model) { inbox = false }
     BackHandler((route.page != Page.Projects || overlay != null) && state.panel == null) { back() }
@@ -94,10 +97,11 @@ internal fun Workbench(state: Screen, model: ChatModel, checkUpdate: () -> Unit)
         }
     }
     if (leave) {
-        AlertDialog(onDismissRequest = { leave = false }, title = { Text("移除这台电脑？") },
-            text = { Text("仅清除此电脑的配对和草稿。下次连接需要重新配对。") },
-            confirmButton = { TextButton(onClick = { leave = false; model.disconnect() }) { Text("移除", color = palette.error) } },
-            dismissButton = { TextButton(onClick = { leave = false }) { Text("取消") } })
+        AlertDialog(onDismissRequest = { leave = false }, title = { Text(usageText("移除这台电脑？", "Remove this computer?")) },
+            text = { Text(usageText("仅清除此电脑的配对和草稿。下次连接需要重新配对。",
+                "This removes the pairing and drafts for this computer. Pair again to reconnect.")) },
+            confirmButton = { TextButton(onClick = { leave = false; model.disconnect() }) { Text(usageText("移除", "Remove"), color = palette.error) } },
+            dismissButton = { TextButton(onClick = { leave = false }) { Text(usageText("取消", "Cancel")) } })
     }
     state.panel?.let { Options(it, model) }
     Column(Modifier.widthIn(max = 760.dp).fillMaxSize()) {
@@ -105,12 +109,13 @@ internal fun Workbench(state: Screen, model: ChatModel, checkUpdate: () -> Unit)
             inbox = true
             model.refreshInbox()
         }
-        if (route.remoteOffline && overlay == null) Text("对方电脑已离线 · 上次同步内容只读",
+        if (model.downloading) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (route.remoteOffline && overlay == null) Text(usageText("对方电脑已离线 · 上次同步内容只读", "Host offline · Saved content is read-only"),
             Modifier.fillMaxWidth().background(palette.primaryContainer).padding(10.dp), color = palette.onPrimaryContainer)
         if (route.session != null && model.inboxAccess && overlay == null) {
             model.inbox.firstOrNull { it.project == route.project?.id && it.kind == "workspace" && it.waiting }
                 ?.let { item -> TextButton(onClick = { inbox = true }, modifier = Modifier.fillMaxWidth()) {
-                    Text("助手正在等待确认 · " + item.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(usageText("助手正在等待确认 · ", "Approval needed · ") + item.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 } }
         }
         if (!state.online) {
@@ -119,11 +124,11 @@ internal fun Workbench(state: Screen, model: ChatModel, checkUpdate: () -> Unit)
                 val offline = state.phase == Phase.Offline
                 if (!offline) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                 Text(when (state.phase) {
-                    Phase.Offline -> "电脑已离线 · 上次内容只读"
-                    Phase.Closing -> "正在断开…"
-                    else -> "正在重连…"
+                    Phase.Offline -> usageText("电脑已离线 · 上次内容只读", "Offline · Saved content is read-only")
+                    Phase.Closing -> usageText("正在断开…", "Disconnecting…")
+                    else -> usageText("正在重连…", "Reconnecting…")
                 }, Modifier.weight(1f).padding(10.dp), color = palette.onPrimaryContainer, fontSize = 14.sp)
-                if (offline) TextButton(onClick = model::reconnect) { Text("重新连接") }
+                if (offline) TextButton(onClick = model::reconnect) { Text(usageText("重新连接", "Reconnect")) }
             }
         }
         if (state.panel == null) state.error?.let { Warning(it, model) }
@@ -139,10 +144,7 @@ internal fun Workbench(state: Screen, model: ChatModel, checkUpdate: () -> Unit)
                 when {
                     section == Section.Inbox && model.inboxAccess -> InboxContent(model)
                     section == Section.Recent -> Recent(state) { next -> overlay = null; model.openRecent(next) }
-                    section == Section.Preferences -> Preferences(state, model, checkUpdate, { leave = true }) {
-                        overlay = null
-                        model.open(it)
-                    }
+                    section == Section.Preferences -> Preferences(state, model, checkUpdate) { leave = true }
                     section == Section.Usage && route.page != Page.Usage -> UsageProjects(state, model) { project ->
                         previous = route
                         overlay = null
@@ -151,9 +153,9 @@ internal fun Workbench(state: Screen, model: ChatModel, checkUpdate: () -> Unit)
                     route.page == Page.Usage -> UsagePage(state, model)
                     state.leftGroup -> Column(Modifier.fillMaxWidth().padding(24.dp),
                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        Text("你已退出群聊")
+                        Text(usageText("你已退出群聊", "You left this group"))
                         Button({ model.groupMembership(true) }, enabled = state.online && !model.busy && !route.remoteOffline) {
-                            Text("重新加入")
+                            Text(usageText("重新加入", "Rejoin"))
                         }
                     }
                     else -> DirectoryPage(state, model)
@@ -175,32 +177,39 @@ private fun Header(state: Screen, model: ChatModel, section: Section, back: () -
     val route = state.route
     val root = section != Section.Projects || route.page == Page.Projects
     var menu by remember(section, route.identity()) { mutableStateOf(false) }
+    var deleting by remember(route.identity()) { mutableStateOf(false) }
+    if (deleting) AlertDialog(onDismissRequest = { deleting = false },
+        title = { Text(usageText("删除这条对话？", "Delete this conversation?")) },
+        confirmButton = { TextButton(onClick = { deleting = false; model.changeProjection("delete") },
+            enabled = state.online && !model.busy) { Text(usageText("删除","Delete"), color = palette.error) } },
+        dismissButton = { TextButton(onClick = { deleting = false }) { Text(usageText("取消","Cancel")) } })
     val title = when {
         section == Section.Usage -> usageText("用量中心", "Usage")
         section != Section.Projects -> section.title
         route.page == Page.Projects -> "OEA"
-        route.page == Page.Sessions -> titleForUi(route.project!!.name, "项目")
+        route.page == Page.Sessions -> titleForUi(route.project!!.name, usageText("项目", "Project"))
         else -> route.title
     }
     val context = when {
         section == Section.Usage && !model.fullUsage -> route.project?.name
         root || route.page == Page.Sessions -> state.host
-        route.page == Page.Dialogs || route.page == Page.Settings -> route.project?.name
+        route.projected && state.projection != null -> computers(state.projection!!.host, state.host)
+        route.page == Page.Dialogs -> route.project?.name
         else -> route.session?.name
     }
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         if (root) Image(painterResource(R.drawable.mark), null, Modifier.padding(6.dp).size(30.dp))
-        else IconButton(onClick = back) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "返回") }
+        else IconButton(onClick = back) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, usageText("返回", "Back")) }
         if (route.page == Page.Thread) state.providerInfo?.let { ProductLogo(it, Modifier.size(27.dp)) }
         Column(Modifier.weight(1f).padding(horizontal = 3.dp)) {
             Text(title, fontSize = if (root) 21.sp else 17.sp, fontWeight = titleWeight,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (!context.isNullOrBlank() && context != title)
-                Text(titleForUi(context, "已连接"), color = palette.onSurfaceVariant, fontSize = 12.sp,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(titleForUi(context, usageText("已连接", "Connected")), color = palette.onSurfaceVariant, fontSize = 12.sp,
+                    maxLines = if (route.projected) 2 else 1, overflow = TextOverflow.Ellipsis)
         }
-        if (route.page == Page.Thread && !route.archived && !state.joined) {
+        if (route.page == Page.Thread && state.canChat && !state.joined) {
             FilledTonalButton(onClick = { model.joinGroup() }, enabled = state.online && !model.busy,
                 contentPadding = PaddingValues(horizontal = 12.dp), shape = RoundedCornerShape(12.dp)) {
                 Text(usageText("加入群聊", "Join group"), maxLines = 1, fontSize = 13.sp)
@@ -212,59 +221,66 @@ private fun Header(state: Screen, model: ChatModel, section: Section, back: () -
                     Icon(Icons.Rounded.Settings, usageText("用量设置","Usage settings"))
                 }
             }
-            if (section == Section.Projects && route.page == Page.Sessions && route.project?.computer == null) {
-                IconButton(onClick = { model.open(Route(Page.Settings, route.project)) }) {
-                    Icon(painterResource(R.drawable.agent), "管理智能体", Modifier.size(22.dp))
-                }
-            }
             IconButton(onClick = {
                 when {
                     section == Section.Inbox -> model.refreshInbox()
                     route.page == Page.Usage -> model.loadUsage(state.days, true)
                     else -> model.refresh()
                 }
-            }, enabled = state.online && !state.loading) { Icon(Icons.Rounded.Refresh, "刷新") }
+            }, enabled = state.online && !state.loading) { Icon(Icons.Rounded.Refresh, usageText("刷新", "Refresh")) }
         }
         if (section == Section.Projects && route.page != Page.Projects) Box {
-            IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "更多操作") }
+            IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, usageText("更多操作", "More actions")) }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = palette.surface) {
                 if (route.isChat) {
-                    DropdownMenuItem(text = { Text("刷新") }, enabled = state.online && !state.loading,
+                    DropdownMenuItem(text = { Text(usageText("刷新","Refresh")) }, enabled = state.online && !state.loading,
                         onClick = { menu = false; model.refresh() })
                     if (model.supportsChildren && state.children.isNotEmpty())
-                        DropdownMenuItem(text = { Text("子任务 · ${state.children.size}") }, enabled = state.online,
+                        DropdownMenuItem(text = { Text(usageText("子任务 · ${state.children.size}", "Subagents · ${state.children.size}")) }, enabled = state.online,
                             onClick = { menu = false; model.viewChild(state.children.first()) })
-                    if (model.inboxAccess) DropdownMenuItem(text = { Text("收件箱") }, onClick = { menu = false; inbox() })
+                    if (model.inboxAccess) DropdownMenuItem(text = { Text(usageText("收件箱", "Inbox")) }, onClick = { menu = false; inbox() })
+                }
+                if (route.page == Page.Agent) {
+                    for (file in state.feed.artifacts) DropdownMenuItem(
+                        text = { Text(usageText("下载 ", "Download ") + file.name) },
+                        enabled = state.online && !route.remoteOffline && !model.downloading,
+                        onClick = { menu = false; model.download(file) })
                 }
                 if (route.page == Page.Thread) {
+                    state.projection?.let { tool ->
+                        if (tool.workspace != null) DropdownMenuItem(text = { Text(usageText("工作环境","Workspace")) },
+                            enabled = state.online, onClick = { menu = false; model.panel(Panel.Workspace(tool)) })
+                        if (!route.archived && (tool.available || tool.signedOut)) DropdownMenuItem(
+                            text = { Text(if (tool.signedOut) usageText("恢复会话","Resume conversation")
+                                else usageText("登出会话","Sign out of conversation")) },
+                            enabled = state.online && !model.busy && !state.feed.task.running,
+                            onClick = { menu = false; model.changeProjection(if (tool.signedOut) "resume" else "logout") })
+                        if (!route.archived) DropdownMenuItem(text = { Text(usageText("删除对话","Delete conversation"), color = palette.error) },
+                            enabled = state.online && !model.busy, onClick = { menu = false; deleting = true })
+                    }
                     if (model.managesProviders) {
-                        DropdownMenuItem(text = { Text("新建对话") }, enabled = state.online && !model.busy && !route.archived,
+                        DropdownMenuItem(text = { Text(usageText("新建对话", "New chat")) }, enabled = state.online && !model.busy && !route.archived,
                             onClick = { menu = false; model.createProvider() })
                         for (mode in state.providerInfo?.launchModes.orEmpty())
-                            DropdownMenuItem(text = { Text("新建 ${mode.name} 对话") },
+                            DropdownMenuItem(text = { Text(usageText("新建 ${mode.name} 对话", "New ${mode.name} chat")) },
                                 enabled = state.online && !model.busy && !route.archived,
                                 onClick = { menu = false; model.panel(Panel.Launch(mode)) })
-                        if (!state.joined) DropdownMenuItem(text = { Text("选择群聊账号") },
+                        if (!state.joined) DropdownMenuItem(text = { Text(usageText("选择群聊账号", "Choose a group account")) },
                             enabled = state.online && !model.busy && !route.archived,
                             onClick = { menu = false; model.joinGroup(true) })
                         if (state.joined && route.target?.loginId != null)
-                            DropdownMenuItem(text = { Text("退出账号") }, enabled = state.online && !model.busy && !route.archived,
+                            DropdownMenuItem(text = { Text(usageText("退出账号", "Sign out")) }, enabled = state.online && !model.busy && !route.archived,
                                 onClick = { menu = false; model.logoutProvider(route.target) })
                     }
-                    if (state.joined) DropdownMenuItem(text = { Text("退出群聊", color = palette.error) },
+                    if (state.joined && state.canChat) DropdownMenuItem(text = { Text(usageText("退出群聊","Leave group"), color = palette.error) },
                         enabled = state.online && !model.busy && !state.feed.task.running && !route.archived,
                         onClick = { menu = false; model.leaveGroup() })
                 }
                 if (model.canLeaveGroup && !state.leftGroup)
-                    DropdownMenuItem(text = { Text("退出群聊", color = palette.error) },
+                    DropdownMenuItem(text = { Text(usageText("退出群聊", "Leave group"), color = palette.error) },
                         enabled = state.online && !model.busy && !route.archived, onClick = { menu = false; model.groupMembership(false) })
                 if (route.project != null) {
-                    if (route.project.computer == null && route.page !in setOf(Page.Settings, Page.Sessions))
-                        DropdownMenuItem(text = { Text("管理智能体") }, onClick = {
-                            menu = false
-                            model.open(Route(Page.Settings, route.project))
-                        })
-                    DropdownMenuItem(text = { Text("切换项目") }, onClick = { menu = false; model.open(Route()) })
+                    DropdownMenuItem(text = { Text(usageText("切换项目", "Switch project")) }, onClick = { menu = false; model.open(Route()) })
                 }
             }
         }
@@ -313,41 +329,37 @@ private fun Navigation(section: Section, model: ChatModel, select: (Section) -> 
 }
 
 @Composable
-private fun Preferences(state: Screen, model: ChatModel, checkUpdate: () -> Unit, leave: () -> Unit, open: (Route) -> Unit) {
-    val project = state.route.project
+private fun Preferences(state: Screen, model: ChatModel, checkUpdate: () -> Unit, leave: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val version = remember(context) { context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty() }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { Text("当前电脑", style = MaterialTheme.typography.titleMedium) }
+        item { Text(usageText("当前电脑", "Connected computer"), style = MaterialTheme.typography.titleMedium) }
         item {
             Surface(shape = cardShape, color = palette.surface) {
                 Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Column(Modifier.weight(1f)) {
                         Text(state.host, fontWeight = titleWeight, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        Text(if (state.online) "已连接" else "离线", color = if (state.online) palette.tertiary else palette.onSurfaceVariant,
+                        Text(if (state.online) usageText("已连接", "Connected") else usageText("离线", "Offline"), color = if (state.online) palette.tertiary else palette.onSurfaceVariant,
                             style = MaterialTheme.typography.bodySmall)
                     }
-                    FilledTonalButton(onClick = model::switchComputer) { Text("切换电脑") }
+                    FilledTonalButton(onClick = model::switchComputer) { Text(usageText("切换电脑", "Switch computer")) }
                 }
             }
         }
-        if (project != null && project.computer == null) item {
-            Shortcut(R.drawable.agent, "管理智能体", subtitle = titleForUi(project.name)) { open(Route(Page.Settings, project)) }
-        }
-        item { Shortcut(R.drawable.note, "检查更新", subtitle = "OEA " + version) { checkUpdate() } }
-        item { TextButton(onClick = leave, enabled = state.phase != Phase.Closing) { Text("移除此电脑", color = palette.error) } }
+        item { Shortcut(R.drawable.note, usageText("检查更新", "Check for updates"), subtitle = "OEA " + version) { checkUpdate() } }
+        item { TextButton(onClick = leave, enabled = state.phase != Phase.Closing) { Text(usageText("移除此电脑", "Remove this computer"), color = palette.error) } }
     }
 }
 
 @Composable
 private fun UsageProjects(state: Screen, model: ChatModel, open: (Entry) -> Unit) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { Text("选择项目", style = MaterialTheme.typography.titleMedium) }
+        item { Text(usageText("选择项目", "Choose a project"), style = MaterialTheme.typography.titleMedium) }
         items(state.directory.items, key = { it.id }) { row -> Shortcut(R.drawable.folder, row.name) { open(row.entry) } }
-        if (state.directory.cursor != null) item { MoreButton("加载更多", !state.loading) { model.refresh(true) } }
-        if (state.loaded && state.directory.items.isEmpty()) item { EmptyView("暂无可查看的项目") }
+        if (state.directory.cursor != null) item { MoreButton(usageText("加载更多", "Load more"), !state.loading) { model.refresh(true) } }
+        if (state.loaded && state.directory.items.isEmpty()) item { EmptyView(usageText("暂无可查看的项目", "No projects available")) }
     }
 }
 
@@ -360,15 +372,40 @@ internal fun ProductLogo(product: Item, modifier: Modifier) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ProviderPicker(items: List<Item>, dismiss: () -> Unit, open: (Item) -> Unit) {
+private fun ProviderPicker(model: ChatModel, dismiss: () -> Unit, open: (Item) -> Unit) {
+    val state = model.screen
+    val tools = if (model.canProject) model.remoteTools else emptyList()
+    val computers = (tools + state.projections).distinctBy { it.computer }
+    var selected by remember { mutableStateOf("") }
     ModalBottomSheet(onDismissRequest = dismiss, containerColor = palette.surface) {
-        Text("外部智能体", fontWeight = titleWeight, fontSize = 20.sp, modifier = Modifier.padding(horizontal = 20.dp))
-        if (items.isEmpty()) Text("暂无可用工具", Modifier.padding(20.dp))
+        Text(usageText("其他 Agent", "Other agents"), fontWeight = titleWeight, fontSize = 20.sp, modifier = Modifier.padding(horizontal = 20.dp))
+        if (computers.isNotEmpty()) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(selected.isBlank(), { selected = "" }, label = { Text(state.host) })
+            for (device in computers) FilterChip(selected == device.computer, { selected = device.computer }, label = { Text(device.host) })
+        }
+        if (selected.isBlank() && state.providers.isEmpty()) Text(usageText("暂无可用工具", "No tools available"), Modifier.padding(20.dp))
         LazyColumn(Modifier.navigationBarsPadding().padding(vertical = 12.dp)) {
-            items(items) { product ->
+            if (selected.isNotBlank()) {
+                items(tools.filter { it.computer == selected }) { tool ->
+                    val enabled = state.online && tool.available && !state.route.archived && !model.busy
+                    ListItem(headlineContent = { Text(tool.name, fontWeight = titleWeight) },
+                        leadingContent = { Icon(Icons.Rounded.Add, null) },
+                        supportingContent = { if (!tool.available) Text(projectionReason(tool.reason)) },
+                        modifier = Modifier.clickable(enabled = enabled) { dismiss(); model.panel(Panel.Workspace(tool)) })
+                }
+                items(state.projections.filter { it.computer == selected }.asReversed()) { chat ->
+                    val date = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT)
+                    ListItem(headlineContent = { Text(chat.name, fontWeight = titleWeight) },
+                        leadingContent = { Icon(painterResource(R.drawable.history), null) },
+                        supportingContent = { Text(date.format(java.util.Date(chat.created))) },
+                        trailingContent = { Icon(painterResource(R.drawable.chevron), null) },
+                        modifier = Modifier.clickable(enabled = state.online) { dismiss(); model.openProjection(chat) })
+                }
+            } else items(state.providers) { product ->
                 ListItem(headlineContent = { Text(product.name, fontWeight = titleWeight) },
                     leadingContent = { ProductLogo(product, Modifier.size(32.dp)) },
-                    supportingContent = { if (!product.available) Text("暂不可用") },
+                    supportingContent = { if (!product.available) Text(usageText("暂不可用", "Unavailable")) },
                     trailingContent = { Icon(painterResource(R.drawable.chevron), null) },
                     modifier = Modifier.clickable { open(product) })
             }
@@ -383,21 +420,16 @@ private fun DirectoryPage(state: Screen, model: ChatModel) {
     val page = route.page
     var archive by remember(route) { mutableStateOf<Item?>(null) }
     archive?.let { row ->
-        val action = if (row.entry.archived) "恢复" else "归档"
-        val detail = when {
-            row.globalAgent -> "这项更改会影响使用它的所有项目。"
-            row.entry.archived -> "恢复后可继续使用。"
-            page == Page.Sessions -> "归档后会话只读，历史消息与文件会保留。"
-            else -> "归档后将无法新建对话，可随时恢复。"
-        }
-        AlertDialog(onDismissRequest = { archive = null }, title = { Text("$action「${titleForUi(row.name)}」？") },
+        val action = if (row.entry.archived) usageText("恢复", "Restore") else usageText("归档", "Archive")
+        val detail = if (row.entry.archived) usageText("恢复后可继续使用。", "Restore this session to continue.") else usageText("归档后会话只读，历史消息与文件会保留。", "Archived sessions are read-only. Messages and files are kept.")
+        AlertDialog(onDismissRequest = { archive = null }, title = { Text(usageText("$action「${titleForUi(row.name)}」？", "$action “${titleForUi(row.name)}”?")) },
             text = { Text(detail) }, confirmButton = {
                 TextButton(onClick = { archive = null; model.archive(row) }, enabled = state.online && !model.busy) { Text(action) }
-            }, dismissButton = { TextButton(onClick = { archive = null }) { Text("取消") } })
+            }, dismissButton = { TextButton(onClick = { archive = null }) { Text(usageText("取消", "Cancel")) } })
     }
     var search by rememberSaveable { mutableStateOf("") }
     var choose by remember { mutableStateOf(false) }
-    if (choose) ProviderPicker(state.providers, { choose = false }) { product ->
+    if (choose) ProviderPicker(model, { choose = false }) { product ->
         choose = false
         model.open(Route(Page.Providers, route.project, route.session, provider = product.id, providerName = product.name))
     }
@@ -410,17 +442,16 @@ private fun DirectoryPage(state: Screen, model: ChatModel) {
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 val heading = when (page) {
-                    Page.Dialogs -> "对话"
-                    Page.Providers -> "私聊"
-                    Page.Settings -> "管理智能体"
+                    Page.Dialogs -> usageText("对话", "Conversations")
+                    Page.Providers -> usageText("私聊", "Private chat")
                     else -> route.title
                 }
                 Text(heading, Modifier.weight(1f), fontSize = 23.sp, fontWeight = FontWeight.Bold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (page == Page.Providers && !route.archived)
                     TextButton(onClick = { model.panel(Panel.Accounts(manage = true)) },
-                        enabled = state.online && !model.busy) { Text("群聊账号") }
-                if (route.archived) Text("只读", color = palette.onSurfaceVariant, fontSize = 14.sp)
+                        enabled = state.online && !model.busy) { Text(usageText("群聊账号", "Group accounts")) }
+                if (route.archived) Text(usageText("只读", "Read-only"), color = palette.onSurfaceVariant, fontSize = 14.sp)
                 else if (page == Page.Sessions || page == Page.Dialogs ||
                     (page == Page.Providers && state.providerInfo?.available == true)) {
                     Button(onClick = {
@@ -434,45 +465,38 @@ private fun DirectoryPage(state: Screen, model: ChatModel) {
                         if (model.busy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                         else Icon(Icons.Rounded.Add, null, Modifier.size(17.dp))
                         Spacer(Modifier.width(5.dp))
-                        Text(if (page == Page.Sessions) "新建会话" else "新建对话", maxLines = 1)
+                        Text(if (page == Page.Sessions) usageText("新建会话", "New session") else usageText("新建对话", "New chat"), maxLines = 1)
                     }
                 }
             }
         }
         if (page == Page.Projects && model.sharedProjects.isNotEmpty()) {
-            item { Text("其他电脑共享的项目", fontWeight = titleWeight) }
+            item { Text(usageText("其他电脑共享的项目", "Shared projects"), fontWeight = titleWeight) }
             items(model.sharedProjects) { project ->
-                Shortcut(R.drawable.folder, project.name, if (project.archived) "离线" else "",
+                Shortcut(R.drawable.folder, project.name, if (project.archived) usageText("离线", "Offline") else "",
                     enabled = state.online) { model.open(route.open(project)) }
             }
-            item { Text("当前电脑", fontWeight = titleWeight) }
-        }
-        if (page == Page.Settings) item {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                for (archived in listOf(false, true)) FilterChip(selected = archived == route.archivedAgents,
-                    onClick = { model.open(route.copy(archivedAgents = archived)) },
-                    label = { Text(if (archived) "已归档" else "使用中") })
-            }
+            item { Text(usageText("当前电脑", "Connected computer"), fontWeight = titleWeight) }
         }
         if (page == Page.Providers) {
             val ready = state.providerInfo?.available == true
             if (state.loaded && !ready) item {
                 val detail = state.providerInfo?.detail.orEmpty()
-                Text(if (detail.contains("目录")) "请先在电脑的项目设置中选择文件夹。" else "请在电脑上安装并登录 ${route.providerName}。",
+                Text(if (detail.contains("目录")) usageText("请先在电脑的项目设置中选择文件夹。", "Choose a folder in project settings on the computer first.") else usageText("请在电脑上安装并登录 ${route.providerName}。", "Install ${route.providerName} on the computer and sign in."),
                     color = palette.onSurfaceVariant)
             }
             if (ready && !route.archived) items(state.providerInfo?.launchModes.orEmpty()) { mode ->
                 OutlinedButton(onClick = { model.panel(Panel.Launch(mode)) }, enabled = state.online && !model.busy,
                     modifier = Modifier.fillMaxWidth()) {
                     Icon(Icons.Rounded.Add, null, Modifier.size(17.dp))
-                    Text(" 新建 ${mode.name} 对话")
+                    Text(usageText(" 新建 ${mode.name} 对话", " New ${mode.name} chat"))
                 }
             }
         }
         if (page == Page.Dialogs) {
-            item { Shortcut(R.drawable.group, "群聊", accent = true) { model.open(route.copy(page = Page.Group)) } }
-            if (model.managesProviders) item {
-                Shortcut(R.drawable.terminal, "外部智能体", enabled = state.online,
+            item { Shortcut(R.drawable.group, usageText("群聊","Group chat"), accent = true) { model.open(route.copy(page = Page.Group)) } }
+            if (model.managesProviders || model.canProject && (model.remoteTools.isNotEmpty() || state.projections.isNotEmpty())) item {
+                Shortcut(R.drawable.terminal, usageText("其他 Agent", "Other agents"), enabled = state.online,
                     subtitle = state.providers.take(3).joinToString(" · ") { it.name }.ifBlank { null }) { choose = true }
             }
             if (model.sharedTools) {
@@ -481,11 +505,11 @@ private fun DirectoryPage(state: Screen, model: ChatModel) {
                 }
                 items(state.tools) { tool ->
                     OutlinedButton({ model.sharedConversation(tool, true) }, enabled = state.online && !model.busy && !route.archived,
-                        modifier = Modifier.fillMaxWidth()) { Text("新建 ${tool.name} 对话") }
+                        modifier = Modifier.fillMaxWidth()) { Text(usageText("新建 ${tool.name} 对话", "New ${tool.name} conversation")) }
                 }
             }
             if (list.items.isNotEmpty()) item {
-                Text("我的对话", fontWeight = titleWeight, fontSize = 15.sp, color = palette.onSurfaceVariant,
+                Text(usageText("我的对话", "My chats"), fontWeight = titleWeight, fontSize = 15.sp, color = palette.onSurfaceVariant,
                     modifier = Modifier.padding(top = 8.dp))
             }
         }
@@ -494,12 +518,10 @@ private fun DirectoryPage(state: Screen, model: ChatModel) {
         }
         items(rows, key = { it.id }) { row ->
             val stateLabel = when {
-                page == Page.Providers -> if (row.loggedIn) "已入群" else if (row.entry.loginId != null) "私聊" else "历史"
-                row.readOnly -> "只读"
-                row.entry.archived -> "已归档"
-                row.globalAgent -> "全局"
-                page == Page.Settings && !row.available -> "已停用"
-                row.kind == "manager" -> "负责人"
+                page == Page.Providers -> if (row.loggedIn) usageText("已入群", "In group") else if (row.entry.loginId != null) usageText("私聊", "Private chat") else usageText("历史", "History")
+                row.readOnly -> usageText("只读", "Read-only")
+                row.entry.archived -> usageText("已归档", "Archived")
+                row.kind == "manager" -> usageText("负责人", "Manager")
                 else -> ""
             }
             val icon = when (page) {
@@ -514,29 +536,24 @@ private fun DirectoryPage(state: Screen, model: ChatModel) {
             } else null
             Shortcut(icon, if (page == Page.Providers) row.name else titleForUi(row.name), stateLabel, row.state,
                 product = if (page == Page.Providers) state.providerInfo else null,
-                subtitle = subtitle, edit = page == Page.Settings,
+                subtitle = subtitle,
                 logout = if (page == Page.Providers && row.loggedIn && row.entry.loginId != null &&
                     !route.archived && state.online && !model.busy) ({ model.logoutProvider(row.entry) }) else null,
-                archive = if ((page == Page.Settings || page == Page.Sessions && model.managesSessions) && !row.readOnly && state.online)
+                archive = if (page == Page.Sessions && model.managesSessions && !row.readOnly && state.online)
                     ({ archive = row }) else null, archived = row.entry.archived, enabled = !row.readOnly &&
                     (page != Page.Providers || (state.online && !model.busy && state.providerInfo?.available == true &&
                         (!route.archived || row.entry.loginId != null)))) {
-                when {
-                    page == Page.Providers -> model.reopenProvider(row.entry)
-                    page != Page.Settings -> model.open(route.open(row.entry))
-                    row.entry.archived -> archive = row
-                    else -> model.panel(Panel.Settings(row))
-                }
+                if (page == Page.Providers) model.reopenProvider(row.entry) else model.open(route.open(row.entry))
             }
         }
         if (list.cursor != null) item {
-            MoreButton("加载更多", state.online && !state.loading) { model.refresh(true) }
+            MoreButton(usageText("加载更多", "Load more"), state.online && !state.loading) { model.refresh(true) }
         }
         if (page == Page.Providers && list.otherChats.isNotEmpty() && search.isBlank()) {
             if (rows.isEmpty()) item {
-                Text("暂无私聊", color = palette.onSurfaceVariant)
+                Text(usageText("暂无私聊", "No private chats"), color = palette.onSurfaceVariant)
             }
-            item { Text("其他会话", fontWeight = titleWeight, modifier = Modifier.padding(top = 12.dp)) }
+            item { Text(usageText("其他会话", "Other sessions"), fontWeight = titleWeight, modifier = Modifier.padding(top = 12.dp)) }
             items(list.otherChats) { group ->
                 Shortcut(R.drawable.group, "${group.project.name} / ${group.session.name}",
                     subtitle = group.detail, enabled = state.online && !model.busy) {
@@ -544,12 +561,11 @@ private fun DirectoryPage(state: Screen, model: ChatModel) {
                 }
             }
         } else if (rows.isEmpty() && state.loaded && !(page == Page.Providers && state.providerInfo?.available != true)) item {
-            EmptyView(if (search.isNotBlank()) "没有匹配结果" else when (page) {
-                Page.Projects -> "暂无项目"
-                Page.Sessions -> "暂无会话"
-                Page.Dialogs -> "暂无对话"
-                Page.Settings -> if (route.archivedAgents) "暂无已归档的智能体" else "暂无智能体"
-                else -> "暂无对话"
+            EmptyView(if (search.isNotBlank()) usageText("没有匹配结果", "No matches") else when (page) {
+                Page.Projects -> usageText("暂无项目", "No projects yet")
+                Page.Sessions -> usageText("暂无会话", "No sessions yet")
+                Page.Dialogs -> usageText("暂无对话", "No chats yet")
+                else -> usageText("暂无对话", "No chats yet")
             })
         }
     }
@@ -558,16 +574,16 @@ private fun DirectoryPage(state: Screen, model: ChatModel) {
 @Composable
 internal fun SearchField(text: String, change: (String) -> Unit) {
     OutlinedTextField(value = text, onValueChange = change, modifier = Modifier.fillMaxWidth(), singleLine = true,
-        leadingIcon = { Icon(Icons.Rounded.Search, null) }, placeholder = { Text("搜索") },
+        leadingIcon = { Icon(Icons.Rounded.Search, null) }, placeholder = { Text(usageText("搜索", "Search")) },
         shape = RoundedCornerShape(16.dp), trailingIcon = {
-            if (text.isNotEmpty()) IconButton({ change("") }) { Icon(Icons.Rounded.Close, "清除") }
+            if (text.isNotEmpty()) IconButton({ change("") }) { Icon(Icons.Rounded.Close, usageText("清除", "Clear")) }
         })
 }
 
 @Composable
 internal fun Shortcut(
     icon: Int, title: String, detail: String = "", state: String = "", accent: Boolean = false,
-    subtitle: String? = null, edit: Boolean = false, logout: (() -> Unit)? = null,
+    subtitle: String? = null, logout: (() -> Unit)? = null,
     archive: (() -> Unit)? = null, archived: Boolean = false, enabled: Boolean = true,
     product: Item? = null, onClick: () -> Unit
 ) {
@@ -590,19 +606,18 @@ internal fun Shortcut(
                 if (state.isNotBlank() && state != "idle") TaskState(state)
             }
             if (archive != null || logout != null) Box {
-                IconButton(onClick = { showActions = true }) { Icon(Icons.Rounded.MoreVert, "更多操作", tint = palette.onSurfaceVariant) }
+                IconButton(onClick = { showActions = true }) { Icon(Icons.Rounded.MoreVert, usageText("更多操作", "More actions"), tint = palette.onSurfaceVariant) }
                 DropdownMenu(showActions, { showActions = false }, containerColor = palette.surface) {
                     archive?.let { action ->
-                        DropdownMenuItem(text = { Text(if (archived) "恢复" else "归档") },
+                        DropdownMenuItem(text = { Text(if (archived) usageText("恢复", "Restore") else usageText("归档", "Archive")) },
                             onClick = { showActions = false; action() })
                     }
                     logout?.let { action ->
-                        DropdownMenuItem(text = { Text("退出账号") }, onClick = { showActions = false; action() })
+                        DropdownMenuItem(text = { Text(usageText("退出账号", "Sign out")) }, onClick = { showActions = false; action() })
                     }
                 }
             } else if (enabled && !archived) {
-                if (edit) Icon(Icons.Rounded.Settings, "设置", Modifier.size(19.dp), palette.onSurfaceVariant)
-                else Icon(painterResource(R.drawable.chevron), null, Modifier.size(15.dp), palette.onSurfaceVariant)
+                Icon(painterResource(R.drawable.chevron), null, Modifier.size(15.dp), palette.onSurfaceVariant)
             }
         }
     }
@@ -611,14 +626,14 @@ internal fun Shortcut(
 @Composable
 internal fun TaskState(state: String) {
     val label = when (state) {
-        "accepted" -> "排队中"
-        "running" -> "运行中"
-        "waiting" -> "等待中"
-        "cancelling" -> "停止中"
-        "cancelled", "interrupted" -> "已停止"
-        "needs_review" -> "待核对"
-        "failed" -> "失败"
-        "completed" -> "已完成"
+        "accepted" -> usageText("排队中", "Queued")
+        "running" -> usageText("运行中", "Running")
+        "waiting" -> usageText("等待中", "Waiting")
+        "cancelling" -> usageText("停止中", "Stopping")
+        "cancelled", "interrupted" -> usageText("已停止", "Stopped")
+        "needs_review" -> usageText("待核对", "Needs review")
+        "failed" -> usageText("失败", "Failed")
+        "completed" -> usageText("已完成", "Completed")
         else -> return
     }
     Text(label, color = when (state) {
@@ -634,7 +649,7 @@ internal fun Warning(text: String, model: ChatModel) {
         verticalAlignment = Alignment.CenterVertically) {
         Text(text, Modifier.weight(1f).padding(vertical = 8.dp), style = MaterialTheme.typography.bodyMedium,
             color = palette.onErrorContainer, maxLines = 5, overflow = TextOverflow.Ellipsis)
-        IconButton(onClick = { model.errorMessage(null) }) { Icon(Icons.Rounded.Close, "关闭提示", tint = palette.onErrorContainer) }
+        IconButton(onClick = { model.errorMessage(null) }) { Icon(Icons.Rounded.Close, usageText("关闭提示", "Dismiss"), tint = palette.onErrorContainer) }
     }
 }
 
@@ -654,7 +669,7 @@ internal fun MoreButton(title: String, enabled: Boolean, click: () -> Unit) {
 private fun Recent(state: Screen, select: (Route) -> Unit) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (state.recent.isEmpty()) item { EmptyView("暂无最近对话") }
+        if (state.recent.isEmpty()) item { EmptyView(usageText("暂无最近对话", "No recent conversations")) }
         items(state.recent) { route ->
             val icon = when (route.page) {
                 Page.Group -> R.drawable.group

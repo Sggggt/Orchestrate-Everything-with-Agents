@@ -267,32 +267,50 @@ class Artifacts:
             if session_id is not None:
                 session = one(db, "SELECT project_id FROM sessions WHERE id=?", (session_id,))
                 require(session and session["project_id"] == project_id, "PERMISSION_DENIED", "Session belongs to another project")
-            return rows(db, "SELECT a.rowid AS position,a.*,i.agent_id,i.name AS instance_name,json_extract(d.config_json,'$.name') AS agent_name FROM artifacts a LEFT JOIN instances i ON i.id=a.instance_id LEFT JOIN agent_definitions d ON d.id=i.agent_id LEFT JOIN sessions s ON s.id=a.session_id WHERE COALESCE(s.source,'platform')='platform' AND (? IS NULL OR a.session_id=?) AND a.project_id=? AND (?=0 OR a.rowid<?) AND (?='' OR instr(lower(a.name||' '||COALESCE(json_extract(d.config_json,'$.name'),'')||' '||COALESCE(i.agent_id,'')),lower(?))>0) ORDER BY a.rowid DESC LIMIT ?", (session_id, session_id, project_id, cursor, cursor, query, query, limit + 1))
+            return rows(db, """SELECT a.rowid AS position,a.*,i.agent_id,i.name AS instance_name,
+                        json_extract(d.config_json,'$.name') AS agent_name,
+                        json_extract(a.capture_json,'$.provider_name') AS provider_name
+                   FROM artifacts a LEFT JOIN instances i ON i.id=a.instance_id
+                   LEFT JOIN agent_definitions d ON d.id=i.agent_id LEFT JOIN sessions s ON s.id=a.session_id
+                   WHERE COALESCE(s.source,'platform')='platform' AND (? IS NULL OR a.session_id=?) AND a.project_id=?
+                     AND (?=0 OR a.rowid<?) AND (?='' OR instr(lower(a.name||' '||
+                        COALESCE(json_extract(d.config_json,'$.name'),json_extract(a.capture_json,'$.provider_name'),'')
+                        ||' '||COALESCE(i.agent_id,'')),lower(?))>0)
+                   ORDER BY a.rowid DESC LIMIT ?""", (session_id, session_id, project_id, cursor, cursor, query, query, limit + 1))
         values = await self.host.store.call(read)
         return {"items": [self.view(value) | {key: value[key] for key in ("position", "created_at", "agent_id", "agent_name", "instance_name")} for value in values[:limit]],
                 "cursor": values[limit - 1]["position"] if len(values) > limit else None}
 
     @staticmethod
     def view(row):
-        return {key: row[key] for key in ("id", "name", "sha256", "bytes", "media_type", "project_id", "session_id", "origin", "run_id", "instance_id")}
+        result = {key: row[key] for key in ("id", "name", "sha256", "bytes", "media_type", "project_id", "session_id", "origin", "run_id", "instance_id")}
+        if row.get("provider_name"):
+            result["provider_name"] = row["provider_name"]
+        return result
 
     async def get(self, artifact_id: str):
-        record = await self.host.store.call(lambda db: one(db, "SELECT * FROM artifacts WHERE id=?", (artifact_id,)))
+        record = await self.host.store.call(lambda db: one(db, """SELECT *,
+            json_extract(capture_json,'$.provider_name') AS provider_name FROM artifacts WHERE id=?""", (artifact_id,)))
         require(record is not None, "NOT_FOUND", "Artifact does not exist")
         return self.view(record) | {"content_view": await self.capture_view(record)}
 
     async def capture_view(self, record):
         capture = json.loads(record["capture_json"]) if record.get("capture_json") else None
-        complete = not bool(capture["truncated"]) if capture is not None else True if record["origin"] == "upload" else None
+        # Earlier imports can carry only ownership metadata. Do not infer
+        # source completeness from the existence of that metadata.
+        truncated = capture.get("truncated") if capture else None
+        complete = not truncated if truncated is not None else True if record["origin"] == "upload" else None
         view = content_view("full", integrity="complete" if complete is True else "truncated" if complete is False else "unknown",
                             source_ref=record["id"], source_complete=complete, length=record["bytes"], offset_unit="byte")
-        if capture is not None:
+        if capture and capture.get("observed_bytes") is not None:
             view.update(observed_bytes=capture["observed_bytes"], saved_bytes=record["bytes"])
         return view
 
     async def read(self, artifact_id: str, project_id: str, *, offset: int = 0, limit: int = 8192):
         """Read UTF-8 artifact content up to 1 MiB per request; offsets refer to bytes. Binary and larger files can use the authorized download."""
-        record = await self.host.store.call(lambda db: one(db, "SELECT * FROM artifacts WHERE id=? AND project_id=?", (artifact_id, project_id)))
+        record = await self.host.store.call(lambda db: one(db, """SELECT *,
+            json_extract(capture_json,'$.provider_name') AS provider_name FROM artifacts WHERE id=? AND project_id=?""",
+            (artifact_id, project_id)))
         require(record is not None, "PERMISSION_DENIED", "Artifact belongs to another project or is unavailable")
         return await self._page(record, offset, limit)
 

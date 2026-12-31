@@ -141,33 +141,24 @@ class WorkspaceTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(conflict.exception.code, "IDEMPOTENCY_CONFLICT")
         self.assertEqual(len((await self.call("instances", self.chat))["items"]), 2)
 
-    async def test_model_override_is_scoped_to_one_instance_and_preserves_usage(self):
-        original = (await self.call("history", self.thread))["model"]
-        self.assertEqual((original["model_ref"], original["model_name"]), (None, "Example"))
+    async def test_phone_cannot_override_instance_model_and_usage_stays_local(self):
         profile = await self.host.model_profiles.save("Second", Model(
             base_url="https://example.invalid", model="other", context_window_tokens=131072))
-        args = dict(self.thread, revision=original["revision"], model_ref=profile["id"])
-        selected = await self.call("instance.model", args)
-        self.assertEqual((selected["model_name"], selected["window"]), ("Second", 131072))
-        with self.assertRaises(RuntimeFault) as stale:
+        current = await self.host.instances.get(self.thread["instance_id"])
+        args = dict(self.thread, revision=current["model_revision"], model_ref=profile["id"])
+        with self.assertRaises(RuntimeFault) as denied:
             await self.call("instance.model", args)
-        self.assertEqual(stale.exception.code, "REVISION_CONFLICT")
-        another = await self.host.sessions.create("p")
-        with self.assertRaises(RuntimeFault):
-            await self.call("instance.model", dict(args, session_id=another["id"], revision=selected["revision"]))
-        self.assertEqual((await self.call("agents", self.project))["items"][0]["model_ref"], self.model_ref)
+        self.assertIn(denied.exception.code, {"PERMISSION_DENIED", "METHOD_NOT_FOUND"})
+        self.assertEqual(await self.host.instances.get(self.thread["instance_id"]), current)
         run = await self.call("run.send", dict(self.thread, text="Hello", key=uuid4().hex))
         await self.host.runs.result(run["id"], timeout=10)
         page = await self.call("history", self.thread)
-        self.assertEqual(page["context_usage"]["context_window_tokens"], 131072)
         self.assertEqual(page["context_usage"]["input_tokens"], 30)
         device, = (await self.host.registry.call("usage.summary", {}))["devices"]
         usage, = device["items"]
         self.assertEqual((device["id"], usage["provider"], usage["count"], usage["input_tokens"]),
                          ("local", "oea", 1, 30))
         self.assertEqual(page["usage_summary"]["items"][0]["input_tokens"], usage["input_tokens"])
-        default = await self.call("instance.model", dict(args, model_ref=None, revision=selected["revision"]))
-        self.assertEqual(default["model_name"], "Example")
 
     async def test_group_stream_only_includes_public_messages_on_the_selected_board(self):
         await self.call("watch", dict(self.chat, group=True))
@@ -190,37 +181,21 @@ class WorkspaceTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(RuntimeFault):
             await self.call("run.send", dict(self.thread, key=uuid4().hex, text="Skip"))
         await self.call("session.archive", dict(self.chat, archived=False))
-        agent = dict(self.project, agent_id="worker", revision=1, archived=True)
-        with self.assertRaises(RuntimeFault):
-            await self.call("agent.archive", dict(agent, revision=8))
-        saved = await self.call("agent.archive", agent)
-        self.assertTrue(saved["archived"])
-        self.assertFalse((await self.call("agents", self.project))["items"])
-        archived = await self.call("agents", dict(self.project, archived=True))
-        self.assertTrue(archived["items"][0]["archived"])
-        await self.call("agent.archive", dict(agent, revision=saved["revision"], archived=False))
-        self.assertTrue((await self.call("agents", self.project))["items"][0]["enabled"])
         await self.call("history", self.thread)
 
-    async def test_settings_apply_only_displayed_changes_at_original_revision(self):
-        await self.call("watch", self.chat)
-        item = (await self.call("agents", self.project))["items"][0]
-        self.assertEqual(set(item), {"id", "name", "description", "enabled", "revision", "model_name", "model_ref"})
-        args = dict(self.project, agent_id="worker", revision=item["revision"])
-        saved = await self.call("agent.update", dict(args, name="Writer", description="", enabled=False, model_ref=None))
-        self.assertIsNone(saved["model_ref"])
-        self.assertFalse(saved["enabled"])
-        await self.event(area="agents", **self.chat)
-        with self.assertRaises(RuntimeFault) as stale:
-            await self.call("agent.update", dict(args, name="Stale"))
-        self.assertEqual(stale.exception.code, "REVISION_CONFLICT")
-        await self.host.projects.create("Other", project_id="other")
-        with self.assertRaises(RuntimeFault):
-            await self.call("agent.update", dict(args, project_id="other", revision=saved["revision"], enabled=True))
-        restored = await self.call("agent.update", dict(args, revision=saved["revision"], model_ref=self.model_ref))
-        self.assertEqual(restored["model_name"], "Example")
-        actual = (await self.host.agents.get("worker"))["definition"]
-        self.assertEqual(actual, self.agent.model_dump(mode="json") | {"name": "Writer", "description": "", "enabled": False})
+    async def test_agent_definition_is_only_editable_on_host(self):
+        original = await self.host.agents.get("worker")
+        args = dict(self.project, agent_id="worker", revision=original["revision"])
+        for operation, changes in (("agent.archive", {"archived": True}),
+                                   ("agent.update", {"name": "Writer", "enabled": False, "model_ref": None})):
+            with self.subTest(operation=operation), self.assertRaises(RuntimeFault) as denied:
+                await self.call(operation, args | changes)
+            self.assertIn(denied.exception.code, {"PERMISSION_DENIED", "METHOD_NOT_FOUND"})
+        self.assertEqual(await self.host.agents.get("worker"), original)
+        saved = await self.host.agents.save(self.agent.model_copy(update={"name": "Writer"}),
+                                            expected_revision=original["revision"])
+        self.assertEqual(saved["definition"]["name"], "Writer")
+        self.assertEqual(saved["definition"]["instructions"], original["definition"]["instructions"])
 
     async def test_chat_only_public_board_delivery_routes_and_stable_older_pages(self):
         sid = self.chat["session_id"]

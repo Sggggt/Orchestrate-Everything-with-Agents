@@ -17,7 +17,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.14.3'
-      - name: Check the experimental Android client
+      - name: Check the Android client
         run: |
           gradle -p mobile --no-daemon --max-workers=3 :app:assembleRelease :app:lintRelease
           test -s mobile/app/build/outputs/apk/release/app-release-unsigned.apk

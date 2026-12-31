@@ -10,7 +10,7 @@ The Host checks project access, the current conversation route and plugin revisi
 
 ## Package layout
 
-Ship `logo.png`, `plugin.json` and `provider.py` at the package root. The plugin name is `provider-` followed by the stable product ID. Place optional Python helpers in `adapter/` and use relative imports. Portable export includes these Python files and the provider declaration.
+Ship `logo.png`, `plugin.json` and `provider.py` at the package root. The plugin name is `provider-` followed by the stable product ID. Place optional Python helpers in `adapter/` and use relative imports. Portable export includes these Python files and the provider declaration. An unmodified, trusted optional provider without project components retains its original package files on export. A receiving Host independently checks its own catalog before permitting remote work.
 
 ```json
 {
@@ -44,7 +44,7 @@ The workbench retains a per-group directory of exact native IDs across sign-outs
 
 ### Mentions during an active turn
 
-OEA 5.1.2 checks the original login and calls `prepare(thread_id)` **before** passing a message to the native conversation. If the writer can steer its turn, it can accept the request immediately. Otherwise the adapter reports what it knows about that exact writer.
+OEA 5.2.0 checks the original login and calls `prepare(thread_id)` **before** passing a message to the native conversation. If the writer can steer its turn, it can accept the request immediately. Otherwise the adapter reports what it knows about that exact writer.
 
 | Evidence before sending | Adapter error | Group receipt and next step |
 | --- | --- | --- |
@@ -126,3 +126,77 @@ The plugin owns the native startup arguments and the approval policy. Permission
 Enable, update or remove providers through the normal plugin operations. Disabling or replacing a provider invalidates its routes and closes its workers. Rejoin the chat to establish a fresh binding. The OEA plugin installed inside a third-party client supplies the control MCP and Skills. Installing that client integration alone does not register a new provider on the Host.
 
 A delivered group request can carry `WAKE_UNCONFIRMED` if the adapter lost its writer or the login changed. Check the original receipt and native session before issuing new work. Replaying a saved message does not repeat the provider call.
+
+## Project workspaces
+
+The optional Provider v2 workspace handshake runs before opening a native thread. The Host checks the packaged adapter and supported native build. The worker implements `bind_workspace(environment)` and returns the observed build, stable login identity and separate write and review modes. Use `workspace_controls(thread_id)` to read current settings after applying `workspace_configure(thread_id, changes)`.
+
+During a bound turn, use `workspace_call` with `describe`, `catalog`, `skill`, `inspect`, `invoke`, `result` or `pull`. Tool invocations carry a capability ID, arguments and native action identity. The project Host derives the destination, checks the grant, records the outcome and serves large results in parts.
+
+File and terminal callbacks alone cannot establish exclusive routing. Verify startup discovery, network tools, native children and recovery separately. See [compatibility](../releases/5.2.0.md), [Codex Exec Server](https://github.com/openai/codex/tree/main/codex-rs/exec-server), [AgentReach environment selection](https://github.com/bojieli/agentreach/blob/main/docs/harnesses/codex.md), [ACP terminal support](https://agentclientprotocol.com/protocol/terminals) and [Claude Code CLI options](https://code.claude.com/docs/en/cli-reference).
+
+### Reusable adapter template
+
+Use the ordinary [Provider v2 example](../../examples/provider-example-chat/provider.py) for thread management. An installed package can additionally declare a `workspace` profile inside its `agent_provider` object. The following fields illustrate a hypothetical tested build. A manifest alone never grants access.
+
+```json
+{
+  "protocol": 1,
+  "transport": "hybrid",
+  "builds": {"Linux": "<verified-client-build>"},
+  "targets": ["Linux"],
+  "disabled": ["children", "background"]
+}
+```
+
+The keys in `builds` describe the program computer. Each value is one exact version or an array of separately verified versions. Each listed build must support all the project platforms in `targets`. Use `native` for a native execution backend, `mcp` for project tools only, or `hybrid` for a combination. The packaged catalog separately identifies trusted providers. Registering a third-party plugin cannot change that catalog.
+
+At creation the worker receives the allowed value as `workspace_build`. Check the executable before signing in and return a single observed version in `build`. On resume the worker receives only that original version. Changing the executable does not migrate a conversation. Disable automatic upgrades for the isolated client process where needed, as in [Antigravity](../../integrations/antigravity/provider/workspace.py).
+
+In the worker, implement `verify_workspace(environment)` with observations from the client. Return its actual `build`, a stable non-secret `account` identifier, booleans `write` and `confirm`, and a `routes` mapping. Account for `files`, `commands`, `network`, `tools`, `instructions`, `children` and `background`. Use `project` when the project computer controls those actions, `disabled` for a verified absence and `unsupported` for unknown or uncontrolled work. The Host refuses any unsupported route and any required capability that cannot run in the project. Declare intentionally disabled routes in `disabled`. A disabled route must also be absent at runtime. The project computer still authorizes each action.
+
+The Host handles identity, grants, receipts and recovery. Use [ACPWorkspaceProvider](../../src/oea/plugins/providers/acp_workspace.py) for ACP file, terminal and settings callbacks. Use [project_instructions](../../src/oea/plugins/providers/workspace.py) to read the appropriate instruction file and required Skill bodies during discovery. If the client already reads the project file through its execution backend, use only `required_skills(environment, self.workspace_call)`. Keep optional bodies and references behind `load_skill`. The adapter owns native startup, login checks, tool aliases, permission settings and thread restoration. Compare real requests before and after resume. A locally installed but unselected tool must stay unavailable.
+
+### Project tool discovery
+
+The program Host retrieves the currently authorized declarations from the project computer when it creates or restores a worker. The device link streams large catalogs in bounded frames. The saved binding keeps the original revisions and name mappings. It does not store the service schemas, launch commands or credentials. A retired service cannot lend a former short name to another tool after a restart.
+
+The project service supplies each tool’s original name in `upstream_name` and the selected connection ID in `service`. Use the provider’s native naming conventions where possible. The portable `name` is a stable, qualified function name suitable for clients with a 64-character limit. Invoke it through `WorkspaceTools` to retain the underlying action identity. A completed MCP call can report a business failure. Preserve `isError`, `content` and any `structuredContent` from the service.
+
+- Codex uses its [native MCP discovery](https://github.com/openai/codex/blob/60f833706f78dd3b923817d27484e6c6b1d79684/codex-rs/features/src/lib.rs#L355) for selected business services. One session-only authenticated loopback endpoint exposes only the bound tool lists and calls. The adapter checks the active parent or child and turn. The project computer handles tool authorization and any required confirmation. Codex chooses whether the selected model can discover tools on demand.
+- Claude Code keeps core actions available. For the default Anthropic connection without a custom model, the adapter enables [native tool search](https://code.claude.com/docs/en/agent-sdk/tool-search) with ten or more selected business tools. The program owner can explicitly set `ENABLE_TOOL_SEARCH=true` or `false`. Custom gateways and model aliases require opt-in. Search can take another model turn. The adapter avoids a separate startup request for sizing the catalog.
+- Harness presents the native service name and tool name through its Cordis registry. A running command retains its handle and cursors. A completed command with all output consumed returns the output and any failure status.
+
+If the client cannot replay its own visible messages after a restart, emit `provider.transcript` with the native `thread_id` and stable user and assistant `items` once per addition. The Host restores older pages for that binding. Clients with native replay must omit these events. Never emit a system prompt, private tool result, memory or internal summary as a chat message.
+
+For clients accepting stdio MCP, provide the declaration from `oea.plugins.providers.projection.mcp_server(self.provider, workspace=True)` to the current native session. This server advertises the project's tools. Route a directed mention through `reply_to_group` for that turn. Refresh the native tool catalog when switching back to private messages. For a client with built-in tool callbacks, reuse the following worker pattern.
+
+```python
+from oea.plugins.providers.workspace import WorkspaceTools
+
+async def bind_workspace(self, environment):
+    identity = await self.verify_workspace(environment)
+    self.tools = WorkspaceTools(environment, self.workspace_call)
+    return identity
+
+async def native_tool_call(self, name, arguments, native_call_id):
+    return await self.tools.call(name, arguments, native_call_id)
+```
+
+Use `WorkspaceTools(..., preferred={"WebSearch", "WebFetch"})` only for names the client can accept directly. A unique match uses the selected service's original schema and description. Keep the namespaced declaration on collisions. The project Host checks the server revision and grant on every call. For clients using a dedicated stdio bridge, `serve_workspace(product, adapter=...)` lets the adapter translate arguments in the isolated process. The adapter forwards only existing bound calls. Use [ProjectText](../../src/oea/plugins/providers/text_tools.py) for read ranges, checked replacements and commits.
+
+Pass `self.tools.declarations()` to the product's native tool registry. Supply `native` with the names already routed through a native backend to avoid duplicates. Preserve each call ID and the native session boundary during cancellation and recovery. Only the original action result can confirm a write.
+
+For a separate stdio bridge, return the same requested names in `preferred_tools` from the workspace handshake. This keeps aliases consistent with the native prompt. The underlying action IDs and grants remain under project control.
+
+Harness maps the original `web_search(queries)` request to a unique project service taking `query` or a string array `queries`. The project fetch service accepts `url` and returns `url`, `statusCode`, `body` with a `kind` of `html` or `text` and its `content`, and a boolean `truncated`. Harness handles rendering. It never follows a redirect on the program computer.
+
+Hermes registers the selected `web_search(query, limit?)` and `web_extract(urls, char_limit?)` handlers in its isolated SDK profile. Only the bundled extension may replace these native handlers. Antigravity uses the [project MCP connection](https://antigravity.google/docs/mcp/) for the selected `search_web` and `read_url_content` tools. The model receives the service’s actual schema.
+
+### Native child environments
+
+Correlate each task with its native parent and completion event. A remote reader can see returned answers. A disconnect leaves unfinished work unconfirmed.
+
+Claude Code and Antigravity automatically add details about their runtime computer to child requests. The adapter starts a private [model connection](../../src/oea/plugins/providers/model_channel.py) for this conversation. It accepts a session credential and only the configured model routes. The adapter uses the owner's API key to connect to the selected model service. Redirects are refused. The connection closes with the worker.
+
+Claude Code uses the [Messages gateway configuration](https://code.claude.com/docs/en/llm-gateway-protocol). The client omits its optional attribution block for system content adaptation. The adapter substitutes the project’s verified environment in the child system prompt. After native compaction, it omits the generated local transcript pointer only when the CLI confirms its session and summary boundary. Antigravity uses its [Gemini endpoint setting](https://antigravity.google/docs/install/?tab=cli) and a [fixed reviewer definition](https://antigravity.google/docs/subagents/?tab=cli). The adapter maps generated workspace and log metadata and checks proposed actions against the active parent. Both adapters retain user content, project instructions, business results and signed model fields. Check compatibility again when a client changes its environment format.

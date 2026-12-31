@@ -1,9 +1,11 @@
-"""Read-only app-server views. A thread name, folder or fork is never a parent grant."""
+"""Native delegation and read-only views. A folder or fork is never a parent grant."""
 
+import asyncio
+from dataclasses import dataclass
 from pathlib import Path
 
-from oea.contracts.errors import require
-from oea.plugins.providers.cli import messages
+from oea.contracts.errors import RuntimeFault, require
+from oea.plugins.providers.cli import Thread, messages
 from oea.plugins.providers.api import HISTORY_CHARACTERS
 from .activity import codex_activity
 
@@ -28,6 +30,101 @@ def summary(data):
             "state": state.get(data["status"]["type"], "unknown")}
 
 
+@dataclass
+class ChildTurn:
+    root: Thread
+    parent_turn: str
+    model: str | None
+    turn: str | None = None
+    verified: asyncio.Task | None = None
+
+
+class Delegation:
+    """Bind each native child to the parent turn that actually spawned it."""
+
+    def __init__(self, client):
+        self.client = client
+        self.children = {}
+        self.interactions = {}
+        self.finishing = {}
+
+    def activity(self, root, item):
+        child = item["agentThreadId"]
+        if item["kind"] == "interacted" and child not in self.children:
+            # Both a message and a follow-up task produce this event. A message
+            # alone must not open a work turn or keep its sender waiting.
+            self.interactions[child] = ChildTurn(root, root.turn, item.get("model"))
+        if item["kind"] != "started":
+            return
+        require(child != root.id and child not in self.children, "PROVIDER_ERROR", "Unexpected child identity")
+        self.children[child] = ChildTurn(root, root.turn, item.get("model"))
+        self.client.child_views.roots[child] = root.id
+
+    async def verify(self, child, work):
+        # The protocol reader must remain free to receive the thread/read response.
+        try:
+            row = await self.client.rpc.request("thread/read", {"threadId": child, "includeTurns": False})
+            data = self.client.check_codex(row, child, child=True)
+            return parent(data) == work.root.id
+        except (RuntimeFault, TimeoutError, KeyError, ValueError):
+            return False
+
+    async def allows(self, child, turn=None):
+        work = self.children.get(child)
+        if not work or not work.verified or turn is not None and work.turn != turn:
+            return False
+        verified = await asyncio.shield(work.verified)
+        root = work.root
+        return (verified and self.children.get(child) is work and root.running and not root.stopping
+                and root.turn == work.parent_turn and not self.client.closed)
+
+    async def event(self, method, params):
+        child = params.get("threadId")
+        if method == "turn/started" and child in self.interactions:
+            self.children[child] = self.interactions.pop(child)
+        work = self.children.get(child)
+        if not work:
+            return
+        if method == "turn/started":
+            work.turn = params["turn"]["id"]
+            work.verified = asyncio.create_task(self.verify(child, work))
+            if work.root.stopping:
+                await self.client.rpc.begin("turn/interrupt", {"threadId": child, "turnId": work.turn})
+        elif method == "turn/completed" and work.turn == params["turn"]["id"]:
+            del self.children[child]
+            if work.root.id in self.finishing and not self.pending(work.root):
+                state, detail = self.finishing.pop(work.root.id)
+                await work.root.finish("interrupted" if work.root.stopping else state, detail)
+        elif method == "thread/tokenUsage/updated":
+            await self.client.report_usage(work.root.id, child, work.model, params["tokenUsage"])
+
+    def pending(self, root):
+        return any(work.root is root for work in self.children.values())
+
+    async def complete(self, root, state, detail):
+        # Codex can report the parent's final answer before the first child turn starts.
+        self.interactions = {child: work for child, work in self.interactions.items() if work.root is not root}
+        if self.pending(root):
+            self.finishing[root.id] = (state, detail)
+        else:
+            await root.finish(state, detail)
+
+    async def interrupt(self, root):
+        targets = [(key, child.turn) for key, child in self.children.items() if child.root is root and child.turn]
+        if root.id not in self.finishing:
+            targets.append((root.id, root.turn))
+        await asyncio.gather(*(self.client.rpc.request("turn/interrupt", {"threadId": tid, "turnId": turn})
+                               for tid, turn in targets))
+
+    def clear(self):
+        for child in self.children.values():
+            if child.verified and not child.verified.done():
+                child.verified.cancel()
+        self.children.clear()
+        self.interactions.clear()
+        self.finishing.clear()
+
+
 class ChildViews:
     def __init__(self, client):
         self.client = client
@@ -42,7 +139,7 @@ class ChildViews:
                     "NOT_FOUND", "Child conversation unavailable")
             seen.add(identity)
             response = await self.client.rpc.request("thread/read", {"threadId": identity, "includeTurns": False})
-            current = self.client.check_codex(response, identity)
+            current = self.client.check_codex(response, identity, metadata=True, child=identity != root)
             selected = selected or current
             if identity == root:
                 break
@@ -55,14 +152,19 @@ class ChildViews:
         await self.client.connect()
         target = parent_id or thread_id
         await self.verify(thread_id, target)
-        params = {"sourceKinds": ["subAgentThreadSpawn"], "cwd": str(self.client.directory), "limit": 100}
+        params = {"sourceKinds": ["subAgentThreadSpawn"], "limit": 100}
+        if self.client.executor:
+            # The native V2 listing hides spawned tasks unless the parent is selected.
+            params["parentThreadId"] = target
+        else:
+            params["cwd"] = str(self.client.directory)
         if cursor:
             params["cursor"] = cursor
         page = await self.client.rpc.request("thread/list", params)
         items = []
         for row in page["data"]:
             if (parent(row) == target and row["id"] not in {target, thread_id} and row.get("cwd")
-                    and Path(row["cwd"]) == self.client.directory):
+                    and self.client.child_directory(row)):
                 self.roots[row["id"]] = thread_id
                 items.append(summary(row))
         return {"thread_id": thread_id, "items": items, "cursor": page.get("nextCursor")}

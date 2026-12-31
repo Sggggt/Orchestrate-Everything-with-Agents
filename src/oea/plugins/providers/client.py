@@ -40,6 +40,9 @@ class Client:
     def __init__(self, registration, scope, emit, authority, worker=None, *, projection=None):
         self.registration = registration
         self.projection = projection
+        self.workspace = self.work_turn = self.preparation = None
+        self.group_message = None
+        self.callbacks = set()
         self.scope, self.worker, self.emit = scope, worker, emit
         self.project, _, self.directory = scope
         self.member = None
@@ -73,6 +76,11 @@ class Client:
 
     async def receive(self, packet):
         event = packet["params"]
+        if packet["method"] == "workspace":
+            task = asyncio.create_task(self.workspace_reply(packet["id"], event, self.work_turn))
+            self.callbacks.add(task)
+            task.add_done_callback(self.callbacks.discard)
+            return
         if isinstance(event, dict) and event.get("kind") == "provider" and event.get("turn_idle"):
             self.active_turns.discard(event.get("thread_id"))
             gate = self.wake_gates.get(event.get("thread_id"))
@@ -99,6 +107,16 @@ class Client:
                 and event.get("kind") in ("provider", "provider.controls", "provider.delta", "provider.activity")
                 and isinstance(event.get("thread_id"), str)):
             await self.emit({**event, "provider": self.provider, "project_id": self.project})
+
+    async def workspace_reply(self, identity, params, turn):
+        try:
+            require(self.workspace and not self.closed, "PERMISSION_DENIED", "No active workspace")
+            value = await self.authority.workspace_call(self, turn, params)
+            reply = {"id": identity, "result": value}
+        except (RuntimeFault, ValueError, KeyError, TypeError) as error:
+            reply = {"id": identity, "error": error.code if isinstance(error, RuntimeFault) else "INVALID_REQUEST"}
+        if not self.closed and self.rpc and not self.rpc.reader.done():
+            await self.rpc.write(reply)
 
     async def disconnected(self):
         self.active_turns.clear()
@@ -138,8 +156,8 @@ class Client:
             await rpc.open(path.parent, [sys.executable, "-I", "-B", str(catalog.ROOT / "worker.py"), str(path)], env=env)
             try:
                 reply = await rpc.request("initialize", {"protocol": spec.protocol, "provider": spec.id,
-                    "directory": str(self.directory), "project": self.project,
-                    "executable": executable})
+                    "directory": str(self.directory), "project": self.project, "executable": executable,
+                    "workspace_build": self.workspace["build"] if self.workspace else None})
                 require(reply == {"protocol": spec.protocol}, "PROVIDER_UNSUPPORTED", "会话插件协议不匹配。")
             except (RuntimeFault, asyncio.CancelledError):
                 await rpc.close()
@@ -148,8 +166,9 @@ class Client:
 
     async def call(self, method, tid=None, **params):
         if self.projection:
-            require(method in {"new", "resume", "prepare", "send", "wake", "history", "stop", "approve",
-                               "children", "child_history"}
+            require((method in {"new", "resume", "prepare", "send", "wake", "history", "stop", "approve",
+                                "children", "child_history"} or self.workspace is not None and method in {
+                                    "bind_workspace", "workspace_controls", "workspace_configure"})
                     and not params.get("launch_mode") and not params.get("session"),
                     "PERMISSION_DENIED", "The projected session cannot change its permission mode")
         if method not in ("send", "wake"):
@@ -160,8 +179,8 @@ class Client:
             params["thread_id"] = tid
         # The grant is set by the Host, never by the paired request.
         if self.projection:
-            params["_projected_commands"] = self.authority.host.tools.providers["exec_command"].commands_enabled
-            params["_managed_write"] = self.authority.managed_write(self)
+            params["_projected_commands"] = self.workspace is None and self.authority.host.tools.providers["exec_command"].commands_enabled
+            params["_managed_write"] = self.workspace is None and self.authority.managed_write(self)
         starting = method in ("send", "wake") and tid not in self.active_turns
         writing = method in {"new", "prepare", "send", "wake", "resume", "stop", "approve", "configure"}
         if writing:
@@ -172,7 +191,7 @@ class Client:
         try:
             result = await self.rpc.request(method, {**params, "_commands": self.authority.commands_enabled})
         except RuntimeFault as error:
-            if starting and error.code not in ("PROVIDER_TIMEOUT", "PROVIDER_DISCONNECTED"):
+            if starting and error.code not in ("PROVIDER_TIMEOUT", "PROVIDER_DISCONNECTED", "UNCERTAIN", "OUTCOME_UNCERTAIN"):
                 self.active_turns.discard(tid)
             raise
         finally:
@@ -200,6 +219,10 @@ class Client:
 
     async def close(self):
         self.closed = True
+        for task in self.callbacks:
+            task.cancel()
+        if self.callbacks:
+            await asyncio.gather(*self.callbacks, return_exceptions=True)
         self.active_turns.clear()
         self.end_waits()
         if self.signed_out is not None:

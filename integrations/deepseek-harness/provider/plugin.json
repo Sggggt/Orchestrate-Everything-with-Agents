@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "provider-deepseek-harness",
-  "version": "2.1.2",
+  "version": "2.2.0",
   "description": "Private conversations and directed group mentions through DeepSeek Harness ACP.",
   "license": "MIT",
   "extensions": {
@@ -11,6 +11,13 @@
         "id": "deepseek-harness",
         "name": "DeepSeek Harness",
         "isolated": true,
+        "workspace": {
+          "protocol": 1,
+          "transport": "mcp",
+          "builds": {"Windows": "0.3.0-rc.4", "Linux": "0.3.0-rc.4"},
+          "targets": ["Windows", "Linux"],
+          "disabled": ["background"]
+        },
         "capabilities": [
           "controls",
           "approve",

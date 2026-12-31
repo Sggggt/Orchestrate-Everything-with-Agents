@@ -57,7 +57,7 @@ class SharedFileMigrationTests(unittest.IsolatedAsyncioTestCase):
                     ("schema_sha256", hashlib.sha256(prior.encode()).hexdigest())])
                 db.execute("INSERT INTO external_accounts VALUES(1,'codex','Codex','Example',1)")
             report = upgrade_state(source, in_place=True, apply=True, backup_dir=root / "backup")
-            self.assertEqual(report["schema_revision"], "20")
+            self.assertEqual(report["schema_revision"], "21")
             self.assertFalse(upgrade_state(source)["changed"])
             async with Host(source) as host:
                 self.assertEqual((await host.external_agents.list())["items"][0]["name"], "Example")
@@ -78,7 +78,7 @@ class SharedFileMigrationTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual((source / "oea.sqlite").read_bytes(),original)
                 self.assertEqual((source / "graphs.sqlite").read_bytes(),(target / "graphs.sqlite").read_bytes())
                 with closing(sqlite3.connect(target / "oea.sqlite")) as db:
-                    self.assertEqual(dict(db.execute("SELECT key,value FROM metadata"))["schema_revision"],"20")
+                    self.assertEqual(dict(db.execute("SELECT key,value FROM metadata"))["schema_revision"],"21")
                     self.assertEqual(db.execute("SELECT state,input_hash FROM runs").fetchone(),("needs_review","original-input"))
                     self.assertEqual(db.execute("SELECT state,input_hash FROM actions").fetchone(),("needs_review","original-effect"))
                     self.assertEqual(db.execute("SELECT COUNT(*) FROM workspace_file_events").fetchone()[0],0)

@@ -39,12 +39,16 @@ class RemoteFiles:
                 require(verified == sha, "ARTIFACT_CHANGED", "Image changed")
             info = {"id": identity, "name": name, "project_id": pid, "bytes": size, "sha256": sha, "media_type": media}
             def write(db):
-                self.workspace.validate(db, self.peer_id, self.request)
-                capture = {"peer_id": self.peer_id, "agent_id": self.request["agent_id"], "remote_run_id": self.request["run_id"]}
-                db.execute("""INSERT INTO artifacts(id,project_id,name,path,sha256,bytes,media_type,created_at,origin,capture_json)
-                              VALUES(?,?,?,?,?,?,?,?,'import',?)""", (identity, pid, name, str(destination), sha, size,
-                              media, now_ms(), encode(capture)))
-                event(db, "artifact.published", project_id=pid, data=info)
+                link, _, _, _ = self.workspace.validate(db, self.peer_id, self.request)
+                session = link["local_session_id"]
+                # copy_to rejects oversized or incomplete transfers before publication.
+                capture = {"peer_id": self.peer_id, "agent_id": self.request["agent_id"],
+                           "remote_run_id": self.request["run_id"], "provider_name": link["display_name"],
+                           "truncated": False, "observed_bytes": size}
+                db.execute("""INSERT INTO artifacts(id,project_id,name,path,sha256,bytes,media_type,created_at,session_id,origin,capture_json)
+                              VALUES(?,?,?,?,?,?,?,?,?,'import',?)""", (identity, pid, name, str(destination), sha, size,
+                              media, now_ms(), session, encode(capture)))
+                event(db, "artifact.published", project_id=pid, session_id=session, data=info)
             await self.host.store.call(write, transaction=True)
         except (RuntimeFault, OSError, ValueError):
             destination.unlink(missing_ok=True)

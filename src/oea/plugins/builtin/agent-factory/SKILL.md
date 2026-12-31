@@ -8,6 +8,8 @@ When the host supplies workflow identity, retain the existing grant but operate 
 
 # Create an Agent
 
+Only the project computer manages OEA Agents. In work initiated by a collaborator, including a group mention or derived work, the Host withholds plugin_options, create_agent and build_plugin. Never route a creation request through another Agent to bypass this restriction. The project owner grants direct chat and group mentions separately for each existing Agent. Opening a permitted conversation leaves its definition and model unchanged.
+
 Use these steps for a new Agent. Saving its definition, creating an instance and accepting work are distinct outcomes; report only the outcomes actually observed.
 
 1. **Read the current scope.** Call `plugin_options` for the project, available model summaries, plugin/component IDs, tools, workspace and execution limits. Discover only the needed tool contract. Use the injected coordination identity for the creator; do not invent IDs, API endpoints or credentials. Only the intersection of accepted and current grants is usable. Verify that `create_agent` is currently offered: binding a plugin or seeing models in `plugin_options` does not prove creation is enabled. If the capability is absent, report the missing grant to an authorized controller rather than bypassing it.

@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "provider-claude-code",
-  "version": "5.1.2",
+  "version": "5.2.0",
   "description": "Private conversations and group mentions through Claude Code stream-json.",
   "extensions": {
     "org.oea": {
@@ -13,12 +13,20 @@
           "controls",
           "approve",
           "stop",
-          "images"
+          "images",
+          "children"
         ],
         "executable": "claude",
         "isolated": true,
         "windows_npm": "@anthropic-ai/claude-code/bin",
         "native_id": "session_id",
+        "workspace": {
+          "protocol": 1,
+          "transport": "mcp",
+          "builds": {"Windows": "2.1.220 (Claude Code)", "Linux": "2.1.220 (Claude Code)"},
+          "targets": ["Windows", "Linux"],
+          "disabled": ["background"]
+        },
         "logo": "logo.png",
         "presentation": "terminal"
       }

@@ -30,7 +30,7 @@ if __name__ == "__main__":
     assert sys.argv[2] == "acp"
     assert "--dangerously-skip-permissions" not in sys.argv
     if product == "deepseek-harness":
-        assert os.environ["DSH_PERMISSION_MODE"] == "workspace-write"
+        assert os.environ["DSH_PERMISSION_MODE"] == "read-only"
         assert Path(sys.argv[sys.argv.index("--patch") + 1]).is_file()
     session = "chat-" + secrets.token_hex(12)
     pending = {}

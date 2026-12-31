@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from oea import ProjectSpec, RuntimeFault
 from oea.migration.shared_files import schema as previous_schema
-from oea.migration.peers import REVISION_20_START, SCHEMA_19, schema
+from oea.migration.peers import REVISION_20_START, REVISION_21_START, SCHEMA_19, SCHEMA_20, schema
 from oea.migration.upgrade import upgrade_state
 from oea.runtime.host import Host
 
@@ -84,6 +84,59 @@ class PeerStateTests(unittest.IsolatedAsyncioTestCase):
             record = await host.store.call(lambda db: db.execute("""SELECT launch_mode,controls_json,item_json
                 FROM provider_conversations c JOIN provider_messages m ON c.id=m.conversation_id""").fetchone())
             self.assertEqual(record, {"launch_mode": None, "controls_json": "{}", "item_json": "{}"})
+
+    def test_upgrade_retires_legacy_requests_without_reassigning_history_or_unknown_actions(self):
+        source, target = self.root / "previous", self.root / "current"
+        source.mkdir()
+        with closing(sqlite3.connect(source / "oea.sqlite")) as db, db:
+            db.executescript(schema()[0].partition(REVISION_21_START)[0])
+            db.executemany("INSERT INTO metadata VALUES(?,?)",
+                           [("protocol_version", "9.0"), ("schema_revision", "20"), ("schema_sha256", SCHEMA_20)])
+            db.execute("INSERT INTO projects(id,name,created_at,visibility) VALUES('p','Team',1,'shared')")
+            db.execute("INSERT INTO sessions(id,project_id,name,created_at) VALUES('s','p','Session',2)")
+            db.execute("""INSERT INTO peers(peer_id,kind,display_name,state,created_at,inbound_token_digest) VALUES
+                          ('first','desktop','One','active',1,randomblob(32)),
+                          ('second','desktop','Two','active',2,randomblob(32))""")
+            db.execute("INSERT INTO agent_definitions VALUES('worker','p','{}',1,2)")
+            db.executemany("""INSERT INTO instances(id,project_id,session_id,agent_id,name,role,config_json,
+                        workspace_json,created_at) VALUES(?,'p','s','worker',?,'main','{}','{}',2)""",
+                           [(key, key) for key in ("single", "ambiguous", "local")])
+            for peer, instance in (("first", "single"), ("first", "ambiguous"), ("second", "ambiguous")):
+                db.execute("""INSERT INTO plugin_intents VALUES('p',?,?,'hash',json_object('id',?),3)""",
+                           ("peer_" + peer, "mobile:instance.create:" + instance, instance))
+            db.execute("""INSERT INTO inbox_items(id,peer_id,source_kind,kind,project_id,title,summary,operation,
+                       payload_json,status,idempotency_key,created_at,updated_at) VALUES
+                       ('legacy','first','desktop','approval','p','','','agents.create','{}','pending','key',3,3),
+                       ('valid','first','desktop','approval','p','','','projects.update','{}','pending','name',4,4)""")
+            db.execute("""INSERT INTO peer_receipts VALUES
+                       ('first','agents.create','key','hash','done','{"request_id":"legacy"}',3,'p'),
+                       ('first','workspace.invoke','done','hash','done','{"bytes":4}',4,'p'),
+                       ('first','workspace.invoke','unknown','hash','started',NULL,5,'p')""")
+            db.execute("""INSERT INTO remote_workspace_approvals VALUES
+                       ('old','first','p','run','act','apply_patch','','{}','pending',NULL,5,NULL)""")
+            db.execute("""INSERT INTO remote_session_members VALUES
+                       ('m','p','s','first','remote_agent','remote','Guest',NULL,3,NULL)""")
+            db.execute("""INSERT INTO remote_provider_links VALUES
+                       ('link','p','s','first','example','thread',NULL,'dir','Example',NULL,'active',2)""")
+        original = (source / "oea.sqlite").read_bytes()
+        upgrade_state(source, target=target, apply=True)
+        self.assertEqual((source / "oea.sqlite").read_bytes(), original)
+        self.assertFalse(upgrade_state(target)["changed"])
+        with closing(sqlite3.connect(target / "oea.sqlite")) as db:
+            self.assertEqual(db.execute("PRAGMA foreign_key_check").fetchall(), [])
+            self.assertEqual(db.execute("SELECT visibility,agent_access_json FROM projects").fetchone(), ("shared", "[]"))
+            self.assertEqual(dict(db.execute("SELECT id,chat_peer_id FROM instances")),
+                             {"single": "first", "ambiguous": None, "local": None})
+            self.assertEqual(dict(db.execute("SELECT id,status FROM inbox_items")),
+                             {"legacy": "cancelled", "valid": "pending"})
+            self.assertEqual(db.execute("""SELECT json_extract(result_json,'$.reason') FROM peer_receipts
+                                          WHERE key='key'""").fetchone(), ("AGENT_HOST_ONLY",))
+            self.assertEqual(db.execute("SELECT status FROM remote_workspace_approvals").fetchone(), ("cancelled",))
+            self.assertIsNotNone(db.execute("SELECT left_at FROM remote_session_members").fetchone()[0])
+            self.assertEqual(db.execute("SELECT remote_thread_id,state,workspace_json FROM remote_provider_links").fetchone(),
+                             ("thread", "unavailable", None))
+            self.assertEqual(db.execute("""SELECT status,result_json FROM peer_receipts WHERE op='workspace.invoke'
+                                          ORDER BY created_at""").fetchall(), [("done", '{"bytes":4}'), ("started", None)])
 
     def test_failed_credential_copy_restores_the_vault_and_rolls_back_schema(self):
         old = self.old / "mobile-pair.enc"

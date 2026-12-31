@@ -94,9 +94,18 @@ class AgentProvider(ABC):
     async def close(self):
         """Release provider-owned resources on EOF."""
 
+    async def verify_workspace(self, environment):
+        """Observe the actual login, client build and work routes before native discovery."""
+        raise RuntimeFault("PROVIDER_UNSUPPORTED", "This provider has no verified workspace adapter")
+
+    async def bind_workspace(self, environment):
+        """Adapters may attach native callbacks after verifying their execution boundary."""
+        return await self.verify_workspace(environment)
+
     async def handle(self, method, params):
         if method in {"new", "resolve", "resume", "prepare", "history", "send", "wake", "controls",
-                      "configure", "approve", "stop", "children", "child_history"}:
+                      "configure", "approve", "stop", "children", "child_history", "bind_workspace",
+                      "workspace_controls", "workspace_configure"}:
             operation = getattr(self, method, None)
             if operation:
                 return await operation(**params)

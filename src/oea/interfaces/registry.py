@@ -34,6 +34,11 @@ class OperationRegistry:
         self.parameters[name] = create_model(name.replace(".", "_") + "Parameters", __config__=ConfigDict(extra="forbid"), **fields)
 
     async def call(self, name, params=None, *, correlation_id=None, causation_id=None, consumer_id=None, agent_name=None, user_initiated=False, connection_id=None, provider_thread_id=None, origin_peer_id=None):
+        if origin_peer_id:
+            require(name in {"agents.list", "instances.list", "instances.history", "instances.message",
+                             "sessions.list", "members.list", "runs.submit", "runs.get", "runs.cancel",
+                             "inputs.reply", "messages.send", "artifacts.begin_upload", "projects.list",
+                             "models.list", "sessions.set_archived"}, "PERMISSION_DENIED", "Operation unavailable")
         handler = self.handlers.get(name)
         if handler is None:
             raise RuntimeFault("METHOD_NOT_FOUND", "Operation is not available", operation=name)

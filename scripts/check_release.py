@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 import sys
@@ -120,15 +121,20 @@ def local_link_issue(path: Path, target: str, root=ROOT):
     return None
 
 
+def run_git(root, *arguments, check=True):
+    # On Windows, restoring os.environ can lose empty values from the
+    # process environment. Git requires every indexed config value.
+    return subprocess.run(["git", *arguments], cwd=root, env=os.environ.copy(), check=check, capture_output=True)
+
+
 def git_hygiene_issues(root=ROOT):
     """Check tracked names and root ignore rules, without inspecting Git history."""
     if not (root / ".git").exists():
         return []  # Source archives do not contain Git metadata.
     errors = []
     try:
-        tracked = subprocess.run(["git", "ls-files", "-z"], cwd=root, check=True, capture_output=True).stdout
-        ignored = subprocess.run(["git", "check-ignore", "-v", "--no-index", "--", *sorted(LOCAL_DOCUMENTS)],
-                                 cwd=root, check=False, capture_output=True)
+        tracked = run_git(root, "ls-files", "-z").stdout
+        ignored = run_git(root, "check-ignore", "-v", "--no-index", "--", *sorted(LOCAL_DOCUMENTS), check=False)
     except (OSError, subprocess.CalledProcessError):
         return ["Cannot verify Git index and root ignore rules"]
     for name in tracked.decode("utf-8").split("\0"):

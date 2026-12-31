@@ -1,5 +1,6 @@
 """Trusted file workload executed inside the command's native OS policy."""
 
+import base64
 import json
 import hashlib
 import os
@@ -72,13 +73,47 @@ def list_outputs(request, paths):
             "truncated": truncated, "entry_limit": 1000}
 
 
+def workspace_read(request, paths):
+    path = paths.resolve(request["path"])
+    kind = request["kind"]
+    if kind == "canonicalize":
+        return {"path": path.as_uri()}
+    if kind == "getMetadata":
+        try:
+            info = path.stat()
+        except FileNotFoundError:
+            raise RuntimeFault("NOT_FOUND", "File not found") from None
+        return {"isFile": path.is_file(), "isDirectory": path.is_dir(), "isSymlink": path.is_symlink(),
+                "size": info.st_size, "modifiedAtMs": info.st_mtime_ns // 1000000,
+                "createdAtMs": getattr(info, "st_birthtime_ns", 0) // 1000000}
+    if kind == "readDirectory":
+        entries = []
+        with os.scandir(path) as listing:
+            for item in listing:
+                require(len(entries) < 1000, "RESULT_TOO_LARGE", "Use a narrower directory")
+                if not item.is_symlink() and not Path(item.path).is_junction():
+                    entries.append({"fileName": item.name, "isDirectory": item.is_dir(), "isFile": item.is_file()})
+        return {"entries": entries}
+    require(kind == "read", "INVALID_REQUEST", "Unknown read operation")
+    offset = request.get("offset", 0)
+    with paths.open_read(str(path)) as source:
+        size = os.fstat(source.fileno()).st_size
+        require(offset <= size, "INVALID_REQUEST", "Invalid file offset")
+        source.seek(offset)
+        chunk = source.read(192 * 1024)
+        require(chunk or offset == size, "SOURCE_VERSION_CHANGED", "File changed")
+        return {"data": base64.b64encode(chunk).decode(), "next_offset": offset + len(chunk) if offset + len(chunk) < size else None}
+
+
 def main():
     try:
         request = json.loads(sys.stdin.buffer.readline())
         values = request["paths"]
         paths = WorkspacePaths(**{key: tuple(Path(path) for path in value) if isinstance(value, list)
                                   else Path(value) if value is not None else None for key, value in values.items()})
-        if request["operation"] == "patch":
+        if request["operation"] == "workspace_read":
+            print(json.dumps(workspace_read(request, paths)))
+        elif request["operation"] == "patch":
             print(json.dumps(apply_patch(request["arguments"], paths, baseline=request.get("baseline"), collect=request.get("collect", False)), ensure_ascii=False))
         elif request["operation"] == "file_snapshot":
             print(json.dumps(read_file(paths, request["path"], limit=request["limit"])))

@@ -224,8 +224,7 @@ def peer(acp):
                 complete("handled " + tid)
                 continue
             if params["input"][0]["text"] == "check projected workspace":
-                assert params["sandboxPolicy"] == {"type": "workspaceWrite", "writableRoots": [folder],
-                    "networkAccess": False, "excludeTmpdirEnvVar": True, "excludeSlashTmp": True}
+                assert params["sandboxPolicy"] == {"type": "readOnly"}
                 complete("workspace verified")
                 continue
             if params["input"][0]["text"] == "private":

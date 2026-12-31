@@ -3,7 +3,6 @@
 import importlib.util
 import json
 import shutil
-import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -76,11 +75,11 @@ class ReleaseHygieneTests(unittest.TestCase):
     def test_ignored_files_already_in_the_index_are_rejected(self):
         with tempfile.TemporaryDirectory(prefix="oea-index-contract-") as temp:
             root = Path(temp)
-            subprocess.run(["git", "init", "--quiet"], cwd=root, check=True)
+            release_check.run_git(root, "init", "--quiet")
             (root / "AGENTS.md").write_text("Local development instructions", encoding="utf-8")
             (root / "skills/private").mkdir(parents=True)
             (root / "skills/private/SKILL.md").write_text("Local integration", encoding="utf-8")
-            subprocess.run(["git", "add", "AGENTS.md", "skills/private/SKILL.md"], cwd=root, check=True, capture_output=True)
+            release_check.run_git(root, "add", "AGENTS.md", "skills/private/SKILL.md")
             (root / ".gitignore").write_text("/AGENTS.md\n/PROJECT_SPEC.md\n/skills/\n/mcp/\n", encoding="utf-8")
             errors = release_check.git_hygiene_issues(root)
             self.assertTrue(any("Tracked AGENTS.md" in error for error in errors))

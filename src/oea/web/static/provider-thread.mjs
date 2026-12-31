@@ -34,19 +34,19 @@ export function messageRow(item,product,project){
   </article>`);
 }
 
-export function drawApproval(pane,request,submit){
+export function drawApproval(pane,request,submit,{answerOnly=false}={}){
   if(!request){pane.replaceChildren();delete pane.dataset.request;return;}
   if(pane.dataset.request===request.id)return;
   pane.dataset.request=request.id;
   const fields=request.questions||[];
   pane.innerHTML=`<form>
-    <strong>${icon("shield")}${uiText("等待确认","Waiting for your approval")}</strong>
-    <pre>${escape(request.prompt)}</pre>
+    <strong>${answerOnly?icon("reply")+uiText("等待答复","Waiting for your reply"):icon("shield")+uiText("等待确认","Waiting for your approval")}</strong>
+    ${request.prompt?`<pre>${escape(request.prompt)}</pre>`:""}
     ${fields.map((q,index)=>`<fieldset><legend>${escape(q.label)} ${q.required?"*":""}</legend>
       ${q.choices.map(choice=>`<label><input type="${q.multiple?"checkbox":"radio"}" name="q${index}" value="${escape(choice.id)}"> ${escape(choice.name)}</label>`).join("")}
       ${!q.choices.length||q.other?`<input type="${q.secret?"password":"text"}" autocomplete="off" name="text${index}" ${uiAttr("aria-label",q.label,q.label)}>`:""}
     </fieldset>`).join("")}
-    <footer><button class="btn" value="deny" formnovalidate>${uiText("拒绝","Deny")}</button>
+    <footer>${answerOnly?"":`<button class="btn" value="deny" formnovalidate>${uiText("拒绝","Deny")}</button>`}
     ${request.session?`<button class="btn" value="session">${uiText("本会话允许","Allow for session")}</button>`:""}
     <button class="btn primary" value="once">${fields.length?uiText("提交","Submit"):uiText("允许一次","Allow once")}</button></footer>
   </form>`;

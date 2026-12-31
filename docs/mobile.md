@@ -1,10 +1,10 @@
-# Android direct-link protocol 4 (experimental)
+# Android direct-link protocol 4
 
 [Install and pair](../mobile/README.md) · [中文指南](user-guide.zh-CN.md#android-手机直连) · [Web management routes](web/README.md#management-interface-adapters)
 
 [Connected devices](peer-ui.md) pairs personal and teammate phones using mobile protocol 4. An owner phone can access private projects. Restricting it to selected projects hides other computers’ projects, non-project messages and computer-wide approvals. A teammate’s phone follows each project’s sharing settings.
 
-Both devices must use protocol 4. Pair again after upgrading from 4.7.x. Restricted owner phones have read-only global Agent settings. Archived sessions are read-only. Application data and private workflow execution stay outside this scope. OEA 5.1.2 uses control protocol 9.0, OAP 1.0 and state schema 20.
+Both devices must use protocol 4. Pair again after upgrading from 4.7.x. OEA Agent settings are read-only on phones. Archived sessions are read-only. Application data and private workflow execution stay outside this scope. OEA 5.2.0 uses control protocol 9.0, OAP 1.0 and state schema 21.
 
 ## Pairing and transport
 
@@ -69,9 +69,7 @@ Lists return `items` and a continuation `cursor`. Omit the cursor for the first 
 | `sessions` | `project_id`, `cursor?` | Session archive status |
 | `agents` | `project_id`, `cursor?`, `archived?` | Active or archived Agent settings and revision |
 | `session.archive` | `project_id`, `session_id`, `archived` | Archive or restore a platform session |
-| `agent.archive` | `project_id`, `agent_id`, `revision`, `archived` | Archive or restore an Agent within the pairing grant |
 | `session.create` | `project_id`, `name`, `key` | New session ID and name |
-| `agent.update` | `project_id`, `agent_id`, `revision`, one or more of `name`, `description`, `enabled`, `model_ref` | Updated Agent. A null model reference clears the default. Omitted settings survive. Refresh after a revision conflict. |
 | `instances`, `members`, `chat` | `project_id`, `session_id`, `cursor?` | Instances, addressable members or public group messages |
 | `instance.create` | `project_id`, `session_id`, `agent_id`, `name?`, `key` | New instance identity |
 | `image.upload` | `project_id`, `session_id`, `key`, `offset`, `data`, `final` | Next raw byte offset and, on completion, the artifact `id` |
@@ -79,7 +77,7 @@ Lists return `items` and a continuation `cursor`. Omit the cursor for the first 
 | `chat.send` | `project_id`, `session_id`, `text`, `image_ids?`, `key`, `mentions?`, `agent_mentions?`, `external_mentions?`, `reply_to?`, `notify_only?` | Message ID, delivery and conversation status counts, and any delivery issues |
 | `watch` | `project_id`, `session_id`, `instance_id?`, `group?`, or empty arguments | Subscribe to the selected instance or public group, or unsubscribe |
 | `history` | `project_id`, `session_id`, `instance_id`, `cursor?` | Messages, current or recent run, pending input and available live text. The current page includes `model`, `context_usage` and, for personal phones, `usage_summary`. |
-| `instance.model` | `project_id`, `session_id`, `instance_id`, `revision`, `model_ref` | Select an enabled API Box model on an ordinary instance. Use null to inherit the Agent default. Accepted runs retain their original model. |
+| `artifacts.read` | `project_id`, `session_id`, `instance_id`, `artifact_id`, `offset?` | Read an authorized published file in Base64 chunks of up to 192 KiB. Follow `next_offset` until null and verify `sha256`. |
 | `run.send` | `project_id`, `session_id`, `instance_id`, `text`, `image_ids?`, `key` | Submitted run ID and state |
 | `run.cancel` | `project_id`, `session_id`, `instance_id`, `run_id` | Cancellation request and observed state |
 | `input.reply` | `project_id`, `session_id`, `instance_id`, `run_id`, `request_id`, `text`, `key` | Answer the original human input request |
@@ -167,3 +165,9 @@ A group message can carry `product` separately from the sender's display name. E
 ### Usage views
 
 When the ready frame advertises `usage_center`, a personal phone can request `usage.summary`. Limited pairings supply an authorized `project_id`. Full personal pairings also support `usage.settings` and `usage.configure`. In `devices`, `local` identifies the paired computer. The phone has no usage row. See the [usage contract](budgets/README.md#usage-center).
+
+## Project conversations in 5.2.0
+
+The Host rejects `agent.update`, `agent.archive` and `instance.model` with `PERMISSION_DENIED` for both phone roles. The project computer controls Agent definitions, models and lifecycle. For collaborators, direct chat and group mention permissions are independent.
+
+An unrestricted personal phone can use `peers.catalog` and `peers.request` for authorized shared projects. With `provider_workspace` enabled, use `peers.provider_workspace`, `peers.project_provider`, `peers.projected_providers` and `peers.provider_action` for [remote work](api.md#cross-device-conversations). A teammate phone or a restricted pairing cannot relay access to another computer. See [compatibility](releases/5.2.0.md).

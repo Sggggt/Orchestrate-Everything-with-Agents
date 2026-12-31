@@ -1,5 +1,7 @@
 """Resolved filesystem grants and one effective local execution environment."""
 
+from __future__ import annotations
+
 import os
 import stat
 import sys
@@ -12,10 +14,13 @@ from functools import lru_cache
 from dataclasses import dataclass, field, replace
 from contextlib import contextmanager
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from oea.contracts.configuration import Workspace
 from oea.contracts.errors import RuntimeFault, require
 from oea.workspace.paths import safe_child, directory_intersection
+
+if TYPE_CHECKING:
+    from oea.contracts.configuration import Workspace
 
 
 BASE_ENV = frozenset("PATH SYSTEMROOT SYSTEMDRIVE WINDIR COMSPEC PATHEXT LANG LC_ALL".split())
@@ -381,6 +386,9 @@ class ExecutionEnvironment:
         env.update(XDG_CACHE_HOME=str(temporary / "cache"), PIP_CACHE_DIR=str(temporary / "pip-cache"),
                    npm_config_cache=str(temporary / "npm-cache"), GOCACHE=str(temporary / "go-cache"),
                    PYTHONDONTWRITEBYTECODE="1", PYTHONUTF8="1")
+        if os.name == "nt" and self.settings.sandbox == "native":
+            # The container may virtualize GetTempPath to a non-existent package directory.
+            env["GOTMPDIR"] = str(temporary)
         env.update(self.settings.environment)
         env.update(additions or {})
         env.update(TEMP=str(temporary), TMP=str(temporary), TMPDIR=str(temporary),

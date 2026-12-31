@@ -14,7 +14,7 @@ class AgentFactory:
         self.host = host
 
     def names(self, context):
-        if context.scope.source == "application":
+        if context.scope.source == "application" or context.run.get("origin_peer_id"):
             return []
         current = context.current_definition()
         result = []

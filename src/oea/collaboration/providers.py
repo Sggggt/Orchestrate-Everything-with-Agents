@@ -174,6 +174,10 @@ class Providers:
                 self.registry.pop(key, None)
             expired = [self.clients.pop(k) for k in list(self.clients) if k[1] == key]
             self.paired.difference_update(expired)
+            if changed and self.host.peers.connections:
+                # Revoke project-side work before waiting for the old native
+                # client to shut down. A replacement may advertise the same name.
+                await self.host.peers.publish()
             await self.close_clients(expired)
             if self.host.peers.projections.workers:
                 await self.host.peers.projections.revalidate()

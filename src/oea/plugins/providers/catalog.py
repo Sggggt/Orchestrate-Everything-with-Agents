@@ -3,11 +3,12 @@
 import json
 import hashlib
 import os
+import platform
 import shutil
 from functools import lru_cache
 from pathlib import Path
 import struct
-from typing import Literal
+from typing import Annotated, Literal
 import zlib
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -37,7 +38,17 @@ def projection_supported(spec, root):
         return False
     if spec.id in BUNDLED_ROOTS:
         return root == BUNDLED_ROOTS[spec.id]
-    expected = CATALOG["projection_digests"].get(spec.id)
+    return _verified_package(spec.id, root)
+
+
+def verified_provider_files(product, root):
+    """Export only the bytes verified in this read, even if the directory changes later."""
+    files = {}
+    return files if _verified_package(product, root, files) else None
+
+
+def _verified_package(product, root, files=None):
+    expected = CATALOG["projection_digests"].get(product)
     if expected is None:
         return False
     fingerprint = hashlib.sha256()
@@ -46,10 +57,40 @@ def projection_supported(spec, root):
         if path.resolve() != path:
             return False
         data = path.read_bytes()
-        if path.suffix in {".py", ".txt", ".json"} or relative == "LICENSE":
+        if files is not None:
+            files[relative] = data
+        if path.suffix in {".py", ".txt", ".json", ".mjs"} or relative == "LICENSE":
             data = data.replace(b"\r\n", b"\n")
         fingerprint.update(relative.encode() + b"\0" + hashlib.sha256(data).digest())
     return fingerprint.hexdigest() == expected
+
+
+def workspace_build(registration):
+    """Only a trusted package can nominate a client build for a workspace."""
+    profile = registration.spec.workspace
+    if not profile or not registration.projectable:
+        return None
+    return profile.builds.get(platform.system())
+
+
+def accepts_build(declared, actual):
+    """Initial negotiation can offer several builds. A saved session pins one."""
+    return isinstance(actual, str) and bool(actual) and (
+        actual in declared if isinstance(declared, list) else actual == declared)
+
+
+Build = Annotated[str, Field(min_length=1)]
+
+
+class WorkspaceProfile(BaseModel):
+    """Optional Provider v2 contract carried by the verified adapter package."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+    protocol: Literal[1]
+    transport: Literal["native", "mcp", "hybrid"]
+    builds: dict[Literal["Windows", "Linux"], Build | Annotated[list[Build], Field(min_length=1)]] = Field(min_length=1)
+    targets: list[Literal["Windows", "Linux"]] = Field(min_length=1)
+    disabled: list[Literal["children", "background", "commands", "network"]] = Field(default_factory=list)
 
 
 class ClientIntegration(BaseModel):
@@ -105,6 +146,7 @@ class ProviderSpec(BaseModel):
     executable: str | None = Field(default=None, pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_.-]*$")
     isolated: bool = False
     home_tool: bool = False
+    workspace: WorkspaceProfile | None = None
     windows_npm: str | None = Field(default=None, pattern=r"^[@a-zA-Z0-9*_/.-]+$")
 
     def matches(self, name):
@@ -145,6 +187,7 @@ def parse(manifest, root=None):
     if spec.protocol == 2:
         require(spec.native_id and spec.logo, "INVALID_PLUGIN", "Agent Provider v2 requires native_id and logo.png")
     else:
+        require(spec.workspace is None, "INVALID_PLUGIN", "Workspaces require Agent Provider v2")
         # Existing v1 registrations remain readable after an upgrade. New packages must identify their sessions.
         require(root is None and not spec.native_id and not spec.logo,
                 "INVALID_PLUGIN", "Install an Agent Provider v2 package with a native ID and product logo")
@@ -163,12 +206,11 @@ def parse(manifest, root=None):
     return spec
 
 
-@lru_cache(maxsize=1)
-def _codex_desktop():
+@lru_cache
+def _windows_package(family, binary):
     """Resolve the current user's registered desktop package without launching PowerShell."""
     import ctypes as ct
     api = ct.WinDLL("kernel32")
-    family = "OpenAI.Codex_2p2nqsd0c76g0"
     count, size = ct.c_uint32(), ct.c_uint32()
     find = api.GetPackagesByPackageFamily
     if find(family, ct.byref(count), None, ct.byref(size), None) != 122:  # ERROR_INSUFFICIENT_BUFFER
@@ -182,31 +224,32 @@ def _codex_desktop():
             continue
         path = ct.create_unicode_buffer(length.value)
         if not api.GetPackagePathByFullName(name, ct.byref(length), path):
-            binary = Path(path.value) / "app/resources/codex.exe"
-            if binary.is_file():
-                return binary
+            candidate = Path(path.value) / binary
+            if candidate.is_file():
+                return candidate
     return None
 
 
 def command(spec):
     """Find a native binary without running plugin code, shell shims or project commands."""
-    if os.name == "nt" and spec.id == "codex" and spec.executable == "codex":
-        binary = _codex_desktop()
-        if binary and not binary.is_file():
-            _codex_desktop.cache_clear()
-            binary = _codex_desktop()
-        if binary:
-            return (str(binary),)
-    if spec.id == "deepseek-harness" and not spec.executable:
+    # Only the installed catalog may nominate a desktop package or local app files.
+    entry = CATALOG["provider_commands"].get(spec.id, {})
+    if spec.executable == entry.get("executable"):
         if os.name == "nt":
-            base = os.environ.get("LOCALAPPDATA")
-            if not base or not Path(base).is_absolute():
-                return None
-            app = Path(base) / "Programs/DeepSeek Harness"
-            # An empty tuple asks the signed-off adapter to start its bundled Electron runtime.
-            return () if (app / "DeepSeek Harness.exe").is_file() and (app / "resources/app.asar").is_file() else None
-        executable = shutil.which("dsh")
-        return (executable,) if executable and Path(executable).is_absolute() else None
+            if package := entry.get("windows_package"):
+                binary = _windows_package(**package)
+                if binary and not binary.is_file():
+                    _windows_package.cache_clear()
+                    binary = _windows_package(**package)
+                if binary:
+                    return (str(binary),)
+            if files := entry.get("windows_files"):
+                base = Path(os.environ.get("LOCALAPPDATA", ""))
+                # An empty tuple asks the adapter to launch the installed desktop runtime.
+                return () if base.is_absolute() and all((base / f).is_file() for f in files) else None
+        elif name := entry.get("posix_command"):
+            executable = shutil.which(name)
+            return (executable,) if executable and Path(executable).is_absolute() else None
     if not spec.executable:
         return ()
     paths = [Path(p) for p in os.get_exec_path() if Path(p).is_absolute()]
@@ -215,7 +258,7 @@ def command(spec):
     binary = spec.executable + (".exe" if os.name == "nt" else "")
     for base in paths:
         path = base / binary
-        if path.is_file() and os.access(path, os.X_OK):
+        if os.access(path, os.X_OK) and path.is_file():
             return (str(path),)
     if os.name == "nt" and spec.windows_npm:
         for base in paths:

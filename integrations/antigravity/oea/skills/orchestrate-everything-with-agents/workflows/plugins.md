@@ -9,12 +9,14 @@
 5. 编辑插件引用的 MCP 使用 plugins.configure_component，首次保存自动另建专用连接。独立登记通过原 mcp 操作管理。卸载保留第三方原件与历史。
 6. 外部控制 MCP 配置在外部宿主，使用已认证的共享平台操作；不得作为 OEA 内部上游自注册。OAP 应用不因此取得管理或协作权限。
 
+协作设备发起的工作及其派生工作不能调用 plugin_options、create_agent 或 build_plugin。已有助手的私聊和群聊 @ 独立授权，助手创建、模型和工作目录由项目电脑管理。自定义 Provider 仅限本机。远程工作（实验性）要求受信版本、登录和工作环境均通过核验，项目操作只在工作电脑执行，断线不能改到程序运行电脑执行。
+
 Agent Factory 和 Plugin Creator 升版后，宿主启动时更新对应的官方 Skill。保留原启用状态、移除状态及绑定。用 skills.get 核对实际修订，按需用 skills.refresh 刷新已授权的源变更。已接受 Run 保留原快照。
 
 ## 第三方对话插件
 
 Agent Provider v2 由插件根目录的 plugin.json 声明 extensions.org.oea.agent_provider，provider.py 实现原生会话操作。协议、权限和事件转换放在包内 adapter/ 模块，使用相对导入。可选的 launch_modes 只用于显式新建独立会话。每个新登录都需要专属进程时用 isolated=true。声明 images 的插件要同时处理私聊发送和群聊唤醒的图片，历史只返回 image_ids，不能保存 Base64。桌面客户端安装配置只从随包的 client_integration 声明读取。
 
-宿主内置的 Codex、Antigravity 和 Claude Code 对话插件随 OEA 更新。DeepSeek Harness 和 Hermes Agent 的可选对话插件在发行包的 `packages/` 中。跨机共享需要本版的 2.1.2 插件，旧版 2.0.0、2.1.0 和 2.1.1 仍可在本机使用。通过 `peers.list` 的 `supported_providers` 核对已启用且支持共享的工具，按需用 `peers.provider_sharing` 核对可见范围。用 `plugins.install` 安装第三方包，更新已有登记时用 `plugins.update`，传入当前 `expected_revision` 和稳定的幂等键。用 `plugins.set_enabled` 启停，`plugins.remove` 移除。`plugins.build` 只组合已有 MCP 和 Skill。客户端 OEA 集成另行安装。更新后重新加载控制 MCP，在目标会话重新登录并核对成员资格、原生会话绑定和实际唤醒结果。
+宿主内置的 Codex、Antigravity 和 Claude Code 对话插件随 OEA 更新。DeepSeek Harness 和 Hermes Agent 的可选对话插件在发行包的 `packages/` 中。本版可选插件为 2.2.0。项目与程序分属两台电脑时，还须核对 peers.catalog 返回的 workspace_protocol 和 available。通过 `peers.list` 的 `supported_providers` 核对已启用且支持共享的工具，按需用 `peers.provider_sharing` 核对可见范围。用 `plugins.install` 安装第三方包，更新已有登记时用 `plugins.update`，传入当前 `expected_revision` 和稳定的幂等键。用 `plugins.set_enabled` 启停，`plugins.remove` 移除。`plugins.build` 只组合已有 MCP 和 Skill。客户端 OEA 集成另行安装。更新后重新加载控制 MCP，在目标会话重新登录并核对成员资格、原生会话绑定和实际唤醒结果。
 
 新安装或更新的会话插件必须声明 protocol 2、native_id 和 logo（logo.png）。按声明的 thread_id、conversation_id 或 session_id 字段返回原生标识。未收到原生 ID 时不推断窗口或会话。电脑端主页标签关闭只收起对话，登出需单独操作。

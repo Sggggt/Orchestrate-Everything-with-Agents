@@ -61,24 +61,34 @@ private fun WindowUsage.description(): String {
 @Composable
 internal fun ComposerControls(model: ChatModel, enabled: Boolean, modifier: Modifier) {
     val state = model.screen
-    val agent = state.route.page == Page.Agent
     val settings = state.controls
+    if (state.route.projected) {
+        Row(modifier) {
+            if (state.supports("controls") && state.canChat) TextButton(onClick = { model.panel(Panel.ProjectionSettings) },
+                enabled = enabled && !state.feed.task.running) { Text(usageText("会话设置", "Settings")) }
+        }
+        return
+    }
     if (settings == Controls()) {
         Spacer(modifier)
         return
     }
-    val active = enabled && settings.editable && (agent || !state.feed.task.running)
+    val active = enabled && settings.editable && !state.feed.task.running
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         if (settings.commands.isNotEmpty()) Text("/", Modifier.clickable(enabled = enabled, role = Role.Button) {
             model.panel(Panel.Commands)
         }.semantics { contentDescription = "命令和技能" }.padding(horizontal = 10.dp, vertical = 8.dp),
             fontSize = 18.sp, fontWeight = titleWeight, color = palette.primary)
-        Row(Modifier.weight(1f), horizontalArrangement = if (agent) Arrangement.End else Arrangement.Start,
-            verticalAlignment = Alignment.CenterVertically) {
-            if (agent) WindowGauge(model)
-            val label = settings.model?.label.orEmpty().ifBlank { if (agent) "模型" else state.route.providerName }
+        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.Start,
+            verticalAlignment = Alignment.CenterVertically) options@{
+            if (state.route.page == Page.Agent) {
+                WindowGauge(model)
+                Text(settings.model?.label.orEmpty(), Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                return@options
+            }
+            val label = settings.model?.label.orEmpty().ifBlank { state.route.providerName }
             Row(Modifier.weight(1f, fill = false).clickable(enabled = active &&
-                (agent || !settings.model?.choices.isNullOrEmpty()), role = Role.Button) { model.panel(Panel.Model) }
+                !settings.model?.choices.isNullOrEmpty(), role = Role.Button) { model.panel(Panel.Model) }
                 .padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(label, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis,
                     fontWeight = titleWeight, fontSize = 14.sp)
@@ -152,8 +162,7 @@ internal fun ProviderStatus(model: ChatModel, enabled: Boolean) {
 internal fun ConversationOptions(panel: Panel, model: ChatModel, enabled: Boolean) {
     val state = model.screen
     val settings = state.controls
-    val agent = state.route.page == Page.Agent
-    val active = enabled && settings.editable && (agent || !state.feed.task.running)
+    val active = enabled && settings.editable && !state.feed.task.running
     if (panel == Panel.Window) return WindowPanel(model, active)
     if (panel == Panel.Commands) {
         var search by remember { mutableStateOf("") }
@@ -255,10 +264,7 @@ internal fun ConversationOptions(panel: Panel, model: ChatModel, enabled: Boolea
         }
     }
     val setting = when { permissions -> settings.permission; approval -> settings.approval; else -> settings.model }
-    val choices = if (agent) listOf(Choice("", "沿用默认模型")) +
-        state.choices.items.map { Choice(it.id, it.name) } else setting?.choices.orEmpty()
-    if (agent) Text("仅对后续消息生效", color = palette.onSurfaceVariant)
-    if (state.picking) LinearProgressIndicator(Modifier.fillMaxWidth())
+    val choices = setting?.choices.orEmpty()
     LazyColumn(Modifier.fillMaxWidth().heightIn(max = 440.dp)) {
         items(choices, key = { it.id }) { item ->
             Row(Modifier.fillMaxWidth().clickable(enabled = active) {
@@ -272,9 +278,6 @@ internal fun ConversationOptions(panel: Panel, model: ChatModel, enabled: Boolea
                 }
                 if (setting?.value == item.id) Icon(Icons.Rounded.Check, "已选中", tint = palette.primary)
             }
-        }
-        if (agent && state.choices.cursor != null) item {
-            TextButton(onClick = { model.loadChoices(true) }, enabled = !state.picking) { Text("加载更多") }
         }
     }
 }
@@ -294,7 +297,7 @@ private fun WindowPanel(model: ChatModel, active: Boolean) {
         if (state.route.page == Page.Agent) {
             Text("上次发送时的上下文用量。", color = palette.onSurfaceVariant)
             settings.capacity?.let { Text("上下文长度   ${"%,d".format(it)} tokens") }
-        } else if (state.providerInfo?.capabilities?.contains("context_window") == true) {
+        } else if (state.supports("context_window") && !state.route.linked) {
             var text by remember(settings.capacity) { mutableStateOf(settings.capacity?.toString().orEmpty()) }
             val value = text.toIntOrNull()
             val canResume = settings.canResume || state.feed.messages.isNotEmpty()

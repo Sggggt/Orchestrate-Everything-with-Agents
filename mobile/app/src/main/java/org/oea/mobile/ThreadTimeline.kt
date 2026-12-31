@@ -39,16 +39,17 @@ internal fun WorkSteps(route: Route, steps: List<Message>) {
     val counts = remember(steps) { steps.groupingBy { it.kind }.eachCount() }
     val summary = counts.entries.joinToString(" · ") { (kind, count) ->
         when (kind) {
-            "reasoning" -> if (count == 1) "思考摘要" else "$count 段思考摘要"
-            "command" -> "$count 条命令"
-            "file" -> "$count 次文件变更"
-            else -> "$count 次工具使用"
+            "reasoning" -> if (count == 1) usageText("思考摘要", "Reasoning summary")
+                else usageText("$count 段思考摘要", "$count reasoning summaries")
+            "command" -> usageText("$count 条命令", if (count == 1) "1 command" else "$count commands")
+            "file" -> usageText("$count 次文件变更", if (count == 1) "1 file change" else "$count file changes")
+            else -> usageText("$count 次工具使用", if (count == 1) "1 tool call" else "$count tool calls")
         }
     }
     val title = when {
-        failure != null -> "执行失败 · " + failure.title
-        running?.kind == "reasoning" -> "思考中"
-        running != null -> running.title.ifBlank { "正在处理" }
+        failure != null -> usageText("执行失败 · ", "Failed · ") + failure.title
+        running?.kind == "reasoning" -> usageText("思考中", "Thinking")
+        running != null -> running.title.ifBlank { usageText("正在处理", "Working") }
         steps.size == 1 && steps[0].kind == "tool" -> steps[0].title.ifBlank { summary }
         else -> summary
     }
@@ -61,7 +62,7 @@ internal fun WorkSteps(route: Route, steps: List<Message>) {
             Text(title, Modifier.weight(1f, fill = false), fontSize = 14.sp, color = tint, maxLines = 1,
                 overflow = TextOverflow.Ellipsis)
             Icon(if (expanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
-                if (expanded) "收起步骤" else "展开步骤", Modifier.size(18.dp), tint)
+                if (expanded) usageText("收起步骤", "Collapse steps") else usageText("展开步骤", "Expand steps"), Modifier.size(18.dp), tint)
         }
         if (expanded) Column(Modifier.padding(start = 12.dp, top = 6.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             steps.forEach { step -> key(step.id) { TranscriptMessage(route, step) } }
@@ -78,10 +79,11 @@ internal fun FollowUps(model: ChatModel, enabled: Boolean) {
         color = palette.surfaceVariant.copy(alpha = 0.5f)) {
         Column(Modifier.padding(horizontal = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(if (model.runQueue) "回合结束后发送 · ${queue.size}" else "排队已暂停 · ${queue.size}",
+                Text(if (model.runQueue) usageText("回合结束后发送 · ${queue.size}", "Queued · ${queue.size}")
+                    else usageText("排队已暂停 · ${queue.size}", "Paused · ${queue.size}"),
                     Modifier.weight(1f), fontSize = 13.sp, color = palette.onSurfaceVariant)
                 TextButton(onClick = model::toggleQueue, enabled = enabled) {
-                    Text(if (model.runQueue) "暂停" else "继续")
+                    Text(if (model.runQueue) usageText("暂停", "Pause") else usageText("继续", "Resume"))
                 }
             }
             Column(Modifier.heightIn(max = 128.dp).verticalScroll(rememberScrollState())) {
@@ -89,10 +91,10 @@ internal fun FollowUps(model: ChatModel, enabled: Boolean) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(text, Modifier.weight(1f), fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         if (i == 0) TextButton(onClick = model::sendQueued, enabled = enabled) {
-                            Text(if (running) "立即追加" else "立即发送")
+                            Text(if (running) usageText("立即追加", "Send now") else usageText("立即发送", "Send now"))
                         }
                         IconButton(onClick = { model.removeQueued(i) }, enabled = !model.busy) {
-                            Icon(Icons.Rounded.Close, "移除排队消息", Modifier.size(17.dp))
+                            Icon(Icons.Rounded.Close, usageText("移除排队消息", "Remove queued message"), Modifier.size(17.dp))
                         }
                     }
                 }

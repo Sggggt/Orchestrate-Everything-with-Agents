@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "provider-codex",
-  "version": "5.1.2",
+  "version": "5.2.0",
   "description": "Group mentions and signed-in conversations through the Codex CLI.",
   "extensions": {
     "org.oea": {
@@ -9,6 +9,12 @@
         "protocol": 2,
         "id": "codex",
         "name": "Codex",
+        "workspace": {
+          "protocol": 1,
+          "transport": "hybrid",
+          "builds": {"Windows": "codex-cli 0.180.0-alpha.5.1", "Linux": "codex-cli 0.180.0-alpha.5.1"},
+          "targets": ["Windows", "Linux"]
+        },
         "thread_metadata": [
           [
             "threadId"

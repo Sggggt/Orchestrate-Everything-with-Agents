@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "provider-hermes",
-  "version": "2.1.2",
+  "version": "2.2.0",
   "description": "Private conversations and directed group mentions through Hermes Agent ACP.",
   "license": "MIT",
   "extensions": {
@@ -11,6 +11,13 @@
         "id": "hermes",
         "name": "Hermes Agent",
         "isolated": true,
+        "workspace": {
+          "protocol": 1,
+          "transport": "native",
+          "builds": {"Windows": "1.0.6", "Linux": "1.0.6"},
+          "targets": ["Windows", "Linux"],
+          "disabled": ["background"]
+        },
         "capabilities": [
           "controls",
           "approve",

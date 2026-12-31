@@ -20,15 +20,16 @@ class PeerGroupTests(PeerCase):
         for i in range(12):
             await self.b.agents.save(AgentDefinition(id=f"agent{i}", name=f"Agent {i}", project_id="p",
                 instructions=Instructions(system="文" * 16384)))
+        await self.share(self.b, "p", agent_access=[dict(agent_id=f"agent{i}", allow_chat=True,
+                                                        allow_mentions=False) for i in range(12)])
         _, bid = await self.pair(self.a, self.b)
 
         async def read(op, params):
             return await call(self.a, "peers.request", peer_id=bid, operation=op, params=params)
 
         agents = await read("agents.list", {"project_id": "p"})
-        self.assertIsNotNone(agents["cursor"])
-        rest = await read("agents.list", {"project_id": "p", "cursor": agents["cursor"]})
-        self.assertEqual([row["id"] for row in agents["items"] + rest["items"]], [f"agent{i}" for i in range(12)])
+        self.assertEqual([row["id"] for row in agents["items"]], [f"agent{i}" for i in range(12)])
+        self.assertTrue(all(set(item) == {"id", "name", "description", "enabled"} for item in agents["items"]))
         for i in range(3):
             await call(self.a, "peers.request", peer_id=bid, operation="messages.send",
                        params=dict(scope, text=str(i) + "文" * 65000), idempotency_key=secrets.token_hex(16))
@@ -43,6 +44,7 @@ class PeerGroupTests(PeerCase):
         await self.b.projects.create("Private", project_id="q", visibility="private")
         await self.b.agents.save(AgentDefinition(id="worker", name="Worker", project_id="p"))
         _, bid = await self.pair(self.a, self.b)
+        await self.enable_agent(self.b, "p", "worker")
         create = dict(peer_id=bid, operation="session.create", params={"project_id": "p", "name": "Team"},
                       idempotency_key=secrets.token_hex(16))
         session = await call(self.a, "peers.request", **create)
@@ -84,76 +86,79 @@ class PeerGroupTests(PeerCase):
                 rejoined, = (await self.b.members.list(**scope))["items"]
                 self.assertEqual(rejoined["id"], member["id"])
 
-    async def test_unpaired_block_prevents_agent_wakes_in_every_shared_group(self):
-        c = await self.open_host("c")
+    async def test_private_chat_and_group_mentions_have_independent_grants(self):
         answer = Completion(text="Handled", usage={"prompt_tokens": 20, "completion_tokens": 3})
-        c.model_api = SimpleNamespace(complete=AsyncMock(return_value=answer))
-        await self.b.projects.create("Project", project_id="p", visibility="shared")
-        await c.projects.create("Private", project_id="local", visibility="private")
-        model = await register_model(c, Model(base_url="https://example.invalid/v1", model="example"))
-        await c.agents.save(AgentDefinition(id="worker", name="Original", project_id="local", model_ref=model))
+        self.b.model_api = SimpleNamespace(complete=AsyncMock(return_value=answer))
+        await self.b.projects.create("Project", project_id="p", visibility="private")
+        model = await register_model(self.b, Model(base_url="https://example.invalid/v1", model="example"))
+        await self.b.agents.save(AgentDefinition(id="worker", name="Reviewer", project_id="p", model_ref=model))
+        session = await self.b.sessions.create("p")
+        member = await self.b.instances.create(session["id"], "worker")
+        scope = dict(project_id="p", session_id=session["id"])
         aid, bid = await self.pair(self.a, self.b)
-        cid, _ = await self.pair(c, self.b)
-        await self.catalog(c, "p")
-        bound = await call(c, "peers.bind", peer_id=bid, project_id="p", agent_id="worker", name="Reviewer")
-        groups = []
-        for _ in range(2):
-            session = await self.b.sessions.create("p")
-            scope = {"session_id": session["id"], "project_id": "p"}
-            for peer_id in (aid, cid):
-                await call(self.b, "peers.group_member", peer_id=peer_id, **scope)
-            room = await call(c, "peers.join_agent", agent_id=bound["agent_id"], session_id=session["id"])
-            groups.append({**scope, "external_mentions": [room["member_id"]], "text": "Review"})
+        c = await self.open_host("c")
+        await self.pair(c, self.b)
+        await self.catalog(self.a)
 
-        async def mention(params):
-            return await call(self.a, "peers.request", peer_id=bid, operation="messages.send",
+        async def request(operation, params, caller=None):
+            return await call(caller or self.a, "peers.request", peer_id=bid, operation=operation,
                               params=params, idempotency_key=secrets.token_hex(16))
 
         async def runs():
-            return await c.store.call(lambda db: rows(db, "SELECT state,origin_peer_id FROM runs"))
+            return await self.b.store.call(lambda db: rows(db, "SELECT state,origin_peer_id FROM runs"))
 
-        self.assertEqual((await mention(groups[0]))["issues"], [])
+        start = dict(scope, agent_id="worker")
+        mention = dict(scope, text="Review", mentions=[member["id"]])
+        await self.share(self.b, "p")
+        await self.catalog(self.a, "p")
+        self.assertEqual((await request("agents.list", {"project_id": "p"}))["items"], [])
+        with self.assertRaises(RuntimeFault):
+            await request("instance.create", start)
+        await self.enable_agent(self.b, "p", "worker", chat=False, mentions=True)
+        ids = {item["id"] for item in (await request("members.list", scope))["items"]}
+        self.assertIn(member["id"], ids)
+        with self.assertRaises(RuntimeFault):
+            await request("instances.history", dict(scope, instance_id=member["id"]))
+        with self.assertRaises(RuntimeFault):
+            await request("instance.create", start)
+        self.assertFalse((await request("messages.send", mention))["issues"])
         result = await eventually(runs, lambda page: page and page[0]["state"] not in {"accepted", "running"})
         self.assertEqual(result, [{"state": "completed", "origin_peer_id": aid}])
-        scope = {key: groups[0][key] for key in ("project_id", "session_id")}
 
-        async def history():
-            page = await call(self.a, "peers.request", peer_id=bid, operation="messages.list", params=scope)
-            return page["items"][0]
-
-        saved = await eventually(history, lambda row: row["deliveries"][0].get("run_state") == "completed")
-        delivery, = saved["deliveries"]
-        self.assertTrue(delivery["work_accepted"])
-        self.assertNotIn("remote_run_id", delivery)
-        self.assertNotIn("Handled", str(saved))
-        # Simulate a terminal notification lost during a disconnect.
-        await self.b.store.call(lambda db: db.execute("UPDATE participant_deliveries SET run_state='accepted' WHERE message_id=?",
-                                                     (saved["id"],)))
-        await self.b.peers.chat.reconcile(self.b.peers.connections[cid])
-        self.assertEqual((await history())["deliveries"][0]["run_state"], "completed")
+        await self.enable_agent(self.b, "p", "worker")
+        self.assertNotIn(member["id"], {item["id"] for item in (await request("members.list", scope))["items"]})
+        self.assertTrue((await request("messages.send", mention))["issues"])
+        instance = await request("instance.create", start)
+        thread = dict(scope, instance_id=instance["id"])
+        self.assertEqual([row["id"] for row in (await request("instances.list", scope))["items"]], [instance["id"]])
+        self.assertEqual((await request("instances.list", scope, c))["items"], [])
+        for operation, params in (("runs.submit", dict(thread, text="Other")), ("instances.history", thread)):
+            with self.subTest(operation=operation), self.assertRaises(RuntimeFault):
+                await request(operation, params, c)
+        run = await request("runs.submit", dict(thread, text="Hello"))
+        await self.b.runs.result(run["id"], timeout=15)
+        history = await request("instances.history", thread)
+        self.assertIn("Handled", str(history))
+        self.assertNotIn("Review", str(history.get("items")))
+        await self.enable_agent(self.b, "p", "worker", mentions=True, scope="selected_peers", peers=[aid])
+        await self.catalog(c)
         with self.assertRaises(RuntimeFault):
-            await self.b.peers.chat.record_result(aid, dict(scope, message_id=saved["id"], member_id=delivery["member_id"],
-                                                           run_id="run_" + secrets.token_hex(16), state="failed"))
-        self.assertEqual({row["peer_id"] for row in (await call(c, "peers.list"))["items"]}, {bid})
-        policy = dict(agent_id=bound["agent_id"], wake_scope="paired_peers", excluded_peer_ids=[], expected_revision=1)
-        saved = await call(c, "peers.agent_wake_policy", **policy)
-        self.assertTrue((await mention(groups[1]))["issues"])
-        with self.assertRaises(RuntimeFault) as stale:
-            await call(c, "peers.agent_wake_policy", **policy)
-        self.assertEqual(stale.exception.code, "REVISION_CONFLICT")
-        policy.update(expected_revision=saved["revision"], wake_scope="project_members", excluded_peer_ids=[aid])
-        saved = await call(c, "peers.agent_wake_policy", **policy)
-        self.assertTrue((await mention(groups[1]))["issues"])
-        policy.update(expected_revision=saved["revision"], excluded_peer_ids=[])
-        await call(c, "peers.agent_wake_policy", **policy)
-        await call(c, "peers.update", peer_id=aid, action="block")
-        for params in groups:
-            result = await mention(params)
-            self.assertTrue(result["issues"])
-            self.assertNotIn("blocked", str(result).lower())
-            self.assertNotIn("拉黑", str(result))
-        self.assertEqual(len(await runs()), 1)
-        c.model_api.complete.assert_awaited_once()
+            await request("messages.send", mention, c)
+        self.assertFalse((await request("messages.send", mention))["issues"])
+        await eventually(runs, lambda page: len(page) == 3 and all(r["state"] == "completed" for r in page))
+        await self.enable_agent(self.b, "p", "worker", chat=False, mentions=True)
+        with self.assertRaises(RuntimeFault):
+            await request("instances.history", thread)
+        with self.assertRaises(RuntimeFault):
+            await request("runs.submit", dict(thread, text="Denied"))
+        await self.share(self.b, "p", visibility="private")
+        await self.catalog(self.a)
+        with self.assertRaises(RuntimeFault):
+            await request("messages.send", mention)
+        self.assertEqual(len(await runs()), 3)
+        self.assertTrue(all(row["origin_peer_id"] == aid for row in await runs()))
+        self.assertEqual(self.b.model_api.complete.await_count, 3)
+        self.assertEqual(await self.a.store.call(lambda db: rows(db, "SELECT id FROM runs")), [])
 
     async def test_public_attribution_and_delivery_after_disconnect_and_departure(self):
         c = await self.open_host("c")

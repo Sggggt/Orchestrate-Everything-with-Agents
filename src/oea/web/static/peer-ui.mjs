@@ -23,6 +23,16 @@ const failures={
   PERMISSION_DENIED:["当前没有此操作的权限。","You do not have permission to do that."],
   INVALID_REQUEST:["请检查填写的内容。","Check the information you entered."],
   PEER_OFFLINE:["对方设备已离线。","The other device is offline."],
+  PROVIDER_UNSUPPORTED:["程序暂不支持跨机工作。","This app does not support working across computers."],
+  PROVIDER_LOGIN:["请先在运行电脑上登录该程序。","Sign in to the app on the host computer first."],
+  LOGIN_CHANGED:["运行电脑上的登录已更换，请核对原账号。","The host login changed. Check the original account."],
+  PROVIDER_CHANGED:["运行电脑上的程序版本或设置已变化。","The host app version or settings changed."],
+  PROVIDER_CONFIG:["请先在运行电脑上核对程序的模型设置。","Check the app’s model settings on the host computer."],
+  PROVIDER_BUSY:["请先等待当前任务结束。","Wait for the current task to finish."],
+  WORKSPACE_UNAVAILABLE:["请先在项目设置中选择文件夹。","Choose a folder in project settings first."],
+  MCP_NOT_DISCOVERED:["请先在工作电脑上刷新所选 MCP 服务的工具列表。","Refresh the selected MCP server’s tools on the work computer first."],
+  PLUGIN_DISABLED:["所选插件已停用。","The selected plugin is disabled."],
+  PLUGIN_UNAVAILABLE:["所选插件不可用。","The selected plugin is unavailable."],
   RELAY_UNAVAILABLE:["中继暂时不可用，请更换连接方式。","Relay unavailable. Choose another connection method."],
   NO_DIRECT_ADDRESS:["没有可用的直连地址，请检查局域网。","No direct connection available. Check your local network."],
   INVALID_INVITATION:["邀请无效或已过期，请重新获取。","Invalid or expired invitation. Request a fresh one."],
@@ -31,6 +41,13 @@ const failures={
 };
 export function failure(error){
   if(error.name==="AbortError")return;
+  const kind=error.details?.workspace_component;
+  if(["plugins","mcp_servers","skills"].includes(kind)){
+    const name=error.details.component_name;
+    return notify(name&&!/[a-f0-9]{24}/i.test(name)?
+      message("「{0}」已不可用，请检查工作环境。","{0} is unavailable. Check the workspace.",name):
+      message("所选组件已不可用，请检查工作环境。","A selected component is unavailable. Check the workspace."),true);
+  }
   notify(message(...(failures[error.code]||failures.UNCERTAIN)),true);
 }
 
@@ -56,7 +73,7 @@ export const visibilityChoice=(value,tool=false)=>`<fieldset class="peer-field">
   <legend>${tool?t("使用范围","Who can use this"):t("可见范围","Visibility")}</legend>
   ${choices("visibility",tool?[["private","仅自己使用","Only me"],["shared","共享给已连接设备","Share with devices"]]:
     [["private","私密（仅自己可见）","Private (Only me)"],["shared","共享（团队可见）","Shared (Team)"]],value)}
-  ${tool?"":'<div data-access hidden></div>'}
+  <div data-access hidden></div>
 </fieldset>`;
 
 export function showAccess(form,devices){
@@ -65,32 +82,44 @@ export function showAccess(form,devices){
   block.hidden=form.elements.visibility.value!=="shared";
   if(block.hidden)return;
   const scope=form.elements.share_scope?.value||"all_peers",ids=checked(form,"peer_ids");
+  const tool=!!form.elements.allow_settings;
   const peers=devices.filter(p=>p.role!=="owner"&&["active","paused"].includes(p.state)&&
     (scope==="all_peers"||ids.includes(p.peer_id)===(scope==="selected_peers")));
   block.innerHTML=`<div class="peer-row">${t("获准的协作设备","Authorized collaborators")}
     ${peers.map(p=>deviceBadge(p)).join("")||t("暂无","None")}</div>
-    <p>${scope==="selected_peers"?"":t("以后配对的协作设备也会获得权限。","Future paired collaborators also get access. ")}
-    ${t("可查看项目、参与对话、运行已有助手并消耗模型额度。","They can view this project, join conversations and run existing agents using your model quota. ")}
-    ${form.elements.approval_required?.checked===false?t("可直接修改受控内容。","Controlled changes are allowed without approval."):
-      t("修改受控内容需你确认。","Controlled changes need your approval.")}</p>`;
+    ${scope==="selected_peers"?"":`<p>${t("以后配对的协作设备也会获得权限。","Future paired collaborators also get access.")}</p>`}
+    ${tool?`<p>${t("程序和模型用量归本机，文件、工具和联网由工作电脑提供。","This computer runs the app and tracks model usage. The work computer provides files, tools and network access.")}</p>`:""}`;
+}
+
+function assistantAccess(agents){
+  if(!agents?.length)return "";
+  return `<fieldset class="peer-field"><legend>${t("助手权限","Agent access")}</legend>
+    <div class="peer-assistants">
+      ${agents.map((agent,i)=>`<div class="peer-row"><strong class="peer-space">${e(agent.name)}</strong>
+        <label><input type="checkbox" name="chat" value="${i}" ${agent.allow_chat?"checked":""} ${uiAttr("aria-label","允许与 {0} 对话","Chat with {0}",agent.name)}>${t("允许对话","Chat")}</label>
+        <label><input type="checkbox" name="mentions" value="${i}" ${agent.allow_mentions?"checked":""} ${uiAttr("aria-label","允许在群聊中 @ {0}","Mention {0} in groups",agent.name)}>${t("允许群聊 @","Group @")}</label></div>`).join("")}
+    </div></fieldset>`;
 }
 
 export function sharingFields(policy,devices,tool=false){
   const peers=devices.filter(p=>p.role!=="owner"&&!["blocked","revoked"].includes(p.state));
   return `${visibilityChoice(policy.visibility,tool)}
-    <fieldset class="peer-field" data-scope ${tool||peers.length>=2||policy.share_scope!=="all_peers"?"":"hidden"}>
+    <fieldset class="peer-field" data-scope>
       <legend>${t("共享范围","Share with")}</legend>
       ${choices("share_scope",[["all_peers","全部已连接设备","All connected devices"],["selected_peers","仅指定设备可见","Only selected devices"],["exclude_peers","除指定设备外均可看","Everyone except selected"]],policy.share_scope||"all_peers")}
       <div data-selection>${peers.map(p=>`<label><input type="checkbox" name="peer_ids" value="${e(p.peer_id)}" ${policy.peer_ids?.includes(p.peer_id)?"checked":""}>${deviceBadge(p)}</label>`).join("")||t("尚未连接协作设备","No collaboration devices yet")}</div>
     </fieldset>
-    ${tool?`<p>${t("获准设备可直接创建对话，在这台电脑的独立目录中工作，并遵守项目权限。","Authorized devices can create conversations directly. They run in separate folders here with access limited by project permissions.")}</p>`:
-    `<label class="peer-toggle"><input type="checkbox" name="approval_required" ${policy.approval_required?"checked":""}>${t("别人修改时需我同意","Require my approval for changes")}</label>`}`;
+    <div class="peer-form" data-permissions>
+    ${tool?`<label><input type="checkbox" name="allow_settings" ${policy.allow_settings?"checked":""}>${t("允许调整自己的会话设置","Allow changes to their own conversation settings")}</label>`:
+    `${assistantAccess(policy.agents)}
+    <label><input type="checkbox" name="approval_required" ${policy.approval_required?"checked":""}>${t("项目改名或在本机新建第三方对话需我同意","Ask before renaming this project or starting a third-party chat here")}</label>`}
+    </div>`;
 }
 
 export function bindSharing(form,policy,devices){
-  const scope=$("[data-scope]",form), hidden=scope.hidden;
+  const scope=$("[data-scope]",form);
   const refresh=()=>{
-    scope.hidden=hidden||form.elements.visibility.value==="private";
+    scope.hidden=$("[data-permissions]",form).hidden=form.elements.visibility.value==="private";
     $("[data-selection]",form).hidden=form.elements.share_scope.value==="all_peers";
     showAccess(form,devices);
   };
@@ -99,8 +128,16 @@ export function bindSharing(form,policy,devices){
   return ()=>{
     const visibility=form.elements.visibility.value;
     const share_scope=form.elements.share_scope.value;
-    const peer_ids=share_scope==="all_peers"?[]:hidden?(policy.peer_ids||[]):checked(form,"peer_ids");
-    return {visibility,share_scope,peer_ids};
+    const peer_ids=share_scope==="all_peers"?[]:checked(form,"peer_ids");
+    const data={visibility,share_scope,peer_ids};
+    if(form.elements.allow_settings)data.allow_settings=form.elements.allow_settings.checked;
+    else {
+      const chat=new Set(checked(form,"chat")),mentions=new Set(checked(form,"mentions"));
+      data.agent_access=(policy.agents||[]).map(({id},i)=>({
+        agent_id:id,allow_chat:chat.has(String(i)),allow_mentions:mentions.has(String(i))
+      }));
+    }
+    return data;
   };
 }
 
@@ -112,7 +149,8 @@ export function workspacePreview(item){
   const preview=item.preview;
   if(!preview)return t("对方助手正等待确认","An assistant is waiting for approval");
   const heading=previewActions[preview.kind]||["确认操作","Review action"];
-  return `<span class="peer-operation"><strong>${e(item.project_name||item.project_id)} · ${e(item.agent_name||item.agent_id)}</strong>
+  const subject=[item.project_name,item.agent_name].filter(Boolean).join(" · ");
+  return `<span class="peer-operation">${subject?`<strong>${e(subject)}</strong>`:""}
     <strong>${t(...heading)}${preview.operation?` · ${e(preview.operation)}`:""}</strong>
     ${preview.target?`<span>${e(preview.target)}</span>`:""}
     ${preview.detail?`<code>${e(preview.detail)}</code>`:""}

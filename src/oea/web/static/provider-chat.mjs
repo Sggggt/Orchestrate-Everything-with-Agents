@@ -9,7 +9,7 @@ export function renderProviderDirectory(app,root){
   const s=app.state, project_id=s.project.id, session_id=s.session.id, archived=!!s.session.archived;
   let generation=0,mode="home",active=true;
   root.className="provider-directory provider-chat";
-  app.disposeProvider=()=>{active=false;generation++;app.onProviderChange=null;app.disposeProvider=null;};
+  app.disposeProvider=()=>{active=false;generation++;app.onProviderChange=null;app.onPeerChange=null;app.disposeProvider=null;};
   app.onProviderChange=()=>{
     if(mode==="home")list().catch(error);
     else if(mode==="threads")list(s.providerFilter).catch(error);

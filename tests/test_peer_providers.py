@@ -1,11 +1,9 @@
 """Projection lifecycle using two real Hosts and a deterministic provider CLI."""
 
-from pathlib import Path
 import asyncio
 import os
 import secrets
 import socket
-import sys
 import unittest
 from unittest.mock import patch
 
@@ -13,16 +11,17 @@ from oea.contracts.errors import RuntimeFault
 from oea.storage.persistence import one
 from oea.peer.providers import pending_form
 from oea.plugins.providers.projection import mcp_server
+from projection_support import install_conversation_peer
 from test_peer_transport import PeerCase, call, eventually
 
 
 class ProviderProjectionTests(PeerCase):
     async def asyncSetUp(self):
         await super().asyncSetUp()
-        self.enterContext(patch("oea.plugins.providers.catalog.command",
-            lambda spec: (sys.executable, "-I", "-B", "-u", str(Path(__file__).with_name("test_mobile_providers.py")),
-                          "peer", spec.id)))
-        self.project = await self.a.projects.create("Example", project_id="p", visibility="shared")
+        install_conversation_peer(self, self.b)
+        self.folder = self.root / "work"
+        self.folder.mkdir()
+        self.project = await self.a.projects.create("Example", project_id="p", folder=self.folder, visibility="private")
         self.session = (await self.a.sessions.create("p"))["id"]
         self.aid, self.bid = await self.pair(self.a, self.b)
         self.key = secrets.token_hex(16)
@@ -268,8 +267,12 @@ class ProviderProjectionTests(PeerCase):
         await proxy("members.mark_read", position=held["position"])
         self.assertEqual((await self.a.messages.get(held["id"], project_id="p"))["issues"], [])
         await self.share_tool(False)
+        offline = await history()
+        self.assertTrue(offline["read_only"] and offline["offline"])
+        self.assertTrue(any("handled" in item["text"] for item in offline["items"]))
         with self.assertRaises(RuntimeFault):
-            await history()
+            await call(self.a, "peers.provider_action", link_id=link["id"], action="send",
+                       params={"text": "Unavailable"}, idempotency_key=secrets.token_hex(16))
         self.assertTrue(worker.closed)
         self.assertNotIn(worker.projection, self.b.peers.projections.routes)
         stale, = (await call(self.a, "peers.projected_providers", project_id="p", session_id=self.session))["items"]
@@ -308,7 +311,7 @@ class ProviderProjectionTests(PeerCase):
         await self.b.store.call(lambda db: db.execute("UPDATE peers SET state='blocked' WHERE peer_id=?", (other,)))
         self.assertFalse(await self.b.store.call(allowed))
 
-    async def test_managed_workspace_grant_and_stable_provider_receipt(self):
+    async def test_host_commands_do_not_grant_local_writes_and_provider_receipts_are_stable(self):
         await self.share_tool()
         link = await self.create()
         worker, = self.b.peers.projections.workers.values()

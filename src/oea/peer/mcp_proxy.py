@@ -5,6 +5,7 @@ from oea.collaboration.wakes import acknowledge
 from oea.contracts.errors import require
 from oea.interfaces.registry import operation_context, provider_thread
 from oea.peer.server import check_fields, fingerprint
+from oea.plugins.providers.workspace import WorkspaceTools
 from oea.storage.persistence import encode, event, one, rows
 
 
@@ -16,17 +17,45 @@ class Proxy:
         self.projections = projections
         self.host = projections.host
         self.host.registry.register("peers.projected_mcp", self.forward)
+        self.host.registry.register("peers.projected_workspace", self.workspace)
 
-    async def forward(self, route: str, operation: str, params: dict):
-        """Route a provider worker's existing stdio MCP connection to its exact group."""
+    def client(self, route):
         worker, owner = self.projections.routes.get(route, (None, None))
         context = operation_context.get() or {}
         tid = provider_thread.get()
-        require(worker and worker.thread_id and not worker.closed and not context.get("user_initiated")
+        require(worker and not worker.closed and not context.get("user_initiated")
                 and self.host.providers.registry.get(worker.provider) is worker.registration
                 and worker.registration.spec.matches(context.get("agent_name") or "")
                 and (not tid or tid == worker.thread_id), "PERMISSION_DENIED", "Conversation unavailable")
+        return worker, owner
+
+    async def workspace(self, route: str, operation: str, params: dict):
+        """Only the bound worker can request project tools. Group membership is independent."""
+        worker, owner = self.client(route)
+        require(operation in {"workspace.list", "workspace.call"} and worker.workspace and worker.workspace.get("build")
+                and worker.registration.spec.workspace.transport in {"mcp", "hybrid"},
+                "PERMISSION_DENIED", "No project environment")
+        await self.host.store.call(lambda db: self.projections.registration(db, owner, worker.provider))
+        turn = worker.work_turn
+        async def callback(action, **arguments):
+            return await self.projections.workspace_call(worker, turn, dict(action=action, **arguments))
+        environment = worker.workspace["environment"]
+        if turn and worker.group_message:
+            from oea.plugins.providers.group_reply import DECLARATION
+            environment = {"tools": [*environment["tools"], DECLARATION]}
+        tools = WorkspaceTools(environment, callback, preferred=worker.workspace.get("preferred_tools", ()))
+        if operation == "workspace.list":
+            check_fields(params, set())
+            return {"tools": tools.declarations()}
+        require(set(params) == {"name", "arguments", "identity"} and turn and worker.thread_id,
+                "PERMISSION_DENIED", "No active turn")
+        return await tools.mcp(**params)
+
+    async def forward(self, route: str, operation: str, params: dict):
+        """Route a provider worker's existing stdio MCP connection to its exact group."""
+        worker, owner = self.client(route)
         token = worker.worker
+        require(worker.thread_id, "PERMISSION_DENIED", "No active thread")
         row = await self.host.store.call(lambda db: self.projections.hosted(db, owner, token))
         require(row["thread_id"] == worker.thread_id and row["provider"] == worker.provider,
                 "PERMISSION_DENIED", "Conversation changed")
@@ -107,10 +136,19 @@ class Proxy:
                                 "mentions", "agent_mentions", "external_mentions", "notify_only"})
             require(spec["board_id"] == board and isinstance(spec["idempotency_key"], str)
                     and 0 < len(spec["idempotency_key"]) <= 256, "PERMISSION_DENIED", "Message unavailable")
+            if not local and spec["idempotency_key"].startswith("reply:"):
+                turn = spec["idempotency_key"][6:]
+                delivery = await self.host.store.call(lambda db: one(db, """SELECT l.remote_dir_token
+                    FROM provider_work_turns t JOIN remote_provider_links l ON t.link_id=l.id
+                    JOIN participant_deliveries d ON d.member_id=? JOIN messages m ON m.id=d.message_id
+                    WHERE t.link_id=? AND t.turn_id=? AND t.state='active' AND m.id=? AND m.board_id=?
+                    AND m.notify_only=0""", (scope["member_id"], scope["link_id"], turn, spec.get("reply_to"), board)))
+                require(delivery and fingerprint([delivery["remote_dir_token"], spec["reply_to"]])[:32] == turn,
+                        "PERMISSION_DENIED", "Group mention unavailable")
             spec = dict(spec, idempotency_key=fingerprint([reader, spec["idempotency_key"]]))
             if local:
                 result = await self.host.registry.call(operation, {"spec": spec}, agent_name=local["provider"],
-                    consumer_id=local["remote_consumer_id"], connection_id=self.host.providers.desktop)
+                    consumer_id=local["remote_consumer_id"], connection_id=self.host.providers.desktop, origin_peer_id=peer_id)
             else:
                 result = await self.projections.service.chat.send_as(peer_id, scope["member_id"], spec)
             return {k: result[k] for k in ("id", "position", "board_id", "issues", "reused")}

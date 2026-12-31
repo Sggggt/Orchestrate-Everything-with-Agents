@@ -14,7 +14,7 @@ import androidx.compose.ui.unit.dp
 import org.json.JSONObject
 
 internal data class Child(val id: String, val name: String, val state: String) {
-    constructor(row: JSONObject) : this(row.getString("id"), titleForUi(row.string("title"), "子代理"), row.string("state"))
+    constructor(row: JSONObject) : this(row.getString("id"), titleForUi(row.string("title"), usageText("子代理", "Subagent")), row.string("state"))
 }
 
 internal data class ChildView(
@@ -31,8 +31,8 @@ internal fun ChildSheet(view: ChildView, model: ChatModel) {
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("子任务 · 只读", Modifier.weight(1f), fontWeight = titleWeight)
-                TextButton({ model.readChild() }, enabled = state.online) { Text("刷新") }
+                Text(usageText("子任务 · 只读", "Subagents · Read-only"), Modifier.weight(1f), fontWeight = titleWeight)
+                TextButton({ model.readChild() }, enabled = state.online) { Text(usageText("刷新", "Refresh")) }
             }
             Row(Modifier.horizontalScroll(rememberScrollState())) {
                 if (view.parents.isEmpty()) for (child in state.children) {
@@ -56,7 +56,7 @@ internal fun ChildSheet(view: ChildView, model: ChatModel) {
             }
             if (!view.loaded) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (view.loaded && view.messages.isEmpty() && view.live.isBlank()) {
-                EmptyView(if (view.current.state == "running") "正在处理…" else "暂无可查看的消息")
+                EmptyView(if (view.current.state == "running") usageText("正在处理…", "Working…") else usageText("暂无可查看的消息", "No messages yet"))
             }
             key(view.current.id) {
                 LazyColumn(Modifier.fillMaxWidth().fillMaxHeight(0.75f), reverseLayout = true,
@@ -66,7 +66,7 @@ internal fun ChildSheet(view: ChildView, model: ChatModel) {
                         if (row.isWorkStep) WorkSteps(state.route, listOf(row))
                         else TranscriptMessage(state.route, row)
                     }
-                    if (view.cursor != null) item { MoreButton("加载更早的消息", state.online) { model.readChild(true) } }
+                    if (view.cursor != null) item { MoreButton(usageText("加载更早的消息", "Earlier messages"), state.online) { model.readChild(true) } }
                 }
             }
         }

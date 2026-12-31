@@ -48,9 +48,9 @@ class OptionalAgentPlugins(unittest.IsolatedAsyncioTestCase):
         desktop.touch()
         standalone = self.root / "codex.exe"
         standalone.touch()
-        with patch.dict(os.environ, PATH=str(self.root)), patch.object(catalog, "_codex_desktop", return_value=desktop):
+        with patch.dict(os.environ, PATH=str(self.root)), patch.object(catalog, "_windows_package", return_value=desktop):
             self.assertEqual(catalog.command(client), (str(desktop),))
-        with patch.dict(os.environ, PATH=str(self.root)), patch.object(catalog, "_codex_desktop", return_value=None):
+        with patch.dict(os.environ, PATH=str(self.root)), patch.object(catalog, "_windows_package", return_value=None):
             self.assertEqual(catalog.command(client), (str(standalone),))
 
     def setUp(self):
@@ -81,6 +81,14 @@ class OptionalAgentPlugins(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(result["enabled"])
             entry = host.providers.registry[product]
             self.assertTrue(entry.projectable)
+            exported = await host.plugins.export(result["id"], "export-" + product)
+            path = Path(exported["path"])
+            with ZipFile(archive) as package:
+                self.assertEqual({p.relative_to(path).as_posix(): p.read_bytes() for p in path.rglob("*") if p.is_file()},
+                                 {name: package.read(name) for name in package.namelist()})
+            receiver = await self.enterAsyncContext(Host(self.root / ("receiver-" + product)))
+            await receiver.plugins.install(str(path), "reinstall")
+            self.assertTrue(receiver.providers.registry[product].projectable)
             plugin = load_entry(entry.root / "provider.py", "oea_provider")
             self.assertTrue(entry.spec.isolated)
             self.assertTrue(issubclass(plugin.Provider, plugin.ACP))

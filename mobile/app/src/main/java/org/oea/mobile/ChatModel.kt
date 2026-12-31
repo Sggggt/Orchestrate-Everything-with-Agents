@@ -38,13 +38,12 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
     val computers get() = saved.map { Entry(it.id, it.name.ifBlank { "已配对的电脑" }) }
     val activeId get() = peer?.id
     val managesSessions get() = peer?.canManageSessions == true && route.project?.computer == null
-    val canGrantWorkspace get() = peer?.canGrantWorkspace == true
     val canLeaveGroup get() = route.page == Page.Group && !managesSessions && !route.archived
     val usageAccess get() = peer?.usageCenter == true
     val fullUsage get() = usageAccess && peer?.canProxyPeers == true
     val managesProviders get() = peer?.canManageProviders == true && route.project?.computer == null && !route.linked
-    val sharedTools get() = peer?.canUseSharedTools == true && route.project?.computer == null
-    val selectsModels get() = peer?.canSelectModels == true && route.project?.computer == null
+    val sharedTools get() = if (route.project?.computer == null) peer?.canUseSharedTools == true else peer?.canProxyPeers == true
+    val canProject get() = peer?.providerWorkspace == true && route.project?.computer == null
     var inboxAccess by mutableStateOf(false)
         private set
     private var providerApprovals by mutableStateOf<List<InboxEntry>>(emptyList())
@@ -59,6 +58,8 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
     private var sharedSnapshots = mutableMapOf<List<String?>, Screen>()
     var inboxLoading by mutableStateOf(false)
         private set
+    var remoteTools by mutableStateOf<List<Projection>>(emptyList())
+        private set
     var sharedProjects by mutableStateOf<List<Entry>>(emptyList())
         private set
     val deciding get() = pending.values.mapNotNull { request ->
@@ -67,9 +68,20 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
     }.toSet()
 
     private var savedGroup: Screen? = null
+    private val projectedReaders = mutableMapOf<List<String?>, Pair<Feed, Pair<Int, Int>>>()
+
+    fun saveReader(view: Screen, index: Int, offset: Int) {
+        if (!view.route.projected || peer?.providerWorkspace != true) return
+        val id = view.route.identity()
+        if (index == 0 && offset == 0) projectedReaders.remove(id)
+        else if (screen.recent.any { it.identity() == id }) projectedReaders[id] = view.feed to (index to offset)
+    }
+    fun reader(view: Route) = projectedReaders[view.identity()]?.second
     var groupPosition: Pair<Int, Int>? = null
         private set
     private val pending = mutableStateMapOf<String, Request>()
+    private var transfer: Job? by mutableStateOf(null)
+    val downloading get() = transfer != null
     private var refreshJob: Job? = null
     private var refreshAgain = false
     private var streamVersion = 0L
@@ -234,7 +246,13 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
             savedHome = null
         }
         inboxAccess = computer.canManageInbox
-        if (!computer.canProxyPeers && route.project?.computer != null) {
+        if (!computer.providerWorkspace) {
+            remoteTools = emptyList()
+            projectedReaders.clear()
+            screen = screen.copy(projections = emptyList(), options = null, workspace = null,
+                recent = screen.recent.filterNot { it.projected })
+        }
+        if (!computer.canProxyPeers && route.project?.computer != null || !computer.providerWorkspace && route.projected) {
             screen = screen.copy(route = Route(), directory = Directory(), feed = Feed(), panel = null, recent = emptyList())
         }
         clearInbox()
@@ -251,8 +269,8 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
             followUps.clear()
             // Provider receipts belong to the previous process. Never repeat an uncertain submission.
             val unknown = pending.entries.removeAll { it.value.frame.string("op").startsWith("provider.") }
-            screen = screen.copy(recent = screen.recent.filter { it.page != Page.Thread })
-            if (route.page == Page.Thread) {
+            screen = screen.copy(recent = screen.recent.filter { it.page != Page.Thread || it.projected })
+            if (route.page == Page.Thread && !route.projected) {
                 screen = screen.copy(route = route.back(), feed = Feed(), controls = Controls(),
                     panel = null, directory = Directory(), loaded = false)
                 notice("电脑已重启，请从列表重新选择第三方对话")
@@ -292,8 +310,10 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
         peer = null
         inboxAccess = false
         sharedProjects = emptyList()
+        remoteTools = emptyList()
         clearInbox()
         sharedSnapshots.clear()
+        projectedReaders.clear()
         savedGroup = null
         groupPosition = null
         savedHome = null
@@ -320,10 +340,13 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
         receive: (JSONObject) -> Unit
     ) {
         val id = UUID.randomUUID().toString().replace("-", "")
-        if (keyed) args.put("key", id)
+        if (keyed) args.put(if (op == "peers.project_provider") "idempotency_key" else "key", id)
         val frame = JSONObject().put("id", id).put("op", op).put("args", args)
         if (op.startsWith("provider.") && (sharedTools || route.linked)) {
+            if (route.projected && !canProject) return errorMessage(usageText("当前手机未获授权", "This phone does not have access"))
             val action = when (op) {
+                "provider.controls", "provider.configure", "provider.resume", "provider.logout", "provider.delete" ->
+                    if (route.projected) "shared." + op.removePrefix("provider.") else return
                 "provider.join" -> "shared.join"
                 "provider.leave" -> "shared.leave"
                 "provider.history" -> "shared.history"
@@ -357,6 +380,8 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
                 "sessions" -> "sessions.list"
                 "instances" -> "instances.list"
                 "agents" -> "agents.list"
+                "shared.providers" -> "provider.conversations"
+                "shared.new" -> "provider.new"
                 "messages.open_target", "session.create", "instance.create", "group.join", "group.leave" -> op
                 "history" -> "instances.history"
                 "members" -> "members.list"
@@ -364,12 +389,14 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
                 "chat.send" -> "messages.send"
                 "run.send" -> "runs.submit"
                 "input.reply" -> "inputs.reply"
-                "run.cancel", "image.upload", "image.read" -> op
+                "run.cancel" -> "runs.cancel"
+                "image.upload", "image.read", "artifacts.read" -> op
                 else -> return errorMessage("请在项目所属电脑上操作")
             }
             if (peer?.canProxyPeers != true || sharedProjects.none { it.computer == computer && it.id == route.project?.id }) {
                 screen = screen.copy(loading = false, picking = false)
-                return errorMessage("项目暂不可用，请刷新共享项目")
+                if (op == "artifacts.read") transfer?.cancel()
+                return errorMessage(usageText("项目暂不可用，请刷新共享项目", "Project unavailable. Refresh shared projects."))
             }
             if (op != "image.upload") args.remove("key")
             val forwarded = JSONObject().put("peer_id", computer).put("operation", operation).put("params", args)
@@ -383,6 +410,7 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
         if (link?.send(frame) == true) pending[id] = Request(frame, route, write, receive)
         else {
             screen = screen.copy(loading = false, picking = false)
+            if (op == "artifacts.read") transfer?.cancel()
             errorMessage("暂时无法发送，请检查连接后重试")
         }
     }
@@ -398,16 +426,52 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
         val call = pending.remove(frame.getString("id")) ?: return
         if (frame.getString("type") == "error") {
             val op = call.frame.getString("op")
-            if (op == "peers.provider_action") {
-                if (call.route == route && frame.string("code") in setOf("PERMISSION_DENIED","NOT_FOUND")) open(route.back())
-                screen = screen.copy(loading = false)
-                return errorMessage("共享对话暂不可用")
-            }
             val action = if (op == "peers.request") call.frame.getJSONObject("args").string("operation") else op
+            val accessError = providerAccessError(frame.string("code"))
+            if (op in setOf("peers.project_provider","peers.provider_workspace")) {
+                val message = accessError ?: when (frame.string("code")) {
+                    "MCP_NOT_DISCOVERED" -> usageText("请在工作电脑上刷新所选 MCP 服务的工具列表。", "Refresh the MCP server’s tools on the work computer first.")
+                    "WORKSPACE_UNAVAILABLE" -> usageText("请在工作电脑上选择项目文件夹。", "Choose a project folder on the work computer.")
+                    "PLUGIN_DISABLED", "PLUGIN_UNAVAILABLE" -> usageText("所选插件不可用", "Selected plugin unavailable")
+                    "PROVIDER_UNSUPPORTED" -> projectionReason("unsupported")
+                    "PERMISSION_DENIED" -> usageText("工作权限已变化，请重新选择。", "Workspace access changed. Select the workspace again.")
+                    "UNCERTAIN" -> usageText("新建结果待核对，请先查看对话。", "Check the conversation list before retrying.")
+                    else -> usageText("无法打开工作环境，请刷新后重试。", "Workspace unavailable. Refresh and try again.")
+                }
+                return errorMessage(message)
+            }
+            if (op == "peers.provider_action") {
+                val method = call.frame.getJSONObject("args").string("action")
+                if (call.route.identity() != route.identity()) return
+                if (method == "history" && frame.string("code") == "NOT_FOUND") {
+                    readProjections()
+                }
+                if (method == "history") {
+                    screen = screen.copy(loading = false, feed = screen.feed.copy(task = Task(readOnly = true)))
+                }
+                if (method == "send") runQueue = false
+                if (method == "configure" && frame.string("code") == "REVISION_CONFLICT") {
+                    readProjectionOptions()
+                    return errorMessage(usageText("设置已变化，请核对最新选项。", "Settings changed. Review the latest options."))
+                }
+                if (method == "children") return
+                if (method == "child_history") screen = screen.copy(childView = null)
+                return errorMessage(accessError ?: when (frame.string("code")) {
+                    "UNCERTAIN" -> usageText("操作结果待核对，请先查看对话。", "Check the conversation before retrying.")
+                    "PERMISSION_DENIED" -> usageText("当前操作未获授权", "This action is not allowed")
+                    "PROVIDER_BUSY" -> usageText("请先等待当前任务结束。", "Wait for the current task to finish.")
+                    "PEER_OFFLINE" -> projectionReason("offline")
+                    else -> usageText("共享对话暂不可用", "Shared conversation unavailable")
+                })
+            }
+            if (action == "artifacts.read") {
+                transfer?.cancel()
+                return errorMessage(usageText("文件暂不可用，请刷新后再试。","File unavailable. Refresh and try again."))
+            }
             if (op.endsWith(".children") || op.endsWith(".child_history")) {
                 if (op.endsWith(".child_history")) {
                     screen = screen.copy(childView = null)
-                    return errorMessage("此子代理对话暂不可用")
+                    return errorMessage(usageText("此子代理对话暂不可用", "Subagent conversation unavailable."))
                 }
                 return
             }
@@ -426,21 +490,24 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
                     open(Route(Page.Dialogs, route.project, route.session))
                 }
                 screen = screen.copy(loading = false)
-                return errorMessage("共享工具暂不可用，请刷新后核对")
+                return errorMessage(accessError ?: usageText("共享工具暂不可用，请刷新后核对", "Shared app unavailable. Refresh to check."))
             }
             if (op == "peers.request") {
                 screen = screen.copy(loading = false, picking = false)
                 if (route.remoteOffline && !call.write) return
-                return errorMessage("对方暂不可用，请刷新后核对")
+                return errorMessage(accessError ?: usageText("对方暂不可用，请刷新后核对", "Computer unavailable. Refresh to check."))
             }
-            if (op == "peers.catalog") sharedProjects = emptyList()
+            if (op == "peers.catalog") {
+                sharedProjects = emptyList()
+                remoteTools = emptyList()
+            }
             if (frame.string("code") in setOf("PERMISSION_DENIED", "NOT_FOUND") &&
                 op == route.source && route.project != null && route.provider == null) {
                 val revoked = route.project
                 drafts.keys.removeAll { it.computer == activeId && it.project == revoked?.id && it.remote == revoked?.computer }
                 screen = screen.copy(recent = screen.recent.filterNot { it.project == revoked })
                 open(Route())
-                return notice("项目访问权限已变化")
+                return notice(usageText("项目访问权限已变化", "Project access changed."))
             }
             if (op == "provider.logo") return // A changed revision falls back to the generic avatar.
             if (op == "provider.send" && call.route.identity() == route.identity()) runQueue = false
@@ -476,12 +543,6 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
                     return notice(message)
                 }
             }
-            if (op == "instance.model" && route.identity() == call.route.identity() &&
-                frame.string("code") == "REVISION_CONFLICT") {
-                panel(null)
-                refresh()
-                return errorMessage("模型已在其他客户端更改，请重新选择")
-            }
             if (op == "usage.summary") screen = screen.copy(usage = null)
             if (op == route.source || op == "provider.list") {
                 screen = screen.copy(loading = false)
@@ -501,11 +562,11 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
             }
             if (call.frame.string("op") == "shared.history" || route.linked && result.has("pending")) {
                 result.put("pending", result.optJSONArray("pending")?.optJSONObject(0))
-                if (result.optBoolean("waiting_for_owner")) result.put("detail", "正在等待对方电脑确认安全操作")
+                if (result.optBoolean("waiting_for_owner")) result.put("detail", usageText("等待运行电脑确认", "Waiting for the host to confirm"))
             }
             if (result.string("status") == "awaiting_approval") {
                 if (call.route == route) panel(null)
-                return notice("已提交，等待对方同意")
+                return notice(usageText("已提交，等待对方同意", "Submitted. Waiting for approval."))
             }
             call.receive(result)
         }
@@ -515,6 +576,7 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
     fun notice(text: String?) { screen = screen.copy(notice = text) }
 
     private fun stopReads() {
+        transfer?.cancel()
         refreshJob?.cancel()
         refreshJob = null
         refreshAgain = false
@@ -581,6 +643,8 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
         if (!screen.online || peer?.canProxyPeers != true) return
         pending.entries.removeAll { it.value.frame.string("op") == "peers.catalog" }
         request("peers.catalog", JSONObject()) { response ->
+            remoteTools = if (peer?.providerWorkspace == true)
+                response.optJSONArray("providers").objects().map(::Projection) else emptyList()
             sharedProjects = response.rows {
                 Entry(it.getString("project_id"), it.getString("name") + " · " + it.string("display_name"),
                     archived = !it.optBoolean("online"), computer = it.getString("peer_id"))
@@ -603,36 +667,12 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
             screen = screen.copy(route = update(route), recent = screen.recent.filter { authorized(it.project) }.map(::update))
             if (!authorized(route.project)) {
                 open(Route())
-                notice("项目已停止共享")
+                notice(usageText("项目已停止共享", "This project is no longer shared."))
             } else if (route.project?.computer != null) refresh()
         }
     }
 
-    fun reviewGrant(item: InboxEntry, receive: (List<InboxEntry>) -> Unit) {
-        if (!canGrantWorkspace || !screen.online) return
-        val entries = mutableListOf<InboxEntry>()
-        val binding = JSONArray(listOf(item.peer, item.project, item.agentId))
-        fun load(cursor: String) {
-            val args = JSONObject().put("status", "pending").put("binding", binding)
-            if (cursor.isNotEmpty()) args.put("cursor", cursor)
-            request("inbox.list", args) { result ->
-                entries += result.rows(::InboxEntry)
-                val next = result.string("cursor")
-                if (next.isNotEmpty()) load(next)
-                else if (entries.any { it.id == item.id }) receive(entries.filterNot { it.id == item.id })
-                else refreshInbox()
-            }
-        }
-        load("")
-    }
-
-    fun revokeGrant(item: InboxEntry) {
-        if (!canGrantWorkspace || !screen.online || item.id in deciding) return
-        val args = JSONObject().put("request_id", item.id).put("expected_revision", item.bindingRevision)
-        request("inbox.revoke", args, write = true) { refreshInbox() }
-    }
-
-    fun decide(id: String, approve: Boolean?, duration: String? = null, selected: Set<String> = emptySet()) {
+    fun decide(id: String, approve: Boolean?) {
         if (!screen.online || !inboxAccess || id in deciding) return
         val args = JSONObject().put("request_id", id)
         val tool = providerApprovals.find { it.id == id }
@@ -642,10 +682,6 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
                 request("peers.provider_decide", args, write = true) { refreshInbox() }
             }
             return
-        }
-        if (duration != null) {
-            if (!canGrantWorkspace) return
-            args.put("always", true).put("duration", duration).put("approve_ids", JSONArray(selected))
         }
         if (approve != null) args.put("approve", approve)
         request(if (approve == null) "inbox.read" else "inbox.resolve", args, write = true) {
@@ -675,7 +711,7 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
                 "instance" -> origin.copy(page = Page.Agent, target = Entry(target), fromGroup = true)
                 "provider", "shared", "projected" -> {
                     val provider = target.string("provider").ifBlank { target.string("provider_id") }
-                    if (kind == "projected" && peer?.canProxyPeers != true) {
+                    if (kind == "projected" && !canProject) {
                         screen = screen.copy(contact = message)
                         return@request
                     }
@@ -709,13 +745,16 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun open(next: Route) {
+        if (next.projected && peer?.providerWorkspace != true) return
         if (!managesProviders && next.page == Page.Providers) return open(Route(Page.Dialogs, next.project, next.session))
         if (screen.phase == Phase.Closing || next == route) return
         runQueue = false
         val unwatch = route.session != null && route.project?.computer == null && next.session == null
         stopReads()
-        val recent = if (next.isChat && (next.page != Page.Thread || next.target?.loginId != null))
+        val recent = if (next.isChat && (next.page != Page.Thread || next.projected || next.target?.loginId != null))
             (listOf(next) + screen.recent.filter { it.identity() != next.identity() }).take(20) else screen.recent
+        if (next.projected) projectedReaders.keys.retainAll(recent.map { it.identity() }.toSet())
+        val previous = if (next.projected) projectedReaders[next.identity()]?.first else null
         val snapshot = savedGroup?.takeIf { it.route.identity() == next.identity() } ?:
             if (next.remoteOffline) sharedSnapshots[next.identity()] else null
         if (!next.fromGroup) {
@@ -723,9 +762,10 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
             savedGroup = null
         }
         screen = Screen(phase = screen.phase, host = screen.host, address = screen.address, route = next, recent = recent,
+            projections = if (route.session == next.session && route.project == next.project) screen.projections else emptyList(),
             providers = if (route.project == next.project) screen.providers else emptyList(),
-            sharedChildTools = if (route.session == next.session && route.project == next.project) screen.sharedChildTools else emptySet(),
-            directory = snapshot?.directory ?: Directory(), feed = snapshot?.feed ?: Feed(), loaded = snapshot != null)
+            sharedCapabilities = if (route.session == next.session && route.project == next.project) screen.sharedCapabilities else emptyMap(),
+            directory = snapshot?.directory ?: Directory(), feed = snapshot?.feed ?: previous ?: Feed(), loaded = snapshot != null)
         rememberHome()
         if (screen.online) {
             if (unwatch) request("watch", JSONObject()) {}
@@ -735,7 +775,7 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
 
     private fun loadPage() {
         if (route.project?.computer != null) return refresh()
-        if (supportsChildren) loadChildren()
+        if (supportsChildren && !route.projected) loadChildren()
         if (route.session != null && !route.linked) watch()
         if (managesProviders && route.page in setOf(Page.Dialogs, Page.Group, Page.Thread)) readProviders()
         refresh()
@@ -754,7 +794,7 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
             if (supportsChildren) loadChildren()
             if (route.provider != null && screen.providerInfo == null) {
                 open(Route(Page.Dialogs, route.project, route.session))
-                return@request notice("会话插件已停用")
+                return@request notice(usageText("会话插件已停用", "The conversation plugin was disabled."))
             }
             if (route.page == Page.Providers) {
                 readPage(null)
@@ -819,17 +859,21 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
         }
         val cursor = if (!more) null else (if (route.isChat) screen.feed.earlier else screen.directory.cursor) ?: return
         screen = screen.copy(loading = true)
+        if (canProject && route.page == Page.Dialogs && !more) readProjections()
         if (sharedTools && route.page == Page.Dialogs && !more) {
+            val computer = route.project?.computer
             request("shared.providers", route.args()) { list ->
-                val chats = list.optJSONArray("conversations") ?: JSONArray()
-                val supported = list.rows { row ->
-                    val caps = row.optJSONArray("capabilities") ?: JSONArray()
-                    row.getString("provider_id").takeIf { (0 until caps.length()).any { i -> caps.optString(i) == "children" } }
-                }.filterNotNull().toSet()
-                screen = screen.copy(sharedChildTools = supported, tools = list.rows { Entry(it.getString("provider_id"), it.getString("name")) },
-                    sharedChats = List(chats.length()) { i ->
-                        val item = chats.getJSONObject(i)
-                        Entry(item.getString("dir_token"), item.string("display_name"), computer = item.string("provider_id"))
+                val chats = list.optJSONArray(if (computer == null) "conversations" else "items").objects()
+                val products = if (computer == null) list.rows { row ->
+                    Entry(row.getString("provider_id"), row.getString("name")) to row.sharedCapabilities()
+                } else remoteTools.filter { it.computer == computer }.map {
+                    Entry(it.provider, it.name) to it.sharedCapabilities
+                }
+                val names = products.associate { it.first.id to it.first.name }
+                screen = screen.copy(sharedCapabilities = products.associate { it.first.id to it.second },
+                    tools = products.map { it.first }, sharedChats = chats.map { item ->
+                        val provider = item.string("provider_id")
+                        Entry(item.getString("dir_token"), names[provider] ?: item.string("display_name"), computer = provider)
                     })
             }
         }
@@ -840,15 +884,23 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
         val version = streamVersion
         val settings = controlsVersion
         val args = route.args().put("cursor", cursor)
-        if (route.page == Page.Settings && route.archivedAgents) args.put("archived", true)
         request(route.source, args) { result ->
+            val priorProjection = screen.projection
+            if (route.projected && cursor == null) result.optJSONObject("projection")?.let { summary ->
+                val current = Projection(summary)
+                screen = screen.copy(projections = listOf(current))
+                if (!current.available) {
+                    screen = screen.copy(children = emptyList(), childView = null)
+                    if (screen.panel == Panel.ProjectionSettings) panel(null)
+                }
+            }
             screen = if (route.isChat) {
                 val next = screen.feed.update(result, cursor != null, version != streamVersion)
                 val title = result.string("title")
                 val current = if (route.page == Page.Thread && title.isNotBlank() && title != route.title)
                     route.copy(target = route.target!!.copy(name = title)) else route
                 val history = if (current == route) screen.recent else screen.recent.map { if (it == route) current else it }
-                val controls = if (selectsModels && settings == controlsVersion && cursor == null) {
+                val controls = if (route.page == Page.Agent && settings == controlsVersion && cursor == null) {
                     result.optJSONObject("model")?.let(Controls::agent)
                 } else null
                 screen.copy(route = current, recent = history, feed = next, loading = false, loaded = true,
@@ -866,7 +918,7 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
                 sharedSnapshots[route.identity()] = screen.copy(recent = emptyList(), panel = null, choices = Directory())
             }
             if (supportsChildren && cursor == null) {
-                if (!screen.loaded || screen.feed.messages.any { m -> m.childIds.any { id -> screen.children.none { it.id == id } } }) loadChildren()
+                if (route.projected && priorProjection?.available != true || screen.feed.messages.any { m -> m.childIds.any { id -> screen.children.none { it.id == id } } }) loadChildren()
                 if (screen.childView != null) readChild()
             }
             if (route.page == Page.Thread && cursor == null && runQueue) {
@@ -969,16 +1021,23 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
     fun panel(next: Panel?) {
         val source = choicesSource()
         pending.entries.removeAll { it.value.frame.string("op") == source }
-        screen = screen.copy(panel = next, choices = Directory(), accounts = emptyList(), picking = false, error = null)
-        if (next != null) loadChoices()
+        screen = screen.copy(panel = next, choices = Directory(), accounts = emptyList(), picking = false, error = null,
+            workspace = null, options = null)
+        when (next) {
+            is Panel.Workspace -> if (canProject) request("peers.provider_workspace",
+                JSONObject().put("project_id", route.project!!.id)) { data ->
+                if (screen.panel == next) screen = screen.copy(workspace = data)
+            }
+            Panel.ProjectionSettings -> readProjectionOptions()
+            null -> Unit
+            else -> loadChoices()
+        }
     }
 
     private fun choicesSource() = when (screen.panel) {
         is Panel.Accounts -> "provider.accounts"
         Panel.Members -> "members"
         Panel.NewAgent -> "agents"
-        Panel.Model -> if (selectsModels && route.page == Page.Agent) "models" else null
-        is Panel.Settings -> if (selectsModels) "models" else null
         else -> null
     }
 
@@ -1000,7 +1059,10 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
                 return@request
             }
             val items = if (more) screen.choices.items else emptyList()
-            val directory = Directory((items + result.rows(::Item)).distinctBy { it.kind to it.id }, result.cursor())
+            val selfId = if (op == "members") result.string("self_id") else ""
+            val page = result.rows(::Item)
+            val visible = if (selfId.isEmpty()) page else page.filterNot { it.kind == "remote_user" && it.id == selfId }
+            val directory = Directory((items + visible).distinctBy { it.kind to it.id }, result.cursor())
             screen = screen.copy(choices = directory, picking = false)
         }
     }
@@ -1010,7 +1072,7 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
         complete: (JSONObject, Boolean) -> Unit
     ) {
         if (busy || !screen.online || (route.archived && op != "provider.open") || screen.feed.task.readOnly &&
-            op !in setOf("provider.leave", "provider.logout", "provider.new", "provider.join", "provider.open") && !op.startsWith("provider.account_")) return
+            op !in setOf("provider.resume", "provider.delete", "provider.leave", "provider.logout", "provider.new", "provider.join", "provider.open") && !op.startsWith("provider.account_")) return
         val origin = route
         errorMessage(null)
         request(op, args, write = true, keyed = keyed) { result ->
@@ -1023,15 +1085,76 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
     fun sharedConversation(entry: Entry, create: Boolean = false) {
         if (!sharedTools || route.page != Page.Dialogs) return
         fun show(chat: Entry) = open(route.copy(page = Page.Thread, provider = chat.computer,
-            target = chat, providerName = chat.name))
+            target = chat, providerName = chat.name, linked = route.project?.computer != null))
         if (!create) return show(entry)
         write("shared.new", route.args().put("provider_id", entry.id), keyed = false) { result, same ->
             if (same) show(Entry(result.getString("dir_token"), result.string("display_name"), computer = entry.id))
         }
     }
 
-    val supportsChildren get() = route.page == Page.Thread &&
-        (screen.providerInfo?.capabilities?.contains("children") == true || route.provider in screen.sharedChildTools)
+    private fun readProjections() {
+        if (!canProject || !screen.online || route.session == null) return
+        pending.entries.removeAll { it.value.frame.string("op") == "peers.projected_providers" }
+        val scope = Route(Page.Dialogs, route.project, route.session)
+        request("peers.projected_providers", scope.args()) { result ->
+            screen = screen.copy(projections = result.rows(::Projection))
+            if (route.projected && screen.projection == null) {
+                screen = screen.copy(recent = screen.recent.filterNot { it.identity() == route.identity() })
+                open(scope)
+            }
+        }
+    }
+
+    fun startProjection(tool: Projection, workspace: JSONObject) {
+        if (!canProject || route.page != Page.Dialogs || !tool.available) return
+        val args = route.args().put("peer_id", tool.computer).put("provider_id", tool.provider).put("workspace", workspace)
+        write("peers.project_provider", args) { result, same ->
+            if (same) openProjection(Projection(result))
+        }
+    }
+
+    fun openProjection(item: Projection) {
+        if (!canProject || route.page != Page.Dialogs) return
+        open(route.copy(page = Page.Thread, provider = item.provider, providerName = item.name,
+            linked = true, target = Entry(item.id, item.name)))
+    }
+
+    private fun readProjectionOptions() {
+        if (!canProject || !route.projected || !screen.supports("controls")) return
+        val version = ++controlsVersion
+        request("provider.controls", route.args()) { result ->
+            if (version == controlsVersion && screen.panel == Panel.ProjectionSettings) screen = screen.copy(options = result)
+        }
+    }
+
+    fun configureProjection(changes: JSONObject, revision: Long) {
+        if (!canProject || !screen.canChat || screen.projection?.allowSettings != true || changes.length() == 0) return
+        val args = route.args().put("changes", changes).put("expected_revision", revision)
+        write("provider.configure", args, keyed = false) { result, same ->
+            if (same && screen.panel == Panel.ProjectionSettings) {
+                controlsVersion++
+                screen = screen.copy(options = result)
+                notice(usageText("已应用到当前会话", "Applied to this conversation"))
+            }
+        }
+    }
+
+    fun changeProjection(action: String) {
+        if (!canProject || !route.projected || action !in setOf("resume", "logout", "delete")) return
+        val previous = route
+        write("provider.$action", route.args(), keyed = false) { result, same ->
+            if (action == "delete") {
+                screen = screen.copy(recent = screen.recent.filterNot { it.identity() == previous.identity() })
+                drafts.keys.removeAll { it.computer == activeId && it.route == previous.identity() }
+                projectedReaders.remove(previous.identity())
+                if (same) open(route.back())
+                if (result.string("status") == "queued_offline") notice(usageText("运行电脑上线后完成清理", "Cleanup will finish when the host reconnects"))
+            } else if (same) refresh()
+        }
+    }
+
+    val supportsChildren get() = route.page == Page.Thread && screen.canChat &&
+        screen.supports("children")
 
     private fun loadChildren(parent: Child? = null) {
         if (!supportsChildren || !screen.online) return
@@ -1076,7 +1199,7 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
                 screen.providerInfo?.launchModes?.contains(mode) != true))) return
         val base = route.copy(page = Page.Providers, target = null)
         write("provider.new", base.args().put("launch_mode", mode?.id)) { result, same ->
-            if (same) open(base.open(Entry(result))) else notice("已新建私聊")
+            if (same) open(base.open(Entry(result))) else notice(usageText("已新建私聊", "Private chat created."))
         }
     }
 
@@ -1115,7 +1238,7 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
                 val next = if (result.has("login_id")) route.copy(target = Entry(result)) else route
                 screen = screen.copy(recent = screen.recent.map { if (it.identity() == route.identity()) next else it },
                     route = next, joined = true, panel = null)
-                notice("已加入当前群聊")
+                notice(usageText("已加入当前群聊", "Joined the group chat."))
                 refresh()
             }
         }
@@ -1182,61 +1305,26 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
                 }
             } else {
                 if (firstMessage.isNotBlank()) drafts[draftFor(next, "")] = Draft(text = firstMessage)
-                notice(if (firstMessage.isNotBlank()) "已创建「${next.title}」，首条消息保留在草稿中" else "已创建「${next.title}」")
+                notice(if (firstMessage.isNotBlank()) usageText("已创建「${next.title}」，首条消息保留在草稿中", "Created “${next.title}”. Your first message is saved as a draft.") else usageText("已创建「${next.title}」", "Created “${next.title}”"))
             }
         }
     }
 
     fun archive(item: Item) {
-        val agent = route.page == Page.Settings
+        if (!managesSessions || route.page != Page.Sessions) return
         val target = !item.entry.archived
-        val args = route.args().put("archived", target)
-        if (agent) args.put("agent_id", item.id).put("revision", item.revision)
-        else args.put("session_id", item.id)
-        write(if (agent) "agent.archive" else "session.archive", args, keyed = false) { _, same ->
-            if (!agent) screen = screen.copy(recent = screen.recent.map {
+        val args = route.args().put("archived", target).put("session_id", item.id)
+        write("session.archive", args, keyed = false) { _, same ->
+            screen = screen.copy(recent = screen.recent.map {
                 if (it.session?.id == item.id) it.copy(session = item.entry.copy(archived = target)) else it
             })
             if (same) refresh()
-            notice(if (target) "已归档「${titleForUi(item.name)}」" else "已恢复「${titleForUi(item.name)}」")
-        }
-    }
-
-    fun save(agent: Item, name: String, description: String, enabled: Boolean, model: String) {
-        val args = route.args().put("agent_id", agent.id).put("revision", agent.revision)
-        if (name.trim() != agent.name) args.put("name", name.trim())
-        if (description != agent.detail) args.put("description", description)
-        if (enabled != agent.available) args.put("enabled", enabled)
-        if (model != agent.modelRef) args.put("model_ref", model.ifBlank { JSONObject.NULL })
-        write("agent.update", args, keyed = false) { result, same ->
-            if (result.string("status") == "approved") {
-                if (same) { panel(null); refresh() }
-                return@write notice("已保存")
-            }
-            val updated = Item(result)
-            if (same) {
-                val items = screen.directory.items.map { if (it.id == agent.id) updated else it }
-                screen = screen.copy(directory = screen.directory.copy(items = items))
-                panel(null)
-            }
-            notice("已保存「${titleForUi(updated.name)}」")
+            notice(if (target) usageText("已归档「${titleForUi(item.name)}」", "Archived “${titleForUi(item.name)}”") else usageText("已恢复「${titleForUi(item.name)}」", "Restored “${titleForUi(item.name)}”"))
         }
     }
 
     fun select(option: String, value: String) {
-        if (route.page == Page.Agent) {
-            val args = route.args().put("revision", screen.controls.revision)
-                .put("model_ref", if (value.isEmpty()) JSONObject.NULL else value)
-            write("instance.model", args, keyed = false) { result, same ->
-                if (same) {
-                    controlsVersion++
-                    screen = screen.copy(controls = Controls.agent(result))
-                    panel(null)
-                    refresh()
-                }
-            }
-            return
-        }
+        if (route.page != Page.Thread || !managesProviders) return
         val args = route.args().put("option", option).put("value", value)
         write("provider.configure", args, keyed = false) { result, same ->
             if (same) {
@@ -1282,7 +1370,7 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
                     refresh()
                 }
             }
-            notice("已退出群聊")
+            notice(usageText("已退出群聊", "Left the group chat."))
         }
     }
 
@@ -1299,7 +1387,7 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
     }
 
     val supportsPhotos get() = peer?.imageUpload == true && (route.provider == null ||
-        screen.providerInfo?.capabilities?.contains("images") == true)
+        (route.projected || managesProviders) && screen.supports("images"))
 
     private fun imageScope() = JSONObject().put("project_id", route.project!!.id).put("session_id", route.session!!.id)
 
@@ -1324,6 +1412,32 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
             }
         }
         sendChunk(0, 0)
+    }
+
+    fun download(file: Deliverable) {
+        if (downloading || !screen.online || route.page != Page.Agent || route.remoteOffline) return
+        val origin = route
+        transfer = viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    file.save(getApplication<Application>().contentResolver) { offset ->
+                        withContext(Dispatchers.Main) {
+                            val reply = CompletableDeferred<JSONObject>()
+                            request("artifacts.read", origin.args().put("artifact_id", file.id).put("offset", offset)) {
+                                reply.complete(it)
+                            }
+                            reply.await()
+                        }
+                    }
+                }
+                notice(usageText("已保存到下载文件夹", "Saved to Downloads"))
+            } catch (error: Exception) {
+                ensureActive()
+                errorMessage(usageText("文件保存失败，请重试。", "Couldn’t save the file. Try again."))
+            } finally {
+                transfer = null
+            }
+        }
     }
 
     fun readPhoto(id: String, thumbnail: Boolean = false, loaded: (String) -> Unit) {
@@ -1420,7 +1534,7 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
             } else if (op == "chat.send" && current.mentions.isNotEmpty()) {
                 notice(GroupReceipt(result).label(getApplication<Application>().resources).ifBlank { null })
             } else if (op == "run.send" && task.running && result.string("state") == "accepted") {
-                notice("已加入队列")
+                notice(usageText("已加入队列", "Queued"))
             }
             if (same) refresh()
         }

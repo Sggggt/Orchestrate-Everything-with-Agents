@@ -165,7 +165,8 @@ class CLIProvider(AgentProvider):
             if self.rpc:
                 await self.rpc.close()
             rpc = Connection(self.receive, self.disconnected, self.rpc_error, jsonrpc=self.jsonrpc)
-            await rpc.open(self.directory, [*self.executable, self.action, *self.startup_arguments])
+            await rpc.open(self.directory, [*self.executable, self.action, *self.startup_arguments],
+                           env=getattr(self, "launch_environment", None))
             self.rpc = rpc
             try:
                 await self.initialize(rpc)

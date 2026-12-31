@@ -102,7 +102,7 @@ class Link:
             if self.active and getattr(self, "workspace", None):
                 self.workspace.projects = self.projects
                 subscription = self.workspace.subscription
-                if subscription and subscription.project_id not in self.projects:
+                if subscription and (subscription.instance_id or subscription.project_id not in self.projects):
                     await self.workspace.call("watch", {})
                 await self.emit({"kind": "peer_changed"})
 
@@ -206,6 +206,7 @@ class Link:
         peer_id = self.paired_endpoint_id
         peers = self.host.peers
         owner = self.spec.role == "owner"
+        require(op not in {"agent.archive", "agent.update", "instance.model"}, "PERMISSION_DENIED", "Manage Agents on the host")
         if op in {"usage.summary", "usage.settings", "usage.configure"} and owner and self.projects is None:
             return self.host.redact(await self.host.registry.call(op, args, user_initiated=True))
         if op in {"peers.hosted_providers", "peers.provider_decide"}:
@@ -225,23 +226,18 @@ class Link:
                 require(set(args) <= {"before", "limit", "cursor", "status", "kind", "binding"},
                         "INVALID_REQUEST", "Invalid inbox query")
                 return await peers.inbox.page(peer_id, **args)
-            if op == "inbox.revoke":
-                require(self.projects is None, "PERMISSION_DENIED", "Approval unavailable")
-                require(isinstance(args.get("request_id"), str) and type(args.get("expected_revision")) is int,
-                        "INVALID_REQUEST", "Invalid grant")
-                return await peers.workspace.revoke_for_owner(peer_id, args["request_id"], args["expected_revision"])
             if op in {"inbox.resolve", "inbox.read"}:
                 approve = args.get("approve") if op == "inbox.resolve" else None
                 require(op == "inbox.read" or type(approve) is bool, "INVALID_REQUEST", "Invalid decision")
-                always = args.get("always", False)
-                require(type(always) is bool, "INVALID_REQUEST", "Invalid decision")
-                return await peers.inbox.decide(peer_id, args["request_id"], approve, always=always,
-                                                duration=args.get("duration"), approve_ids=args.get("approve_ids"))
+                require(set(args) <= {"request_id", "approve"}, "INVALID_REQUEST", "Invalid decision")
+                return await peers.inbox.decide(peer_id, args["request_id"], approve)
             raise RuntimeFault("PERMISSION_DENIED", "Inbox unavailable")
-        if op in {"peers.catalog", "peers.request", "peers.provider_action"}:
+        if op in {"peers.catalog", "peers.request", "peers.provider_action", "peers.provider_workspace",
+                  "peers.project_provider", "peers.projected_providers"}:
             require(owner and self.projects is None, "PERMISSION_DENIED", "Device unavailable")
             if op == "peers.provider_action":
-                require(args.get("action") in {"history", "send", "stop", "answer", "children", "child_history", "join", "leave"},
+                require(args.get("action") in {"history", "send", "stop", "answer", "children", "child_history", "join", "leave",
+                                               "controls", "configure", "logout", "resume", "delete"},
                         "PERMISSION_DENIED", "Action unavailable")
             return await self.host.registry.call(op, args, user_initiated=True)
         if self.projects is not None and op not in {"projects", "models"} and not (op == "watch" and not args):
@@ -261,19 +257,8 @@ class Link:
                 return await peers.chat.change(args["project_id"], args["session_id"], peer_id, op == "group.join")
             if op.startswith("shared."):
                 return await self.shared(request, peer_id)
-            if op in {"agent.archive", "agent.update"}:
-                changes = dict(args)
-                revision = changes.pop("revision")
-                if op == "agent.archive":
-                    operation = "agents.set_archived"
-                    params = dict(changes, expected_revision=revision)
-                else:
-                    operation = "agents.save"
-                    changes["id"] = changes.pop("agent_id")
-                    params = {"definition": changes, "expected_revision": revision}
-                return await peers.server.dispatch(peer_id, operation, params, request.id)
             require(op in {"projects", "sessions", "session.create", "instance.create", "agents", "instances", "members", "chat", "watch", "history",
-                           "image.read", "image.upload", "run.send", "run.cancel", "input.reply", "chat.send"},
+                           "artifacts.read", "image.read", "image.upload", "run.send", "run.cancel", "input.reply", "chat.send"},
                     "PERMISSION_DENIED", "Operation unavailable")
         if op.startswith("provider."):
             if self.providers is None:
@@ -346,6 +331,7 @@ class Link:
                 await self.emit(data)
 
         workspace = Workspace(self.host, "mobile_" + self.id, event, active, projects=self.projects)
+        workspace.phone_id = self.paired_endpoint_id
         if self.spec.role == "peer":
             workspace.peer_id = self.paired_endpoint_id
             workspace.consumer_id = "peer_" + self.paired_endpoint_id
@@ -353,12 +339,13 @@ class Link:
         pending = set()
         try:
             write(writer, {"type": "ready", "version": PROTOCOL, "host": self.name, "chat_controls": True, "image_upload": True,
+                           "provider_workspace": self.spec.role == "owner" and self.projects is None,
                            "provider_epoch": self.provider_epoch, "usage_center": self.spec.role == "owner", "can_manage_inbox": self.spec.role == "owner",
                            "can_approve_provider": self.spec.role == "owner" and self.projects is None,
                            "can_manage_sessions": self.spec.role == "owner",
-                           "can_grant_workspace": self.spec.role == "owner" and self.projects is None,
+                           "can_grant_workspace": False,
                            "can_use_shared_tools": self.spec.role == "peer",
-                           "can_manage_providers": self.spec.role == "owner", "can_select_models": self.spec.role == "owner",
+                           "can_manage_providers": self.spec.role == "owner", "can_select_models": False,
                            "can_proxy_peers": self.spec.role == "owner" and self.projects is None})
             await writer.drain()
             while active():

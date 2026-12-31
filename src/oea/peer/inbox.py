@@ -6,7 +6,6 @@ import json
 from typing import Literal
 
 from oea.contracts.errors import RuntimeFault, require
-from oea.peer.remote_workspace import GrantDuration, effective_policy
 from oea.peer.store import allowed_projects, device, is_owner, project
 from oea.storage.persistence import encode, new_id, now_ms, one, rows
 
@@ -94,6 +93,7 @@ class Inbox:
                            WHERE {where} ORDER BY i.created_at DESC,i.id DESC LIMIT ?)
                          SELECT i.id,i.peer_id,i.project_id,i.kind,i.title,i.summary,i.status,i.created_at,i.display_name,
                                 json_extract(i.payload_json,'$.diff') diff_json,
+                                json_extract(i.payload_json,'$.reason') reason,
                                 json_extract(i.payload_json,'$.preview') preview_json,
                                 json_extract(i.payload_json,'$.agent_id') agent_id,
                                 j.name project_name,b.agent_name,b.revision binding_revision,b.workspace_policy_json,b.expires_at
@@ -110,7 +110,7 @@ class Inbox:
                     preview = item["preview"] = json.loads(details or "{}")
                     item["agent_name"] = preview.get("agent_name") or item["agent_name"] or item["agent_id"]
                     item["project_name"] = preview.get("project_name") or item["project_name"]
-                    item["policy"] = effective_policy(item) if item["binding_revision"] else "revoke"
+                    item["policy"] = "confirm" if item["status"] == "pending" else "revoke"
                 del item["workspace_policy_json"]
             last = items[-1] if more else None
             return {"items": items, "unread": unread, "cursor": f"{last['created_at']}:{last['id']}" if last else None}
@@ -119,17 +119,14 @@ class Inbox:
     async def read(self, request_id: str):
         return await self.decide(None, request_id, None)
 
-    async def resolve(self, request_id: str, approve: bool, always: bool = False,
-                      duration: GrantDuration | None = None, approve_ids: list[str] | None = None):
-        return await self.decide(None, request_id, approve, always=always, duration=duration, approve_ids=approve_ids)
+    async def resolve(self, request_id: str, approve: bool):
+        return await self.decide(None, request_id, approve)
 
-    async def decide(self, phone, request_id, approve, *, always=False, duration=None, approve_ids=None):
-        require((always or duration is None and not approve_ids) and
-                (approve_ids is None or isinstance(approve_ids, list) and all(isinstance(i, str) for i in approve_ids)),
-                "INVALID_REQUEST", "Invalid approval selection")
+    async def decide(self, phone, request_id, approve):
         if request_id.startswith("workspace_"):
-            return await self.service.workspace.resolve(phone, request_id, approve, always=always, duration=duration, approve_ids=approve_ids)
-        require(not always, "INVALID_REQUEST", "Select one workspace request")
+            require(type(approve) is bool, "INVALID_REQUEST", "Choose a decision")
+            return await self.service.projections.work.resolve(phone, request_id, approve)
+
         def write(db):
             scope = self.scope(db, phone)
             item = one(db, "SELECT * FROM inbox_items WHERE id=?", (request_id,))
@@ -137,7 +134,9 @@ class Inbox:
             if scope is not None:
                 project(db, device(db, phone), item["project_id"])
             status, change = item["status"], None
-            if approve is None and status == "unread":
+            if status == "pending" and item["operation"] not in {"projects.update", "provider.new"}:
+                status = "cancelled"
+            elif approve is None and status == "unread":
                 status = "read"
             elif approve is not None and status == "pending":
                 status = "rejected"
@@ -171,7 +170,7 @@ class Inbox:
         if change and change.get("provider_request"):
             result = await self.service.projections.open_local(peer_id, change, change["key"])
         elif change:
-            await self.service.server.committed(change)
+            await self.service.server.committed()
         self.notify()
         connection = self.service.connections.get(peer_id)
         if connection and approve is not None:

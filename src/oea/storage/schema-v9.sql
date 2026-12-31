@@ -470,3 +470,53 @@ ALTER TABLE participant_deliveries ADD COLUMN run_state TEXT;
 ALTER TABLE participant_deliveries ADD COLUMN run_error_code TEXT;
 CREATE INDEX pending_remote_runs ON participant_deliveries(remote_run_id)
     WHERE remote_run_id IS NOT NULL AND run_state NOT IN ('completed','cancelled');
+
+ALTER TABLE projects ADD COLUMN agent_access_json TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE instances ADD COLUMN chat_peer_id TEXT;
+CREATE INDEX peer_conversations ON instances(session_id,chat_peer_id,agent_id) WHERE chat_peer_id IS NOT NULL;
+ALTER TABLE provider_share_policies ADD COLUMN allow_settings INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE remote_provider_links ADD COLUMN workspace_json TEXT;
+ALTER TABLE hosted_provider_projections ADD COLUMN workspace_json TEXT;
+CREATE TABLE projection_messages (
+  position INTEGER PRIMARY KEY AUTOINCREMENT,
+  dir_token TEXT NOT NULL REFERENCES hosted_provider_projections(dir_token) ON DELETE CASCADE,
+  item_json TEXT NOT NULL
+);
+CREATE INDEX projection_messages_page ON projection_messages(dir_token,position);
+CREATE TABLE provider_history_pages (
+  link_id TEXT NOT NULL REFERENCES remote_provider_links(id) ON DELETE CASCADE,
+  cursor TEXT NOT NULL,
+  page_json TEXT NOT NULL,
+  PRIMARY KEY (link_id,cursor)
+);
+CREATE TABLE provider_work_turns (
+  link_id TEXT NOT NULL REFERENCES remote_provider_links(id) ON DELETE CASCADE,
+  turn_id TEXT NOT NULL,
+  request_hash TEXT NOT NULL,
+  state TEXT NOT NULL CHECK(state IN ('active','stopped','finished','uncertain')),
+  policy_json TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY(link_id,turn_id)
+);
+CREATE INDEX active_provider_turns ON provider_work_turns(link_id) WHERE state='active';
+
+DROP INDEX idx_remote_ws_approvals_pending;
+ALTER TABLE remote_workspace_approvals RENAME TO previous_workspace_approvals;
+CREATE TABLE remote_workspace_approvals (
+  id TEXT PRIMARY KEY,
+  peer_id TEXT NOT NULL REFERENCES peers(peer_id),
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  remote_run_id TEXT NOT NULL,
+  remote_action_id TEXT NOT NULL,
+  tool_name TEXT NOT NULL CHECK (tool_name IN ('exec_command', 'write_stdin', 'apply_patch', 'edit_file', 'publish_artifact','mcp')),
+  summary TEXT NOT NULL,
+  payload_json TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('pending', 'approved', 'rejected', 'cancelled', 'expired')),
+  result_json TEXT,
+  created_at INTEGER NOT NULL,
+  resolved_at INTEGER,
+  UNIQUE (peer_id, remote_run_id, remote_action_id)
+);
+INSERT INTO remote_workspace_approvals SELECT * FROM previous_workspace_approvals;
+DROP TABLE previous_workspace_approvals;
+CREATE INDEX idx_remote_ws_approvals_pending ON remote_workspace_approvals(status, created_at DESC);

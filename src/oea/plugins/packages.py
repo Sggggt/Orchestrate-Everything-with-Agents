@@ -15,7 +15,7 @@ import zipfile
 
 from oea.contracts.errors import require
 from oea.mcp.upstream import MCPServer
-from oea.plugins.providers.catalog import BUNDLED, parse as provider_spec
+from oea.plugins.providers.catalog import BUNDLED, BUNDLED_ROOTS, parse as provider_spec, verified_provider_files
 from oea.plugins.contracts import OFFICIAL, PLUGIN_SCHEMA, MCP_SCHEMA, NAMESPACE, component_id, package_json as encode
 from oea.security.secrets import atomic_write
 from oea.storage.persistence import new_id
@@ -215,28 +215,50 @@ class PluginPackages:
         require(not self.contains_secret(encode([manifest, servers])), "PLUGIN_SECRET", "Export metadata contains credentials")
         code = {}
         logo = None
+        published = None
         if provider_root:
             source = self.manifest(provider_root)
+            product = source["extensions"][NAMESPACE]["agent_provider"]["id"]
+            if portable and not configurations and not material:
+                published = verified_provider_files(product, provider_root)
+        if published:
+            # Rewriting an official provider's manifest or omitting a runtime
+            # module would make a portable copy ineligible for project work.
+            for relative, data in published.items():
+                if relative != "logo.png":
+                    require(not self.contains_secret(data.decode("utf-8")), "PLUGIN_SECRET", "Adapter contains credentials")
+            fingerprint = hashlib.sha256(encode({key: hashlib.sha256(data).hexdigest()
+                                                 for key, data in published.items()}).encode()).hexdigest()
+        elif provider_root:
             manifest["version"] = source.get("version", "0.0.0")
             manifest["extensions"][NAMESPACE]["agent_provider"] = source["extensions"][NAMESPACE]["agent_provider"]
             logo = (provider_root / "logo.png").read_bytes()
             notice = provider_root / "LOGO-LICENSE.txt"
             if notice.is_file():
                 code[notice.name] = notice.read_text(encoding="utf-8")
-            for file in [provider_root / "provider.py", *(provider_root / "adapter").rglob("*.py")]:
+            modules = [provider_root / "provider.py", *(provider_root / "adapter").rglob("*.py")]
+            if provider_root == BUNDLED_ROOTS.get(product) and (provider_root / "workspace.py").is_file():
+                modules.append(provider_root / "workspace.py")
+            for file in modules:
                 text = file.read_text(encoding="utf-8")
                 require(not self.contains_secret(text), "PLUGIN_SECRET", "Adapter code contains credentials")
                 code[file.relative_to(provider_root).as_posix()] = text
             require(not self.contains_secret(encode(manifest)), "PLUGIN_SECRET", "Adapter metadata contains credentials")
-        fingerprint = hashlib.sha256(encode([manifest, servers, skill_ids] + ([code] if code else [])).encode() + (logo or b"")).hexdigest()
+        if not published:
+            fingerprint = hashlib.sha256(encode([manifest, servers, skill_ids] + ([code] if code else [])).encode() + (logo or b"")).hexdigest()
         receipt = export / "receipt.json"
         if receipt.exists():
             prior = json.loads(receipt.read_text(encoding="utf-8"))
             require(prior["fingerprint"] == fingerprint, "IDEMPOTENCY_CONFLICT", "Export key has different content")
             return prior
         target.mkdir(parents=True, exist_ok=False)
-        (target / "plugin.json").write_text(encode(manifest), encoding="utf-8")
-        (target / "mcp.json").write_text(encode({"$schema": MCP_SCHEMA, "mcpServers": servers}), encoding="utf-8")
+        if published:
+            for relative, data in published.items():
+                (target / relative).parent.mkdir(parents=True, exist_ok=True)
+                (target / relative).write_bytes(data)
+        else:
+            (target / "plugin.json").write_text(encode(manifest), encoding="utf-8")
+            (target / "mcp.json").write_text(encode({"$schema": MCP_SCHEMA, "mcpServers": servers}), encoding="utf-8")
         if logo:
             (target / "logo.png").write_bytes(logo)
         for relative, text in code.items():

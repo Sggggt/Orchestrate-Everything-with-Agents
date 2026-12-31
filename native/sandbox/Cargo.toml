@@ -1,6 +1,6 @@
 [package]
 name = "oea-sandbox"
-version = "5.1.2"
+version = "5.2.0"
 edition = "2021"
 publish = false
 license = "MIT"

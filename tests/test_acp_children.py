@@ -10,6 +10,7 @@ from oea.contracts.errors import RuntimeFault
 from oea.peer.providers import public_children
 from oea.plugins.providers.acp_children import ACPChildren
 from oea.plugins.providers.activity import activity
+from oea.plugins.providers.api import MESSAGE_CHUNK
 from oea.plugins.providers.cli import CLIProvider
 
 
@@ -60,6 +61,20 @@ class ChildSessionTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(RuntimeFault):
             await self.client.child_history("first", "grandchild")
         self.assertEqual((await self.client.children("first"))["items"], [])
+
+    async def test_replaying_the_same_child_report_preserves_text_and_chunk_ids(self):
+        await self.announce("first", "child")
+        direction = dict(senderSessionId="child", recipientSessionId="first", messageId="answer")
+        text = "a" * (MESSAGE_CHUNK + 1)
+        for part in (text, "b"):
+            await self.update("child", "session_message_chunk", **direction, content={"type": "text", "text": part})
+        streamed = await self.client.child_history("first", "child")
+        self.assertEqual(len({row["id"] for row in streamed["items"]}), 2)
+        self.client.child_sessions.clear()
+        await self.announce("first", "child")
+        for _ in range(2):
+            await self.update("child", "session_message", **direction, content={"type": "text", "text": text + "b"})
+            self.assertEqual(await self.client.child_history("first", "child"), streamed)
 
     async def test_projected_reader_only_gets_the_childs_report_to_its_parent(self):
         await self.announce("first", "child", state={"state": "running"}, title="Review")

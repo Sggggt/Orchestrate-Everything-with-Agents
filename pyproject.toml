@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "orchestrate-everything-with-agents"
-version = "5.1.2"
+version = "5.2.0"
 description = "A lightweight personal Agent platform and collaboration infrastructure for third-party Agent products"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -25,7 +25,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-web = ["Pillow>=10,<13", "fastapi>=0.115,<1", "uvicorn>=0.30,<1", "qrcode>=8.2,<9", "srptools>=2.0,<3", "iroh>=1.2,<2"]
+web = ["Pillow>=10,<13", "fastapi>=0.115,<1", "uvicorn>=0.30,<1", "qrcode>=8.2,<9", "srptools>=2.0,<3", "iroh>=1.2,<2", "websockets>=15,<17"]
 mcp = ["mcp>=1.30,<2"]
 workbench = ["Pillow>=10,<13"]
 

@@ -18,7 +18,7 @@ import { sharingDialog, decideRequest } from "./peers.mjs";
 export { renderConversation,disposeConversation } from "./conversation.mjs";
 export function bindWorkbench(app,root){
   bindProviderTabs(app,root);
-  for(const b of root.querySelectorAll("[data-at-request]"))b.onclick=()=>decideRequest(app,b,b.dataset.atRequest,b.hasAttribute("data-always")?"always":b.hasAttribute("data-approve")?"yes":"no");
+  for(const b of root.querySelectorAll("[data-at-request]"))b.onclick=()=>decideRequest(app,b,b.dataset.atRequest,b.hasAttribute("data-approve")?"yes":"no");
   const menu=$(".build-menu",root);
   if(menu)menu.ontoggle=()=>{app.state.buildOpen=menu.open;};
   const quick=$("[data-draft-for]",root);

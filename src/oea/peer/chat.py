@@ -7,6 +7,7 @@ from oea.collaboration import chat_threads
 from oea.collaboration.wakes import update_receipt
 from oea.contracts.domain import MessageSpec
 from oea.contracts.errors import RuntimeFault, require
+from oea.peer.access import allowed_agents
 from oea.peer.store import device, project, require_host_session
 from oea.storage.persistence import encode, event, new_id, now_ms, one, rows
 
@@ -36,11 +37,14 @@ class PeerChat:
             member_id = source.get("member_id")
             contact = {"kind": "contact", "id": member_id, "name": name, "peer_id": source.get("peer_id")}
             if source["kind"] == "instance":
-                item = one(db, """SELECT id,name,agent_id,role FROM instances WHERE id=? AND session_id=?
+                item = one(db, """SELECT id,name,agent_id,role,chat_peer_id FROM instances WHERE id=? AND session_id=?
                      AND project_id=? AND purpose='work' AND removed_at IS NULL AND workflow_run_id IS NULL""",
                      (source["instance_id"], session_id, project_id))
-                if item and not (peer_id and self.host.definitions[item["agent_id"]].remote_workspace):
-                    return dict(item, kind="instance")
+                if item:
+                    owner = item.pop("chat_peer_id")
+                    if not peer_id or owner == peer_id and item["agent_id"] in allowed_agents(
+                            project(db, device(db, peer_id), project_id), "allow_chat"):
+                        return dict(item, kind="instance")
             if source["kind"] == "remote_provider" and not peer_id:
                 link = one(db, """SELECT l.* FROM remote_session_members m JOIN remote_provider_links l
                      ON l.remote_peer_id=m.peer_id AND l.remote_dir_token=m.remote_ref_id
@@ -134,7 +138,13 @@ class PeerChat:
                          AND s.archived<>2 AND """ + ("m.id=?" if member_id else "m.member_kind='remote_user'"),
                   (session_id, peer_id, member_id) if member_id else (session_id, peer_id))
         require(row, "NOT_FOUND", "Group unavailable")
-        project(db, device(db, peer_id), row["project_id"])
+        peer = device(db, peer_id)
+        if row["member_kind"] == "remote_provider" and one(db, """
+                SELECT 1 FROM remote_provider_links WHERE remote_peer_id=? AND remote_dir_token=?
+                AND local_project_id=? AND local_session_id=? AND state='active' AND workspace_json IS NOT NULL""",
+                (peer_id, row["remote_ref_id"], row["project_id"], session_id)):
+            return row
+        project(db, peer, row["project_id"])
         return row
 
     async def send_as(self, peer_id, member_id, spec):
@@ -154,6 +164,8 @@ class PeerChat:
         member = one(db, """SELECT m.id,m.display_name AS name,m.peer_id,m.member_kind,l.state FROM remote_session_members m
                             LEFT JOIN remote_provider_links l ON l.remote_peer_id=m.peer_id AND l.remote_dir_token=m.remote_ref_id
                             WHERE m.id=? AND m.session_id=? AND m.left_at IS NULL""", (target, board["session_id"]))
+        if member and member["member_kind"] == "remote_agent":
+            return None
         if member:
             member["online"] = self.peers.online(member["peer_id"]) and (
                 member["member_kind"] != "remote_provider" or member["state"] == "active")
@@ -202,13 +214,15 @@ class PeerChat:
                 and (code is None or re.fullmatch(r"[A-Z0-9_]{1,128}", code)),
                 "INVALID_REQUEST", "Invalid run receipt")
         def write(db):
-            member = self.member(db, peer_id, result["session_id"], result["member_id"])
-            self.peers.workspace.validate(db, peer_id, {"project_id": member["project_id"], "agent_id": member["remote_ref_id"]})
-            # A fast terminal result can arrive before the reply to workspace.wake.
+            device(db, peer_id)
+            member = one(db, """SELECT * FROM remote_session_members WHERE session_id=? AND peer_id=?
+                         AND id=? AND member_kind='remote_agent'""", (result["session_id"], peer_id, result["member_id"]))
+            require(member, "NOT_FOUND", "Receipt unavailable")
+            # Retired rooms can only report work with a previously accepted identity.
             db.execute("""UPDATE participant_deliveries SET remote_run_id=?,run_state=?,run_error_code=?
                        WHERE message_id=? AND member_id=? AND kind='remote_agent' AND status='delivered'
-                       AND (remote_run_id IS NULL OR (remote_run_id=? AND run_state NOT IN ('completed','cancelled')
-                            AND ?<>'accepted' AND (run_state<>? OR run_error_code IS NOT ?)))
+                       AND remote_run_id=? AND run_state NOT IN ('completed','cancelled')
+                       AND ?<>'accepted' AND (run_state<>? OR run_error_code IS NOT ?)
                        AND EXISTS(SELECT 1 FROM messages WHERE id=? AND session_id=? AND notify_only=0)""",
                        (run_id, state, code, result["message_id"], member["id"], run_id, state, state, code,
                         result["message_id"], member["session_id"]))
@@ -230,7 +244,7 @@ class PeerChat:
                   JOIN remote_session_members m ON m.id=d.member_id
                   JOIN hosted_agent_bindings b ON b.peer_id=m.peer_id AND b.project_id=m.project_id AND b.agent_id=m.remote_ref_id
                   WHERE d.remote_run_id>? AND d.run_state NOT IN ('completed','cancelled')
-                  AND m.peer_id=? AND m.left_at IS NULL ORDER BY d.remote_run_id LIMIT 100""", (cursor, connection.peer_id)))
+                  AND m.peer_id=? AND m.member_kind='remote_agent' ORDER BY d.remote_run_id LIMIT 100""", (cursor, connection.peer_id)))
             if not pending:
                 return
             ids = [row["remote_run_id"] for row in pending]
@@ -245,7 +259,7 @@ class PeerChat:
     async def deliver(self, receipt):
         origin = receipt["source"].get("peer_id")
         for delivery in receipt["deliveries"]:
-            if delivery["kind"] not in {"remote_agent", "remote_provider"} or delivery.get("status") == "queued_offline":
+            if delivery["kind"] != "remote_provider" or delivery.get("status") == "queued_offline":
                 continue
             member = await self.host.store.call(lambda db: one(db,
                 "SELECT * FROM remote_session_members WHERE id=? AND session_id=? AND left_at IS NULL",
@@ -256,13 +270,8 @@ class PeerChat:
                 continue
             owner = str(self.peers.network.endpoint.id())
             try:
-                target = self.peers.projections if member["member_kind"] == "remote_provider" else self.peers.workspace
-                result = await target.wake(member, receipt, origin or owner)
+                result = await self.peers.projections.wake(member, receipt, origin or owner)
                 status = result["status"]
-                if status == "delivered" and delivery["kind"] == "remote_agent" and result.get("run_id"):
-                    await self.record_result(member["peer_id"], {"session_id": member["session_id"],
-                        "member_id": member["id"], "message_id": receipt["id"], "run_id": result["run_id"], "state": "accepted"})
-                    delivery.update(run_state="accepted", work_accepted=True)
             except (RuntimeFault, TimeoutError, OSError):
                 status = "WAKE_UNCONFIRMED"
             if status != "delivered":

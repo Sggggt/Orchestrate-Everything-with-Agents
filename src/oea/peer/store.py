@@ -114,7 +114,7 @@ def accessible(row, peer):
         or scope == "exclude_peers" and row["rule"] != "deny")
 
 
-PROJECTS = """SELECT p.id,p.name,p.revision,p.created_at,p.visibility,p.share_scope,p.approval_required,r.rule
+PROJECTS = """SELECT p.id,p.name,p.revision,p.created_at,p.visibility,p.share_scope,p.approval_required,p.agent_access_json,r.rule
               FROM projects p LEFT JOIN project_peer_rules r ON p.id=r.project_id AND r.peer_id=?
               WHERE p.archived=0"""
 
@@ -166,6 +166,9 @@ def cancel_pending(db, peer_id, project_id=None):
         where += " AND project_id=?"
         params.append(project_id)
     cancel_inbox(db, where, params[1:])
+    if project_id is not None:
+        # Locally selected provider work is independent of sharing the project.
+        where += " AND json_extract(payload_json,'$.turn_id') IS NULL"
     db.execute(f"UPDATE remote_workspace_approvals SET status='cancelled',resolved_at=? WHERE {where}", params)
     db.execute("DELETE FROM hosted_agent_bindings WHERE peer_id=?" +
                (" AND project_id=?" if project_id is not None else ""), params[1:])

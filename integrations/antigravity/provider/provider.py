@@ -1,6 +1,7 @@
 """Antigravity CLI through Agent Client Protocol."""
 
 import asyncio
+import json
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -9,6 +10,13 @@ from oea.contracts.errors import RuntimeFault, require
 from oea.plugins.providers.cli import CLIProvider, Thread, identity, messages
 from oea.plugins.providers.projection import elicitation, mcp_server
 from oea.plugins.providers.acp_children import ACPChildren
+from oea.plugins.providers.acp_workspace import ACPWorkspaceProvider
+from oea.plugins.providers.group_reply import prompt as group_prompt
+from oea.plugins.providers.model_channel import ModelChannel
+from oea.plugins.providers.workspace import WorkspaceTools
+from oea.security.files import atomic_write
+from . import workspace
+from .adapter import project_tools, subagents
 from .adapter.prompts import permission
 from oea.storage.persistence import encode
 from oea.plugins.providers.activity import activity, joined, plan_text
@@ -28,7 +36,7 @@ def _matches_directory(raw, directory):
     return False
 
 
-class Provider(ACPChildren, CLIProvider):
+class Antigravity(ACPChildren, CLIProvider):
     native_id_field = "conversation_id"
     controls_type = Controls
     action = "acp"
@@ -101,11 +109,14 @@ class Provider(ACPChildren, CLIProvider):
         require(_matches_directory(item.get("cwd"), self.directory),
                 "PERMISSION_DENIED", "对话与项目目录不符。")
 
+    def session_options(self):
+        return {"cwd": str(self.directory), "mcpServers": [mcp_server(self.provider)] if self.projected else []}
+
     async def create(self, window=None):
         require(window is None, "PROVIDER_UNSUPPORTED", "请使用客户端提供的上下文选项。")
         self.opening += 1
         try:
-            result = await self.rpc.request("session/new", {"cwd": str(self.directory), "mcpServers": [mcp_server(self.provider)] if self.projected else []})
+            result = await self.rpc.request("session/new", self.session_options())
             tid = result["sessionId"]
             commands = self.initial_commands.pop(tid, None)
         finally:
@@ -169,8 +180,7 @@ class Provider(ACPChildren, CLIProvider):
         thread.items.clear()
         thread.close_activities("unknown")
         thread.controls.commands = []
-        result = await self.rpc.request("session/load", {"sessionId": thread.id,
-                                       "cwd": str(self.directory), "mcpServers": [mcp_server(self.provider)] if self.projected else []},
+        result = await self.rpc.request("session/load", {"sessionId": thread.id, **self.session_options()},
                                        writer_id=thread.id)
         require(result.get("sessionId", thread.id) == thread.id, "LOGIN_CHANGED", "当前原生会话已变更。")
         await self.acp_mode(thread, result)
@@ -279,7 +289,7 @@ class Provider(ACPChildren, CLIProvider):
         if kind == "usage_update":
             thread.controls.token_usage(update["used"], update["size"])
             cost = update.get("cost")
-            if isinstance(cost, dict) and cost.get("amount") is not None:
+            if not self.workspace_client and isinstance(cost, dict) and cost.get("amount") is not None:
                 model = thread.controls.options.get("model")
                 await self.emit({"kind": "provider.usage", "thread_id": thread.id,
                                  "record": [thread.id, "session"], "usage": {}, "billing": "unknown",
@@ -345,12 +355,203 @@ class Provider(ACPChildren, CLIProvider):
                 thread.detail = failure
                 await thread.changed()
         elif failure:
+            if self.workspace_client:
+                await self.reviews.finish("failed")
             await thread.finish("failed", failure)
         else:
+            if self.workspace_client and result.get("usage"):
+                # ACP reports totals for the current turn. Context occupation
+                # from usage_update is not additional model input.
+                model = thread.controls.options.get("model")
+                usage = result["usage"]
+                await self.emit({"kind": "provider.usage", "thread_id": thread.id, "record": self.turn_id,
+                                 "billing": "api", "model": model[1]["value"] if model else None,
+                                 "usage": {"input_tokens": usage.get("inputTokens"),
+                                           "output_tokens": usage.get("outputTokens"),
+                                           "cached_input_tokens": usage.get("cachedReadTokens"),
+                                           "cache_write_tokens": usage.get("cachedWriteTokens")}})
             reason = result["stopReason"]
+            if self.workspace_client:
+                await self.reviews.finish(reason)
             if reason == "cancelled":
                 await thread.finish("interrupted")
             elif reason == "end_turn":
                 await thread.finish("idle")
             else:
                 await thread.finish("failed", "Antigravity 未能完成本次请求，请检查电脑端。")
+
+
+class Provider(ACPWorkspaceProvider, Antigravity):
+    channel = None
+
+    async def verify_workspace(self, environment):
+        require((environment.get("os"), environment.get("path_separator")) in {("Windows", "\\"), ("Linux", "/")},
+                "PROVIDER_UNSUPPORTED", "Expected a Windows or Linux project")
+        self.launch_environment, account, self.definition, self.build = await workspace.prepare_client(
+            self.executable, self.directory, getattr(self, "workspace_build", None))
+        self.startup_arguments = ("--agent", workspace.AGENT, "--disable-telemetry",
+                                  "--include-default-customizations=false")
+        preferred = project_tools.web_names(environment)
+        project = WorkspaceTools(environment, self.workspace_call, preferred=preferred)
+        tools = project_tools.declarations(project.declarations())
+        self.project_prompt = await workspace.project_prompt(environment, self.workspace_call, tools)
+        self.project_tools = {item["name"] for item in tools}
+        self.reviewer = self.definition.with_name(subagents.REVIEWER + ".md")
+        atomic_write(self.reviewer, subagents.DEFINITION.encode())
+        self.reviews = subagents.Reviews(self, environment)
+        env = self.launch_environment
+        self.channel = ModelChannel(env.pop("GOOGLE_GEMINI_BASE_URL"), auth_header="x-goog-api-key",
+                                    api_key=env.pop("GEMINI_API_KEY"), allowed=subagents.allowed,
+                                    transform=self.reviews.transform, inspect_response=self.reviews.inspect_response)
+        env.update(GOOGLE_GEMINI_BASE_URL=await self.channel.start(), GEMINI_API_KEY=self.channel.token)
+        self.options_file = self.directory / "project-options.json"
+        self.permissions = json.loads(self.options_file.read_bytes()) if self.options_file.is_file() else {}
+        self.writable = environment["write"]
+        return {"build": self.build, "account": account, "preferred_tools": preferred,
+                "write": self.writable and self.permissions.get("permission") == "workspace-write",
+                "confirm": self.permissions.get("review") != "never",
+                "routes": {"files": "project", "commands": "project" if environment["commands"] else "disabled",
+                           "tools": "project", "instructions": "project",
+                           "network": "project" if environment["network"] == "allow" else "disabled",
+                           "children": "project", "background": "disabled"}}
+
+    async def close(self):
+        try:
+            await super().close()
+        finally:
+            if self.channel:
+                await self.channel.close()
+
+    async def initialize(self, rpc):
+        if not self.workspace_client:
+            return await super().initialize(rpc)
+        # Do not advertise editor file or terminal callbacks. All work goes
+        # through the project MCP server and its active turn.
+        hello = await rpc.request("initialize", {"protocolVersion": 1, "clientCapabilities": {},
+                                                "clientInfo": {"name": "oea", "version": __version__}})
+        self.capabilities = hello.get("agentCapabilities", {})
+        native = self.capabilities.get("_meta", {}).get("antigravity", {})
+        require(hello.get("protocolVersion") == 1 and hello.get("agentInfo", {}).get("version") == self.build
+                and native.get("systemPrompt", {}).get("append") and self.capabilities.get("loadSession"),
+                "PROVIDER_UNSUPPORTED", "Antigravity workspace capabilities changed")
+
+    def session_options(self):
+        if not self.workspace_client:
+            return super().session_options()
+        # A missing --agent definition makes the CLI fall back to its general
+        # agent. Do not allow that fallback on session creation or reload.
+        require(self.definition.is_file() and self.definition.read_bytes() == workspace.DEFINITION.encode()
+                and self.reviewer.is_file() and self.reviewer.read_bytes() == subagents.DEFINITION.encode(),
+                "PROVIDER_UNSUPPORTED", "The dedicated Antigravity agent is unavailable")
+        bridge = mcp_server(self.provider, workspace=True)
+        bridge["args"] = ["-I", "-B", str(Path(project_tools.__file__).resolve())]
+        return {"cwd": str(self.directory), "mcpServers": [bridge],
+                "_meta": {"antigravity": {"systemPrompt": {"append": self.project_prompt}}}}
+
+    async def requested(self, thread, request, method, params):
+        if not self.workspace_client:
+            return await super().requested(thread, request, method, params)
+        if method != "session/request_permission":
+            await self.rpc.write({"id": request, "error": {"code": -32601, "message": "Unsupported request"}})
+            return
+        active = thread and thread.running and not thread.stopping and thread.id == params.get("sessionId")
+        identity = params.get("toolCall", {}).get("toolCallId", "")
+        active = active and self.reviews.permits(identity)
+        group = getattr(self, "group_active", False) and active and ":" not in identity
+        names = self.project_tools | {"reply_to_group"} if group else self.project_tools
+        choice = workspace.permission(params, names) if active else None
+        result = {"outcome": "selected", "optionId": choice} if choice else {"outcome": "cancelled"}
+        await self.rpc.write({"id": request, "result": {"outcome": result}})
+
+    async def create(self, window=None):
+        result = await super().create(window)
+        if self.workspace_client:
+            tid = result["conversation_id"]
+            defaults = {k: v for (session, k), v in self.workspace_client.defaults.items() if session == tid}
+            self.permissions.update(thread=tid, defaults=defaults)
+            atomic_write(self.options_file, encode(self.permissions).encode())
+        return result
+
+    async def resume(self, thread_id, *, launch_mode=None):
+        if not self.workspace_client:
+            return await super().resume(thread_id, launch_mode=launch_mode)
+        require(not launch_mode and self.permissions.get("thread") == thread_id,
+                "LOGIN_CHANGED", "Antigravity session changed")
+        return await self.prepare(thread_id)
+
+    async def acp_load(self, thread):
+        if not self.workspace_client:
+            return await super().acp_load(thread)
+        require(self.permissions.get("thread") == thread.id, "LOGIN_CHANGED", "Antigravity session changed")
+        self.workspace_client.defaults.update({(thread.id, k): v for k, v in self.permissions["defaults"].items()})
+        await super().acp_load(thread)
+        # Loading the conversation can reset model and effort.
+        # A model change may itself replace the other native selections.
+        saved = self.permissions.get("overrides", {})
+        current = self.workspace_client.options[thread.id]
+        pending = {k: v for k, v in saved.items() if current.get(k, {}).get("value") != v}
+        if pending:
+            try:
+                await super().workspace_configure(thread.id, saved if "model" in pending else pending)
+            except BaseException:
+                thread.loaded = False
+                raise
+
+    async def workspace_controls(self, thread_id):
+        view = await super().workspace_controls(thread_id)
+        for name, values in (("permission", ("read-only", "workspace-write")), ("review", ("ask", "never"))):
+            view["options"].append({"id": name, "name": "Workspace permissions" if name == "permission" else "Review",
+                                    "choices": [{"id": v, "name": v} for v in values],
+                                    "value": self.permissions.get(name, values[0]), "editable": self.writable,
+                                    "inherited": name not in self.permissions, "effect": "immediate"})
+        return view
+
+    async def workspace_configure(self, thread_id, changes):
+        selected = {k: v for k, v in changes.items() if k not in {"permission", "review"}}
+        updated = dict(self.permissions)
+        if len(selected) != len(changes):
+            require(self.writable, "PERMISSION_DENIED", "The project is read-only")
+            for key in changes.keys() - selected.keys():
+                if changes[key] is None:
+                    updated.pop(key, None)
+                else:
+                    updated[key] = changes[key]
+        if selected:
+            native = await super().workspace_configure(thread_id, selected)
+            requested = updated.get("overrides", {}) | selected
+            updated["overrides"] = {opt["id"]: opt["value"] for opt in native["options"]
+                                    if requested.get(opt["id"]) == opt["value"]}
+        atomic_write(self.options_file, encode(updated).encode())
+        self.permissions = json.loads(self.options_file.read_bytes())
+        self.workspace_client.write = self.writable and self.permissions.get("permission") == "workspace-write"
+        self.workspace_client.confirm = self.permissions.get("review") != "never"
+        return await self.workspace_controls(thread_id)
+
+    async def send(self, thread_id, text, images=()):
+        self.group_active = False
+        return await super().send(thread_id, text, images)
+
+    async def wake(self, thread_id, message, images=()):
+        if not self.workspace_client:
+            return await super().wake(thread_id, message, images)
+        self.group_active = True
+        return await super().send(thread_id, group_prompt(message), images)
+
+    async def submit(self, thread, text, images=()):
+        if self.workspace_client:
+            require(not text.lstrip().startswith("/"), "PERMISSION_DENIED",
+                    "Use the project conversation settings instead of CLI commands")
+            self.turn_id = identity()
+            self.reviews.begin(thread, self.turn_id)
+        try:
+            return await super().submit(thread, text, images)
+        except BaseException:
+            if self.workspace_client:
+                await self.reviews.finish("failed")
+            raise
+
+    async def acp_mode(self, thread, result):
+        if self.workspace_client:
+            self.workspace_client.update(thread, result)
+            await self.reviews.attach(thread.id)
+        await super().acp_mode(thread, result)

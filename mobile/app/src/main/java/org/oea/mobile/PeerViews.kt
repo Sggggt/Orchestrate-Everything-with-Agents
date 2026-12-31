@@ -39,14 +39,8 @@ internal class InboxEntry(row: JSONObject) {
     val id = row.getString("id")
     val name = row.string("display_name")
     val project = row.string("project_id")
-    val peer = row.string("peer_id")
-    val agentId = row.string("agent_id")
-    val subject = listOf(row.string("project_name").ifBlank { project }, row.string("agent_name").ifBlank { agentId })
+    val subject = listOf(row.string("project_name"), row.string("agent_name"))
         .filter { it.isNotBlank() }.joinToString(" · ")
-    val bindingRevision = row.optLong("binding_revision")
-    val granted = row.string("policy") == "allow"
-    val expiry = if (row.isNull("expires_at")) "长期有效" else
-        java.text.DateFormat.getDateTimeInstance().format(java.util.Date(row.getLong("expires_at"))) + " 到期"
     val title = row.string("title")
     val token = row.string("dir_token")
     val status = row.string("status")
@@ -196,51 +190,6 @@ internal fun DecisionCard(model: ChatModel, item: InboxEntry) {
                 "read" -> "已读"
                 else -> "请刷新查看处理结果"
             }, color = palette.onSurfaceVariant)
-            if (item.kind == "workspace" && item.bindingRevision > 0 && model.canGrantWorkspace) {
-                var pending by remember(item.id) { mutableStateOf<List<InboxEntry>?>(null) }
-                if (item.waiting) TextButton(onClick = { model.reviewGrant(item) { pending = it } }, enabled = available) {
-                    Text("设置自动允许…")
-                }
-                if (item.granted) TextButton(onClick = { model.revokeGrant(item) }, enabled = available) {
-                    Text("撤销自动允许 · ${item.expiry}")
-                }
-                pending?.let { others ->
-                    if (item.waiting) GrantReview(item, others, available, { pending = null }) { duration, selected ->
-                        pending = null
-                        model.decide(item.id, true, duration, selected)
-                    }
-                }
-            }
         }
     }
-}
-
-@Composable
-private fun GrantReview(item: InboxEntry, others: List<InboxEntry>, enabled: Boolean, close: () -> Unit,
-                        confirm: (String, Set<String>) -> Unit) {
-    var duration by remember { mutableStateOf("hour") }
-    var selected by remember { mutableStateOf(emptySet<String>()) }
-    AlertDialog(onDismissRequest = close, title = { Text("确认自动允许") }, text = {
-        LazyColumn(Modifier.heightIn(max = 460.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            item {
-                Text(item.name + " · " + item.subject, fontWeight = titleWeight)
-                Text(item.summary)
-                Text(item.scope)
-                Text("此助手可在上述范围内自动写入、执行命令、发送输入和发布文件。到期后恢复逐次确认，可从收件箱撤销。")
-                Text("有效期", fontWeight = titleWeight)
-                for ((key, title) in listOf("hour" to "1 小时", "day" to "24 小时", "week" to "7 天", "permanent" to "长期")) {
-                    FilterChip(duration == key, { duration = key }, { Text(title) })
-                }
-                if (others.isNotEmpty()) Text("同时批准下列操作（可选）。未勾选的操作仍需单独处理。")
-            }
-            items(others, key = { it.id }) { other ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(other.id in selected, { selected = if (it) selected + other.id else selected - other.id })
-                    Text(other.summary)
-                }
-            }
-        }
-    }, confirmButton = {
-        TextButton({ confirm(duration, selected) }, enabled = enabled) { Text("允许本次并开启自动允许") }
-    }, dismissButton = { TextButton(close) { Text("取消") } })
 }

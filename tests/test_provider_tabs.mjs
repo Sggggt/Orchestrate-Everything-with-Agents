@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { closeProvider,openProvider,providerTabs,resetProviderTabs } from "../src/oea/web/static/provider-tabs.mjs";
+import { canProject, showProjection } from "../src/oea/web/static/peer-provider.mjs";
+import { optionChanges, readWorkspace } from "../src/oea/web/static/projection-settings.mjs";
 
 function workbench(){
   const state={project:{id:"project"},session:{id:"group"},page:"overview"};
@@ -41,4 +43,47 @@ test("New logins and session changes cannot inherit an earlier private draft",()
   assert.equal(s.page,"overview");
   assert.equal(s.providerTab,null);
   assert.equal(s.providerTabs.length,0);
+});
+
+test("projected threads keep separate drafts across hosts, local sessions and reconnects",()=>{
+  const app=workbench(),s=app.state;
+  const link={provider_id:"assistant",id:"same",tool_name:"Assistant",peer_id:"first"};
+  openProvider(app,{id:link.provider_id,name:link.tool_name},{id:link.id,login_id:link.id});
+  s.providerTab.draft.text="local";
+  showProjection(app,link);
+  assert.equal(s.providerTab.draft.text,"");
+  s.providerTab.draft.text="shared";
+  s.providerTab.scroll=40;
+  showProjection(app,{...link,peer_id:"second"});
+  assert.equal(s.providerTab.draft.text,"");
+  showProjection(app,{...link,online:false});
+  assert.equal(s.providerTab.draft.text,"shared");
+  assert.equal(s.providerTab.scroll,40);
+  assert.equal(s.providerTabs.length,3);
+});
+
+test("a remote app must support the work protocol before starting a projected chat",()=>{
+  assert.equal(canProject({available:true}),false);
+  assert.equal(canProject({workspace_protocol:1,available:false}),false);
+  assert.equal(canProject({workspace_protocol:1,available:true}),true);
+  const form={
+    elements:{network:{checked:true},commands:{checked:true,disabled:true},write:{checked:false}},
+    querySelectorAll:selector=>selector.includes('"skills"')||selector.includes('"required"')?[{value:"writer"}]:[],
+  };
+  assert.deepEqual(readWorkspace(form),{network:true,commands:false,write:false,
+    plugins:[],mcp_servers:[],skills:["writer"],required:["writer"]});
+});
+
+test("native option updates include only edits, including explicit resets to inherited defaults",()=>{
+  const options=[
+    {id:"permission",editable:true,value:"write"},
+    {id:"approval",editable:true,value:"ask"},
+    {id:"effort",editable:false,value:"low"},
+    {id:"model",editable:true,inherited:true,value:"main"}
+  ];
+  const values=["write","", "high",""];
+  const form={querySelectorAll:()=>values.map((value,option)=>({value,dataset:{option}}))};
+  assert.deepEqual({...optionChanges(form,{options})},{approval:null});
+  values[0]="read";values[1]="ask";values[3]="main";
+  assert.deepEqual({...optionChanges(form,{options})},{permission:"read",model:"main"});
 });

@@ -195,7 +195,7 @@ def check(setup, wheel, root):
     if WINDOWS:
         assert registry(home) == installed
     with closing(sqlite3.connect(data / "oea.sqlite")) as db:
-        db.execute("UPDATE metadata SET value='20' WHERE key='schema_revision'")
+        db.execute("UPDATE metadata SET value='21' WHERE key='schema_revision'")
         db.commit()
     uninstall(home, "--keep-data")
     assert other.read_bytes() == b"unrelated" and not command.exists()
@@ -242,7 +242,7 @@ def check(setup, wheel, root):
     saved, = (legacy / "backups").glob("setup-*/data/oea.sqlite")
     assert hashlib.sha256(saved.read_bytes()).digest() == before
     with closing(sqlite3.connect(database)) as db:
-        assert db.execute("SELECT value FROM metadata WHERE key='schema_revision'").fetchone() == ("20",)
+        assert db.execute("SELECT value FROM metadata WHERE key='schema_revision'").fetchone() == ("21",)
         assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
     print("Verified declined upgrade, original backup and offline conversion.", flush=True)
     retained = legacy / "keep.txt"

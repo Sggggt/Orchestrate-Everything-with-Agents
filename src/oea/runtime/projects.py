@@ -26,6 +26,7 @@ async def prepare_project_deletion(host, project_id):
                 "intents": {row["id"] for row in rows(db, "SELECT id FROM tool_intents WHERE project_id=?", (project_id,))}}
     scope = await host.store.call(read)
     host.project_deletion_scopes[project_id] = scope
+    await host.peers.projections.work.revalidate(project_id=project_id, interrupt=True)
     def revoke(db):
         db.execute("UPDATE runs SET cancel_requested_at=COALESCE(cancel_requested_at,?) WHERE instance_id IN (SELECT id FROM instances WHERE project_id=?) AND state IN ('accepted','running','waiting','needs_review')", (now_ms(), project_id))
         db.execute("UPDATE workflow_runs SET cancel_requested_at=COALESCE(cancel_requested_at,?) WHERE workflow_id IN (SELECT id FROM workflows WHERE project_id=?) AND state IN ('accepted','running','waiting','needs_review')", (now_ms(), project_id))

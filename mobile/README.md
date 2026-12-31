@@ -1,14 +1,14 @@
-# OEA for Android 5.1.2 (experimental)
+# OEA for Android 5.2.0
 
-Start Agent work on the computer, follow the response from your phone and answer a question without reopening the desktop workbench. The native app uses Chinese controls. [中文使用指南](../docs/user-guide.zh-CN.md#android-手机直连)
+Start Agent work on the computer, follow the response from your phone and answer a question without reopening the desktop workbench. The app supports Chinese and English navigation. Some controls use Chinese labels. [中文使用指南](../docs/user-guide.zh-CN.md#android-手机直连)
 
 **Choose the phone’s role before pairing.** **My phone** can access private projects and the approval inbox. If you limit it to selected projects, it cannot access other computers’ projects, direct messages or computer-wide approvals. **Teammate’s phone** follows each project’s sharing settings. Project selection does not change tool filesystem permissions. Application conversations and private workflows remain isolated.
 
 ## Install
 
-Choose the matching desktop Setup and signed APK from [OEA 5.1.2](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v5.1.2). Verify both files against [`SHA256SUMS`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.1.2/SHA256SUMS). For a source build, use the same revision for the [Host](../docs/native/README.md#build-and-package) and the [app](#build).
+Choose the matching desktop Setup and signed APK from [OEA 5.2.0](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v5.2.0). Verify both files against [`SHA256SUMS`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.2.0/SHA256SUMS). For a source build, use the same revision for the [Host](../docs/native/README.md#build-and-package) and the [app](#build).
 
-[Install the Host](../docs/getting-started.md#quick-install) with the `web` extra and install [oea-mobile.apk](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.1.2/oea-mobile.apk) on Android 10 or later. Run `oea start` to launch (or reuse) the Host and open the workbench, or start the Host with `oea serve` and open the workbench with `oea open` in another terminal.
+[Install the Host](../docs/getting-started.md#quick-install) with the `web` extra and install [oea-mobile.apk](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.2.0/oea-mobile.apk) on Android 10 or later. Run `oea start` to launch (or reuse) the Host and open the workbench, or start the Host with `oea serve` and open the workbench with `oea open` in another terminal.
 
 After upgrading from 4.7.x, pair again. Android checks the app’s signing identity and version code. The app removes saved pairings from protocols 2 and 3 and prompts for a fresh invitation.
 
@@ -39,14 +39,14 @@ The conversation directory, native thread header, group messages and @ picker us
 
 The app typesets common inline and display LaTeX locally with [Compose LaTeX](https://github.com/huarangmeng/latex) 1.6.3-kt2.1.2 and bundled KaTeX fonts. See the [renderer license](app/src/main/assets/ComposeLatex-LICENSE.txt) and [font notices](app/src/main/assets/KaTeX-LICENSE.txt). No WebView or network formula service is needed.
 
-Open **更多 → 归档** beside a session or an agent. To restore it, choose **恢复** in the sessions list or under **管理智能体 → 已归档**. Finish active or unresolved Agent work before archiving.
+On a personal phone, use **更多 → 归档** beside a local session to archive it. Choose **恢复** in the session list to restore it.
 
 OEA, Codex and Antigravity show live replies with expandable tool activity, command output and public summaries when available. Only user messages have a bubble in these conversations. Markdown supports tables, lists, quotations, code blocks, emphasis and HTTP links. Swipe sideways to read wide tables or code.
 
 - **Sessions.** Use **项目** to browse sessions and **最近** to return to a conversation. **收件箱** and **用量** stay available across lists on authorized devices. Use **设置** to switch computers. Open or create sessions, browse earlier messages and jump between recent conversations. Archived sessions are read-only. Application conversations and private workflow executions remain isolated.
 - **Group chat.** Open **群聊** and select recipients with the **@** button. A directed message can ask an OEA instance or manager to handle work. Choose **仅通知** for a notice. Replies link to an earlier message. Use the recipient picker for delivery and check the counts. A plain broadcast starts no model. Requests can wake the exact conversation signed in to the addressed account through an enabled provider. The Agent can use the OEA plugin to reply. Its private output is never forwarded automatically.
 - **Agent conversations.** Create an instance with an optional first message, follow live responses, answer requests for input and request cancellation. Previously accepted OEA runs have their own lifecycle when a phone disconnects.
-- **Agent settings.** Edit the name, description, availability and default model. The Host checks the revision and preserves the rest of the definition. Changes apply to future work.
+- **OEA Agents.** Manage definitions, models, workspaces and archiving on the project computer. Collaborators need separate permissions for private conversations and group mentions. [Check remote work and collaboration settings](../docs/peer-ui.md).
 - **Third-party conversations.** Bind the project folder on the computer and sign in to the appropriate CLI. Open a session, tap **外部智能体** and choose an enabled product such as Codex, Antigravity or Claude Code. Saved conversations remain listed after logout and Host restarts. Open a signed-in conversation directly. New and reopened conversations start privately. Use **加入群聊** to select an identity or create one for this group. A signed-out number can be reused even if it remains a member elsewhere. Under **其他会话**, select an authorized group to open its own history. **退出账号** releases the current login and keeps the conversation, membership and offline inbox. On the user's request the Agent can call `external_agents.logout` for its own login. **群聊账号** lets you create, rename or delete registrations. Deleting a signed-out registration preserves history. Choose **退出群聊** in its menu to leave. Support for steering, confirmations and interruption depends on the CLI. Switching views leaves other work running. Ending the pairing closes the provider processes managed for this link.
 
 ### Provider setup
@@ -88,7 +88,7 @@ Antigravity reports the standard session modes through ACP. With command access 
 
 ## Build
 
-The Android package is `org.oea.mobile` with `versionName` 5.1.2 and `versionCode` 50102. Use JDK 21, Gradle 8.14.3 and Android SDK Platform 36. Set `ANDROID_HOME`. Copy the mobile source directory to an empty external build directory and set `GRADLE_USER_HOME` outside the checkout. Run these commands in the copy.
+The Android package is `org.oea.mobile` with `versionName` 5.2.0 and `versionCode` 50200. Use JDK 21, Gradle 8.14.3 and Android SDK Platform 36. Set `ANDROID_HOME`. Copy the mobile source directory to an empty external build directory and set `GRADLE_USER_HOME` outside the checkout. Run these commands in the copy.
 
 ```sh
 gradle :app:assembleDebug
@@ -101,7 +101,7 @@ The app uses Kotlin, Jetpack Compose Material 3, CameraX and [ZXing Core](https:
 
 ## Direct link v4
 
-The experimental [direct-link protocol 4](../docs/mobile.md) runs independently of control protocol 9.0, OAP 1.0 and state schema 20. The Host verifies project ownership and permissions. The phone can neither set arbitrary working directories nor forward control RPC calls.
+The [direct-link protocol 4](../docs/mobile.md) runs independently of control protocol 9.0, OAP 1.0 and state schema 21. The Host verifies project ownership and permissions. The phone can neither set arbitrary working directories nor forward control RPC calls.
 
 ## Updates
 

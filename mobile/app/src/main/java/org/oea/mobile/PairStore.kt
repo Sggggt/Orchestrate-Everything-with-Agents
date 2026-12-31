@@ -32,10 +32,9 @@ internal class Peer(
     var canManageInbox = false
     var canApproveProvider = false
     var canManageSessions = false
-    var canGrantWorkspace = false
+    var providerWorkspace = false
     var canManageProviders = false
     var canUseSharedTools = false
-    var canSelectModels = false
     var canProxyPeers = false
     val id get() = host.computerId
 

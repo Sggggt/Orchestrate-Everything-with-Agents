@@ -52,7 +52,7 @@ Display estimates use the exact model or a recognized dated alias. The built-in 
 
 ### Device sharing
 
-On the computer that runs the tools, open **Usage settings** and choose which connected computers may read its usage totals. The permission is separate from project and tool sharing. Usage belongs to the computer running the Agent or provider. A phone controls its paired computer and never has its own usage row. A projected provider counts only on the computer running its native client. An OEA Agent using a remote workspace still runs its model locally, so the computer hosting the files records no second charge. A full personal phone can view its Host's combined totals. Restricted personal phones see only attributable usage in authorized projects. A collaborator's phone cannot read host-wide totals. Subscription limits belong to the account. The same identifiable account appears once across computers even while its local spend is filtered.
+On the computer that runs the tools, open **Usage settings** and choose which connected computers may read its usage totals. The permission is separate from project and tool sharing. Usage belongs to the computer running the Agent or provider. A phone controls its paired computer and never has its own usage row. A projected provider counts only on the computer running its native client. OEA assistants run and accrue model usage on the project computer. A full personal phone can view its Host's combined totals. Restricted personal phones see only attributable usage in authorized projects. A collaborator's phone cannot read host-wide totals. Subscription limits belong to the account. The same identifiable account appears once across computers even while its local spend is filtered.
 
 ### Shared operations
 

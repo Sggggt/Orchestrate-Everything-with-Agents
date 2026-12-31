@@ -62,7 +62,8 @@ export function showProviders(app,productId=null) {
 export function openProvider(app,product,thread) {
   const s=app.state;
   const tabs=s.providerTabs??=[];
-  let tab=tabs.find(item=>item.product.id===product.id&&item.thread.id===thread.id);
+  let tab=tabs.find(item=>item.product.id===product.id&&item.thread.id===thread.id&&
+    item.product.device?.peer_id===product.device?.peer_id);
   if(!tab){
     tab={};
     tabs.push(tab);

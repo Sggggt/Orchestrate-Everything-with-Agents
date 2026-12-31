@@ -64,11 +64,17 @@ class PeerCase(unittest.IsolatedAsyncioTestCase):
         return await eventually(lambda: call(host, "peers.catalog"),
                                 lambda data: {item["project_id"] for item in data["items"]} == set(projects))
 
-    async def share(self, host, project, *, scope="all_peers", peers=(), visibility="shared", approval=True):
+    async def share(self, host, project, *, scope="all_peers", peers=(), visibility="shared", approval=True,
+                    agent_access=None):
         current = await call(host, "peers.sharing", project_id=project)
         return await call(host, "peers.set_sharing", project_id=project, visibility=visibility,
                           share_scope=scope, peer_ids=list(peers), approval_required=approval,
-                          expected_revision=current["revision"])
+                          expected_revision=current["revision"],
+                          **({} if agent_access is None else {"agent_access": agent_access}))
+
+    async def enable_agent(self, host, project, agent, *, chat=True, mentions=False, **sharing):
+        access = dict(agent_id=agent, allow_chat=chat, allow_mentions=mentions)
+        return await self.share(host, project, agent_access=[access], **sharing)
 
 
 class DesktopTransportTests(PeerCase):

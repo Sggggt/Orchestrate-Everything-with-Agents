@@ -9,6 +9,7 @@ import secrets
 from typing import Literal
 
 from oea.contracts.errors import RuntimeFault, require
+from oea.peer.access import AgentAccess, interaction_view, serialize_access
 from oea.peer.store import (accessible, allowed_projects, can_use_provider, cancel_pending, device, project, retire,
                             revoke_projects, save_setting, setting, visible)
 from oea.storage.persistence import encode, event, now_ms, one, rows
@@ -77,6 +78,11 @@ class Peers:
 
     async def open(self):
         def load(db):
+            if self.network is None:
+                db.execute("UPDATE peer_receipts SET status='uncertain' WHERE op='link.prepare' AND status='preparing'")
+                db.execute("UPDATE provider_work_turns SET state='uncertain' WHERE state='active'")
+                db.execute("""UPDATE remote_workspace_approvals SET status='cancelled',resolved_at=?
+                              WHERE status='pending' AND json_extract(payload_json,'$.turn_id') IS NOT NULL""", (now_ms(),))
             db.execute("UPDATE peers SET state='revoked',inbound_token_digest=NULL WHERE remember=0 AND state='active'")
             return (setting(db, "paused", False), setting(db, "endpoint"),
                     rows(db, "SELECT * FROM peers WHERE state='active'"))
@@ -299,6 +305,7 @@ class Peers:
 
     async def disconnect(self, peer_id, *, revoke=False):
         self.host.usage.forget(peer_id)
+        await self.projections.work.interrupt(peer_id)
         await self.workspace.stop(peer_id)
         await self.projections.revalidate()
         if self.network:
@@ -323,9 +330,10 @@ class Peers:
 
     async def sharing(self, project_id: str):
         def read(db):
-            row = one(db, "SELECT id AS project_id,visibility,share_scope,approval_required,revision FROM projects WHERE id=?", (project_id,))
+            row = one(db, "SELECT id AS project_id,visibility,share_scope,approval_required,revision,agent_access_json FROM projects WHERE id=?", (project_id,))
             require(row, "NOT_FOUND", "Project unavailable")
             row["approval_required"] = bool(row["approval_required"])
+            row["agents"] = interaction_view(db, project_id, row.pop("agent_access_json"))
             row["peer_ids"] = [r["peer_id"] for r in rows(db, "SELECT peer_id FROM project_peer_rules WHERE project_id=?", (project_id,))]
             return row
         return await self.store.call(read, transaction="read")
@@ -341,10 +349,13 @@ class Peers:
                        (identity, peer_id, "allow" if scope == "selected_peers" else "deny", now_ms()))
 
     async def set_sharing(self, project_id: str, visibility: Visibility, share_scope: Scope, peer_ids: list[str],
-                          approval_required: bool, expected_revision: int):
+                          approval_required: bool, expected_revision: int,
+                          agent_access: list[AgentAccess] | None = None):
         def write(db):
-            db.execute("""UPDATE projects SET visibility=?,share_scope=?,approval_required=?,revision=revision+1
-                          WHERE id=? AND revision=?""",(visibility, share_scope, int(approval_required), project_id, expected_revision))
+            grants = serialize_access(db, project_id, agent_access) if agent_access is not None else None
+            db.execute("""UPDATE projects SET visibility=?,share_scope=?,approval_required=?,revision=revision+1,
+                          agent_access_json=coalesce(?,agent_access_json) WHERE id=? AND revision=?""",
+                       (visibility, share_scope, int(approval_required), grants, project_id, expected_revision))
             require(db.changes(), "REVISION_CONFLICT", "Project changed")
             self.rules(db, "project", project_id, share_scope, peer_ids)
             removed = []
@@ -353,7 +364,12 @@ class Peers:
                                ON r.peer_id=d.peer_id AND r.project_id=? WHERE d.state IN ('active','paused')""", (project_id,)):
                 if not accessible(dict(current, rule=peer["rule"]), dict(peer, state="active")):
                     cancel_pending(db, peer["peer_id"], project_id)
-                    db.execute("UPDATE remote_session_members SET left_at=? WHERE peer_id=? AND project_id=? AND left_at IS NULL",
+                    db.execute("""UPDATE remote_session_members AS m SET left_at=?
+                               WHERE peer_id=? AND project_id=? AND left_at IS NULL
+                               AND NOT (member_kind='remote_provider' AND EXISTS (
+                                   SELECT 1 FROM remote_provider_links l WHERE l.remote_peer_id=m.peer_id
+                                   AND l.remote_dir_token=m.remote_ref_id AND l.local_project_id=m.project_id
+                                   AND l.local_session_id=m.session_id AND l.state='active' AND l.workspace_json IS NOT NULL))""",
                                (now_ms(), peer["peer_id"], project_id))
                     removed.append(peer["peer_id"])
             event(db, "project.updated", project_id=project_id)
@@ -369,19 +385,21 @@ class Peers:
 
     async def provider_sharing(self, provider_id: str):
         def read(db):
-            row = one(db, "SELECT provider_id,visibility,share_scope FROM provider_share_policies WHERE provider_id=?", (provider_id,))
+            row = one(db, "SELECT provider_id,visibility,share_scope,allow_settings FROM provider_share_policies WHERE provider_id=?", (provider_id,))
             if not row:
-                return dict(provider_id=provider_id, visibility="private", share_scope="all_peers", peer_ids=[], inherited=True)
+                return dict(provider_id=provider_id, visibility="private", share_scope="all_peers", peer_ids=[], inherited=True, allow_settings=False)
+            row["allow_settings"] = bool(row["allow_settings"])
             row["peer_ids"] = [r["peer_id"] for r in rows(db, "SELECT peer_id FROM provider_peer_rules WHERE provider_id=?", (provider_id,))]
             return row
         return await self.store.call(read, transaction="read")
 
-    async def set_provider_sharing(self, provider_id: str, visibility: Visibility, share_scope: Scope, peer_ids: list[str]):
+    async def set_provider_sharing(self, provider_id: str, visibility: Visibility, share_scope: Scope, peer_ids: list[str],
+                                   allow_settings: bool = False):
         def write(db):
             require(visibility == "private" or provider_id == "*" or self.projections.supported(provider_id),
                     "PROVIDER_UNSUPPORTED", "This tool is only available locally")
-            db.execute("INSERT OR REPLACE INTO provider_share_policies VALUES(?,?,?,?)",
-                       (provider_id, visibility, share_scope, now_ms()))
+            db.execute("INSERT OR REPLACE INTO provider_share_policies VALUES(?,?,?,?,?)",
+                       (provider_id, visibility, share_scope, now_ms(), int(allow_settings)))
             self.rules(db, "provider", provider_id, share_scope, peer_ids)
         await self.store.call(write, transaction=True)
         await self.projections.revalidate()
@@ -394,18 +412,18 @@ class Peers:
                             FROM remote_projects r JOIN peers p ON p.peer_id=r.remote_peer_id""")
             for item in items:
                 item["online"] = self.online(item["peer_id"])
-            return items
-        return {"items": await self.store.call(read), "providers": [
-            dict(p, peer_id=key) for key, conn in self.connections.items() for p in getattr(conn, "providers", [])]}
+            names = {r["peer_id"]: r["display_name"] for r in rows(db, "SELECT peer_id,display_name FROM peers WHERE state='active'")}
+            providers = [dict(self.projections.remote_entry(key, p), display_name=names[key])
+                         for key, conn in self.connections.items() if key in names for p in getattr(conn, "providers", [])]
+            return {"items": items, "providers": providers}
+        return await self.store.call(read)
 
     async def directory(self, peer_id):
         sequence = self.sequence
         def read(db):
             peer = device(db, peer_id)
             return {"items": [{"id": row["id"], "name": row["name"]} for row in visible(db, peer)],
-                    "providers": [{"provider_id": p["id"], "name": p["name"],
-                                   "capabilities": [cap for cap in self.host.providers.registry[p["id"]].spec.capabilities
-                                                    if cap in {"children", "stop", "images"}]}
+                    "providers": [self.projections.advertise(db, p["id"])
                                   for p in self.host.providers.metadata()
                                   if self.projections.supported(p["id"]) and can_use_provider(db, peer, p["id"])],
                     "shares_usage": bool(one(db, "SELECT 1 FROM usage_peers WHERE peer_id=?", (peer_id,))),
@@ -415,7 +433,6 @@ class Peers:
     async def sync(self, connection):
         data = await connection.call("control.catalog", {})
         await self.accept_catalog(connection, data)
-        await self.workspace.reconcile(connection.peer_id)
         await self.projections.cleanup(connection.peer_id)
         await self.outgoing.reconcile(connection)
         await self.chat.reconcile(connection)
@@ -440,9 +457,12 @@ class Peers:
                            (peer_id, item["id"], item["name"], now_ms()))
             revoke_projects(db, peer_id, missing)
             if getattr(connection, "providers", None) != data["providers"]:
-                shared = [item["provider_id"] for item in data["providers"]]
+                shared = {item["provider_id"]: item.get("adapter_revision") for item in data["providers"]
+                          if item.get("workspace_protocol") == 1 and item.get("available") is True}
                 db.execute("""UPDATE remote_provider_links SET state=CASE
-                           WHEN remote_provider IN (SELECT value FROM json_each(?)) THEN 'active' ELSE 'unavailable' END
+                           WHEN workspace_json IS NOT NULL AND EXISTS (SELECT 1 FROM json_each(?) p
+                               WHERE p.key=remote_provider AND p.value IS json_extract(workspace_json,'$.adapter_revision'))
+                           THEN 'active' ELSE 'unavailable' END
                            WHERE remote_peer_id=? AND state!='signed_out'""", (encode(shared), peer_id))
         await self.store.call(write, transaction=True)
         if sequence != connection.catalog_sequence or self.connections.get(peer_id) is not connection:
@@ -450,6 +470,8 @@ class Peers:
         connection.shares_usage = data.get("shares_usage") is True
         if not connection.shares_usage:
             self.host.usage.forget(peer_id)
+        if getattr(connection, "providers", None) != data["providers"]:
+            await self.projections.work.revalidate(peer_id)
         connection.providers = data["providers"]
         connection.epoch = data["epoch"]
         self.notify()
@@ -468,10 +490,15 @@ class Peers:
         self.notify(phones=False)
 
     async def request(self, peer_id: str, operation: str, params: dict, idempotency_key: str | None = None):
-        require(not operation.startswith("control."), "PERMISSION_DENIED", "Reserved operation")
+        require(not operation.startswith(("control.", "provider.work_")) and operation != "workflows.run"
+                and (not operation.startswith("agents.") or operation == "agents.list")
+                and (not operation.startswith("workspace.") or operation in {"workspace.status", "workspace.detach"})
+                and operation not in {"peers.bind", "peers.join_agent", "peers.workspace_grant", "peers.agent_wake_policy"},
+                "PERMISSION_DENIED", "Reserved operation")
         connection = self.connections.get(peer_id)
         from oea.peer.server import READ, ASSETS
-        scope = READ.get(operation)
+        # Per-Agent access can be revoked while the project itself remains shared.
+        scope = READ.get(operation) if operation in {"sessions.list", "messages.list"} else None
         pid = params.get("project_id")
         cache_key = (peer_id, pid, scope, encode(params) if scope else None)
         if scope and pid and not connection:

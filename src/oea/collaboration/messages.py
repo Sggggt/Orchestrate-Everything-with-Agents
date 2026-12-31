@@ -15,6 +15,8 @@ from oea.contracts.domain import MessageSpec, RunSpec
 from oea.contracts.errors import RuntimeFault, require
 from oea.context.store import ContextStore
 from oea.interfaces.registry import operation_context
+from oea.peer.access import allowed_agents
+from oea.peer.store import device, is_owner, project
 from oea.storage.persistence import encode, event, new_id, now_ms, one, rows
 
 
@@ -141,9 +143,17 @@ class Messages:
         db.execute("INSERT INTO messages(id,project_id,session_id,board_id,source_json,body,root_run_id,root_workflow_run_id,idempotency_key,input_hash,created_at,notify_only) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
             (identity, board["project_id"], board["session_id"], board["id"], encode(origin), self.host.redact(spec.content),
              source[0]["root_run_id"] if source else None, source[0]["root_workflow_run_id"] if source else None, spec.idempotency_key, fingerprint, now_ms(), int(spec.notify_only)))
-        if remote:
+        origin_peer = (remote["peer_id"] if remote else source[0].get("origin_peer_id") if source
+                       else context.get("origin_peer_id"))
+        mention_grants = None
+        if origin_peer:
             db.execute("UPDATE messages SET origin_peer_id=?,origin_member_id=? WHERE id=?",
-                       (remote["peer_id"], remote["member_id"], identity))
+                       (origin_peer, origin.get("member_id"), identity))
+            if not source and (spec.mentions or spec.agent_mentions) and origin["kind"] != "remote_provider":
+                peer = device(db, origin_peer)
+                current = project(db, peer, board["project_id"])
+                if not is_owner(peer):
+                    mention_grants = allowed_agents(current, "allow_mentions")
         # The outer envelope has been accepted. Optional references and mentions
         # report their own failures without losing the original body.
         issues, accepted_refs, accepted_artifacts = [], [], []
@@ -178,6 +188,8 @@ class Messages:
         for target in dict.fromkeys(exact):
             recipient = one(db, "SELECT * FROM instances WHERE id=?", (target,))
             available = recipient and recipient["purpose"] in {"work", "workflow"} and recipient["removed_at"] is None and Boards.can_read(db, board, recipient)
+            if available and mention_grants is not None:
+                available = recipient["agent_id"] in mention_grants
             if source and available:
                 available = recipient["session_id"] == source[1]["session_id"] and recipient["agent_id"] in source[2]
                 if source[1]["purpose"] == "workflow":
@@ -185,7 +197,8 @@ class Messages:
                     available = available and same_node(source[1], recipient)
             if available:
                 config = one(db, "SELECT config_json FROM agent_definitions WHERE id=?", (recipient["agent_id"],))
-                available = config and json.loads(config["config_json"])["enabled"]
+                definition = json.loads(config["config_json"]) if config else {}
+                available = definition.get("enabled") and not definition.get("remote_workspace")
                 if available and recipient["role"] == "manager":
                     available = need(db, "sessions", recipient["session_id"])["mode"] == "collaborative" and json.loads(config["config_json"]).get("manager") is not None
             if not available:
@@ -193,7 +206,10 @@ class Messages:
                 continue
             targets[target] = None
         for agent_id in dict.fromkeys(spec.agent_mentions):
-            target, reason = self._agent_recipient(db, board, agent_id, source)
+            if mention_grants is not None and agent_id not in mention_grants:
+                target, reason = None, "NOT_DELIVERED"
+            else:
+                target, reason = self._agent_recipient(db, board, agent_id, source)
             if reason:
                 issues.append({"field": "agent_mentions", "target": agent_id, "reason": reason})
             else:
@@ -329,10 +345,10 @@ class Messages:
         self.host.assert_open()
         return await self._accept(MessageSpec.model_validate(spec))
 
-    async def send_public(self, spec: MessageSpec, check_scope):
+    async def send_public(self, spec: MessageSpec, check_scope, *, phone_id=None):
         """Accept a paired user's broadcast with a transactional scope check."""
         self.host.assert_open()
-        token = operation_context.set({"operation": "messages.send", "user_initiated": True})
+        token = operation_context.set({"operation": "messages.send", "user_initiated": True, "origin_peer_id": phone_id})
         try:
             return await self._accept(spec, check_scope=check_scope)
         finally:

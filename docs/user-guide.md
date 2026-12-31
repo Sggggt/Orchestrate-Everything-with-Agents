@@ -2,29 +2,29 @@
 
 English · [简体中文](user-guide.zh-CN.md) · [Documentation](README.md)
 
-Use the [experimental Android workbench](#android) to follow tasks from your phone.
+Use the [Android workbench](#android) to follow tasks from your phone.
 
-Start with [device pairing, sharing and approvals](peer-ui.md). Projects start private. Choose **Shared** to review the devices that can run agents using your model quota. [Offline conversion](migration/README.md#peer-collaboration-in-500) keeps existing 5.0.x and 5.1.0 sharing choices and makes projects from 4.x private.
+Start with [device pairing, sharing and approvals](peer-ui.md). Projects start private. Choose **Shared** to review the devices that can run agents using your model quota. [Offline conversion](migration/README.md#peer-collaboration-in-500) keeps existing 5.0.x and 5.1.x sharing choices and makes projects from 4.x private.
 
-This guide describes OEA 5.1.2 for local conversations, tools, collaboration and workflows. Control protocol is 9.0, OAP is 1.0 and state schema is revision 20. Browser labels appear alongside English descriptions. Use the matching source or installed-package version when following the SDK and MCP examples.
+This guide describes OEA 5.2.0 for local conversations, tools, collaboration and workflows. Control protocol is 9.0, OAP is 1.0 and state schema is revision 21. Browser labels appear alongside English descriptions. Use the matching source or installed-package version when following the SDK and MCP examples.
 
 
 The overview instance picker and instance management show only instances from the selected session, including when loading more entries. Workflow instances belong to their engine-owned sessions and remain available in the workflow interface.
 
 <a id="android"></a>
-## Android workbench (experimental)
+## Android workbench
 
-[Download the signed Android 5.1.2 APK](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.1.2/oea-mobile.apk). Starting with 4.8.0, the app checks on launch and when you return on another day. To check manually, tap **检查更新** on the pairing screen or in **设置**. Tap **下载更新**, then **安装更新** and confirm in Android. Allow OEA as an installation source if prompted. Update the computer separately.
+[Download the signed Android 5.2.0 APK](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.2.0/oea-mobile.apk). Starting with 4.8.0, the app checks on launch and when you return on another day. To check manually, tap **检查更新** on the pairing screen or in **设置**. Tap **下载更新**, then **安装更新** and confirm in Android. Allow OEA as an installation source if prompted. Update the computer separately.
 
-[Install the matching OEA release](getting-started.md#quick-install) on the computer. On Android 10 or later, install the matching signed APK. Check both downloads against the same release’s `SHA256SUMS`. Pair again after upgrading from 4.7.x. The phone controls are in Chinese.
+[Install the matching OEA release](getting-started.md#quick-install) on the computer. On Android 10 or later, install the matching signed APK. Check both downloads against the same release’s `SHA256SUMS`. Pair again after upgrading from 4.7.x. Some phone controls use Chinese labels.
 
 1. On the computer, choose **Connected devices → Add device → Add phone**. Choose **My phone** (optionally limited to selected projects) or **Teammate’s phone** (shared projects only). Create a one-time invitation.
 2. On the phone, tap **扫码** and scan the QR code, or use **Copy invitation** and paste it privately with **粘贴邀请**. Compare the six digits, tap **连接** and select **Approve** on the computer within five minutes.
-3. Global Agent settings are read-only on restricted pairings. Use **项目** to switch projects. **最近** opens recent chats. **收件箱** and **用量** are separate destinations when permitted. **设置** includes computer switching and updates. Open a session and choose **群聊** for group chat. Select recipients with **@**. Choose **仅通知** to notify without asking an idle Agent to start work. A reply links messages. Explicit recipients determine delivery.
+3. OEA Agent settings are read-only on phones. Use **项目** to switch projects. **最近** opens recent chats. **收件箱** and **用量** are separate destinations when permitted. **设置** includes computer switching and updates. Open a session and choose **群聊** for group chat. Select recipients with **@**. Choose **仅通知** to notify without asking an idle Agent to start work. A reply links messages. Explicit recipients determine delivery.
 4. Open an instance or tap **新建对话** and choose an Agent. Follow live output, answer an input request or request a stop. Switch between recent conversations without cancelling other tasks. Archived sessions are read-only. Application conversations and private workflow executions stay isolated.
-5. Use **管理智能体** to change the name, description, availability or default model. Changes apply to subsequent work. If someone edited the same Agent, refresh before saving again.
+5. To create or manage OEA Agents, change their model or archive them, use the project computer. Private chat and group mentions require separate permissions for collaborators.
 
-Tap the model in an ordinary instance's composer to select its API Box model or restore the Agent default. The ring shows context usage. Codex and Antigravity conversations also offer permission choices and a discrete reasoning slider when supported. Open the ring to set a Codex window limit for a new or resumed thread. Antigravity exposes only the window options supplied by its CLI. Private replies stream during generation. Only user messages have a bubble in Agent conversations. Expand an activity row for command output, tools or public reasoning summaries. Swipe across Markdown tables to read wider columns. Archive and restore sessions and Agents from their lists. Tap **/** for available Codex Skills and ACP commands. Codex sandbox scope and approval policy are independent. Antigravity keeps the selected session mode within the Host grant. Group chat receives public messages in order after publication.
+The ring shows context usage. Codex and Antigravity conversations also offer permission choices and a discrete reasoning slider when supported. Open the ring to set a Codex window limit for a new or resumed thread. Antigravity exposes only the window options supplied by its CLI. Private replies stream during generation. Only user messages have a bubble in Agent conversations. Expand an activity row for command output, tools or public reasoning summaries. Swipe across Markdown tables to read wider columns. On a personal phone, archive and restore local sessions from their list. Tap **/** for available Codex Skills and ACP commands. Codex sandbox scope and approval policy are independent. Antigravity keeps the selected session mode within the Host grant. Group chat receives public messages in order after publication.
 
 **Automatic** uses public discovery and can relay encrypted traffic when a direct route is unavailable. The computer shows **Direct** or **Relay** when the selected path is known. To change modes, stop the link and start a new one.
 
@@ -71,7 +71,7 @@ OEA is a personal, local platform for developing and coordinating Agents. A main
 | Your goal | Start here |
 | --- | --- |
 | Ask one Agent to complete a task | Create an Agent and open its conversation |
-| Check a running task from Android | [Pair a phone with the Host](#android) (experimental) |
+| Check a running task from Android | [Pair a phone with the Host](#android) |
 | Keep separate contexts for several tasks | Create independent instances of the same Agent |
 | Coordinate different capabilities | Configure communication and use explicit collaborative mode |
 | Repeat a defined process | Build a workflow on the canvas or with `WorkflowBuilder` |
@@ -496,7 +496,7 @@ Finish work and uploads, select **Exit OEA** from the Windows Start menu or Linu
 
 ### State upgrades and migration
 
-OEA 5.1.2 uses control protocol 9.0 and state schema 20. Stop the Host before running Setup. State from 4.x and 5.0.0 through 5.1.0 needs conversion. Follow the [offline upgrade instructions](migration/README.md#peer-collaboration-in-500) to check the version, backup and target. Projects migrated from 4.x start private. Existing 5.0.x and 5.1.0 sharing choices are preserved. Original identities, history, receipts, artifacts, checkpoints, credentials and budgets are retained. Retired manager business checkpoints remain on hold for review.
+OEA 5.2.0 uses control protocol 9.0 and state schema 21. Stop the Host before running Setup. State from 4.x and 5.0.0 through 5.1.2 needs conversion. Follow the [offline upgrade instructions](migration/README.md#peer-collaboration-in-500) to check the version, backup and target. Projects migrated from 4.x start private. Existing 5.0.x and 5.1.x sharing choices are preserved. Original identities, history, receipts, artifacts, checkpoints, credentials and budgets are retained. Retired manager business checkpoints remain on hold for review.
 
 Inspect protocol-2 state with `oea upgrade-state --data-dir SOURCE`, then convert with `--target NEW_TARGET --apply`. Old graphs and unknown effects remain for review and are not replayed. Other supported legacy formats use `oea migrate`, also into a separate new target.
 
@@ -619,4 +619,14 @@ The advanced **Shared file change awareness** setting is lazy: no directory watc
 
 ## Usage center
 
-Open **Usage** in the sidebar or the Android workbench. Select a computer, source and period, then switch between API cost, subscription equivalent and tokens. Usage belongs to the computer running the Agent or projected tool. On Android, **Connected computer** means the paired Host. Accessing a remote workspace leaves model usage on the Agent computer. [Data sources and privacy](budgets/README.md#usage-center) explain how to include local history, share totals and adjust model rates.
+Open **Usage** in the sidebar or the Android workbench. Select a computer, source and period, then switch between API cost, subscription equivalent and tokens. Usage belongs to the computer running the Agent or projected tool. On Android, **Connected computer** means the paired Host. OEA assistants run on the project computer. [Data sources and privacy](budgets/README.md#usage-center) explain how to include local history, share totals and adjust model rates.
+
+## Using a shared assistant
+
+In project sharing settings, choose which devices can see the project. Enable direct conversations and group mentions separately for each assistant. A direct conversation lets its creator reply, stop their request and download published results. Group mentions grant no access to private conversations. Manage assistants on the project computer.
+
+Share a program with selected devices on the computer where it runs. On the project computer, open **Other agents** and choose the computer and program. Choose the workspace permissions, plugins, MCP servers and Skills. You can keep the project private.
+
+All five supported programs can delegate to a native child with the project’s permissions. Open **Subagents** in the conversation header to view progress and returned answers. Claude Code and Antigravity support a foreground project task with no further delegation.
+
+Check [client versions and model connections](releases/5.2.0.md#compatible-main-conversations) before opening the main conversation. Approve work on the project computer. Network access uses project commands or selected MCP services. Messages, file excerpts and tool results reach the program and its model service. Usage is attributed to the computer running the program. See [Connected devices](peer-ui.md).

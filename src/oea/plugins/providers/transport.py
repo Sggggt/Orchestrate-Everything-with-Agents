@@ -9,6 +9,9 @@ from oea.contracts.errors import RuntimeFault, require
 from oea.storage.persistence import encode
 
 
+PROVIDER_FRAME_LIMIT = 32 * 1024 * 1024
+
+
 def writer_conflict(error, identity):
     """Only native control errors from an exact attachment can establish writer exclusion."""
     if not identity:
@@ -50,7 +53,7 @@ class Connection:
             # On Windows a CLI helper can inherit stdout past the server's exit.
             # Keep the transport so we can close our end without waiting on that helper.
             self.transport, protocol = await loop.subprocess_exec(
-                lambda: asyncio.subprocess.SubprocessStreamProtocol(32 * 1024 * 1024, loop),
+                lambda: asyncio.subprocess.SubprocessStreamProtocol(PROVIDER_FRAME_LIMIT, loop),
                 *argv, cwd=directory, env=env, stderr=asyncio.subprocess.DEVNULL,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             self.process = asyncio.subprocess.Process(self.transport, protocol, loop)

@@ -9,6 +9,9 @@ export function artifactSource(artifact, agents = []) {
       label: agent?.name || artifact.agent_name || artifact.agent_id };
   }
   if (artifact.origin === "upload") return { key: "upload", kind: "upload", label: languageLabel("用户上传", "User upload") };
+  if (artifact.origin === "import" && artifact.provider_name) {
+    return { key: "provider:" + artifact.provider_name, kind: "provider", label: artifact.provider_name };
+  }
   if (artifact.origin === "import") return { key: "import", kind: "import", label: languageLabel("导入文件", "Imported file") };
   return { key: "unknown", kind: "unknown", label: languageLabel("来源未记录", "Unknown source") };
 }

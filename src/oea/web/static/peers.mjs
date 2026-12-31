@@ -1,6 +1,6 @@
 import { $, icon, element, escape as e, modal, notify, rpc, dateMarkup } from "./ui.mjs";
 import { message, uiText as t, uiAttr, uiOption, label } from "./preferences.mjs";
-import { action, bindSharing, checked, choices, deviceBadge, failure, sharingFields, skeleton, workspacePreview, workspaceScope, wakeFields, wakeSettings } from "./peer-ui.mjs";
+import { action, bindSharing, choices, deviceBadge, failure, sharingFields, skeleton, workspacePreview, wakeFields, wakeSettings } from "./peer-ui.mjs";
 import { renderDevices, updateDevice } from "./mobile.mjs";
 import { renderShared, remoteKey } from "./peer-project.mjs";
 export { visibilityChoice, showAccess } from "./peer-ui.mjs";
@@ -33,11 +33,11 @@ export function initPeers(app){
         tab==="all"?null:rpc("inbox.list",inboxQuery(tab),signal)]);
       if(signal.aborted)return;
       const hasDesktop=peerList.items.some(p=>p.kind==="desktop"&&!["blocked","revoked"].includes(p.state));
-      const [peerBindings,hosted,outgoing]=hasDesktop?await Promise.all([
-        rpc("peers.bindings",{},signal),rpc("peers.hosted_providers",{},signal),allPages("peers.outgoing",{},signal)
-      ]):[{items:[],hosted:[]},{items:[]},[]];
+      const [hosted,outgoing]=hasDesktop?await Promise.all([
+        rpc("peers.hosted_providers",{},signal),allPages("peers.outgoing",{},signal)
+      ]):[{items:[]},[]];
       if(signal.aborted)return;
-      Object.assign(s,{peerList,peerInbox,inboxPage:filtered||peerInbox,peerCatalog,peerBindings,hostedTools:hosted.items});
+      Object.assign(s,{peerList,peerInbox,inboxPage:filtered||peerInbox,peerCatalog,hostedTools:hosted.items});
       s.outgoing=[];
       for(const row of outgoing){
         if(["pending","processing","awaiting_approval"].includes(row.status)){s.outgoing.push(row);continue;}
@@ -70,9 +70,7 @@ export function initPeers(app){
         if(!device)continue;
         const row=peerList.items.find(p=>p.peer_id===device.peer_id);
         if(row)Object.assign(device,{online:row.online,display_name:row.display_name});
-        if(!row||["blocked","revoked"].includes(row.state)||row.online&&!peerCatalog.providers.some(p=>p.peer_id===row.peer_id&&p.provider_id===tab.product.id)){
-          tab.history=null;tab.draft={text:"",images:[],key:crypto.randomUUID()};
-        }
+        else device.online=false;
       }
       app.onPeerChange?.();
       if(s.page==="shared"&&app.remoteChildren?.open()&&s.remote?.online){
@@ -102,7 +100,7 @@ export function initPeers(app){
 
 export async function sharingDialog(app,project,updated){
   const content=element(`<div class="peer-form">${skeleton()}</div>`);
-  const close=modal(message("多机协作","Device collaboration"),content);
+  const close=modal(project?message("多机协作","Device collaboration"):message("第三方工具共享","Tool sharing"),content);
   let request,tool="*";
   close.onclose=()=>request?.abort();
   try{
@@ -144,19 +142,18 @@ export async function sharingDialog(app,project,updated){
         option.textContent=item.name+label(" · 仅限本机使用"," · Local only");
         select.append(option);
       }
-      select.onchange=()=>{tool=select.value;load().catch(failure);};
       const tools=element('<div class="peer-column"></div>');
-      const note=element(`<p>${t("选择支持共享的工具。仅限本机使用的工具不会共享。","Choose a shareable tool. Local-only tools stay on this computer.")}</p>`);
-      content.replaceChildren(note,select,body,tools);
-      hostedTools(app,tools);
+      select.onchange=()=>{
+        tool=select.value;
+        hostedTools(app,tools,tool);
+        load().catch(failure);
+      };
+      content.replaceChildren(select,body,tools);
+      hostedTools(app,tools,tool);
     }else{
       const tools=element(`<button class="btn">${icon("plug")}${t("第三方工具共享","Tool sharing")}</button>`);
       tools.onclick=()=>sharingDialog(app);
-      const grants=element('<div class="peer-column"></div>');
-      content.replaceChildren(body,tools,grants);
-      for(const binding of app.state.peerBindings?.hosted||[]){
-        if(binding.project_id===project.id)workspacePolicy(app,grants,binding);
-      }
+      content.replaceChildren(body,tools);
     }
     await load();
   }catch(error){close();failure(error);}
@@ -192,12 +189,9 @@ export function inboxCards(items,devices,projects){
       ${(item.diff||[]).map(diff=>`<div class="peer-diff"><b>${fields[diff.field]?t(...fields[diff.field]):t("内容","Content")}</b>
         <del>${printable(diff.before)}</del><ins>${printable(diff.after)}</ins></div>`).join("")}
       <footer class="peer-row">${pending?`<button class="btn primary" data-decide="yes">${icon("check")}${workspace?t("允许本次","Allow once"):t("同意","Approve")}</button>
-        ${workspace?`<button class="btn" data-decide="always">${t("设置自动允许…","Set up auto-approval…")}</button>`:""}
         <button class="btn" data-decide="no">${t("拒绝","Decline")}</button>`:
         item.status==="unread"?`<button class="btn" data-decide="read">${t("标为已读","Mark as read")}</button>`:
         t(...(states[item.status]||["等待处理结果","Waiting for an update"]))}
-        ${item.policy==="allow"?`<button class="btn" data-revoke>${t("撤销自动允许","Revoke auto-approval")}</button>
-          ${item.expires_at?dateMarkup(item.expires_at):t("长期有效","No expiry")}`:""}
         ${item.kind==="message"&&device?.online?`<button class="btn" data-reply="${e(item.peer_id)}">${icon("reply")}${t("回复","Reply")}</button>`:""}
       </footer>
     </article>`;
@@ -229,11 +223,6 @@ function inbox(app,root){
   for(const button of root.querySelectorAll("[data-decide]")){
     button.onclick=()=>decideRequest(app,button,button.closest("[data-request]").dataset.request,button.dataset.decide);
   }
-  for(const button of root.querySelectorAll("[data-revoke]"))button.onclick=()=>action(button,async()=>{
-    const item=list.find(row=>row.id===button.closest("[data-request]").dataset.request);
-    await rpc("peers.workspace_grant",{...bindingOf(item),expected_revision:item.binding_revision,policy:"confirm"});
-    await app.refreshPeers();
-  });
   for(const b of root.querySelectorAll("[data-reply]"))b.onclick=()=>updateDevice(app,s.peerList.items.find(p=>p.peer_id===b.dataset.reply),"message",b);
 }
 
@@ -247,14 +236,6 @@ export function renderPeers(app,root){
 }
 
 export function decideRequest(app,button,request_id,decision){
-  if(decision==="always"){
-    const page=app.state.page==="inbox"?app.state.inboxPage:app.state.peerInbox;
-    const item=page.items.find(row=>row.id===request_id);
-    return grantDialog(app,item,async options=>{
-      const response=await rpc("inbox.resolve",{request_id,approve:true,always:true,...options});
-      notify(message(...states[response.status]),response.status!=="approved");
-    });
-  }
   return action(button,async()=>{
     const response=decision==="read"?await rpc("inbox.read",{request_id}):
       await rpc("inbox.resolve",{request_id,approve:decision!=="no"});
@@ -263,46 +244,16 @@ export function decideRequest(app,button,request_id,decision){
   },null);
 }
 
-const bindingOf=({peer_id,project_id,agent_id})=>({peer_id,project_id,agent_id});
-async function grantDialog(app,item,save){
-  const body=element(`<form class="peer-form" data-lock>${skeleton()}</form>`);
-  const close=modal(message("确认自动允许","Confirm auto-approval"),body);
-  const controller=new AbortController();
-  close.onclose=()=>controller.abort();
-  try{
-    const binding=[item.peer_id,item.project_id,item.agent_id];
-    const pending=await allPages("inbox.list",{status:"pending",binding},controller.signal);
-    if(controller.signal.aborted)return;
-    if(item.id&&!pending.some(row=>row.id===item.id)){
-      close();
-      notify(message("此请求已处理，请核对最新状态。","This request has been handled. Check its latest status."));
-      return app.refreshPeers();
-    }
-    const others=pending.filter(row=>row.id!==item.id);
-    const device=app.state.peerList.items.find(d=>d.peer_id===item.peer_id);
-    body.innerHTML=`${deviceBadge(device||item)}
-      ${item.id?workspacePreview(item):`<strong>${e(item.project_name)} · ${e(item.agent_name)}</strong>${workspaceScope(item.scope)}`}
-      <p>${t("此设备上的此助手将能在该项目的沙箱权限内自动写入、执行命令、发送输入和发布文件。到期后恢复逐次确认，可在项目的多机协作设置中随时撤销。",
-      "This agent on this device can write, run commands, send input and publish files within this project’s sandbox permissions. Approval resumes on expiry. Revoke access in Device collaboration.")}</p>
-      <fieldset class="peer-field"><legend>${t("有效期","Duration")}</legend>
-        ${choices("duration",[["hour","1 小时","1 hour"],["day","24 小时","24 hours"],["week","7 天","7 days"],["permanent","长期","No expiry"]],"hour")}
-      </fieldset>
-      ${others.length?`<strong>${t("同时批准以下待处理操作（可选）","Also approve pending actions (optional)")}</strong>
-        ${others.map(row=>`<label class="peer-card"><input type="checkbox" name="selected" value="${e(row.id)}">${dateMarkup(row.created_at)}${workspacePreview(row)}</label>`).join("")}
-        <small>${t("未勾选的操作仍需单独处理。","Unchecked requests stay pending.")}</small>`:""}
-      <button class="btn primary" type="submit">${item.id?t("允许本次并开启自动允许","Approve this request and enable auto-approval"):t("确认开启自动允许","Enable auto-approval")}</button>`;
-    body.onsubmit=event=>{
-      event.preventDefault();
-      const options={duration:body.elements.duration.value,approve_ids:checked(body,"selected")};
-      action($("[type=submit]",body),async()=>{await save(options);close();await app.refreshPeers();},null);
-    };
-  }catch(error){close();failure(error);}
-}
-
-function hostedTools(app,root){
-  for(const item of app.state.hostedTools||[]){
+function hostedTools(app,root,tool){
+  const active=(app.state.hostedTools||[]).filter(item=>item.state==="active"&&(tool==="*"||item.provider===tool));
+  root.replaceChildren();
+  root.hidden=!active.length;
+  if(!active.length)return;
+  root.append(element(`<strong>${t("活跃会话（{0}）","Active conversations ({0})",active.length)}</strong>`));
+  for(const item of active){
+    const device=app.state.peerList.items.find(row=>row.peer_id===item.peer_id);
     const body=element(`<form data-lock class="peer-form peer-card">
-      ${deviceBadge(item)}<strong>${e(item.tool_name)}</strong>
+      <div class="peer-row"><strong>${e(item.tool_name)}</strong>${deviceBadge(device||item)}</div>
       ${wakeFields(app.state.peerList.items,item)}
       <button type="submit" class="btn">${t("保存呼叫设置","Save call settings")}</button>
     </form>`);
@@ -332,30 +283,4 @@ function hostedRequests(app,root){
       await app.refreshPeers();
     });
   }
-}
-
-function workspacePolicy(app,root,item){
-  const device=app.state.peerList?.items.find(d=>d.peer_id===item.peer_id);
-  const form=element(`<form class="peer-form peer-card" data-lock>
-    ${deviceBadge(device)}<strong>${t("工作区权限","Workspace permissions")} · ${e(item.agent_name||item.name||item.agent_id.slice(-6))}</strong>
-    <span data-expiry>${item.expires_at?dateMarkup(item.expires_at):""}</span>
-    ${choices("policy",[["read_only","只读","Read only"],["confirm","写入和执行前确认","Confirm writes and commands"],
-      ["allow","允许写入和执行","Allow writes and commands"],["revoke","撤销","Revoke"]],JSON.parse(item.workspace_policy_json))}
-    <button class="btn" type="submit">${t("更新权限","Update permissions")}</button>
-  </form>`);
-  root.append(form);
-  form.onsubmit=event=>{
-    event.preventDefault();
-    const policy=form.elements.policy.value;
-    const save=async options=>{
-      const result=await rpc("peers.workspace_grant",{...bindingOf(item),expected_revision:item.revision,policy,...options});
-      if(policy==="revoke")form.remove();
-      else{
-        item.revision=result.revision;
-        $("[data-expiry]",form).innerHTML=result.expires_at?dateMarkup(result.expires_at):"";
-      }
-    };
-    if(policy==="allow")return grantDialog(app,item,save);
-    action($("button",form),async()=>{await save({});await app.refreshPeers();});
-  };
 }

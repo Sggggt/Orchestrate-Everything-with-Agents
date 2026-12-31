@@ -16,11 +16,12 @@ class PeerInboxTests(PeerCase):
         await self.b.projects.create("Shared", project_id="p", visibility="shared")
         self.worker = AgentDefinition(id="worker", name="Worker", project_id="p")
         self.initial = await self.b.agents.save(self.worker)
+        self.project = await self.enable_agent(self.b, "p", "worker")
         self.aid, self.bid = await self.pair(self.a, self.b)
-        self.intent = dict(project_id="p", agent_id="worker", expected_revision=self.initial["revision"], archived=True)
+        self.intent = dict(project_id="p", expected_revision=self.project["revision"], name="Renamed")
 
     async def request(self, key, **changes):
-        return await call(self.a, "peers.request", peer_id=self.bid, operation="agents.set_archived",
+        return await call(self.a, "peers.request", peer_id=self.bid, operation="projects.update",
                           params=self.intent | changes, idempotency_key=key)
 
     async def inbox(self):
@@ -32,7 +33,7 @@ class PeerInboxTests(PeerCase):
         scope = dict(peer_id=self.bid, request_id=pending["request_id"])
         entry, = (await call(self.a, "peers.outgoing"))["items"]
         self.assertEqual((entry["request_id"], entry["operation"], entry["status"]),
-                         (scope["request_id"], "agents.set_archived", "awaiting_approval"))
+                         (scope["request_id"], "projects.update", "awaiting_approval"))
         self.assertFalse((await call(self.a, "peers.acknowledge", **scope))["acknowledged"])
         await self.a.aclose()
         await self.online(self.b, self.aid, False)
@@ -47,26 +48,21 @@ class PeerInboxTests(PeerCase):
         self.assertFalse((await call(self.a, "peers.acknowledge", **scope))["acknowledged"])
         self.assertEqual((await call(self.a, "peers.outgoing"))["items"], [])
 
-    async def test_agent_instructions_share_only_the_system_text_and_preserve_the_private_file(self):
+    async def test_assistant_card_does_not_expose_instructions_or_allow_setting_changes(self):
         await self.catalog(self.a, "p")
         worker = AgentDefinition(id="worker", name="Worker", project_id="p",
                                  instructions={"system": "Original", "agent_md": "Local instructions"})
         saved = await self.b.agents.save(worker, expected_revision=self.initial["revision"])
         page = await call(self.a, "peers.request", peer_id=self.bid, operation="agents.list", params={"project_id": "p"})
-        self.assertEqual(page["items"][0]["instructions"], {"system": "Original"})
+        self.assertEqual(set(page["items"][0]), {"id", "name", "description", "enabled"})
         params = {"project_id": "p", "expected_revision": saved["revision"],
                   "definition": {"id": "worker", "instructions": {"system": "New"}}}
-        pending = await call(self.a, "peers.request", peer_id=self.bid, operation="agents.save",
-                             params=params, idempotency_key=secrets.token_hex(16))
-        item, = await self.inbox()
-        self.assertEqual(item["diff"], [{"field": "instructions", "before": "Original", "after": "New"}])
-        await call(self.b, "inbox.resolve", request_id=pending["request_id"], approve=True)
-        updated = await eventually(lambda: call(self.a, "peers.outgoing"),
-                                   lambda page: page["items"] and page["items"][0]["status"] == "approved")
-        self.assertEqual(updated["items"][0]["request_id"], pending["request_id"])
-        self.assertNotIn("Local instructions", str(updated))
-        latest = await self.b.agents.get("worker")
-        self.assertEqual(latest["definition"]["instructions"], {"system": "New", "agent_md": "Local instructions"})
+        with self.assertRaises(RuntimeFault) as denied:
+            await call(self.a, "peers.request", peer_id=self.bid, operation="agents.save",
+                       params=params, idempotency_key=secrets.token_hex(16))
+        self.assertEqual(denied.exception.code, "PERMISSION_DENIED")
+        self.assertEqual(await self.inbox(), [])
+        self.assertEqual(await self.b.agents.get("worker"), saved)
 
     async def test_approval_locks_the_payload_and_a_double_click_advances_one_revision(self):
         key = secrets.token_hex(16)
@@ -74,20 +70,20 @@ class PeerInboxTests(PeerCase):
         self.assertEqual(pending["status"], "awaiting_approval")
         self.assertEqual((await self.request(key))["request_id"], pending["request_id"])
         with self.assertRaises(RuntimeFault) as conflict:
-            await self.request(key, archived=False)
+            await self.request(key, name="Other")
         self.assertEqual(conflict.exception.code, "IDEMPOTENCY_CONFLICT")
         self.assertEqual(await self.b.agents.get("worker"), self.initial)
         item, = await self.inbox()
         self.assertEqual((item["id"], item["status"]), (pending["request_id"], "pending"))
-        self.assertEqual(item["diff"], [{"field": "archived", "before": False, "after": True}])
+        self.assertEqual(item["diff"], [{"field": "name", "before": "Shared", "after": "Renamed"}])
         replies = await asyncio.gather(*(call(self.b, "inbox.resolve", request_id=item["id"], approve=True)
                                          for _ in range(2)))
         self.assertEqual([r["status"] for r in replies], ["approved", "approved"])
-        current = await self.b.agents.get("worker")
-        self.assertEqual(current["revision"], self.initial["revision"] + 1)
-        self.assertIs(current["definition"]["archived_enabled"], True)
+        current = await self.b.projects.get("p")
+        self.assertEqual(current["revision"], self.project["revision"] + 1)
+        self.assertEqual(current["name"], "Renamed")
         await self.request(key)
-        self.assertEqual(await self.b.agents.get("worker"), current)
+        self.assertEqual(await self.b.projects.get("p"), current)
         self.assertEqual(len(await self.inbox()), 1)
 
     async def test_denial_and_revision_conflict_do_not_apply_the_change(self):
@@ -95,12 +91,11 @@ class PeerInboxTests(PeerCase):
         await call(self.b, "inbox.resolve", request_id=first["request_id"], approve=False)
         self.assertEqual(await self.b.agents.get("worker"), self.initial)
         second = await self.request(secrets.token_hex(16))
-        changed = await self.b.agents.save(self.worker.model_copy(update={"name": "New name"}),
-                                           expected_revision=self.initial["revision"])
+        await self.b.projects.update("p", "New name")
         await call(self.b, "inbox.resolve", request_id=second["request_id"], approve=True)
         states = {item["id"]: item["status"] for item in await self.inbox()}
         self.assertEqual(states, {first["request_id"]: "rejected", second["request_id"]: "conflict"})
-        self.assertEqual(await self.b.agents.get("worker"), changed)
+        self.assertEqual((await self.b.projects.get("p"))["name"], "New name")
 
     async def test_private_project_cancels_pending_approval(self):
         key = secrets.token_hex(16)
@@ -135,8 +130,10 @@ class PeerInboxTests(PeerCase):
                              params={"project_id": "p"})
         self.assertEqual([agent["id"] for agent in listing["items"]], ["worker"])
         with self.assertRaises(RuntimeFault) as denied:
-            await self.request(secrets.token_hex(16), agent_id="other")
-        self.assertEqual(denied.exception.code, "NOT_FOUND")
+            await call(self.a, "peers.request", peer_id=self.bid, operation="agents.set_archived",
+                       params=dict(project_id="p", agent_id="other", archived=True, expected_revision=1),
+                       idempotency_key=secrets.token_hex(16))
+        self.assertEqual(denied.exception.code, "PERMISSION_DENIED")
         for operation in ("instances.list", "messages.list", "members.list"):
             with self.subTest(operation=operation), self.assertRaises(RuntimeFault) as error:
                 await call(self.a, "peers.request", peer_id=self.bid, operation=operation,
@@ -155,6 +152,15 @@ class PeerInboxTests(PeerCase):
                                        "peer_ids": [], "approval_required": False,
                                        "expected_revision": current["revision"]}),
                 ("projects.delete", {"project_id": "p"}),
+                ("agents.create", {"project_id": "p", "definition": {"id": "new", "name": "New"}}),
+                ("agents.save", {"project_id": "p", "expected_revision": 1,
+                                 "definition": {"id": "worker", "name": "Changed"}}),
+                ("agents.set_archived", {"project_id": "p", "agent_id": "worker",
+                                         "archived": True, "expected_revision": 1}),
+                ("agents.remove", {"project_id": "p", "agent_id": "worker", "expected_revision": 1}),
+                ("agents.set_model", {"project_id": "p", "agent_id": "worker",
+                                      "model_ref": None, "expected_revision": 1}),
+                ("workflows.run", {"project_id": "p", "workflow_id": "test", "inputs": {}}),
                 ("agents.save", {"project_id": "p", "expected_revision": self.initial["revision"],
                                  "definition": {"id": "worker", "workspace": {"project": str(self.root)}}}),
                 ("agents.save", {"project_id": "p", "expected_revision": self.initial["revision"],
@@ -167,7 +173,15 @@ class PeerInboxTests(PeerCase):
                         await call(self.a, "peers.request", peer_id=self.bid, operation=operation,
                                    params=params, idempotency_key=secrets.token_hex(16))
                     self.assertEqual(prohibited.exception.code, "PERMISSION_DENIED")
+                    if operation.startswith("agents.") or operation == "workflows.run":
+                        # An older peer may still put these operations directly on the wire.
+                        with self.assertRaises(RuntimeFault) as legacy:
+                            await self.a.peers.connections[self.bid].call(operation, params, secrets.token_hex(16))
+                        self.assertEqual(legacy.exception.code, "PERMISSION_DENIED")
             self.assertEqual(await self.inbox(), [])
+            self.assertEqual(await self.b.agents.get("worker"), self.initial)
+            listing = await self.b.agents.list(project_id="p")
+            self.assertEqual([item["definition"]["id"] for item in listing["items"]], ["worker"])
             self.assertEqual(await call(self.b, "peers.sharing", project_id="p"), current)
             self.assertIsNone((await self.b.projects.get("p"))["folder"])
 

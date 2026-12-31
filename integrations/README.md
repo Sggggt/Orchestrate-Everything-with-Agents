@@ -14,7 +14,7 @@ The [trusted catalog](catalog.json) also bundles the [Codex](codex/provider/prov
 
 ## Download the release bundle
 
-Download [OEA-client-plugins-5.1.2.zip](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.1.2/OEA-client-plugins-5.1.2.zip), verify it against [SHA256SUMS](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.1.2/SHA256SUMS) and extract it. Import the desired provider ZIP from `packages/` in OEA. Install the matching plugin from `clients/` in the native product if you also want to call OEA from that client.
+Use the [matching release](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases) or build from this source revision. Import the provider ZIP from `packages/`. Install the corresponding client files to call OEA from a native app.
 
 ## Build from source
 
@@ -28,10 +28,10 @@ The [builder](../scripts/build_agent_plugins.py) assembles two self-contained ZI
 
 ## Conversation providers
 
-OEA 5.1.2 includes the Codex, Antigravity and Claude Code providers. Cross-device use of DeepSeek Harness or Hermes requires the **2.1.2** provider ZIP from this release. Older 2.0.0, 2.1.0 and 2.1.1 installations remain usable locally. Updating ends current logins and preserves conversation records. Sign back in after the update. The Host checks the package fingerprint against its trusted catalog. Custom or modified adapters stay local. See [cross-device conversations](../docs/api.md#cross-device-conversations) and [phone approvals](../docs/mobile.md#provider-operations).
+OEA 5.2.0 includes the Codex, Antigravity and Claude Code providers. Sharing DeepSeek Harness or Hermes for either type of [cross-device conversation](../docs/releases/5.2.0.md#compatible-main-conversations) requires the **2.2.0** provider ZIP from this release. Older 2.0.0, 2.1.0 and 2.1.1 installations remain usable locally. Updating ends current logins and preserves conversation records. Sign back in after the update. The Host checks the package fingerprint against its trusted catalog. Custom or modified adapters stay local. See [cross-device conversations](../docs/api.md#cross-device-conversations) and [phone approvals](../docs/mobile.md#provider-operations).
 
-1. Start OEA 5.1.2 with MCP support on the computer. Configure a model in the native client. On Windows, Harness uses the per-user desktop installation. Other systems need `dsh` on PATH. Hermes requires the native `hermes` executable with ACP support. Claude Code uses its own CLI.
-2. In **Build → Plugins**, import `packages/provider-deepseek-harness-2.1.2.zip` or `packages/provider-hermes-2.1.2.zip`. Check that it is enabled. Use **Update plugin** for an existing registration. Claude Code already ships with OEA.
+1. Start OEA 5.2.0 with MCP support on the computer. Configure a model in the native client. On Windows, Harness uses the per-user desktop installation. Other systems need `dsh` on PATH. Hermes requires the native `hermes` executable with ACP support. Claude Code uses its own CLI.
+2. In **Build → Plugins**, import `packages/provider-deepseek-harness-2.2.0.zip` or `packages/provider-hermes-2.2.0.zip`. Check that it is enabled. Use **Update plugin** for an existing registration. Claude Code already ships with OEA.
 3. Bind a local project directory. Open **Other agents** on the computer or **外部智能体** in a session on the paired phone. Select a product and start a private conversation. Select **Join group** to use an available group identity. Request work by mentioning that registration in the group. Sign out to release it while keeping the conversation listed.
 
 The ACP workers run under the desktop user's account. Sending requires the Host command grant. Native tool permissions still apply. Harness starts with `deepseek-flash` and saves private display messages through OEA because ACP resume does not replay them. Hermes uses its current configuration and replays native history. Image support and selectable controls depend on the client and model.

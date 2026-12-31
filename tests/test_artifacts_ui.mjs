@@ -12,6 +12,11 @@ test("artifact origins group by stable Agent identity and preserve non-execution
   assert.deepEqual(groups[0].items.map(item=>item.id),["one","three"]);
   assert.equal(groups[2].source.label,"用户上传");
   assert.equal(artifactSource(from("past","unregistered","Recorded name")).label,"Recorded name");
+  const projected={origin:"import",provider_name:"Writer"};
+  const sources=groupArtifacts([projected,from("instance","writer","Writer"),projected,items[4]]);
+  assert.deepEqual(sources.map(group=>group.source.kind),["provider","agent","import"]);
+  assert.equal(sources[0].source.label,"Writer");
+  assert.equal(sources[0].items.length,2);
 });
 
 test("original read-only previews retain markup and Unicode rather than rendering it",async()=>{

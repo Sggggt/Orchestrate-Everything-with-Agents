@@ -221,9 +221,4 @@ class CoordinationTool:
         await self.host.store.call(lambda db: self.host.coordination.check(db, run_id, self.name, args))
 
     async def invoke(self, request):
-        remote = self.host.remote_workspace(request["run_id"])
-        if remote and remote.room and self.name == "send_message":
-            spec = request["arguments"]
-            require(spec["board_id"] == remote.room["board_id"], "PERMISSION_DENIED", "Choose the assigned group")
-            return await remote.request("workspace.message", {"member_id": remote.room["member_id"], "spec": spec})
         return await self.host.coordination.execute(request["run_id"], self.name, request["arguments"], action_id=request["action_id"])

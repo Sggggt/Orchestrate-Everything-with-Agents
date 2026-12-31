@@ -285,10 +285,11 @@ class ContextStore:
         def apply(db):
             session = one(db, "SELECT * FROM sessions WHERE id=?", (instance["session_id"],))
             _, _, departments, _ = Messages.source(db, run["id"], session)
+            # A different device's request must start its own Run when this one goes idle.
             pending = rows(db, "SELECT m.id,m.board_id,m.source_json,m.position FROM deliveries d JOIN messages m ON m.id=d.message_id "
-                "WHERE d.instance_id=? AND d.read_at IS NULL AND NOT EXISTS(SELECT 1 FROM json_each(m.issues_json) issue "
+                "WHERE d.instance_id=? AND d.read_at IS NULL AND (m.origin_peer_id IS NULL OR m.origin_peer_id=?) AND NOT EXISTS(SELECT 1 FROM json_each(m.issues_json) issue "
                 "WHERE json_extract(issue.value,'$.target')=d.instance_id AND json_extract(issue.value,'$.reason')='WORK_NOT_ACCEPTED') "
-                "ORDER BY m.position LIMIT 50", (instance["id"],))
+                "ORDER BY m.position LIMIT 50", (instance["id"], run.get("origin_peer_id")))
             applied = 0
             for message in pending:
                 board = one(db, "SELECT * FROM boards WHERE id=?", (message["board_id"],))

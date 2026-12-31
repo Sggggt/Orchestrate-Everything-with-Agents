@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  English · <a href="README.zh-CN.md">简体中文</a> · <a href="docs/user-guide.md">User Guide</a> · <a href="docs/getting-started.md">Quick Start</a> · <a href="https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v5.1.2">Releases (v5.1.2)</a> · <a href="docs/README.md">Docs</a>
+  English · <a href="README.zh-CN.md">简体中文</a> · <a href="docs/user-guide.md">User Guide</a> · <a href="docs/getting-started.md">Quick Start</a> · <a href="https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v5.2.0">Releases (v5.2.0)</a> · <a href="docs/README.md">Docs</a>
 </p>
 
 <p align="center">
@@ -22,10 +22,12 @@
 
 **Orchestrate Everything with Agents (`OEA`)** is an open, local-first workbench and collaboration layer for AI Agents.
 
-AI coding tools, research CLIs, and model subscriptions evolve faster than any single vendor’s window. Instead of juggling disconnected terminals, copying context across tabs, or guessing how much quota and budget you have left across machines, **OEA gives you one permanent command center on your own hardware**:
+Your project is on a laptop. Codex is signed in on a workstation. A teammate wants your code reviewer to check a patch. OEA lets you choose where the work happens and who can reach each assistant.
 
 - **One desk for every Agent** — Run Codex, Claude Code, Antigravity, DeepSeek Harness, Hermes Agent, native OS-sandboxed OEA Agents, or your own custom product side by side in browser-style tabs. Start privately with zero group setup, or click **Join group** when a task needs teamwork.
-- **Cross-computer & phone collaboration without a cloud** — Pair your workstation, laptop, teammates’ machines, and Android phones over end-to-end encrypted **iroh QUIC**. Share selected projects or tools while credentials stay on the computer running each tool, with explicit change & command approvals in **Inbox**.
+- **Remote work (experimental)** — Borrow a program from a paired computer, even for a private project. Ask for a change in plain language. The model uses the project computer for files, commands, network access and authorized tools.
+- **Remote collaboration (experimental)** — Share a project with selected computers or phones. Allow direct chats and group mentions independently for each assistant. Manage its definition, model and workspace on the project computer.
+- **Android workbench** — Follow replies, answer questions, review requests within your permissions and download results away from your desk.
 - **One Usage Center for every limit and dollar** — Track subscription quota windows, API spend, API-equivalent estimates, and cache-aware token counts across tools and connected computers — in the dashboard or inline inside chat.
 - **White-box control when chat isn’t enough** — Preview who wakes up before hitting Send (`Request work` vs `Notify only`), inspect read-only nested **Subagents**, edit **LangGraph** reasoning & workflow canvases visually, or embed sandboxed Agents into your own apps via **OAP 1.0**.
 
@@ -49,7 +51,7 @@ A custom adapter can connect your product to desktop tabs, group chat and Androi
 
 **Built on the same contracts — ready to use today:**
 
-OEA ships built-in adapters for **Codex**, **Antigravity**, and **Claude Code**, plus optional integration packages for **DeepSeek Harness** and **Hermes Agent** ([`OEA-client-plugins-5.1.2.zip`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.1.2/OEA-client-plugins-5.1.2.zip) · [source & build guide](integrations/README.md)). Cross-device sharing is available for these five providers: shared conversations run in isolated folders on the computer hosting the tool, so account credentials never leave that machine.
+OEA includes **Codex**, **Antigravity** and **Claude Code** adapters, plus [optional integrations](integrations/README.md) for **DeepSeek Harness** and **Hermes Agent**. Project owners can allow direct conversations and group mentions independently. A private project can use a program on another paired computer. Commands, files and selected tools stay on the project computer. All five supported programs can delegate project work to a native subagent in a compatible session. See [supported programs](docs/releases/5.2.0.md#compatible-main-conversations) for version and account requirements.
 
 <sub>
   <strong>Building your own Agent product?</strong> Install and enable a standalone adapter (<code>logo.png</code> + <code>plugin.json</code> + <code>provider.py</code>) and OEA discovers it automatically on desktop and Android — start from the zero-key <a href="examples/provider-example-chat/">example template</a> and the <a href="docs/plugins/agent-providers.md">Agent Provider v2 specification</a>.
@@ -59,7 +61,7 @@ OEA ships built-in adapters for **Codex**, **Antigravity**, and **Claude Code**,
 
 ## How It Looks in Practice
 
-> The Inbox screenshot shows OEA 5.1.1. Other desktop screenshots show a synthetic OEA 5.1.0 workspace. The Android images are illustrations. In 5.1.1, **Inbox** asks you to confirm the scope and duration of automatic approvals, and **Usage** distinguishes accounts and billing modes.
+> The workspace and device collaboration dialogs show OEA 5.2.0. Other desktop screenshots show a synthetic workspace in 5.1.0. Android images are illustrations.
 
 ### 1. Multi-Agent Tabs, Private Chats & Subagent Inspection
 
@@ -95,13 +97,25 @@ Bring local sandboxed Agents, external products, and paired computers into one p
   <img src="docs/assets/group-chat-en.png" alt="OEA 5.1.0 cross-product and cross-computer group chat with offline LaTeX math, device badges, and Request work vs Notify only pre-send preview" width="100%">
 </p>
 
-### 4. Cross-Computer & Phone Peer Collaboration
+### 4. Remote work (experimental)
 
-Connect your desktop workstation, laptop, teammates’ computers, and phones over end-to-end encrypted **iroh QUIC** — no inbound port forwarding or third-party cloud storage. Each project stays on the computer that owns it; new projects start **Private**. Choose **Shared** to review which devices can access the project and run agents using your model quota. Review pending edits and commands in **Inbox** on your computer or an authorized personal phone. For automatic workspace approvals, confirm the device, project, agent and duration. Other pending operations require explicit selection.
+On the computer with the program, open **Connected devices → Tool sharing** and share it with the project computer. On the project computer, open **Other agents**, choose the device and program, then review where the program runs and where it works. Select permissions, plugins, MCP servers and Skills for this conversation.
+
+For example, ask Codex on a Windows workstation to fix a failing test in a private project on your Linux laptop. The laptop handles edits, builds, tests and project network requests. The workstation keeps the login, native thread and model usage. The program and model service receive messages, relevant file excerpts and tool results. Disconnecting never moves the work to the workstation. [Check supported builds and accounts](docs/releases/5.2.0.md#compatible-main-conversations)
+
+<p align="center">
+  <img src="docs/assets/remote-work-en.png" alt="New Codex conversation using Lab Workstation with local commands, network access, an API reference and the code review Skill" width="86%">
+</p>
+
+### 5. Remote collaboration (experimental)
+
+Pair a computer or phone in **Connected devices** and verify the six digits. Devices communicate over end-to-end encrypted iroh QUIC. In **Project settings → Device collaboration**, switch a private project to shared and choose devices. Both assistant permissions start off.
+
+In this example, collaborators can chat privately with the technical writer and mention the code reviewer in a group. The test engineer accepts both. Each collaborator can see their own conversations and results. Owners can review project renames and requests to start third-party chats in **Inbox**. [See the device and access guide](docs/peer-ui.md)
 
 <p align="center">
   <img src="docs/assets/peer-devices-en.png" alt="OEA 5.1.0 Connected devices showing paired computers, personal phone, teammate phone, and tool sharing" width="49%">
-  <img src="docs/assets/peer-inbox-en.png" alt="OEA 5.1.1 Inbox showing the device, project, agent, sandbox scope, duration and optional pending operations" width="49%">
+  <img src="docs/assets/remote-share-en.png" alt="Device collaboration with selected computers and phones, per-assistant Chat and Group @ permissions" width="49%">
 </p>
 
 <details>
@@ -112,7 +126,7 @@ Switch between **This computer** and paired machines, filter between conversatio
   <img src="docs/assets/other-agents-directory-en.png" alt="OEA 5.1.0 Other agents directory with device switcher, five provider cards, and In group / Private / History threads" width="100%">
 </details>
 
-### 5. Pocket Workstation on Android
+### 6. Pocket Workstation on Android
 
 Step away from your desk without opening ports or syncing your codebase to a cloud. Pair an **Android 10+** device over end-to-end encrypted **iroh QUIC** with light and dark Material 3 themes. The navigation bar shows **项目** Projects, **最近** Recent and **设置** Settings. **收件箱** Inbox and **用量** Usage appear when authorized.
 
@@ -121,7 +135,7 @@ Step away from your desk without opening ports or syncing your codebase to a clo
 - **Full control on the move:** Streaming replies, background keep-alive, steering or queueing follow-ups, live tool & command approvals, image attachments, on-device voice dictation (Android 12+), offline KaTeX math, and mobile **Usage Center**.
 
 <p align="center">
-  <img src="docs/assets/android-hub-zh.png" alt="OEA 5.1.0 Android hub with encrypted iroh QUIC status, five adapter entries, and persistent 5-tab bottom navigation" width="31%">
+  <img src="docs/assets/android-hub-zh.png" alt="OEA 5.1.0 Android hub with encrypted iroh QUIC status, five adapter entries, and five authorized tabs in the bottom navigation" width="31%">
   &nbsp;
   <img src="docs/assets/android-thread-zh.png" alt="OEA 5.1.0 Android full-screen conversation with collapsible tool activity, live command approval, and inline quota summary" width="31%">
   &nbsp;
@@ -130,11 +144,11 @@ Step away from your desk without opening ports or syncing your codebase to a clo
 <p align="center"><em>Android 5.1.0 illustrations in Chinese · session &amp; adapter hub · full-screen thread with live tool approval · mobile Usage Center.</em></p>
 
 <p align="center">
-  <sub>The Android client is experimental. Keep desktop and Android on the same release (5.1.2, build 50102).</sub><br>
-  <a href="https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.1.2/oea-mobile.apk">Download APK</a> · <a href="mobile/README.md#connect">Pair a phone</a> · <a href="mobile/README.md#connection-modes">Connection modes</a> · <a href="mobile/README.md#conversation-controls">Controls</a>
+  <sub>Keep desktop and Android on the same release (5.2.0, build 50200).</sub><br>
+  <a href="https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.2.0/oea-mobile.apk">Download APK</a> · <a href="mobile/README.md#connect">Pair a phone</a> · <a href="mobile/README.md#connection-modes">Connection modes</a> · <a href="mobile/README.md#conversation-controls">Controls</a>
 </p>
 
-### 6. White-Box LangGraph Canvases
+### 7. White-Box LangGraph Canvases
 
 Start with a conversation. When a task deserves repeatable structure, open two full-screen **LangGraph** canvases on the same unified kernel: **Agent Architecture Studio** reshapes how a single Agent reasons (with templates, custom primitives, and isolated trial runs), while **Workflow Canvas** captures deterministic and parallel multi-step pipelines with conditional gates and full Python SDK parity.
 
@@ -161,26 +175,24 @@ Start with a conversation. When a task deserves repeatable structure, open two f
 
 ### 1. Install and open the workbench
 
-Download [Setup for Windows x64](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.1.2/OEA-Setup-5.1.2-windows-x64.exe) or [Setup for Linux x86_64](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.1.2/OEA-Setup-5.1.2-linux-x86_64.run). Double-click the Windows file. On Linux, allow the file to run as a program, then open it. The wizard lets you choose an installation folder and reports progress. Setup includes Python, dependencies and the native component.
+Download [Setup for Windows x64](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.2.0/OEA-Setup-5.2.0-windows-x64.exe) or [Setup for Linux x86_64](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.2.0/OEA-Setup-5.2.0-linux-x86_64.run). Double-click the Windows file. On Linux, allow the file to run as a program, then open it. The wizard lets you choose an installation folder and reports progress. Setup includes Python, dependencies and the native component.
 
 Use the **OEA** desktop icon to open the workbench. The system tray shows background tasks, checks for updates and lets you exit. Installing a downloaded update requires your confirmation. [Install, update or uninstall](docs/getting-started.md#update-tool) · [Moving from 5.1.1 downloads](docs/releases/desktop-downloads.md)
 
 <details>
 <summary><strong>Checksums, Windows runtime and older installations</strong></summary>
 
-- Verify downloads against [`SHA256SUMS`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.1.2/SHA256SUMS).
+- Verify downloads against [`SHA256SUMS`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.2.0/SHA256SUMS).
 - Windows Setup checks the [Visual C++ v14 x64 runtime](docs/getting-started.md#windows-runtime). If needed, follow the prompt to install or repair it using Microsoft’s download.
 - **macOS:** Native OS sandboxing is not yet supported. Documentation, SDK clients, and external integrations work, while local sandboxed command execution requires Windows x64 or Linux x64.
-- **From 5.1.1** exit the Host and client MCP processes, then run Setup in the same location. The state schema stays at 20.
-- **Upgrading from 5.0.3 or 5.1.0** requires an [offline upgrade](docs/migration/README.md#peer-collaboration-in-500) to schema 20. Stop the Host and client MCP processes, run Setup and approve the backup and offline upgrade, then refresh client integrations and Android (build `50102`). Existing sharing choices are preserved.
-- **Upgrading from 4.x or 5.0.0–5.0.2:** Stop the Host and client MCP processes, back up your state directory, and run the [offline upgrade](docs/migration/README.md#peer-collaboration-in-500) before restarting. Projects migrated from 4.x start **Private**; existing 5.0.x sharing settings are preserved.
+- **Upgrading from 4.x through 5.1.2** — Stop the Host and client MCP processes, back up state and complete the [offline upgrade to schema 21](docs/migration/README.md#peer-collaboration-in-500). Projects from 4.x start private. Existing 5.x sharing settings are preserved. Review chat and mention permissions for each assistant.
 
 </details>
 
 ### 2. Connect Tools & Devices
 
 - **Built-in clients:** Open **Build → Plugins → MCP**, or run `oea install-integration --client codex` / `antigravity`.
-- **Optional adapters:** Grab [`OEA-client-plugins-5.1.2.zip`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.1.2/OEA-client-plugins-5.1.2.zip) (DeepSeek Harness & Hermes Agent) or build from [`integrations/`](integrations/README.md).
+- **Optional adapters:** Grab [`OEA-client-plugins-5.2.0.zip`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.2.0/OEA-client-plugins-5.2.0.zip) (DeepSeek Harness & Hermes Agent) or build from [`integrations/`](integrations/README.md).
 - **Custom product:** Follow **[Agent Provider v2](docs/plugins/agent-providers.md)** and start from the zero-key **[example template](examples/provider-example-chat/)**.
 - **Pair a computer or phone:** Open **Connected devices → Add device**, choose **Connect computer** or **Add phone**, select a role and connection mode, and create a one-time invitation. Paste it on the other computer or scan the QR code on Android, verify the six digits, tap **连接** (Connect) on the phone, and click **Approve** on the computer.
 
@@ -244,7 +256,7 @@ Runnable examples: [`examples/`](examples/agent_architecture.py) · **[Python SD
 
 | Topic | Links |
 | --- | --- |
-| **Start** | **[User Guide](docs/user-guide.md)** ([简体中文](docs/user-guide.zh-CN.md)) · **[Getting Started](docs/getting-started.md)** · **[OEA 5.1.2 Notes](docs/releases/5.1.2.md)** · **[All Releases](docs/releases/README.md)** |
+| **Start** | **[User Guide](docs/user-guide.md)** ([简体中文](docs/user-guide.zh-CN.md)) · **[Getting Started](docs/getting-started.md)** · **[OEA 5.2.0 Notes](docs/releases/5.2.0.md)** · **[All Releases](docs/releases/README.md)** |
 | **Open Interfaces** | **[Agent Provider v2](docs/plugins/agent-providers.md)** · **[OAP 1.0](docs/applications/README.md)** · **[MCP](docs/mcp.md)** · **[Plugins](docs/plugins/README.md)** · **[Skills](docs/skills.md)** |
 | **Agents & Graphs** | **[Agent Architectures](docs/agent-architectures.md)** · **[Workflows](docs/workflows.md)** · **[Execution Quality](docs/execution-quality.md)** · **[Collaboration](docs/collaboration.md)** |
 | **Devices & Usage** | **[Pairing & Sharing](docs/peer-ui.md)** · **[Peer Collaboration](docs/peer/README.md)** · **[Usage Center & Budgets](docs/budgets/README.md#usage-center)** · **[Offline Migration](docs/migration/README.md)** |

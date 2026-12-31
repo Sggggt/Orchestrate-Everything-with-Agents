@@ -1,6 +1,9 @@
 """Codex App Server conversation plugin."""
 
 import asyncio
+import json
+import os
+import subprocess
 from contextlib import suppress
 from pathlib import Path
 
@@ -8,13 +11,19 @@ from oea import __version__
 from oea.budgets.metering import account_key, billing_type
 from oea.contracts.errors import RuntimeFault, require
 from oea.plugins.providers.cli import CLIProvider, Thread, identity, messages
+from oea.plugins.providers.group_reply import prompt as group_prompt
+from oea.plugins.providers.workspace import required_skills
 from .adapter.prompts import permission
 from oea.storage.persistence import encode
 from oea.security.secrets import redact_fields
+from oea.security.files import atomic_write
 from oea.plugins.providers.activity import activity, joined, plan_text
 from .adapter.activity import CODEX_DELTAS, codex_activity, patch_files
-from .adapter.children import ChildViews
+from .adapter.children import ChildViews, Delegation
+from .adapter.mcp import ProjectMCP
 from .adapter.options import Controls, codex_models, codex_skills
+from .adapter.workspace import ExecServer
+from .adapter.profile import connection_models, isolated_environment, launch_profile, model_profile
 
 
 def codex_message(item):
@@ -37,7 +46,151 @@ class Provider(CLIProvider):
     def __init__(self, **context):
         super().__init__(**context)
         self.child_views = ChildViews(self)
+        self.delegation = Delegation(self)
         self.billing, self.account = "unknown", ""
+        self.executor = None
+        self.services = None
+        self.settings = {}
+        self.settings_event = asyncio.Event()
+        self.overridden = {}
+        self.owner_settings = None
+        self.catalog_dirty = False
+
+    async def bind_workspace(self, environment):
+        require(not self.rpc and self.projected, "PERMISSION_DENIED", "Bind before starting the client")
+        home = self.directory / "profile"
+        home.mkdir(mode=0o700, exist_ok=True)
+        enabled = ("skip_host_skill_discovery", "multi_agent_v2", "multi_agent_v2_dynamic_tools",
+                   "subagent_thread_environments")
+        self.startup_arguments = tuple(arg for feature in enabled for arg in ("--enable", feature)) + tuple(arg for feature in (
+            "hooks", "plugins", "apps", "shell_snapshot", "memories", "external_agent_memory_import", "remote_plugin",
+            "in_app_browser", "browser_use", "image_generation",
+            "unified_exec_tty", "skill_mcp_dependency_install") for arg in ("--disable", feature))
+        version = await asyncio.create_subprocess_exec(*self.executable, "--version", cwd=home,
+            env=isolated_environment(home), stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        output, _ = await version.communicate()
+        require(version.returncode == 0 and output.decode().strip() == self.workspace_build,
+                "PROVIDER_CHANGED", "Codex version unavailable or changed")
+        self.executor = ExecServer(self, environment)
+        self.services = ProjectMCP(self.executor)
+        self.launch_environment, selected, self.profile_identity, key, self.model_ids = await launch_profile(
+            home, self.services)
+        self.model_provider = selected
+        self.project_skills = await required_skills(environment, self.workspace_call)
+        await self.executor.open(home)
+        await self.connect()
+        modes = (await self.rpc.request("collaborationMode/list", {}))["data"]
+        self.executor.presets = {item["mode"]: item for item in modes if item["mode"] in {"default", "plan"}}
+        actual = (await self.rpc.request("config/read", {"includeLayers": False}))["config"]
+        require(actual["features"].get("memories") is False and all(actual["features"].get(name) is True for name in enabled),
+                "PROVIDER_UNSUPPORTED", "Codex could not isolate the project environment")
+        if key:
+            await self.rpc.request("account/login/start", {"type": "apiKey", "apiKey": key})
+            account = (await self.rpc.request("account/read", {"refreshToken": False})).get("account") or {}
+            require(account.get("type") == "apiKey", "PROVIDER_LOGIN", "Codex did not confirm API authentication")
+        else:
+            require(actual.get("model_provider") == selected and not self.account,
+                    "LOGIN_CHANGED", "The active Codex model provider changed")
+        self.account = self.profile_identity
+        self.login = self.account
+        remote = await self.rpc.request("environment/info", {"environmentId": "workspace"})
+        require(self.executor.decode(remote["cwd"]) == str(self.executor.path(environment["project_dir"])),
+                "PROVIDER_UNSUPPORTED", "Codex did not select the project environment")
+        return {"build": output.decode().strip(), "account": self.account, "write": False, "confirm": True,
+                "routes": {"files": "project", "commands": "project", "tools": "project",
+                           "instructions": "project", "network": "project" if environment["network"] == "allow" else "disabled",
+                           "children": "project", "background": "project"}}
+
+    async def disconnected(self):
+        self.delegation.clear()
+        await super().disconnected()
+
+    async def close(self):
+        try:
+            await super().close()
+        finally:
+            try:
+                if self.services:
+                    await self.services.close()
+            finally:
+                if self.executor:
+                    await self.executor.close()
+
+    async def follow_profile(self, thread, *, restoring=False):
+        """Refresh only the owner defaults. Accepted turns retain their original selections."""
+        profile, credentials, identity = model_profile()
+        require(identity == self.profile_identity and self.account == self.login,
+                "LOGIN_CHANGED", "Codex profile changed")
+        values = {"model": profile.get("model"), "effort": profile.get("model_reasoning_effort"),
+                  "approvalPolicy": profile.get("approval_policy", "on-request")}
+        if not restoring and (thread.running or thread.stopping or
+                              not self.catalog_dirty and self.owner_settings == values):
+            return
+        if (self.catalog is None or self.catalog_dirty
+                or self.owner_settings and self.owner_settings["model"] != values["model"]):
+            if self.owner_settings is not None:
+                self.model_ids = await connection_models(profile, credentials)
+            native = await codex_models(self.rpc, provider=self.model_provider)
+            named = bool(profile.get("model_providers"))
+            self.catalog = {key: native.get(key) or {"displayName": key} for key in self.model_ids
+                            if named or key in native}
+            self.catalog_dirty = False
+        model = values["model"] or next((key for key, row in self.catalog.items() if row.get("isDefault")), None)
+        require(model in self.catalog, "PROVIDER_CONFIG", "Select a default model offered by the Codex connection")
+        defaults = self.executor.native_defaults
+        defaults.update(model=model, effort=values["effort"], approvalPolicy=values["approvalPolicy"])
+        changes = {"mode": None, "approval": None, **self.overridden}
+        if restoring:
+            changes.setdefault("permission", None)
+        desired = self.executor.overrides(changes, {}, self.catalog)
+        if restoring or any(self.settings.get(key) != value for key, value in desired.items()):
+            await self.update_workspace(thread.id, desired)
+        self.owner_settings = values
+
+    async def workspace_controls(self, thread_id):
+        require(self.executor and self.account == self.login, "LOGIN_CHANGED", "Codex login changed")
+        thread = await self.native_thread(thread_id)
+        require(thread.loaded and self.settings, "PROVIDER_UNSUPPORTED", "Native settings unavailable")
+        await self.follow_profile(thread)
+        require(self.settings["model"] in self.catalog, "PROVIDER_CHANGED", "The selected model is unavailable")
+        result = self.executor.controls(self.settings, self.catalog, self.overridden)
+        if thread.running or thread.stopping:
+            for field in result["options"]:
+                field["editable"] = False
+        return result
+
+    async def workspace_configure(self, thread_id, changes):
+        await self.workspace_controls(thread_id)
+        overrides = self.executor.overrides(changes, self.overridden, self.catalog)
+        if not all(self.settings.get(key) == value for key, value in overrides.items()):
+            await self.update_workspace(thread_id, overrides)
+        self.overridden.update(changes)
+        self.overridden = {key: value for key, value in self.overridden.items() if value is not None}
+        self.save_selection(thread_id)
+        return await self.workspace_controls(thread_id)
+
+    def save_selection(self, thread_id):
+        state = {"thread": thread_id, "defaults": self.executor.native_defaults, "overrides": self.overridden}
+        atomic_write(self.directory / "selection.json", encode(state).encode())
+
+    async def update_workspace(self, thread_id, overrides):
+        self.settings_event.clear()
+        payload = dict(overrides)
+        if "mode" in payload:
+            payload["collaborationMode"] = {"mode": payload.pop("mode"), "settings": {
+                "model": payload.pop("model"), "reasoning_effort": payload.pop("effort"),
+                "developer_instructions": None}}
+        await self.rpc.request("thread/settings/update", dict(threadId=thread_id,
+            environments=self.executor.selection(), **payload))
+        try:
+            async with asyncio.timeout(10):
+                await self.settings_event.wait()
+        except TimeoutError:
+            raise RuntimeFault("UNCERTAIN", "The native settings could not be confirmed") from None
+        require(self.executor.matches(self.settings) and self.settings.get("modelProvider") == self.model_provider
+                and all(self.settings.get(k) == v for k, v in overrides.items()),
+                "REVISION_CONFLICT", "The native session applied different settings")
 
     async def children(self, thread_id, parent_id=None, cursor=None):
         return await self.child_views.children(thread_id, parent_id, cursor)
@@ -58,6 +211,8 @@ class Provider(CLIProvider):
 
     async def initialize(self, rpc):
         params = {"clientInfo": {"name": "oea_mobile", "version": __version__}}
+        if self.executor:
+            params["capabilities"] = {"experimentalApi": True}
         server = await rpc.request("initialize", params)
         await rpc.write({"method": "initialized", "params": {}})
         self.billing, self.account = "unknown", ""
@@ -82,30 +237,63 @@ class Provider(CLIProvider):
         if tid in self.threads:
             return self.threads[tid]
         await self.connect()
-        self.check_codex(await self.rpc.request("thread/read", {"threadId": tid}), tid)
+        self.check_codex(await self.rpc.request("thread/read", {"threadId": tid}), tid, metadata=True)
         return self.threads.setdefault(tid, Thread(self, tid))
 
+    async def resume(self, thread_id, *, launch_mode=None):
+        if not self.executor:
+            return await super().resume(thread_id, launch_mode=launch_mode)
+        thread = await self.native_thread(thread_id)
+        await self.load(thread, True)
+        return thread.summary()
+
     def codex_options(self, window=None):
+        if self.executor:
+            params = {"cwd": str(self.directory), "environments": self.executor.selection()}
+            if self.project_skills:
+                params["developerInstructions"] = self.project_skills
+            return params
         params = {"cwd": str(self.directory), "approvalPolicy": "on-request",
                   "approvalsReviewer": "user", "sandbox": "read-only"}
         if window:
             params["config"] = {"model_context_window": window}
         return params
 
-    def check_codex(self, result, expected_id=None):
+    def child_directory(self, data):
+        # Codex keeps a local session cwd when the project uses a foreign path
+        # syntax. The independently checked environment identifies where tools run.
+        if self.executor and self.executor.windows == (os.name == "nt"):
+            return self.executor.path(data["cwd"]) == self.executor.path(self.executor.env["project_dir"])
+        return Path(data["cwd"]) == self.directory
+
+    def check_codex(self, result, expected_id=None, *, metadata=False, child=False):
         data = result["thread"]
-        require(data.get("cwd") and Path(data["cwd"]) == self.directory
+        if self.executor:
+            require(data.get("modelProvider") == self.model_provider, "LOGIN_CHANGED", "Codex model provider changed")
+            unloaded = metadata and data.get("environments") is None and data["status"]["type"] == "notLoaded"
+            require(self.account == self.login and (unloaded or self.executor.matches(data)), "PROVIDER_UNSUPPORTED",
+                    "The selected execution environment changed")
+        require(data.get("cwd") and (self.child_directory(data) if child else Path(data["cwd"]) == self.directory)
                 and (not expected_id or data["id"] == expected_id),
                 "PERMISSION_DENIED", "对话与项目目录不符。")
         return data
 
     async def create(self, window=None):
-        result = await self.rpc.request("thread/start", self.codex_options(window))
+        params = self.codex_options(window)
+        if self.executor:
+            params["dynamicTools"] = self.executor.tools()
+            params["runtimeWorkspaceRoots"] = []
+            params["selectedCapabilityRoots"] = []
+            params["allowProviderModelFallback"] = False
+        result = await self.rpc.request("thread/start", params)
         tid = self.check_codex(result)["id"]
         thread = self.threads[tid] = Thread(self, tid)
         thread.controls.codex_defaults(result)
         thread.controls.window = window
         thread.loaded = True
+        if self.executor:
+            self.settings = self.executor.defaults(result)
+            self.save_selection(tid)
         return thread.summary()
 
     async def options(self, thread):
@@ -181,7 +369,7 @@ class Provider(CLIProvider):
             require(not sending or not thread.running or thread.turn, "PROVIDER_BUSY", "等待 Codex 确认当前回合。")
             return
         metadata = await self.rpc.request("thread/read", {"threadId": thread.id})
-        data = self.check_codex(metadata, thread.id)
+        data = self.check_codex(metadata, thread.id, metadata=True)
         if not thread.controls.model:
             thread.controls.codex_defaults(data)
         controlled = data["status"]["type"] == "active" or data.get("canAcceptDirectInput") is False
@@ -210,12 +398,34 @@ class Provider(CLIProvider):
             return
         thread.detail, thread.read_only = "", False
         if sending:
-            result = await self.rpc.request("thread/resume", {**self.codex_options(thread.controls.window),
-                                            "threadId": thread.id, "excludeTurns": True}, writer_id=thread.id)
+            options = self.codex_options(thread.controls.window)
+            if self.executor:
+                options.pop("environments")
+                options["runtimeWorkspaceRoots"] = []
+            result = await self.rpc.request("thread/resume", {**options, "threadId": thread.id,
+                                                              "excludeTurns": True}, writer_id=thread.id)
+            if self.executor:
+                # This client restores the default executor with the profile cwd.
+                # Rebind the stored thread before accepting any input or tool work.
+                restored = result["thread"]
+                require(restored["id"] == thread.id and Path(restored["cwd"]) == self.directory
+                        and restored["status"]["type"] == "idle" and restored.get("canAcceptDirectInput") is not False,
+                        "PROVIDER_EXTERNAL_CONTROL", "The original writer is not available")
+                saved = json.loads((self.directory / "selection.json").read_bytes())
+                require(saved["thread"] == thread.id, "LOGIN_CHANGED", "Conversation changed")
+                self.executor.native_defaults = saved["defaults"]
+                self.overridden = saved["overrides"]
+                await self.follow_profile(thread, restoring=True)
+                result = await self.rpc.request("thread/read", {"threadId": thread.id})
             resumed = self.check_codex(result, thread.id)
             require(resumed["status"]["type"] != "active" and resumed.get("canAcceptDirectInput") is not False,
                     "PROVIDER_EXTERNAL_CONTROL", "此对话由原窗口控制。")
             thread.loaded = True
+
+    async def wake(self, thread_id, message, images=()):
+        if not self.executor:
+            return await super().wake(thread_id, message, images)
+        return await self.send(thread_id, group_prompt(message), images)
 
     async def submit(self, thread, text, images=()):
         require(not self.closed, "PERMISSION_DENIED", "连接已撤销。")
@@ -240,7 +450,11 @@ class Provider(CLIProvider):
                 await self.rpc.request("turn/steer", {"threadId": thread.id, "input": blocks,
                                                      "expectedTurnId": thread.turn})
             else:
-                options = thread.controls.turn_options(self.commands)
+                if self.executor:
+                    require(self.account == self.login, "LOGIN_CHANGED", "Codex login changed")
+                    options = {"environments": self.executor.selection()}
+                else:
+                    options = thread.controls.turn_options(self.commands)
                 if getattr(self, "managed_write", False):
                     options["sandboxPolicy"] = {"type": "workspaceWrite", "writableRoots": [str(self.directory)],
                                                 "networkAccess": False, "excludeTmpdirEnvVar": True,
@@ -268,7 +482,7 @@ class Provider(CLIProvider):
             thread.stopping = True
             try:
                 require(thread.turn, "PROVIDER_BUSY", "等待 Codex 确认当前回合。")
-                await self.rpc.request("turn/interrupt", {"threadId": thread.id, "turnId": thread.turn})
+                await self.delegation.interrupt(thread)
             except RuntimeFault:
                 thread.stopping = False
                 raise
@@ -284,7 +498,20 @@ class Provider(CLIProvider):
         turn = params.get("turnId")
         active = thread and thread.running and not thread.stopping and (
             turn is not None and turn == thread.turn or mcp and turn is None)
-        if active:
+        if self.executor and thread is None and turn and method in ("item/tool/call", "item/commandExecution/requestApproval"):
+            active = (params.get("tool") != "reply_to_group"
+                      and await self.delegation.allows(params.get("threadId"), turn))
+        if active and self.executor and method == "item/tool/call":
+            await self.rpc.write({"id": request, "result": await self.executor.dynamic(params)})
+            return
+        if (active and self.executor and method == "item/commandExecution/requestApproval"
+                and params.get("environmentId") == "workspace" and not params.get("additionalPermissions")
+                and not params.get("networkApprovalContext") and self.account == self.login):
+            # Only route this invocation to the project executor. It still checks the
+            # current grant and requires its own durable decision before dispatch.
+            await self.rpc.write({"id": request, "result": {"decision": "accept"}})
+            return
+        if active and thread:
             try:
                 if mcp and isinstance(params.get("_meta"), dict):
                     params = params | {"_meta": redact_fields(params["_meta"])}
@@ -313,15 +540,33 @@ class Provider(CLIProvider):
                                   "message": "Unsupported mobile request" if active else "Inactive request"}}
         await self.rpc.write({"id": request, **response})
 
+    async def report_usage(self, root, tid, model, usage):
+        total = usage.get("total", {}).get("totalTokens")
+        if total is not None:
+            await self.emit({"kind": "provider.usage", "thread_id": root, "record": [tid, total],
+                             "usage": usage["last"], "model": model, "billing": self.billing, "account": self.account})
+
     async def receive(self, packet):
         method, params = packet["method"], packet.get("params") or {}
         thread = self.threads.get(params.get("threadId"))
         if "id" in packet:
-            await self.requested(thread, packet["id"], method, params)
+            if self.executor and not thread and params.get("threadId") in self.delegation.children:
+                self.executor.schedule(self.requested(None, packet["id"], method, params))
+            else:
+                await self.requested(thread, packet["id"], method, params)
+        elif self.executor and thread and method == "thread/settings/updated":
+            self.settings = params["threadSettings"]
+            self.settings["mode"] = self.settings.pop("collaborationMode")["mode"]
+            self.settings_event.set()
+        elif self.executor and method == "model/list/changed" and params.get("modelProvider") == self.model_provider:
+            self.catalog_dirty = True
         elif method == "account/updated":
             account = params.get("account") or params
             self.billing = billing_type(params.get("authMode") or account.get("type"))
-            self.account = account_key("codex", account) if self.billing == "subscription" else ""
+            if self.executor and params.get("authMode") == "apiKey":
+                self.account = self.profile_identity
+            else:
+                self.account = account_key("codex", account) if self.billing == "subscription" else ""
             await self.emit({"kind": "provider.usage", "account": self.account})
         elif method == "account/rateLimits/updated":
             await self.report_limits(params)
@@ -333,15 +578,13 @@ class Provider(CLIProvider):
         elif thread and method == "thread/tokenUsage/updated":
             usage = params["tokenUsage"]
             thread.controls.token_usage(usage["last"]["totalTokens"], usage.get("modelContextWindow"))
-            total = usage.get("total", {}).get("totalTokens")
-            if total is not None:
-                await self.emit({"kind": "provider.usage", "thread_id": thread.id, "record": [thread.id, total],
-                                 "usage": usage["last"], "model": thread.controls.model, "billing": self.billing,
-                                 "account": self.account})
+            await self.report_usage(thread.id, thread.id, thread.controls.model, usage)
             await thread.changed()
         elif thread and thread.running:
             await self.codex_update(thread, method, params)
         elif not thread:
+            if self.executor:
+                await self.delegation.event(method, params)
             await self.child_views.event(method, params)
 
     async def codex_update(self, thread, method, params):
@@ -357,10 +600,9 @@ class Provider(CLIProvider):
             turn = params["turn"]
             if thread.turn == turn["id"]:
                 thread.image_echoes = []
-                if turn["status"] == "failed":
-                    await thread.finish("failed", "Codex 执行失败，请检查电脑端登录状态和模型配置。")
-                else:
-                    await thread.finish("interrupted" if turn["status"] == "interrupted" else "idle")
+                state = {"failed": "failed", "interrupted": "interrupted"}.get(turn["status"], "idle")
+                detail = "Codex 执行失败，请检查电脑端登录状态和模型配置。" if state == "failed" else ""
+                await self.delegation.complete(thread, state, detail)
         elif params.get("turnId") == thread.turn:
             if method == "item/agentMessage/delta":
                 await thread.changed(params["delta"])
@@ -387,6 +629,8 @@ class Provider(CLIProvider):
             elif method in ("item/started", "item/completed"):
                 item = params["item"]
                 final = method == "item/completed"
+                if final and self.executor and item["type"] == "subAgentActivity":
+                    self.delegation.activity(thread, item)
                 if item["type"] == "fileChange":
                     if final:
                         thread.changes.pop(item["id"], None)

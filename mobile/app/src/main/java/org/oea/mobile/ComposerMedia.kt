@@ -89,7 +89,7 @@ internal fun PhotoPicker(model: ChatModel, enabled: Boolean) {
         picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
     }) {
         if (loading) CircularProgressIndicator(Modifier.size(18.dp))
-        else Icon(painterResource(R.drawable.photo), "添加图片")
+        else Icon(painterResource(R.drawable.photo), usageText("添加图片", "Add image"))
     }
 }
 
@@ -99,8 +99,8 @@ internal fun PhotoStrip(model: ChatModel, enabled: Boolean) {
     if (photos.isEmpty()) return
     Row(Modifier.padding(6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for (photo in photos) Box {
-            Image(photo.preview.asImageBitmap(), "待发送图片", Modifier.size(60.dp).clip(cardShape), contentScale = ContentScale.Crop)
-            Icon(Icons.Rounded.Close, "移除图片", Modifier.align(Alignment.TopEnd).size(26.dp)
+            Image(photo.preview.asImageBitmap(), usageText("待发送图片", "Image to send"), Modifier.size(60.dp).clip(cardShape), contentScale = ContentScale.Crop)
+            Icon(Icons.Rounded.Close, usageText("移除图片", "Remove image"), Modifier.align(Alignment.TopEnd).size(26.dp)
                 .background(palette.surface, CircleShape).clickable(enabled = enabled) {
                     model.draft = model.draft.copy(images = photos - photo)
                 }.padding(4.dp))
@@ -114,7 +114,7 @@ internal fun MessagePhotos(model: ChatModel, ids: List<String>) {
     val scope = rememberCoroutineScope()
     preview?.let { bitmap ->
         Dialog(onDismissRequest = { preview = null }) {
-            Image(bitmap.asImageBitmap(), "图片预览", Modifier.fillMaxWidth().aspectRatio(bitmap.width.toFloat() / bitmap.height).clickable { preview = null })
+            Image(bitmap.asImageBitmap(), usageText("图片预览", "Image preview"), Modifier.fillMaxWidth().aspectRatio(bitmap.width.toFloat() / bitmap.height).clickable { preview = null })
         }
     }
     Row(Modifier.padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -141,8 +141,8 @@ internal fun MessagePhotos(model: ChatModel, ids: List<String>) {
             Box(Modifier.size(when (ids.size) { 1 -> 156.dp; 2 -> 90.dp; 3 -> 66.dp; else -> 49.dp })
                 .clip(cardShape).background(palette.surfaceVariant)
                 .clickable(enabled = model.screen.online) { show(false) }, contentAlignment = Alignment.Center) {
-                small?.let { Image(it.asImageBitmap(), "查看图片 ${index + 1}", Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
-                    ?: Icon(painterResource(R.drawable.photo), "查看图片 ${index + 1}", Modifier.size(20.dp))
+                small?.let { Image(it.asImageBitmap(), usageText("查看图片 ${index + 1}", "View image ${index + 1}"), Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+                    ?: Icon(painterResource(R.drawable.photo), usageText("查看图片 ${index + 1}", "View image ${index + 1}"), Modifier.size(20.dp))
             }
         }
     }
@@ -204,7 +204,7 @@ internal fun Dictation(model: ChatModel, enabled: Boolean) {
     IconButton(enabled = enabled, onClick = {
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) listen()
         else permission.launch(Manifest.permission.RECORD_AUDIO)
-    }) { Icon(painterResource(R.drawable.mic), "本地听写") }
+    }) { Icon(painterResource(R.drawable.mic), usageText("本地听写", "Dictate")) }
     if (recognizer != null) AlertDialog(onDismissRequest = { clear() },
         title = { Text("正在听写") }, text = { Text(interim.ifBlank { "请说话，识别后可编辑" }) },
         confirmButton = { TextButton(onClick = { recognizer?.stopListening() }) { Text("完成") } },

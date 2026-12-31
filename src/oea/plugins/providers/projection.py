@@ -5,10 +5,10 @@ from pathlib import Path
 import sys
 
 
-def mcp_server(provider_id):
+def mcp_server(provider_id, *, workspace=False):
     """ACP stdio declaration. Never put the Host's management credential into the CLI environment."""
-    return {"name": "oea_chat", "command": sys.executable,
-            "args": ["-I", "-B", str(Path(__file__).resolve()), provider_id],
+    return {"name": "project" if workspace else "oea_chat", "command": sys.executable,
+            "args": ["-I", "-B", str(Path(__file__).resolve()), provider_id] + (["--workspace"] if workspace else []),
             "env": [{"name": key, "value": os.environ[key]}
                     for key in ("OEA_PROJECTED_PROVIDER", "OEA_PROJECTED_DATA_DIR")]}
 
@@ -58,11 +58,57 @@ async def elicitation(client, thread, request, params):
     await client.rpc.write({"id": request, "result": {"action": "decline"}})
 
 
+async def serve_workspace(product, adapter=None):
+    """An optional client-side translator sees only the bound workspace tools."""
+    from mcp import types
+    from mcp.server.lowlevel import Server
+    from mcp.server.stdio import stdio_server
+    from oea.interfaces.client import PlatformClient
+    from oea.contracts.errors import RuntimeFault
+
+    server = Server("project")
+    route = os.environ["OEA_PROJECTED_PROVIDER"]
+    async with PlatformClient.from_data_dir(os.environ["OEA_PROJECTED_DATA_DIR"]) as client:
+        async def request(operation, **params):
+            return await client.call("peers.projected_workspace", {
+                "route": route, "operation": operation, "params": params}, agent_name=product)
+
+        @server.list_tools()
+        async def list_tools():
+            reply = await request("workspace.list")
+            tools = reply["tools"]
+            if adapter is not None:
+                tools = adapter.declarations(tools)
+            return [types.Tool(**item) for item in tools]
+
+        async def call(name, arguments, identity):
+            return await request("workspace.call", name=name, arguments=arguments, identity=identity)
+
+        @server.call_tool(validate_input=False)
+        async def call_tool(name, arguments):
+            try:
+                identity = server.request_context.request_id
+                if adapter is None:
+                    result = await call(name, arguments, identity)
+                else:
+                    result = await adapter.call(name, arguments, identity, call)
+                return types.CallToolResult.model_validate(result)
+            except RuntimeFault as error:
+                return types.CallToolResult(isError=True, content=[types.TextContent(type="text", text=error.code)])
+
+        async with stdio_server() as (reader, writer):
+            await server.run(reader, writer, server.create_initialization_options())
+
+
 if __name__ == "__main__":
-    if len(sys.argv) != 2 or not os.environ.get("OEA_PROJECTED_PROVIDER"):
+    if len(sys.argv) < 2 or sys.argv[2:] not in ([], ["--workspace"]) or not os.environ.get("OEA_PROJECTED_PROVIDER"):
         raise SystemExit("A projected conversation is required")
     # Isolated Python resolves only this installation, never code in the shared work directory.
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
-    from oea.interfaces.mcp import create_server
     os.environ["OEA_CLIENT_PRODUCT"] = sys.argv[1]
-    create_server(os.environ["OEA_PROJECTED_DATA_DIR"]).run(transport="stdio")
+    if sys.argv[2:]:
+        import asyncio
+        asyncio.run(serve_workspace(sys.argv[1]))
+    else:
+        from oea.interfaces.mcp import create_server
+        create_server(os.environ["OEA_PROJECTED_DATA_DIR"]).run(transport="stdio")

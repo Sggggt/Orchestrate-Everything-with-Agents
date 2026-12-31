@@ -21,10 +21,11 @@ async def stop_task(task):
 
 
 class Subscription:
-    def __init__(self, host, emit, active, request, board, run, cursor, *, message_view):
+    def __init__(self, host, emit, active, request, board, run, cursor, *, message_view, peer_id=None):
         self.host, self.emit, self.active = host, emit, active
         self.project_id, self.session_id = request.project_id, request.session_id
         self.instance_id, self.board = request.instance_id, board
+        self.peer_id = peer_id
         self.group = request.group and not self.instance_id
         self.message_view = message_view
         self.cursor = cursor
@@ -118,8 +119,10 @@ class Subscription:
                 OR (kind IN ('plugin.saved','plugin.removed') AND json_extract(data_json,'$.id') GLOB 'provider-*'))))
             AND (instance_id IS NULL OR EXISTS(SELECT 1 FROM instances i WHERE i.id=e.instance_id AND i.purpose='work'))
             AND (run_id IS NULL OR EXISTS(SELECT 1 FROM runs r WHERE r.id=e.run_id
-                AND r.workflow_run_id IS NULL AND r.root_workflow_run_id IS NULL))
-            ORDER BY position LIMIT ?""", (self.cursor, end, self.project_id, self.session_id, EVENT_PAGE))
+                AND r.workflow_run_id IS NULL AND r.root_workflow_run_id IS NULL
+                AND (? IS NULL OR (r.origin_peer_id=? AND r.source_message_id IS NULL AND r.parent_run_id IS NULL))))
+            ORDER BY position LIMIT ?""", (self.cursor, end, self.project_id, self.session_id,
+                                            self.peer_id, self.peer_id, EVENT_PAGE))
         if self.instance_id:
             actions = {e["action_id"]: e for e in events if e["instance_id"] == self.instance_id and e["action_id"]}
             if actions:

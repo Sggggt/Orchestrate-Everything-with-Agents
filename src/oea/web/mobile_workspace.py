@@ -5,6 +5,7 @@ import base64
 import hashlib
 import json
 from datetime import datetime
+from pathlib import Path
 from typing import Annotated
 
 from pydantic import Field, ValidationError
@@ -12,6 +13,8 @@ from pydantic import Field, ValidationError
 from oea.contracts.configuration import Configuration, MODEL_IMAGE_MAX_BYTES
 from oea.contracts.domain import MessageSpec
 from oea.contracts.errors import RuntimeFault, require
+from oea.peer.access import allowed_agents, chat_access
+from oea.peer.store import device, project, require_host_session
 from oea.storage.persistence import encode, now_ms, one, rows
 from oea.web.mobile_workspace_events import Subscription
 from oea.web.mobile_activity import activities, summary
@@ -45,13 +48,6 @@ class AgentPage(ProjectPage):
     archived: bool = False
 
 
-class ArchiveAgent(Configuration):
-    project_id: Identity
-    agent_id: Identity
-    revision: int = Field(gt=0)
-    archived: bool
-
-
 class Session(Configuration):
     project_id: Identity
     session_id: Identity
@@ -78,11 +74,6 @@ class History(Instance, Page):
     pass
 
 
-class InstanceModel(Instance):
-    revision: int = Field(ge=0)
-    model_ref: Identity | None
-
-
 class NewSession(Configuration):
     project_id: Identity
     name: str = Field(min_length=1, max_length=80)
@@ -95,16 +86,6 @@ class NewInstance(Session):
     key: Key
 
 
-class AgentChanges(Configuration):
-    project_id: Identity
-    agent_id: Identity
-    revision: int = Field(gt=0)
-    name: str | None = Field(None, min_length=1, max_length=80)
-    description: str | None = Field(None, max_length=640)
-    enabled: bool | None = None
-    model_ref: Identity | None = None
-
-
 class Message(Session):
     image_ids: list[Identity] = Field(default_factory=list, max_length=4)
     text: str = Field(max_length=65536)
@@ -114,6 +95,11 @@ class Message(Session):
     external_mentions: Recipients = Field(default_factory=list)
     notify_only: bool = False
     reply_to: Identity | None = None
+
+
+class ArtifactRead(Instance):
+    artifact_id: Identity
+    offset: int = Field(0, ge=0, lt=2**63)
 
 
 class ImageRead(Session):
@@ -146,11 +132,11 @@ class Reply(Cancel):
 
 REQUESTS = {
     "projects": Page, "models": Page, "agents": AgentPage, "sessions": ProjectPage,
-    "session.archive": ArchiveSession, "agent.archive": ArchiveAgent,
-    "session.create": NewSession, "agent.update": AgentChanges, "instances": SessionPage,
+    "session.archive": ArchiveSession,
+    "session.create": NewSession, "instances": SessionPage,
     "instance.create": NewInstance, "members": SessionPage, "chat": SessionPage,
-    "image.read": ImageRead, "image.upload": ImageChunk, "chat.send": Message, "history": History, "run.send": Submit, "run.cancel": Cancel,
-    "input.reply": Reply, "watch": Watch, "instance.model": InstanceModel,
+    "artifacts.read": ArtifactRead, "image.read": ImageRead, "image.upload": ImageChunk, "chat.send": Message, "history": History, "run.send": Submit, "run.cancel": Cancel,
+    "input.reply": Reply, "watch": Watch,
 }
 
 
@@ -225,7 +211,7 @@ class Workspace:
     def __init__(self, host, consumer_id, emit, active, *, projects=None):
         self.host, self.consumer_id = host, consumer_id
         self.projects = projects
-        self.peer_id = None
+        self.peer_id = self.phone_id = None
         self.emit, self.active = emit, active
         self.closed = False
         self.subscription = None
@@ -237,13 +223,12 @@ class Workspace:
 
     async def _operation(self, operation, **params):
         self._authorize()
-        return await self.host.registry.call(operation, params, consumer_id=self.consumer_id, user_initiated=True, origin_peer_id=self.peer_id)
+        return await self.host.registry.call(operation, params, consumer_id=self.consumer_id, user_initiated=True, origin_peer_id=self.peer_id or self.phone_id)
 
     def _session(self, db, request, *, write=False):
         self._authorize()
         session = self.host.members.scope(db, request.session_id, request.project_id)
         if self.peer_id:
-            from oea.peer.store import device, project, require_host_session
             project(db, device(db, self.peer_id), request.project_id)
             require_host_session(db, request.session_id)
         require(session["archived"] != 2, "SESSION_DELETED", "会话已删除。")
@@ -263,15 +248,15 @@ class Workspace:
     def _instance(self, db, request, *, write=False):
         self._session(db, request, write=write)
         instance = one(db, """SELECT i.id,i.project_id,i.session_id,i.agent_id,i.name,i.role,i.purpose,
-            i.active_run_id,i.created_at,i.model_ref,i.model_revision
+            i.active_run_id,i.created_at,i.model_ref,i.model_revision,i.chat_peer_id
             FROM instances i JOIN agent_definitions a ON a.id=i.agent_id
             WHERE i.project_id=? AND i.session_id=? AND i.id=? AND i.removed_at IS NULL AND i.purpose='work'
             AND i.workflow_run_id IS NULL AND json_extract(a.config_json,'$.archived_enabled') IS NULL""",
             (request.project_id, request.session_id, request.instance_id))
         require(instance, "PERMISSION_DENIED", "对话不属于当前会话或已移除。")
         if self.peer_id:
-            agent = self.host.definitions.get(instance["agent_id"])
-            require(agent and not agent.remote_workspace, "NOT_FOUND", "Conversation unavailable")
+            require(instance["chat_peer_id"] == self.peer_id, "NOT_FOUND", "Conversation unavailable")
+            chat_access(db, self.peer_id, request.project_id, instance["agent_id"])
         return instance
 
     async def _platform_runs(self, identities):
@@ -281,11 +266,14 @@ class Workspace:
             return set()
         saved = await self.host.store.call(lambda db: rows(db, """SELECT id FROM runs
             WHERE id IN (SELECT value FROM json_each(?)) AND workflow_run_id IS NULL
-            AND root_workflow_run_id IS NULL""", (encode(list(identities)),)))
+            AND root_workflow_run_id IS NULL AND (? IS NULL OR
+              (origin_peer_id=? AND source_message_id IS NULL AND parent_run_id IS NULL))""",
+            (encode(list(identities)), self.peer_id, self.peer_id)))
         return {row["id"] for row in saved}
 
     async def call(self, op, args):
         self._authorize()
+        require(op not in {"agent.update", "agent.archive", "instance.model"}, "PERMISSION_DENIED", "Manage Agents on the host")
         schema = REQUESTS.get(op)
         require(schema, "METHOD_NOT_FOUND", "手机端不支持此操作。")
         if op == "watch" and args == {}:
@@ -317,25 +305,12 @@ class Workspace:
             return await self._create(op, request)
         if op == "session.archive":
             return session_view(await self._operation("sessions.set_archived", **request.model_dump()))
-        if op == "agent.archive":
-            if self.projects is not None:
-                current = await self._operation("agents.get", agent_id=request.agent_id)
-                require(current["definition"]["project_id"] == request.project_id,
-                        "PERMISSION_DENIED", "限定项目的配对不能归档或恢复全局 Agent。")
-            return await self._operation("agents.set_archived", project_id=request.project_id,
-                                         agent_id=request.agent_id, expected_revision=request.revision,
-                                         archived=request.archived)
-        if op == "agent.update":
-            return await self._update(request)
-        if op == "instance.model":
-            await self.host.store.call(lambda db: self._instance(db, request, write=True))
-            row = await self._operation("instances.set_model", project_id=request.project_id,
-                                        instance_id=request.instance_id, model_ref=request.model_ref,
-                                        expected_revision=request.revision)
-            return self._model(row)
+        if op == "artifacts.read":
+            return await self._artifact(request)
         if op == "image.read":
             def read(db):
                 self._session(db, request)
+                self._images(db, request, [request.image_id], group=True)
                 return self.host.artifacts.uploaded_images(
                     db, request.project_id, request.session_id, [request.image_id])[0]
             record = await self.host.store.call(read)
@@ -356,11 +331,70 @@ class Workspace:
         if op == "chat.send":
             return await self._send(request)
         if op == "run.send":
-            await self.host.store.call(lambda db: self._instance(db, request, write=True))
+            def check(db):
+                self._instance(db, request, write=True)
+                self._images(db, request, request.image_ids)
+            await self.host.store.call(check)
             run = await self._operation("runs.submit", spec={"instance_id": request.instance_id,
                 "input": request.text or "[图片]", "image_ids": request.image_ids, "idempotency_key": self._key(request)})
             return {"id": run.id, "state": run.state}
         return await self._control(request)
+
+    def _publications(self, db, request, *, runs=None):
+        # Only an explicit publish receipt delivers a file. A view_image capture
+        # or an input attachment is not a deliverable.
+        where, value = (("a.id=?", request.artifact_id) if runs is None else
+                        ("a.run_id IN (SELECT value FROM json_each(?))", encode(list(runs))))
+        return rows(db, f"""SELECT a.id,a.name,a.bytes,a.sha256,a.media_type,a.path FROM artifacts a
+                       JOIN runs r ON r.id=a.run_id AND r.instance_id=a.instance_id
+                       WHERE a.instance_id=? AND a.session_id=? AND a.project_id=? AND {where}
+                       AND r.workflow_run_id IS NULL AND r.root_workflow_run_id IS NULL
+                       AND (? IS NULL OR (r.origin_peer_id=? AND r.source_message_id IS NULL AND r.parent_run_id IS NULL))
+                       AND EXISTS (SELECT 1 FROM actions t WHERE t.run_id=r.id AND t.name='publish_artifact'
+                          AND t.state='completed' AND json_extract(t.result_json,'$.artifact.id')=a.id)
+                       ORDER BY a.rowid""", (request.instance_id, request.session_id, request.project_id, value,
+                                             self.peer_id, self.peer_id))
+
+    async def _artifact(self, request):
+        from oea.workspace.paths import safe_child
+
+        def read(db):
+            self._instance(db, request)
+            files = self._publications(db, request)
+            require(files, "NOT_FOUND", "Artifact unavailable")
+            return files[0]
+
+        file = await self.host.store.call(read, transaction="read")
+        offset = request.offset
+        require(offset <= file["bytes"], "INVALID_REQUEST", "Invalid offset")
+
+        def chunk():
+            path = safe_child(self.host.root / "artifacts", file["id"])
+            require(path == Path(file["path"]).resolve(), "ARTIFACT_INVALID", "Artifact unavailable")
+            size = min(192 * 1024, file["bytes"] - offset)
+            with path.open("rb") as stream:
+                stream.seek(offset)
+                data = stream.read(size)
+            require(len(data) == size and path.stat().st_size == file["bytes"], "ARTIFACT_CHANGED", "File size changed")
+            return {"offset": offset, "next_offset": offset + size if offset + size < file["bytes"] else None,
+                    "sha256": file["sha256"], "data": base64.b64encode(data).decode()}
+
+        return await asyncio.to_thread(chunk)
+
+    def _images(self, db, request, ids, *, group=False):
+        if not self.peer_id or not ids:
+            return
+        own = rows(db, """SELECT id FROM artifact_uploads WHERE id IN (SELECT value FROM json_each(?))
+                          AND consumer_id=? AND project_id=? AND session_id=?""",
+                   (encode(ids), self.consumer_id, request.project_id, request.session_id))
+        remaining = set(ids) - {row["id"] for row in own}
+        if group and remaining:
+            board, _ = self._board(db, request)
+            shared = rows(db, """SELECT a.artifact_id FROM message_artifacts a JOIN messages m ON a.message_id=m.id
+                          WHERE a.artifact_id IN (SELECT value FROM json_each(?)) AND m.board_id=?
+                          AND m.root_workflow_run_id IS NULL""", (encode(list(remaining)), board))
+            remaining -= {row["artifact_id"] for row in shared}
+        require(not remaining, "NOT_FOUND", "Image unavailable")
 
     async def _upload(self, request):
         # A single bounded, connection-local buffer. Never persist partial images.
@@ -397,7 +431,41 @@ class Workspace:
     def _key(self, request):
         return f"mobile:{self.consumer_id}:{request.key}"
 
+    def _shared_directory(self, db, op, request):
+        current = project(db, device(db, self.peer_id), request.project_id)
+        allowed = encode(sorted(allowed_agents(current, "allow_chat")))
+        cursor = request.cursor or 0
+        if op == "agents":
+            if request.archived:
+                return {"items": [], "cursor": None}
+            page = rows(db, """SELECT rowid AS position,id,json_extract(config_json,'$.name') name,
+                        json_extract(config_json,'$.description') description,json_extract(config_json,'$.enabled') enabled
+                        FROM agent_definitions WHERE project_id=? AND rowid>? AND id IN (SELECT value FROM json_each(?))
+                        AND NOT coalesce(json_extract(config_json,'$.removed'),0)
+                        AND NOT coalesce(json_extract(config_json,'$.remote_workspace'),0)
+                        ORDER BY rowid LIMIT ?""", (request.project_id, cursor, allowed, PAGE_SIZE + 1))
+            for item in page:
+                item["enabled"] = bool(item["enabled"])
+        else:
+            self._session(db, request)
+            page = rows(db, """SELECT i.rowid AS position,i.id,i.name,i.agent_id,i.role,r.id AS active_run_id
+                        FROM instances i JOIN agent_definitions a ON i.agent_id=a.id
+                        LEFT JOIN runs r ON r.id=i.active_run_id AND r.origin_peer_id=i.chat_peer_id
+                          AND r.source_message_id IS NULL AND r.parent_run_id IS NULL
+                        WHERE i.session_id=? AND i.rowid>? AND i.chat_peer_id=? AND i.removed_at IS NULL
+                        AND i.purpose='work' AND i.agent_id IN (SELECT value FROM json_each(?))
+                        AND NOT coalesce(json_extract(a.config_json,'$.removed'),0)
+                        AND NOT coalesce(json_extract(a.config_json,'$.remote_workspace'),0)
+                        ORDER BY i.rowid LIMIT ?""", (request.session_id, cursor, self.peer_id, allowed, PAGE_SIZE + 1))
+        next_cursor = page[PAGE_SIZE - 1]["position"] if len(page) > PAGE_SIZE else None
+        items = page[:PAGE_SIZE]
+        for item in items:
+            del item["position"]
+        return {"items": items, "cursor": next_cursor}
+
     async def _directory(self, op, request):
+        if self.peer_id and op in {"agents", "instances"}:
+            return await self.host.store.call(lambda db: self._shared_directory(db, op, request), transaction="read")
         params = {"cursor": request.cursor or 0, "limit": PAGE_SIZE}
         if op == "projects" and self.projects is not None:
             items = await self.host.store.call(lambda db: rows(db,
@@ -423,30 +491,19 @@ class Workspace:
         if op == "instances":
             visible = await self._platform_runs({row["active_run_id"] for row in page["items"] if row["active_run_id"]})
         items = []
-        remaining = _peer_page_bytes() if self.peer_id and op == "agents" else None
         for row in page["items"]:
             if op == "agents":
-                if self.peer_id and row["definition"].get("remote_workspace"):
+                if row["definition"].get("remote_workspace"):
                     continue
                 item = agent_view(row)
-                if self.peer_id and row["definition"]["project_id"] == request.project_id:
-                    item["instructions"] = {"system": row["definition"].get("instructions", {}).get("system", "")}
                 if request.archived:
                     item["archived"] = True
                 if row["definition"]["project_id"] is None:
                     item["global_agent"] = True
                     item["read_only"] = self.projects is not None
-                if remaining is not None:
-                    remaining -= len(encode(item).encode()) + 1
-                    if items and remaining < 0:
-                        page["cursor"] = previous
-                        break
-                    previous = row["position"]
             elif op == "sessions":
                 item = session_view(row)
             elif op == "instances":
-                if self.peer_id and (agent := self.host.definitions.get(row["agent_id"])) and agent.remote_workspace:
-                    continue
                 item = fields(row, "id", "name", "agent_id", "role")
                 if row["active_run_id"] in visible:
                     item["active_run_id"] = row["active_run_id"]
@@ -466,13 +523,11 @@ class Workspace:
         def accept(db):
             self._authorize()
             if self.peer_id:
-                from oea.peer.store import device, project
                 project(db, device(db, self.peer_id), request.project_id)
             if isinstance(request, NewInstance):
                 self._session(db, request, write=True)
                 if self.peer_id:
-                    agent = self.host.definitions.get(request.agent_id)
-                    require(agent and not agent.remote_workspace, "NOT_FOUND", "Agent unavailable")
+                    chat_access(db, self.peer_id, request.project_id, request.agent_id)
             prior = one(db, "SELECT input_hash,result_json FROM plugin_intents "
                         "WHERE project_id=? AND consumer_id=? AND idempotency_key=?", owner)
             if prior:
@@ -483,7 +538,7 @@ class Workspace:
                 result = fields(saved, "id", "name")
             else:
                 name = request.name or f"对话 · {datetime.now():%Y-%m-%d %H:%M} · {request.key[:8]}"
-                saved = self.host.instances._create(db, request.session_id, request.agent_id, name=name)
+                saved = self.host.instances._create(db, request.session_id, request.agent_id, name=name, chat_peer_id=self.peer_id)
                 result = fields(saved, "id", "name", "agent_id")
             db.execute("INSERT INTO plugin_intents VALUES(?,?,?,?,?,?)", (*owner, fingerprint, encode(result), now_ms()))
             return result
@@ -492,32 +547,15 @@ class Workspace:
         self.host.notify()
         return result
 
-    async def _update(self, request):
-        changes = request.model_dump(exclude_unset=True, exclude={"project_id", "agent_id", "revision"})
-        require(changes and all(v is not None or k == "model_ref" for k, v in changes.items()),
-                "INVALID_REQUEST", "请选择要修改的设置。")
-        if "name" in changes:
-            changes["name"] = changes["name"].strip()
-            require(changes["name"], "INVALID_REQUEST", "请输入 Agent 名称。")
-        saved = await self._operation("agents.get", agent_id=request.agent_id)
-        definition = saved["definition"]
-        require(definition["project_id"] in {None, request.project_id} and not definition["removed"],
-                "PERMISSION_DENIED", "当前项目中没有此 Agent。")
-        if definition["project_id"] is None:
-            require(self.projects is None, "PERMISSION_DENIED", "限定项目的配对不能修改全局 Agent。")
-            await self._operation("projects.get", project_id=request.project_id)
-        require(saved["revision"] == request.revision, "REVISION_CONFLICT", "设置已改变，请刷新后再修改。")
-        if changes.get("model_ref"):
-            changes["model_ref"] = self.host.model_profiles.lookup(changes["model_ref"])["id"]
-        updated = await self._operation("agents.save", definition=definition | changes, expected_revision=request.revision)
-        return agent_view(updated)
-
     async def _members(self, request):
         session = await self.host.store.call(lambda db: self._session(db, request))
         shared = {}
         if self.peer_id:
-            member = await self.host.store.call(lambda db: self.host.peers.chat.member(db, self.peer_id, request.session_id))
-            shared["self_id"] = member["id"]
+            def permissions(db):
+                member = self.host.peers.chat.member(db, self.peer_id, request.session_id)
+                current = project(db, device(db, self.peer_id), request.project_id)
+                return member["id"], allowed_agents(current, "allow_mentions")
+            shared["self_id"], allowed = await self.host.store.call(permissions, transaction="read")
         # Even cursors continue the instance directory. Odd cursors continue
         # the external member directory without loading either list in full.
         position, external = divmod(request.cursor or 0, 2)
@@ -526,7 +564,7 @@ class Workspace:
             page = await self._operation("instances.list", session_id=request.session_id, cursor=position, limit=PAGE_SIZE)
             for row in page["items"]:
                 definition = self.host.definitions.get(row["agent_id"])
-                if not definition or self.peer_id and definition.remote_workspace:
+                if not definition or definition.remote_workspace or self.peer_id and definition.id not in allowed:
                     continue
                 manager = row["role"] == "manager"
                 if manager and (session["mode"] != "collaborative" or not definition.manager):
@@ -571,14 +609,18 @@ class Workspace:
         return {"items": items[::-1], "cursor": page["cursor"]}
 
     async def _send(self, request):
-        board_id, _ = await self.host.store.call(lambda db: self._board(db, request, write=True))
+        def check(db):
+            self._images(db, request, request.image_ids)
+            return self._board(db, request, write=True)
+        board_id, _ = await self.host.store.call(check)
         spec = MessageSpec(board_id=board_id, content=request.text or "[图片]", image_ids=request.image_ids, idempotency_key=self._key(request),
             mentions=request.mentions, agent_mentions=request.agent_mentions, external_mentions=request.external_mentions,
             reply_to=request.reply_to, notify_only=request.notify_only)
         if self.peer_id:
             receipt = await self.host.peers.chat.send_as(self.peer_id, None, spec)
         else:
-            receipt = await self.host.messages.send_public(spec, lambda db: self._session(db, request, write=True))
+            receipt = await self.host.messages.send_public(spec, lambda db: self._session(db, request, write=True),
+                                                           phone_id=self.phone_id)
         projected = _receipt_view(receipt)
         # Keep the short send notices understood by existing mobile clients.
         projected["receipt_issues"] = projected.pop("issues")
@@ -591,8 +633,12 @@ class Workspace:
         active = instance["active_run_id"]
         query = """SELECT id,state,error_json,wait_json,cancel_requested_at FROM runs
             WHERE instance_id=? AND workflow_run_id IS NULL AND root_workflow_run_id IS NULL"""
-        run = (one(db, query + " AND id=?", (instance["id"], active)) if active else
-               one(db, query + " ORDER BY rowid DESC LIMIT 1", (instance["id"],)))
+        params = [instance["id"]]
+        if self.peer_id:
+            query += " AND origin_peer_id=? AND source_message_id IS NULL AND parent_run_id IS NULL"
+            params.append(self.peer_id)
+        run = (one(db, query + " AND id=?", (*params, active)) if active else
+               one(db, query + " ORDER BY rowid DESC LIMIT 1", params))
         if not run:
             return None
         result = fields(run, "id", "state")
@@ -614,7 +660,7 @@ class Workspace:
             profile = self.host.model_profiles.lookup(summary["id"], available=False)
             window = json.loads(profile["config_json"]).get("context_window_tokens")
         return {"model_ref": instance["model_ref"], "model_name": summary.get("name"),
-                "revision": instance["model_revision"], "editable": instance["role"] == "main",
+                "revision": instance["model_revision"], "editable": False,
                 "window": window}
 
     async def _history(self, request):
@@ -627,7 +673,7 @@ class Workspace:
                                      limit=HISTORY_PAGE_SIZE, message_page=True, include_usage=not self.peer_id and not request.cursor)
         visible = await self._platform_runs({row["run_id"] for row in page["items"]})
         result = {"run": run, "cursor": page["cursor"]}
-        if not request.cursor:
+        if not request.cursor and not self.peer_id:
             result.update(model=self._model(self.host.instances.view(instance)), context_usage=page["context_usage"])
             if not self.peer_id and "usage_summary" in page:
                 result["usage_summary"] = page["usage_summary"]
@@ -676,8 +722,12 @@ class Workspace:
             def read(db):
                 bound = one(db, "SELECT created_at FROM conversation WHERE position=? AND instance_id=?",
                             (request.cursor, request.instance_id)) if request.cursor else None
-                return activities(db, self.host, included, since=since, before=bound["created_at"] if bound else None)
-            items.extend(await self.host.store.call(read))
+                files = self._publications(db, request, runs=included)
+                return activities(db, self.host, included, since=since, before=bound["created_at"] if bound else None), files
+            traces, files = await self.host.store.call(read)
+            if files:
+                result["artifacts"] = [fields(file, "id", "name", "bytes", "sha256", "media_type") for file in files]
+            items.extend(traces)
             items.sort(key=lambda item: item["time"])
         if result.get("attempt_id"):
             parts = self.host.models.public_summaries.get(stream["attempt_id"])
@@ -689,7 +739,9 @@ class Workspace:
         def check(db):
             self._instance(db, request, write=True)
             run = one(db, "SELECT state FROM runs WHERE id=? AND instance_id=? AND workflow_run_id IS NULL "
-                      "AND root_workflow_run_id IS NULL", (request.run_id, request.instance_id))
+                      "AND root_workflow_run_id IS NULL AND (? IS NULL OR "
+                      "(origin_peer_id=? AND source_message_id IS NULL AND parent_run_id IS NULL))",
+                      (request.run_id, request.instance_id, self.peer_id, self.peer_id))
             require(run, "PERMISSION_DENIED", "任务不属于当前对话。")
             if isinstance(request, Reply):
                 question = one(db, "SELECT 1 FROM input_requests WHERE id=? AND project_id=? AND session_id=? "
@@ -726,7 +778,7 @@ class Workspace:
             if request:
                 self._authorize()
                 self.subscription = Subscription(self.host, self.emit, self.active, request, *initial,
-                                                 message_view=message_view)
+                                                 message_view=message_view, peer_id=self.peer_id)
                 return {"session": session}
         return {}
 

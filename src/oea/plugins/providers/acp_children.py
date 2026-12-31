@@ -1,11 +1,13 @@
 """Read-only ACP child sessions announced by the current native connection."""
 
+from hashlib import sha256
 from pathlib import Path
 
 from oea.contracts.errors import require
 from oea.plugins.providers.activity import activity
 from oea.plugins.providers.api import HISTORY_ROWS, history_window
 from oea.plugins.providers.cli import identity, messages
+from oea.storage.persistence import encode
 
 
 def state(update):
@@ -129,13 +131,27 @@ class ACPChildren:
         phase = "final_answer" if public else None
         entries = child["items"]
         key = update.get("messageId") or (identity() if directed else kind)
+        offset = 0
         if entries and entries[-1].get("source") == key and entries[-1].get("phase") == phase:
             prior = entries.pop()
-            text = prior["text"] + text if kind.endswith("_chunk") else text
-            stamp = prior["id"].rsplit("-", 1)[0]
+            stamp, tail = prior["id"].rsplit("-", 1)
+            if kind.endswith("_chunk"):
+                text = prior["text"] + text
+                offset = int(tail)
+            else:
+                while entries and entries[-1]["id"].startswith(stamp + "-"):
+                    entries.pop()
+        elif directed and update.get("messageId"):
+            # The same native report can be replayed on a new ACP connection.
+            scope = [child["parent_id"], child["id"], phase, key]
+            stamp = sha256(encode(scope).encode()).hexdigest()[:32]
         else:
             stamp = identity()
-        entries.extend(dict(item, source=key, phase=phase) for item in messages(role, text, stamp))
+        for item in messages(role, text, stamp):
+            if offset:
+                item["id"] = f"{stamp}-{offset}"
+                offset += len(item["text"])
+            entries.append(dict(item, source=key, phase=phase))
 
     async def disconnected(self):
         self.child_sessions.clear()

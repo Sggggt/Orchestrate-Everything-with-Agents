@@ -41,7 +41,7 @@ class DesktopSetupTests(unittest.TestCase):
         self.previous.write_bytes(b"previous")
         self.bundle = self.base / "package.pyz"
         with zipfile.ZipFile(self.bundle, "w") as archive:
-            archive.writestr("schema.txt", "20")
+            archive.writestr("schema.txt", "21")
         self.args = [str(self.bundle), str(self.home), "1.0.0", "", "decline"]
 
     def test_running_host_refuses_updates_before_unpacking(self):

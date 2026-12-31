@@ -8,6 +8,7 @@ Product versions are independent of control protocol, OAP, state schema, graph f
 
 | Version | Notes |
 | --- | --- |
+| 5.2.0 | [Project conversations and provider workspaces](5.2.0.md) |
 | 5.1.2 | [Desktop wizard, tray, updates and uninstall](5.1.2.md) |
 | 5.1.1 | [Private projects, scoped approvals, usage and conversation recovery](5.1.1.md) |
 | 5.1.0 | [Desktop and Android navigation, themes and conversations](5.1.0.md) |

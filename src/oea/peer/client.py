@@ -1,6 +1,7 @@
 """One independent bidirectional stream per request, including control messages."""
 
 import asyncio
+import base64
 import json
 import random
 import time
@@ -8,6 +9,7 @@ import time
 import iroh
 
 from oea.contracts.errors import RuntimeFault, require
+from oea.plugins.providers.transport import PROVIDER_FRAME_LIMIT
 from oea.storage.persistence import encode
 from oea.web.mobile_iroh import _IrohStream, REQUEST_LIMIT
 
@@ -21,18 +23,43 @@ def channel(operation):
     return area if area in {"control", "workspace", "provider", "mcp"} else "agent"
 
 
-async def send(stream, frame):
+async def send(stream, frame, *, catalog=False):
     data = encode(frame).encode()
+    if catalog and len(data) > REQUEST_LIMIT:
+        # Stream a single, already authorized snapshot. No continuation handle
+        # to keep alive and no repeated catalog scan per fragment.
+        require(len(data) <= PROVIDER_FRAME_LIMIT, "RESULT_TOO_LARGE", "Provider catalog too large")
+        for offset in range(0, len(data), CATALOG_PART):
+            chunk = data[offset:offset + CATALOG_PART]
+            await send(stream, {"catalog": base64.b64encode(chunk).decode("ascii"), "more": offset + len(chunk) < len(data)})
+        return
     require(len(data) <= REQUEST_LIMIT, "RESULT_TOO_LARGE", "Read a smaller page")
     stream.write(data + b"\n")
     await stream.drain()
 
 
-async def receive(stream):
+# A base64 fragment plus its JSON envelope must fit the normal peer frame.
+CATALOG_PART = (REQUEST_LIMIT - 64) // 4 * 3
+
+
+async def receive(stream, *, catalog=False):
     raw = await stream.readline()
     if not raw:
         raise ConnectionError("Device disconnected")
     value = json.loads(raw)
+    if catalog and isinstance(value, dict) and "catalog" in value:
+        body = bytearray()
+        while True:
+            if set(value) != {"catalog", "more"} or type(value["more"]) is not bool or not isinstance(value["catalog"], str):
+                raise ValueError("Invalid catalog fragment")
+            part = base64.b64decode(value["catalog"], validate=True)
+            if not part or (value["more"] and len(part) != CATALOG_PART) or len(body) + len(part) > PROVIDER_FRAME_LIMIT:
+                raise ValueError("Invalid catalog length")
+            body.extend(part)
+            if not value["more"]:
+                break
+            value = await receive(stream)
+        value = json.loads(body)
     if not isinstance(value, dict):
         raise ValueError("Invalid envelope")
     return value
@@ -60,7 +87,7 @@ class Connection:
                 stream = _IrohStream(self.raw, await self.raw.open_bi())
                 await send(stream, {"channel": channel(operation), "operation": operation, "params": params, "key": key})
                 await stream.send.finish()
-                frame = await receive(stream)
+                frame = await receive(stream, catalog=operation == "provider.work_catalog")
                 self.last_received = time.monotonic()
                 if "error" in frame:
                     raise RuntimeFault(frame["error"], "Request unavailable")
@@ -78,7 +105,7 @@ class Connection:
                     "INVALID_REQUEST", "Invalid operation")
             require(self.service.connections.get(self.peer_id) is self, "PEER_OFFLINE", "Connection replaced")
             result = await self.service.dispatch(self.peer_id, op, params, frame.get("key"))
-            await send(stream, {"result": result})
+            await send(stream, {"result": result}, catalog=op == "provider.work_catalog")
         except RuntimeFault as error:
             await send(stream, {"error": error.code})
         except (KeyError, TypeError, ValueError, RecursionError):
@@ -120,6 +147,8 @@ class Connection:
             if group.get(self.peer_id) is self:
                 del group[self.peer_id]
                 self.service.notify()
-                await self.service.workspace.stop(self.peer_id)
+                await asyncio.gather(self.service.projections.connection_lost(self.peer_id),
+                                     self.service.workspace.stop(self.peer_id),
+                                     self.service.projections.work.interrupt(self.peer_id))
                 if self.service.network:
                     self.service.network.retry(self.peer_id)

@@ -143,3 +143,10 @@
 
 .peer-avatar { display:inline-grid; place-items:center; width:32px; height:32px; margin-right:8px; border-radius:50%; color:var(--accent); background:var(--accent-soft); font-weight:600; }
 .peer-avatar:hover { box-shadow:0 0 0 2px var(--accent); }
+.peer-assistants { display:grid; gap:10px; max-height:36vh; overflow:auto; }
+.peer-assistants .peer-space { flex:1 0 110px; overflow-wrap:anywhere; }
+.peer-assistants label { min-height:34px; cursor:pointer; }
+.peer-form .projection-option strong { flex:0 0 32%; }
+.peer-form .projection-option select { min-width:0; }
+.projection-host { overflow-wrap:anywhere; color:var(--muted); font-size:13px; }
+.native-controls .btn { white-space:normal; padding:6px 9px; }
