@@ -142,9 +142,11 @@ class DesktopTransportTests(PeerCase):
             self.assertTrue(row["inbound_token_digest"] == hashlib.sha256(token.encode()).digest())
             private = (keys["endpoint"].encode(), bytes.fromhex(keys["endpoint"]), keys[remote_id].encode(),
                        token.encode())
-            for path in [*host.root.glob("oea.sqlite*"), host.root / "peer-keys.enc"]:
-                content = path.read_bytes()
-                self.assertFalse(any(value in content for value in private), path.name)
+            # SQLite keeps data pages in the database and WAL. The shared-memory
+            # index contains active byte-range locks that Windows prevents us reading.
+            for name in ("oea.sqlite", "oea.sqlite-wal", "peer-keys.enc"):
+                content = (host.root / name).read_bytes()
+                self.assertFalse(any(value in content for value in private), name)
 
     async def test_rejection_never_pairs_and_invalidates_the_confirmation(self):
         pending = await self.begin_pair(self.a, self.b)
