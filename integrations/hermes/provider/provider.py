@@ -9,8 +9,6 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
-import httpx
-
 from oea.contracts.errors import RuntimeFault, require
 from oea.plugins.providers.acp_workspace import ACPWorkspace, ACPWorkspaceProvider
 from oea.plugins.providers.group_reply import DECLARATION, prompt as group_prompt
@@ -42,7 +40,7 @@ class HermesConnection(Connection):
 
 
 def verify_process(pid, executable, version):
-    """Bind the process to the tested package or source installation before credential delivery."""
+    """Bind the process to the tested package or source installation before resolving its native profile."""
     require(version.get("build") == BUILD, "PROVIDER_UNSUPPORTED", "Hermes SDK version changed")
     if os.name != "nt":
         binary = executable.resolve(strict=True)
@@ -67,36 +65,6 @@ def verify_process(pid, executable, version):
                 "PROVIDER_UNSUPPORTED", "The Hermes desktop package is not supported")
     finally:
         api.CloseHandle(process)
-
-
-async def model_access():
-    """The endpoint, credential and initial model come only from the program owner."""
-    key, model = os.getenv("OPENAI_API_KEY"), os.getenv("HERMES_MODEL")
-    require(key and model, "LOGIN_CHANGED", "Configure the Hermes model and API key on the running computer")
-    endpoint = os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1").rstrip("/")
-    try:
-        url = httpx.URL(endpoint)
-        require(not url.userinfo and not url.query and not url.fragment and url.host and
-                (url.scheme == "https" or url.scheme == "http" and url.host in {"127.0.0.1", "::1"}),
-                "PROVIDER_UNSUPPORTED", "Invalid Hermes model endpoint")
-        async with httpx.AsyncClient(trust_env=False, follow_redirects=False) as client:
-            response = await client.get(endpoint + "/models", headers={"Authorization": "Bearer " + key})
-            response.raise_for_status()
-            entries = response.json()["data"]
-            ids = [entry["id"] for entry in entries]
-            efforts = {}
-            for entry in entries:
-                if entry.get("supports_reasoning") is False:
-                    efforts[entry["id"]] = []
-                elif isinstance(entry.get("reasoning_efforts"), list):
-                    efforts[entry["id"]] = entry["reasoning_efforts"]
-            vision = [entry["id"] for entry in entries if entry.get("supports_vision") is True
-                      or "image" in (entry.get("input_modalities") or (entry.get("architecture") or {}).get("input_modalities") or [])]
-    except (httpx.HTTPError, httpx.InvalidURL, KeyError, TypeError, ValueError):
-        raise RuntimeFault("LOGIN_CHANGED", "Unable to verify Hermes API access") from None
-    require(model in ids and all(isinstance(item, str) and item for item in ids),
-            "PROVIDER_UNSUPPORTED", "The selected Hermes model is unavailable")
-    return {"model": model, "models": ids, "vision": vision, "efforts": efforts, "endpoint": endpoint, "key": key}
 
 
 def web_names(environment):
@@ -151,6 +119,17 @@ def isolated_profile(directory, *, web=False):
                                             "HERMES_HOME")})
     return dict(env, HERMES_TELEMETRY_ENABLED="false", HERMES_DISABLE_LAZY_INSTALLS="1",
                 PYTHONDONTWRITEBYTECODE="1")
+
+
+# Environment fallback for users who launch Hermes from a shell. Only the
+# verified native process may inherit these values. Never put them in RPC.
+MODEL_ENV = frozenset(("HERMES_MODEL", "HERMES_INFERENCE_PROVIDER", "OPENAI_BASE_URL", "OPENAI_API_KEY",
+                       "OPENROUTER_API_KEY", "ANTHROPIC_API_KEY", "DEEPSEEK_API_KEY", "GEMINI_API_KEY", "NOUS_API_KEY"))
+
+
+def owner_profile():
+    default = Path(os.environ["LOCALAPPDATA"]) / "hermes" if os.name == "nt" else Path.home() / ".hermes"
+    return Path(os.environ.get("HERMES_HOME") or default).absolute()
 
 
 class HermesWorkspace(ACPWorkspace):
@@ -227,23 +206,37 @@ class Provider(ACPWorkspaceProvider, ACP):
         overrides = sorted(preferred.intersection(self.project_tools.tools))
         home = self.directory / "profile"
         launch = isolated_profile(home, web=bool(overrides))
+        async def start(rpc, env):
+            await rpc.open(home, [*self.executable, "oea-project"], env=env)
+            version = await rpc.request("version", {})
+            verify_process(rpc.process.pid, Path(self.executable[0]), version)
+
+        inherited = MODEL_ENV.intersection(os.environ)
+        if inherited:
+            # A process environment cannot be changed after launch. Check an
+            # unfamiliar executable without the owner's environment first.
+            async def ignore(*_):
+                pass
+
+            probe = HermesConnection(ignore, ignore, self.rpc_error, jsonrpc=True)
+            try:
+                await start(probe, launch)
+            finally:
+                await probe.close()
+            launch = dict(launch, **{name: os.environ[name] for name in inherited})
         self.rpc = HermesConnection(self.receive, self.disconnected, self.rpc_error, jsonrpc=True)
-        await self.rpc.open(home, [*self.executable, "oea-project"], env=launch)
-        version = await self.rpc.request("version", {})
-        verify_process(self.rpc.process.pid, Path(self.executable[0]), version)
-        access = await model_access()
-        self.default_model = access["model"]
+        await start(self.rpc, launch)
         context = await self.project_context(environment)
-        result = await self.rpc.request("bind", dict(access, build=BUILD, state=str(self.directory),
-                                                     write=environment["write"], commands=environment["commands"],
+        result = await self.rpc.request("bind", dict(build=BUILD, state=str(self.directory),
+                                                     profile=str(owner_profile()), write=environment["write"], commands=environment["commands"],
                                                      web=overrides,
                                                      context=context, tools=self.project_tools.declarations()))
         require(result.get("build") == BUILD and result["tools"] == list(self.project_tools.tools)
                 and result.get("delegation") == "foreground",
                 "PROVIDER_UNSUPPORTED", "Hermes tool registration changed")
         self.capabilities = {"promptCapabilities": {"image": True}, "loadSession": True}
-        account = hashlib.sha256((access["endpoint"] + "\0" + access["key"]).encode()).hexdigest()
-        return {"build": BUILD, "account": account, "write": environment["write"], "confirm": True,
+        self.default_model = result["model"]
+        return {"build": BUILD, "account": result.get("identity"), "write": environment["write"], "confirm": True,
                 "routes": {"files": "project", "tools": "project", "instructions": "project",
                            "commands": "project" if environment["commands"] else "disabled",
                            "network": "project" if online else "disabled", "children": "project", "background": "disabled"}}
@@ -308,7 +301,7 @@ class Provider(ACPWorkspaceProvider, ACP):
             if packet["method"] == "usage":
                 if thread and params.get("turn"):
                     await self.emit({"kind": "provider.usage", "thread_id": tid, "record": [tid, params["turn"]],
-                                     "model": params["model"], "billing": "api",
+                                     "model": params["model"], "billing": params.get("billing", "unknown"),
                                      "usage": {"input_tokens": params["input"], "output_tokens": params["output"]}})
                 return
             async def reply():
@@ -331,8 +324,7 @@ class Provider(ACPWorkspaceProvider, ACP):
 
     def empty_session(self, tid):
         # ACP list deliberately excludes empty chats. Read only this row, never move a different workspace.
-        default = Path(os.environ["LOCALAPPDATA"]) / "hermes" if os.name == "nt" else Path.home() / ".hermes"
-        db = Path(os.environ.get("HERMES_HOME", default)) / "state.db"
+        db = owner_profile() / "state.db"
         if not db.is_file():
             return None
         try:

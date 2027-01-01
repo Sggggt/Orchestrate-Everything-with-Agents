@@ -1,6 +1,6 @@
 # 第三方 Agent 对话插件开发指南
 
-适用于 OEA 5.2.2 的 **Agent Provider v2**。本文用一个可安装的本地回显示例，演示手机私聊、群聊 @ 和原生会话绑定。接入新产品时，沿用这套接口即可复用现有的群聊路由和 Android 页面。
+适用于 OEA 5.2.3 的 **Agent Provider v2**。本文用一个可安装的本地回显示例，演示手机私聊、群聊 @ 和原生会话绑定。接入新产品时，沿用这套接口即可复用现有的群聊路由和 Android 页面。
 
 完整实现与安装步骤见 [DeepSeek Harness、Hermes Agent 和 Claude Code 插件源码](../../integrations/README.zh-CN.md)。
 
@@ -165,7 +165,7 @@ logo 固定为 logo.png，最大 256 KiB，宽高均不超过 1024 像素。随�
 | 字段 | 接入时怎么填 |
 | --- | --- |
 | 顶层 `name` 和 `version` | 包名固定为 `provider-<id>`。版本由插件独立维护，更新时保留包名。 |
-| `agent_provider.protocol` | 使用整数 `2`。OEA 5.2.2 使用控制协议 9.0、移动协议 4，版本分别管理。 |
+| `agent_provider.protocol` | 使用整数 `2`。OEA 5.2.3 使用控制协议 9.0、移动协议 4，版本分别管理。 |
 | `id` 和 `name` | `id` 是稳定产品标识，建议使用小写字母、数字和单连字符。`name` 用于界面显示。两者都要避开已登记产品的名称和标识。 |
 | `thread_metadata` | 桌面客户端在 MCP 工具调用中提供的原生会话 ID 路径。模板从手机创建会话，故留空。 |
 | `executable` | 需要本机 CLI 时填程序名，例如 `example`，不带路径、子命令或 `.exe`。纯 API 插件可省略。 |
@@ -280,11 +280,11 @@ Agent 决定公开回复时，通过已获准的 OEA 工具调用 `messages.send
 
 只有能从原生记录核验父子关系的适配器才声明 `children`。使用当前已登录主会话调用 `provider.children`，可传 `parent_id` 查看下一级。用 `provider.child_history` 传入 `child_id` 分页读取。查看子会话不会换号、自动入群或取得写入权。
 
-Codex 按原生父线程标识逐级核对目录与归属。Antigravity、DeepSeek Harness 和 Hermes 只在收到 [ACP 子会话事件](https://agentclientprotocol.com/protocol/v1/subagents)后显示入口，同时检查工作目录和附加目录。远端只显示已确认可公开的回报和下钻入口。子代理尚未回报时，远端仍可查看运行状态。
+Codex 按原生父线程标识逐级核对目录与归属。普通本机会话中的 Antigravity、DeepSeek Harness 和 Hermes 只在收到 [ACP 子会话事件](https://agentclientprotocol.com/protocol/v1/subagents)后显示入口，同时检查工作目录和附加目录。远端只显示已确认可公开的回报和下钻入口。子代理尚未回报时，远端仍可查看运行状态。
 
 ### 跨机共享
 
-内置的三款对话插件和随 OEA 5.2.2 提供的 DeepSeek Harness、Hermes 2.2.0 插件支持[跨机使用](../api.md#cross-device-conversations)。通过 `peers.list` 的 `supported_providers` 核对当前已启用的适配器。普通第三方插件保持本机使用，沿用同一名称或声明 `protocol: 2` 不会取得共享资格。
+内置的三款对话插件和随 OEA 5.2.3 提供的 DeepSeek Harness、Hermes 2.3.0 插件支持[跨机使用](../api.md#cross-device-conversations)。通过 `peers.list` 的 `supported_providers` 核对当前已启用的适配器。普通第三方插件保持本机使用，沿用同一名称或声明 `protocol: 2` 不会取得共享资格。
 
 运行机负责限制目录、命令和启动模式。业务问题可交给发起方回答，安全操作只允许运行机主人或未限定项目范围的机主手机确认。协作方不能切换到全盘权限、绕过审批或直接更改运行机的配置。
 
@@ -327,9 +327,9 @@ Codex 按原生父线程标识逐级核对目录与归属。Antigravity、DeepSe
 
 ## 项目工作环境
 
-Provider v2 的可选工作环境握手在原生会话创建前完成。宿主先校验受信安装包和已验证的原生版本。独立插件进程通过 `bind_workspace(environment)` 核对运行版本、登录身份、写入权限与审核方式，通过 `workspace_controls` 和 `workspace_configure` 读取、修改并回读当前会话的有效设置。调用 `workspace_call` 时，项目电脑从连接、会话和当前轮次确定权限。
+Provider v2 的可选工作环境握手在原生会话创建前完成。宿主先校验受信安装包和已验证的原生版本。独立插件进程通过 `bind_workspace(environment)` 核对运行版本、写入权限与审核方式，通过 `workspace_controls` 和 `workspace_configure` 读取、修改并回读当前会话的有效设置。调用 `workspace_call` 时，项目电脑从连接、会话和当前轮次确定权限。
 
-文件与终端回调只覆盖部分工作。启动时的自动发现、联网、插件、原生子代理与恢复也须遵守同一权限。请查阅[版本兼容性](../releases/5.2.2.md)和[适配接口](agent-providers.md#project-workspaces)。
+文件与终端回调只覆盖部分工作。启动时的自动发现、联网、插件、原生子代理与恢复也须遵守同一权限。请查阅[版本兼容性](../releases/5.2.3.md)和[适配接口](agent-providers.md#project-workspaces)。
 
 ### 插件接入模板
 
@@ -341,27 +341,27 @@ ACP 客户端可复用 [ACPWorkspaceProvider](../../src/oea/plugins/providers/ac
 
 工作电脑选择的 MCP 服务可保留原生工具名。例如 `WorkspaceTools(..., preferred={"WebSearch", "WebFetch"})` 仅在上游名称精确且唯一时采用短名，重名则保留服务名。参数和说明沿用服务声明。对于原生参数格式不同的客户端，独立进程中的 `serve_workspace(product, adapter=...)` 只翻译已绑定的调用。行范围读取和文本替换可复用 [ProjectText](../../src/oea/plugins/providers/text_tools.py)，按同一版本读取，基于原始草稿提交。
 
-使用独立 stdio 桥接时，可在工作环境握手中用 `preferred_tools` 返回与原生工具目录相同的候选名称。只有唯一匹配的项目服务可使用原名，重名时保留各自服务名。工具修订、实际执行与撤权仍由项目机管理。五款产品的网页工具要求见[兼容表](../releases/5.2.2.md#working-with-a-project)和[参数说明](agent-providers.md#project-workspaces)。
+使用独立 stdio 桥接时，可在工作环境握手中用 `preferred_tools` 返回与原生工具目录相同的候选名称。只有唯一匹配的项目服务可使用原名，重名时保留各自服务名。工具修订、实际执行与撤权仍由项目机管理。五款产品的网页工具要求见[兼容表](../releases/5.2.3.md#working-with-a-project)和[参数说明](agent-providers.md#project-workspaces)。
 
 ### 项目工具发现
 
 首次创建和重新连接工作进程时，程序端从项目端读取当前仍然有效的声明。大目录按帧传输，绑定只保存修订与必要的名称映射。多项服务曾经重名时，撤销其中一项后，另一项仍保留原限定名。原始工具名见 `upstream_name`，所选服务见 `service`，兼容短函数名见 `name`。调用成功送达后仍可能收到业务失败，插件须保留原有 `isError`、`content` 和可选 `structuredContent`。
 
 - Codex 按模型支持情况使用原生 MCP 搜索。只有需要业务 MCP 时才在工作进程内启动带临时身份的本机连接。它只提供当前绑定的工具目录和调用，核对当前主会话或子任务及其轮次。业务操作仍由项目机核验和确认。
-- Claude Code 保持核心操作可直接调用。使用官方默认连接和默认模型时，选中至少十个业务工具后开启[原生搜索](https://code.claude.com/docs/en/agent-sdk/tool-search)。自定义网关与模型别名需要运行机明确开启。支持 `ENABLE_TOOL_SEARCH=true` 和 `false`。搜索可能增加一次模型交互，启动时不另发测量目录大小的请求。
+- Claude Code 保持核心操作可直接调用。选择至少十个业务工具且未显式指定时，使用自动[原生搜索](https://code.claude.com/docs/en/agent-sdk/tool-search)。运行电脑可设置 `ENABLE_TOOL_SEARCH=true` 或 `false`。搜索取决于客户端对模型的支持，可能增加模型请求。
 - Harness 用 Cordis 工具注册表呈现原服务名和工具名。命令继续运行或仍有未读输出时会保留句柄和读写位置，已结束且输出完整时只返回正文和必要的失败信息。
 
 无法自行恢复可见消息的客户端，每次新增用户消息或助手答复时发送一次 `provider.transcript`，带上原生 `thread_id` 和稳定的消息 `items`。宿主按绑定分页恢复历史。原生已有历史回放的客户端不发送此事件。系统指令、内部摘要、记忆和私有工具结果不进入展示消息。
 
-每个产品单独实现 `verify_workspace` 或覆盖 `bind_workspace`，检查当前版本与登录，分别验证文件、命令、联网、业务工具、项目指令、子代理及后台操作。未经核对的路径报告 `unsupported`。设置按原生生效值回读。接入前还要对照模型实际收到的目录、工具名和错误内容。详见[声明与回调示例](agent-providers.md#reusable-adapter-template)。
+每个产品单独实现 `verify_workspace` 或覆盖 `bind_workspace`。仅当原生客户端提供稳定、非秘密的身份标识时才返回 `account`，恢复时核对原身份。不要用密钥生成标识。始终核对程序版本、原生线程、绑定和授权，分别验证文件、命令、联网、业务工具、项目指令、子代理及后台操作。未经核对的路径报告 `unsupported`。设置按原生生效值回读。接入前还要对照模型实际收到的目录、工具名和错误内容。详见[声明与回调示例](agent-providers.md#reusable-adapter-template)。
 
 ### 原生子任务的工作环境
 
 插件按原生启动和完成事件核对父子关系。远程读者只能查看获准公开的最终答复。连接中断不代表外部写入已撤销。
 
-Claude Code 与 Antigravity 会自动向子任务附加运行电脑的信息。插件在独立进程里创建本次会话的[模型连接](../../src/oea/plugins/providers/model_channel.py)，只接收本机临时凭据和指定模型请求，使用原 API 密钥连接原有模型服务。它不跟随重定向，不改变系统代理或其他会话的配置。
+Codex、Harness 和 Hermes 可在项目授权范围内委派子工作。Claude Code 与 Antigravity 使用原生模型直连时，子代理无法可靠地沿用项目工作环境，跨机模式下将 `children` 和 `background` 标记为 `disabled`，并在原生进程中关闭对应入口。
 
-Claude Code 使用[官方模型网关配置](https://code.claude.com/docs/en/llm-gateway-protocol)，由客户端关闭可选的归属块后，插件只替换已核验的自动环境段。原生压缩后，插件核验会话身份与摘要边界，仅省略程序生成的本地记录路径。Antigravity 使用[兼容模型端点](https://antigravity.google/docs/install/?tab=cli)和固定的[原生审核子代理](https://antigravity.google/docs/subagents/?tab=cli)，转换自动生成的工作目录与日志元数据，并核验当前任务实际允许的操作。用户原文、项目规则、业务返回内容与签名字段保留。遇到不能识别的格式或客户端版本，须重新完成适配验证。
+Claude Code 使用[安全模式](https://code.claude.com/docs/en/cli-reference)和项目专属的 SDK MCP 工具目录。压缩摘要可能包含程序机上的会话记录路径，该路径不授予文件读取权限。Antigravity 使用独立的 ACP 助手，分开指定自定义目录与原生应用数据目录，隔离本机全局钩子和 MCP。登录和模型请求由原生客户端处理。插件不复制或验证凭据，不代理模型请求，也不切换计费方式。详见[原生模型连接与限制](../../integrations/README.zh-CN.md#原生模型连接)。
 
 ## 已有对话的工具更新
 

@@ -95,7 +95,7 @@ class AgentProvider(ABC):
         """Release provider-owned resources on EOF."""
 
     async def verify_workspace(self, environment):
-        """Observe the actual login, client build and work routes before native discovery."""
+        """Verify the native build and work routes. Report an opaque identity only when available."""
         raise RuntimeFault("PROVIDER_UNSUPPORTED", "This provider has no verified workspace adapter")
 
     async def bind_workspace(self, environment):

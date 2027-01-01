@@ -1,13 +1,10 @@
 """Claude Code SDK MCP over its existing stream-json control channel."""
 
 import asyncio
-import hashlib
 import json
 import os
 from pathlib import Path, PurePosixPath, PureWindowsPath
 import subprocess
-
-import httpx
 
 from oea.contracts.configuration import MODEL_REQUEST_TEXT_BYTES
 from oea.contracts.errors import RuntimeFault, require
@@ -24,64 +21,32 @@ PREFIX = "mcp__" + SERVER + "__"
 
 
 async def verify_client(executable, directory):
-    """Bare sessions must use an unambiguous environment credential, never a saved profile."""
+    """Only the verified client may inherit the program computer's native profile."""
     require(len(executable) == 1 and Path(executable[0]).is_absolute(),
             "PROVIDER_UNSUPPORTED", "Choose a native Claude Code installation")
-    conflicts = ("ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK",
-                 "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY", "CLAUDE_CODE_USE_MANTLE",
-                 "CLAUDE_CODE_USE_ANTHROPIC_AWS", "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD")
-    require(not any(os.environ.get(name) for name in conflicts), "LOGIN_CHANGED",
-            "The workspace requires a single API key authentication method")
-    key = os.environ.get("ANTHROPIC_API_KEY", "")
-    require(key.strip(), "LOGIN_CHANGED", "Claude Code bare mode requires ANTHROPIC_API_KEY")
-    home = directory / "profile"
-    home.mkdir(mode=0o700, exist_ok=True)
-    env = {k: v for k, v in os.environ.items() if k.upper() in {
+    probe = {k: v for k, v in os.environ.items() if k.upper() in {
         "PATH", "SYSTEMROOT", "COMSPEC", "PATHEXT", "LANG", "WINDIR", "PROGRAMFILES",
-        "CLAUDE_CODE_AUTO_COMPACT_WINDOW", "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE",
-        "ANTHROPIC_MODEL", "ANTHROPIC_BASE_URL", "ANTHROPIC_DEFAULT_SONNET_MODEL",
-        "ANTHROPIC_DEFAULT_HAIKU_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL", "CLAUDE_CODE_GIT_BASH_PATH"}}
-    env.update({k: str(home) for k in ("HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA",
-                                       "TMP", "TEMP", "TMPDIR", "XDG_CONFIG_HOME")})
-    env.update(CLAUDE_CONFIG_DIR=str(home / ".claude"), CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1",
-               DISABLE_AUTOUPDATER="1", CLAUDE_CODE_DISABLE_BACKGROUND_TASKS="1",
-               CLAUDE_CODE_AUTO_CONNECT_IDE="false", CLAUDE_CODE_IDE_SKIP_AUTO_INSTALL="1",
-               CLAUDE_CODE_DISABLE_AGENT_VIEW="1",
-               CLAUDE_CODE_DISABLE_AUTO_MEMORY="1", ENABLE_TOOL_SEARCH="false",
-               CLAUDE_AGENT_SDK_MCP_NO_PREFIX="1", CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS="1")
+        "CLAUDE_CODE_GIT_BASH_PATH", "TMP", "TEMP", "TMPDIR"}}
+    probe.update(HOME=str(directory), USERPROFILE=str(directory),
+                 DISABLE_AUTOUPDATER="1", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1")
     try:
-        version = await asyncio.to_thread(subprocess.run, [*executable, "--version"], cwd=home, env=env,
+        version = await asyncio.to_thread(subprocess.run, [*executable, "--version"], cwd=directory, env=probe,
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=10,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     except (OSError, subprocess.TimeoutExpired):
         raise RuntimeFault("PROVIDER_UNAVAILABLE", "Cannot inspect Claude Code") from None
     require(version.returncode == 0, "PROVIDER_UNSUPPORTED", "Claude Code version unavailable")
-    env["ANTHROPIC_API_KEY"] = key
-    env.setdefault("ANTHROPIC_BASE_URL", "https://api.anthropic.com")
-    # The SDK reports only a key source for API accounts. Bind the credential
-    # and endpoint together without passing either back to the Host.
-    identity = hashlib.sha256(encode(["claude-code", env["ANTHROPIC_BASE_URL"], key]).encode()).hexdigest()
-    return env, version.stdout.decode().strip(), identity
+    return version.stdout.decode().strip()
 
 
-async def verify_access(environment):
-    """Verify access to the selected API without sending a model message."""
-    try:
-        url = httpx.URL(environment["ANTHROPIC_BASE_URL"])
-        require(url.host and not url.userinfo and not url.query and not url.fragment and
-                (url.scheme == "https" or url.scheme == "http" and url.host in {"127.0.0.1", "::1"}),
-                "PROVIDER_UNSUPPORTED", "Invalid Claude API endpoint")
-        headers = {"x-api-key": environment["ANTHROPIC_API_KEY"], "anthropic-version": "2023-06-01"}
-        async with httpx.AsyncClient(trust_env=False, follow_redirects=False) as client:
-            result = await client.get(url.copy_with(path=url.path.rstrip("/") + "/v1/models"),
-                                      headers=headers, params={"limit": 1})
-            result.raise_for_status()
-            listing = result.json()
-    except (httpx.HTTPError, httpx.InvalidURL, ValueError):
-        raise RuntimeFault("LOGIN_CHANGED", "Cannot verify the Claude API account") from None
-    require(isinstance(listing, dict) and isinstance(listing.get("data"), list)
-            and any(isinstance(model, dict) and model.get("id") for model in listing["data"]),
-            "LOGIN_CHANGED", "No Claude models available for this account")
+def client_environment():
+    env = {k: v for k, v in os.environ.items() if not k.upper().startswith("OEA_")}
+    env.update(DISABLE_AUTOUPDATER="1", CLAUDE_CODE_DISABLE_BACKGROUND_TASKS="1",
+               CLAUDE_CODE_DISABLE_ATTACHMENTS="1", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1",
+               CLAUDE_CODE_AUTO_CONNECT_IDE="false", CLAUDE_CODE_IDE_SKIP_AUTO_INSTALL="1",
+               CLAUDE_CODE_DISABLE_AGENT_VIEW="1", CLAUDE_CODE_DISABLE_AUTO_MEMORY="1",
+               CLAUDE_AGENT_SDK_MCP_NO_PREFIX="1", CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS="1")
+    return env
 
 
 class SessionSettings:
@@ -93,6 +58,17 @@ class SessionSettings:
         self.path = directory / "work-permissions.json"
         self.editable = {"permission": environment["write"], "review": environment["write"] or environment["commands"]}
         self.values = json.loads(self.path.read_text(encoding="utf-8")) if self.path.is_file() else {}
+
+    def check_session(self, thread_id, owner):
+        # Only a native public account identifier can bind a session to a login.
+        # Some providers supply none. Never derive identity from a credential.
+        require(self.values.get("thread", thread_id) == thread_id and self.values.get("owner", owner) == owner,
+                "LOGIN_CHANGED", "Claude Code session changed")
+        if "thread" not in self.values or owner and "owner" not in self.values:
+            self.values["thread"] = thread_id
+            if owner:
+                self.values["owner"] = owner
+            atomic_write(self.path, encode(self.values).encode())
 
     def policy(self):
         return {"write": self.editable["permission"] and self.values.get("permission") == "workspace-write",
@@ -109,10 +85,10 @@ class SessionSettings:
                              if item["value"] == self.launch_model and item.get("resolvedModel")), self.launch_model)
         require(self.models or self.values.keys().isdisjoint({"model", "effort"}),
                 "REVISION_CONFLICT", "The saved Claude settings are no longer available")
-        if resume and self.models and ("model" in self.values or self.default in self.models):
+        if resume and not self.values.keys().isdisjoint({"model", "effort"}):
             # The CLI can restore a transcript's last model but lose the
             # session-only effort override. Reapply only this binding's choices.
-            await self.apply({"model": self.values.get("model")})
+            await self.apply({k: self.values[k] for k in ("model", "effort") if k in self.values})
 
     async def read(self, *, check_effort_reset=False):
         if not self.models:
@@ -282,32 +258,28 @@ class WorkspaceServer:
         optional = {name for name, item in self.project.tools.items() if item.get("id")}
         if not optional or {"ToolSearch", "DeferredToolPlaceholder"} & self.tools.keys():
             return
-        setting = os.getenv("ENABLE_TOOL_SEARCH", "").strip().lower()
-        # The SDK recommends loading small sets (under about ten) upfront.
-        # The pinned CLI's unmodified Anthropic catalog supports search. A
-        # gateway or a custom model alias needs an explicit owner opt-in.
-        direct = launch["ANTHROPIC_BASE_URL"].rstrip("/") == "https://api.anthropic.com"
-        custom = any(k.startswith("ANTHROPIC_") and k.endswith("_MODEL") for k in launch)
-        enabled = setting in {"true", "1"} if setting else direct and not custom and len(optional) >= 10
-        if not enabled or os.getenv("CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS", "").lower() in ("1", "true"):
+        # Keep capability negotiation with the native client. Explicit user
+        # choices take precedence over enabling discovery for a large catalog.
+        setting = launch.get("ENABLE_TOOL_SEARCH", "").strip().lower()
+        if setting in {"false", "0"} or not setting and len(optional) < 10:
             return
-        # CLI auto mode can spend a separate Messages request measuring
-        # schemas. Explicit true uses its local search and model support check.
-        launch["ENABLE_TOOL_SEARCH"] = "true"
+        if launch.get("CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS", "").lower() in ("1", "true"):
+            return
+        if not setting:
+            launch["ENABLE_TOOL_SEARCH"] = "auto"
         self.search = True
         for name, tool in self.tools.items():
             if name not in optional:
                 tool["_meta"] = {"anthropic/alwaysLoad": True}
 
-    def arguments(self, *, children=False):
+    def arguments(self):
         config = {"mcpServers": {SERVER: {"type": "sdk", "name": SERVER}}}
         # In safe mode the CLI still expands @file before it asks the SDK.
         # Deny the native file paths, including absolute and home references.
-        permissions = {"ask": ["Agent"], "deny": ["Read(//**)", "Read(./**)", "Read(~/**)", "Edit(//**)"]}
-        builtins = "Agent,ToolSearch" if self.search else "Agent"
-        mode = (["--safe-mode", "--settings", encode({"permissions": permissions}),
-                 "--tools", builtins] if children else ["--bare", "--tools", ""])
-        return [*mode, "--disable-slash-commands", "--no-chrome", "--setting-sources", "",
+        permissions = {"deny": ["Read(//**)", "Read(./**)", "Read(~/**)", "Edit(//**)"]}
+        return ["--safe-mode", "--settings", encode({"permissions": permissions, "disableAllHooks": True}),
+                "--tools", "ToolSearch" if self.search else "", "--disable-slash-commands", "--no-chrome",
+                "--setting-sources", "user",
                 "--permission-prompt-tool", "stdio",
                 "--strict-mcp-config", "--mcp-config", json.dumps(config, separators=(",", ":"))]
 

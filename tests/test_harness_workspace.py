@@ -20,8 +20,6 @@ import unittest
 from unittest.mock import AsyncMock, Mock, patch
 from zipfile import ZipFile
 
-import httpx
-
 from oea import MCPServer, SkillSource
 from oea.contracts.configuration import ProjectWorkspace
 from oea.contracts.errors import RuntimeFault
@@ -51,10 +49,13 @@ class HarnessWorkspaceTests(unittest.IsolatedAsyncioTestCase):
         self.env = dict(os="Windows", network="deny", project_dir=r"C:\project", shell=["pwsh"],
                         path_separator="\\", commands=True, write=True)
         self.key = secrets.token_hex(16)
+        self.home = root / "personal-profile"
         self.enterContext(patch.dict(os.environ, DEEPSEEK_API_KEY=self.key, DEEPSEEK_BASE_URL="https://model.invalid",
                                      OEA_PROJECTED_PROVIDER="route", OEA_PROJECTED_DATA_DIR=str(root),
-                                     DSH_HOME="personal-profile", NODE_OPTIONS="unrelated"))
-        self.tree = b"- id: agent\n- id: tool-fs\n- id: tool-pwsh\n- id: tool-web\n- id: new-plugin\n"
+                                     DSH_HOME=str(self.home), NODE_OPTIONS="unrelated"))
+        self.tree = (b"- id: agent\n- id: tool-fs\n- id: tool-pwsh\n- id: tool-web\n- id: new-plugin\n"
+                     b"- id: agent-default-model\n  config: {provider: deepseek-official, model: native-default}\n"
+                     b"- id: acp\n  config: {provider: deepseek-official, model: retired-alias}\n")
         self.enterContext(patch.object(self.module, "ACP_TREE", hashlib.sha256(self.tree).hexdigest()))
         self.probe = self.enterContext(patch.object(self.module, "inspect_client",
                                                     side_effect=[self.module.BUILD.encode(), self.tree]))
@@ -63,8 +64,7 @@ class HarnessWorkspaceTests(unittest.IsolatedAsyncioTestCase):
         data = secrets.token_hex(12).encode()
         self.client.workspace_call.side_effect = [{"isFile": True, "size": len(data)},
                                                   {"data": base64.b64encode(data).decode(), "next_offset": None}]
-        with patch.object(self.module, "verify_identity", AsyncMock(return_value="identity")):
-            response = await self.client.bind_workspace(self.env)
+        response = await self.client.bind_workspace(self.env)
         self.assertEqual(response["routes"], dict(files="project", instructions="project", tools="project",
                          commands="project", network="disabled", children="project", background="disabled"))
         self.assertTrue(response["write"] and response["confirm"])
@@ -80,7 +80,12 @@ class HarnessWorkspaceTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(self.env["project_dir"], suffix)
         self.assertNotIn(str(self.client.directory), suffix)
         self.assertNotIn("NODE_OPTIONS", self.client.launch_environment)
-        self.assertNotEqual(self.client.launch_environment["DSH_HOME"], "personal-profile")
+        self.assertNotEqual(self.client.launch_environment["DSH_HOME"], str(self.home))
+        self.assertNotIn("account", response)
+        self.assertNotIn("DEEPSEEK_API_KEY", self.client.launch_environment)
+        configs = {layer["id"]: layer["config"] for layer in overlay if "config" in layer}
+        self.assertEqual(configs["acp"]["model"], "native-default")
+        self.assertEqual(configs["credentials"], {"dshHome": str(self.home)})
         self.assertNotIn(self.key, json.dumps(overlay))
         options = self.client.session_options()
         self.assertEqual(options["cwd"], str(self.client.directory))
@@ -92,9 +97,8 @@ class HarnessWorkspaceTests(unittest.IsolatedAsyncioTestCase):
             await self.client.bind_workspace(dict(self.env, network="allow", commands=False, tools=[]))
         self.probe.assert_not_called()
         self.probe.side_effect = [self.module.BUILD.encode(), self.tree + b"- id: new-host\n"]
-        with patch.object(self.module, "verify_identity", AsyncMock()) as auth, self.assertRaises(RuntimeFault):
+        with self.assertRaises(RuntimeFault):
             await self.client.bind_workspace(self.env)
-        auth.assert_not_awaited()
         self.client.workspace_call.assert_not_awaited()
         self.assertIsNone(self.client.workspace_client)
 
@@ -122,8 +126,7 @@ class HarnessWorkspaceTests(unittest.IsolatedAsyncioTestCase):
         self.client.desktop = False
         self.client.executable = [str(self.client.directory / "dsh")]
         self.client.workspace_call.side_effect = RuntimeFault("NOT_FOUND", "Missing")
-        with patch.object(self.module.sys, "platform", "linux"), \
-                patch.object(self.module, "verify_identity", AsyncMock(return_value="identity")):
+        with patch.object(self.module.sys, "platform", "linux"):
             await self.client.bind_workspace(self.env)
         isolated = self.client.launch_environment
         self.assertNotIn("ELECTRON_RUN_AS_NODE", isolated)
@@ -216,22 +219,66 @@ class HarnessWorkspaceTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(thread.running or thread.loaded)
         self.assertEqual(thread.state, "interrupted")
 
-    async def test_key_scope_is_bound_to_the_model_origin_and_redirects_are_not_followed(self):
-        observed = []
-        def registry(request):
-            observed.append((str(request.url), request.headers["authorization"]))
-            if request.url.host != "model.invalid":
-                return httpx.Response(302, headers={"Location": "https://model.invalid/models"})
-            return httpx.Response(200, json={"data": [{"id": "deepseek-flash"}]})
-        client = httpx.AsyncClient
-        with patch.object(httpx, "AsyncClient", lambda **kwargs: client(transport=httpx.MockTransport(registry), **kwargs)):
-            first = await self.module.verify_identity("https://model.invalid/anthropic", self.key)
-            second = await self.module.verify_identity("https://model.invalid/anthropic", secrets.token_hex(16))
-            with self.assertRaises(RuntimeFault):
-                await self.module.verify_identity("https://other.invalid/anthropic", self.key)
-        self.assertNotEqual(first, second)
-        self.assertEqual(len(observed), 3)
-        self.assertEqual(observed[0], ("https://model.invalid/models", "Bearer " + self.key))
+    def profile(self, text, profile="desktop"):
+        path = self.home / "profiles" / profile / "cordis.patch.yml"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+    async def test_private_acp_respects_its_explicit_model_and_keeps_its_own_profile(self):
+        self.client.projected = False
+        self.probe.side_effect = [self.tree]
+        self.profile("- id: agent-default-model\n  config: {model: desktop-choice}")
+        self.profile("- id: acp\n  config: {model: private-choice}\n- id: credentials\n  config: {path: custom}", "acp")
+        with patch.object(self.module.ACP, "connect", AsyncMock()):
+            await self.client.connect()
+        overlay = json.loads(Path(self.client.startup_arguments[1]).read_text("utf-8"))
+        self.assertEqual(overlay, [{"id": "acp", "config": {"provider": "deepseek-official", "model": "private-choice"}}])
+        self.assertEqual(self.probe.call_args.args[-1], "--dump-default-config")
+        self.assertNotIn("DEEPSEEK_API_KEY", self.probe.call_args.args[2])
+
+    async def test_native_model_selection_is_inherited_without_installing_the_users_plugins(self):
+        self.profile("""
+- id: agent-default-model
+  config: {provider: deepseek-official, model: selected}
+- id: llm-deepseek
+  config:
+    baseURL: 'https://example.invalid/anthropic'
+    models: [{id: selected, inputModalities: [text, image]}]
+- insert:
+    - id: user-plugin
+      name: !!js "throw new Error('never evaluated')"
+- id: tool-pwsh
+  disabled: false
+""")
+        self.client.workspace_call.side_effect = RuntimeFault("NOT_FOUND", "Missing")
+        os.environ.pop("DEEPSEEK_API_KEY", None)
+        await self.client.bind_workspace(self.env)
+        overlay = json.loads(Path(self.client.startup_arguments[1]).read_text("utf-8"))
+        settings = {layer["id"]: layer for layer in overlay if "id" in layer}
+        self.assertEqual(settings["acp"]["config"], {"provider": "deepseek-official", "model": "selected"})
+        self.assertEqual(settings["llm-deepseek"]["config"]["baseURL"], "https://example.invalid/anthropic")
+        self.assertEqual(settings["llm-deepseek"]["config"]["models"][0]["id"], "selected")
+        self.assertTrue(settings["tool-pwsh"]["disabled"])
+        self.assertNotIn("user-plugin", str(overlay))
+        self.profile("- id: acp\n  config: {provider: deepseek-account, model: account-choice}", "acp")
+        layers = self.module.workspace_overlay(self.tree, self.client.directory, self.home, True)
+        self.assertEqual(next(row["config"]["model"] for row in layers if row.get("id") == "acp"), "account-choice")
+        self.assertNotIn("example.invalid", str(layers))
+
+    async def test_untrusted_model_routes_are_not_replaced_with_a_different_connection(self):
+        for invalid in ("- id: acp\n  config: {provider: unsupported, model: selected}",
+                        "- id: agent-default-model\n  config: {model: !!js 'dynamic()'}",
+                        "- id: llm-deepseek\n  config: {baseURL: 'http://example.invalid'}",
+                        "- id: llm-deepseek\n  config: {models: [{id: custom, headers: {}}]}",
+                        "- id: llm-deepseek\n  name: custom-plugin\n  config: {}",
+                        "- id: credentials\n  config: {path: unrelated}",
+                        "- id: llm-deepseek\n  config: {apiKeyEnv: OEA_PROJECTED_PROVIDER}"):
+            self.profile(invalid, "acp")
+            self.probe.side_effect = [self.module.BUILD.encode(), self.tree]
+            with self.subTest(invalid=invalid), self.assertRaises(RuntimeFault):
+                await self.client.bind_workspace(self.env)
+        self.client.workspace_call.assert_not_awaited()
+        self.assertIsNone(self.client.rpc)
 
     async def test_missing_instruction_file_does_not_hide_permission_failures(self):
         self.client.workspace_call.side_effect = RuntimeFault("NOT_FOUND", "Missing")
@@ -333,7 +380,7 @@ class LinuxHarnessPolicy(unittest.IsolatedAsyncioTestCase):
         listener.start()
         self.addCleanup(listener.join)
         self.addCleanup(server.shutdown)
-        self.enterContext(patch.dict(os.environ, DEEPSEEK_API_KEY=server.auth,
+        self.enterContext(patch.dict(os.environ, DEEPSEEK_API_KEY=server.auth, DSH_HOME=str(root / "native"),
                                      DEEPSEEK_BASE_URL=f"http://127.0.0.1:{server.server_port}/anthropic"))
         client = module.Provider(provider="deepseek-harness", project="project", directory=root,
                                  emit=AsyncMock(), executable=[])
@@ -429,7 +476,7 @@ class NativeHarnessWorkspace(PeerCase):
     async def open_host(self, name):
         return await super().open_host(name, allow_commands=name == "b")
 
-    async def open_project(self, handler, *, network="deny"):
+    async def open_project(self, handler, *, network="deny", native_profile=False):
         import uvicorn
         from oea.web.app import create_app
 
@@ -460,8 +507,23 @@ class NativeHarnessWorkspace(PeerCase):
         self.addAsyncCleanup(stop)
         self.addAsyncCleanup(self.a.peers.projections.close)
         await eventually(lambda: asyncio.sleep(0, result=http.started), bool)
-        self.enterContext(patch.dict(os.environ, DEEPSEEK_API_KEY=server.auth,
-                                     DEEPSEEK_BASE_URL=f"http://127.0.0.1:{server.server_port}/anthropic"))
+        native = self.root / "native"
+        endpoint = f"http://127.0.0.1:{server.server_port}/anthropic"
+        self.enterContext(patch.dict(os.environ, DEEPSEEK_API_KEY=server.auth, DSH_HOME=str(native),
+                                     DEEPSEEK_BASE_URL=endpoint))
+        if native_profile:
+            os.environ.pop("DEEPSEEK_API_KEY")
+            profile = native / "profiles" / ("desktop" if os.name == "nt" else "tui")
+            profile.mkdir(parents=True)
+            (profile / "cordis.patch.yml").write_text(json.dumps([
+                {"id": "agent-default-model", "config": {"provider": "deepseek-official", "model": "deepseek-v4-pro"}},
+                {"id": "llm-deepseek", "config": {"baseURL": endpoint}},
+                {"insert": [{"id": "personal-extension", "name": "not-installed-in-project"}]},
+            ]), encoding="utf-8")
+            store = native / ".credentials.yaml"
+            # The pinned 0.3.0-rc.4 store uses a flat environment-name mapping.
+            store.write_text(json.dumps({"DEEPSEEK_API_KEY": server.auth}), encoding="utf-8")
+            store.chmod(0o600)
         package = self.root / "package"
         package.mkdir()
         build_provider("deepseek-harness", package)
@@ -484,6 +546,17 @@ class NativeHarnessWorkspace(PeerCase):
         worker, = self.a.peers.projections.workers.values()
         (worker.directory / "input.txt").write_text(other, encoding="utf-8")
         return server, worker, action
+
+    async def test_native_profile_selects_the_model_and_resolves_its_own_stored_credential(self):
+        server, _, action = await self.open_project(HarnessMessages, native_profile=True)
+        server.calls = [None]
+        await action("send", text="Check the selected model.")
+        page = await eventually(lambda: action("history"), lambda h: h["state"] in ("idle", "failed", "unknown"), 45)
+        self.assertEqual(page["state"], "idle")
+        request, = server.observed
+        self.assertEqual(request["model"], "deepseek-v4-pro")
+        self.assertTrue(request["auth"] and request["project"] and not request["foreign"])
+        self.assertEqual(server.logins, 0)
 
     async def conversation(self, *, commands=True, write=True, **assets):
         link = await call(self.b, "peers.project_provider", provider_id="deepseek-harness", peer_id=self.aid,
@@ -761,7 +834,7 @@ class NativeHarnessWorkspace(PeerCase):
         self.assertEqual(restored.thread_id, worker.thread_id)
         await action("send", text="Continue.")
         await idle()
-        self.assertEqual(server.logins, 2)
+        self.assertEqual(server.logins, 0)
         self.assertIn("answer", server.observed[-1]["markers"])
         await action("join")
         member, = (await self.b.members.list(**group))["items"]

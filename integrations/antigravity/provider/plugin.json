@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "provider-antigravity",
-  "version": "5.2.2",
+  "version": "5.2.3",
   "description": "Group mentions and signed-in conversations through the Antigravity CLI.",
   "extensions": {
     "org.oea": {
@@ -28,7 +28,7 @@
           "transport": "mcp",
           "builds": {"Windows": ["1.5.31", "1.6.7"], "Linux": ["1.5.31", "1.6.7"]},
           "targets": ["Windows", "Linux"],
-          "disabled": ["background"]
+          "disabled": ["children", "background"]
         },
         "launch_modes": [
           {

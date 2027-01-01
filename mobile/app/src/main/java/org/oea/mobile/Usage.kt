@@ -86,8 +86,20 @@ private fun JSONObject.period(): String {
 private fun JSONObject.fresh() = isNull("reset_at") || optLong("reset_at") > System.currentTimeMillis()
 private fun date(ms: Long) = SimpleDateFormat("MM/dd HH:mm", Locale.getDefault()).format(Date(ms))
 
+private data class Meter(val report: JSONObject, val windows: List<JSONObject>) {
+    val id = windows.first().string("limit_id")
+    val imported = windows.first().optInt("imported", report.optInt("imported"))
+    val measured = windows.first().optLong("measured_at", report.optLong("measured_at"))
+}
+
+private fun latestMeters(reports: List<JSONObject>) = reports.flatMap { report ->
+    report.list("windows").groupBy { it.string("limit_id") }.values.map { Meter(report, it) }
+}.groupBy { it.id }.values.map { observations ->
+    observations.minWith(compareBy<Meter> { it.imported }.thenByDescending { it.measured })
+}
+
 @Composable
-private fun Quota(account: JSONObject, subtitle: String) {
+private fun Quota(account: JSONObject, subtitle: String, windows: List<JSONObject> = account.list("windows")) {
     OutlinedCard(Modifier.fillMaxWidth(), shape = cardShape, border = BorderStroke(1.dp, palette.outlineVariant), colors = CardDefaults.outlinedCardColors(containerColor = palette.surface)) {
         Column(Modifier.padding(horizontal = 18.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -103,11 +115,12 @@ private fun Quota(account: JSONObject, subtitle: String) {
                 Text(identity + subtitle, Modifier.widthIn(max = 144.dp), color = palette.onSurfaceVariant, fontSize = 12.sp,
                     maxLines = 4, overflow = TextOverflow.Ellipsis)
             }
-            for (w in account.list("windows")) {
+            for (w in windows) {
                 val remaining = w.optDouble("remaining")
                 val valid = w.fresh()
                 val color = if (remaining <= 20) Color(0xffdd843b) else series[1]
                 Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    if (w.string("limit_id").isNotBlank()) Text(w.string("limit_id"), fontSize = 13.sp, fontWeight = titleWeight)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(w.period(), fontSize = 13.sp)
                         Text(if (!valid) usageText("  待更新", "  Pending")
@@ -253,10 +266,18 @@ internal fun UsagePage(state: Screen, model: ChatModel) {
     val colors = chosen.map { series[devices.indexOf(it) % series.size] }
     val records = chosen.map { d -> d.list("items").filter { source.isEmpty() || it.string("origin") == source } }
     val rows = records.flatten()
-    val accounts = devices.flatMap { d -> d.list("limits").filter {
+    val groups = devices.flatMap { d -> d.list("limits").filter {
         it.string("account").isNotBlank() || d in chosen
     }.map { d to it } }.groupBy { (_,a) -> a.string("provider") to a.string("account") }
         .values.filter { list -> list.any { it.first in chosen } }
+    val (accounts, unidentified) = groups.partition { it.first().second.string("account").isNotBlank() }
+    val known = accounts.groupBy { it.first().second.string("provider") }
+    val primary = unidentified.filter { it.first().second.string("provider") !in known }
+        .map { group -> group.maxBy { it.second.optLong("measured_at") } }
+    val other = unidentified.flatten().filter { it !in primary }
+    var expanded by remember(selected) { mutableStateOf(false) }
+    fun sourceLabel(record: Pair<JSONObject, JSONObject>) = record.first.deviceName() +
+        if (record.second.optInt("imported") == 1) usageText(" · 历史", " · History") else ""
     val labels = listOf(usageText("API 消费","API cost"),usageText("订阅折算","Equivalent"),usageText("使用量","Tokens"))
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
@@ -268,34 +289,33 @@ internal fun UsagePage(state: Screen, model: ChatModel) {
             if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         }
         item { Text(usageText("账号额度","Account limits"), fontSize = 17.sp, fontWeight = titleWeight) }
-        if (accounts.isEmpty() && !state.loading) item {
+        if (groups.isEmpty() && !state.loading) item {
             Text(usageText("暂未收到额度信息","Limits appear when a supported tool reports them."),
                 color = palette.onSurfaceVariant, fontSize = 13.sp)
         }
-        items(accounts.toList()) { matches ->
-            val latest = matches.maxBy { it.second.optLong("measured_at") }
-            val card = latest.second
-            if (card.string("account").isBlank()) {
-                var expanded by remember(card.string("provider")) { mutableStateOf(false) }
-                fun sourceLabel(record: Pair<JSONObject, JSONObject>) = record.first.deviceName() +
-                    if (record.second.optInt("imported") == 1) usageText(" · 历史", " · History") else ""
-                Quota(card, sourceLabel(latest))
-                if (matches.size > 1) TextButton(onClick = { expanded = !expanded }) {
-                    Text(if (expanded) usageText("收起", "Collapse") else
-                        usageText("其他记录，账号可能重复", "Other readings, possibly the same account"))
-                }
-                if (expanded) matches.filter { it != latest }.forEach { Quota(it.second, sourceLabel(it)) }
-                return@items
-            }
+        items(accounts) { matches ->
+            val meters = latestMeters(matches.map { it.second })
+            val card = meters.firstOrNull { it.id.isBlank() }?.report ?: matches.first().second
             val owners = matches.map { it.first.deviceName() }
-            val known = accounts.filter { it.first().second.string("provider") == card.string("provider")
-                && it.first().second.string("account").isNotBlank() }
-            val code = if (known.size > 1) {
-                val number = known.sortedBy { it.first().second.string("account") }.indexOf(matches) + 1
+            val toolAccounts = known.getValue(card.string("provider"))
+            val code = if (toolAccounts.size > 1) {
+                val number = toolAccounts.sortedBy { it.first().second.string("account") }.indexOf(matches) + 1
                 usageText("账号 $number · ", "Account $number · ")
             } else ""
-            Quota(card, code + if (owners.size == 1) owners.first() else owners.size.toString()+usageText(" 台设备共用"," computers"))
+            Quota(card, code + if (owners.size == 1) owners.first() else owners.size.toString()+usageText(" 台设备共用"," computers"),
+                meters.flatMap { it.windows })
         }
+        items(primary) { Quota(it.second, sourceLabel(it)) }
+        if (other.isNotEmpty()) item {
+            TextButton(onClick = { expanded = !expanded }) {
+                Text(if (expanded) usageText("收起", "Collapse") else
+                    usageText("无法确认归属的额度记录", "Unattributed quota readings") + " (${other.size})")
+            }
+            if (expanded) Text(usageText("这些记录缺少账号标识，可能来自上方已显示的账号。",
+                "These readings lack an account ID and may belong to an account shown above."),
+                fontSize = 13.sp, color = palette.onSurfaceVariant)
+        }
+        if (expanded) items(other) { Quota(it.second, sourceLabel(it)) }
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(usageText("费用与用量","Cost and tokens"), Modifier.weight(1f), fontWeight = titleWeight, fontSize = 17.sp)

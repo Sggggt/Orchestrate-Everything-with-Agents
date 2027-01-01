@@ -8,6 +8,7 @@ Product versions are independent of control protocol, OAP, state schema, graph f
 
 | Version | Notes |
 | --- | --- |
+| 5.2.3 | [Native model connections and Codex quota attribution](5.2.3.md) |
 | 5.2.2 | [Git review, conversation handoff and workspace tools](5.2.2.md) |
 | 5.2.1 | [Remote work, collaboration and SQLite compatibility](5.2.1.md) |
 | 5.2.0 source only | [Project conversations and provider workspaces](5.2.0.md) |

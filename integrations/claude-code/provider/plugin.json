@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "provider-claude-code",
-  "version": "5.2.2",
+  "version": "5.2.3",
   "description": "Private conversations and group mentions through Claude Code stream-json.",
   "extensions": {
     "org.oea": {
@@ -13,8 +13,7 @@
           "controls",
           "approve",
           "stop",
-          "images",
-          "children"
+          "images"
         ],
         "executable": "claude",
         "isolated": true,
@@ -25,7 +24,7 @@
           "transport": "mcp",
           "builds": {"Windows": "2.1.220 (Claude Code)", "Linux": "2.1.220 (Claude Code)"},
           "targets": ["Windows", "Linux"],
-          "disabled": ["background"]
+          "disabled": ["children", "background"]
         },
         "logo": "logo.png",
         "presentation": "terminal"

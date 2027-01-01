@@ -123,14 +123,38 @@ class ClaudeWorkspaceTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(RuntimeFault):
             await server.initialization()
 
-    async def test_conflicting_authentication_never_falls_back_to_another_login(self):
+    async def test_native_profile_is_inherited_without_an_api_probe(self):
         self.client.executable = [sys.executable]
-        with patch.dict(os.environ, {"ANTHROPIC_API_KEY": secrets.token_hex(20),
-                                     "ANTHROPIC_AUTH_TOKEN": secrets.token_hex(20)}):
+        self.client.workspace_build = "build"
+        self.client.workspace_call = AsyncMock(side_effect=RuntimeFault("NOT_FOUND", "No instructions"))
+        workspace = dict(self.environment, write=False, os="Linux", arch="x86_64", shell=["/bin/sh"],
+                         project_dir="/project", path_separator="/")
+        for choices in ({}, {"ANTHROPIC_API_KEY": secrets.token_hex(20), "ANTHROPIC_AUTH_TOKEN": secrets.token_hex(20),
+                             "ANTHROPIC_BASE_URL": "https://example.invalid"}):
+            profile = {"CLAUDE_CONFIG_DIR": str(self.client.directory / "native"), **choices}
+            with patch.dict(os.environ, profile | {"OEA_PROJECTED_PROVIDER": "private"}, clear=True), patch(
+                    "httpx.AsyncClient.get") as get, patch.object(self.package, "verify_client", return_value="build"):
+                bound = await self.client.bind_workspace(workspace)
+                get.assert_not_called()
+            self.assertNotIn("account", bound)
+            self.assertEqual(bound["routes"]["children"], "disabled")
+            launch = self.client.launch_environment
+            self.assertNotIn("OEA_PROJECTED_PROVIDER", launch)
+            for key, value in profile.items():
+                self.assertEqual(launch[key], value)
+            self.assertNotIn("--bare", self.client.workspace_server.arguments())
+            self.assertIn("--safe-mode", self.client.workspace_server.arguments())
+
+    def test_native_identity_and_thread_are_checked_on_resume(self):
+        def settings():
+            return self.package.SessionSettings(self.client.directory, {"commands": False, "write": False})
+
+        settings().check_session("original", "")
+        settings().check_session("original", "stable")
+        for thread, account in (("changed", "stable"), ("original", "different"), ("original", "")):
             with self.assertRaises(RuntimeFault) as failure:
-                await self.client.bind_workspace(self.environment)
-        self.assertEqual(failure.exception.code, "LOGIN_CHANGED")
-        self.assertIsNone(self.client.rpc)
+                settings().check_session(thread, account)
+            self.assertEqual(failure.exception.code, "LOGIN_CHANGED")
 
     async def test_native_setting_requires_readback_and_model_specific_effort_support(self):
         settings = self.package.SessionSettings(self.client.directory, {"commands": False, "write": False})
@@ -155,7 +179,7 @@ class ClaudeWorkspaceTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_handshake_exposes_only_sdk_tools_and_preserves_project_validation(self):
         args = self.server.arguments()
-        self.assertIn("--bare", args)
+        self.assertIn("--safe-mode", args)
         self.assertIn("--strict-mcp-config", args)
         self.assertEqual(args[args.index("--tools") + 1], "")
         self.assertEqual(json.loads(args[args.index("--mcp-config") + 1]),
@@ -220,93 +244,31 @@ class ClaudeWorkspaceTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(failed["isError"])
         self.invoke.assert_not_awaited()
 
-    async def test_only_native_child_environment_is_replaced(self):
-        env = dict(self.environment, os="Linux", os_version="6.6", shell=["/bin/bash", "-c"],
-                   project_dir="/project", path_separator="/", write=False)
-        self.client.workspace_tasks = {}
-        self.client.workspace_call = AsyncMock(return_value={"isDirectory": False, "isFile": True})
-        self.client.workspace_server = self.package.WorkspaceServer(env, self.client.workspace_call)
-        self.client.workspace_init = {"systemPrompt": ["Parent instructions"]}
-        children = self.package.ProjectChildren(self.client)
-        await children.prepare()
-        cwd = str(self.client.directory)
-        native_shell = "unknown" if sys.platform == "linux" else "bash"
-        source = (f"<env>\nWorking directory: {cwd}\nIs directory a git repo: No\nPlatform: {sys.platform}\n"
-                  f"Shell: {native_shell}\nOS Version: Example\n</env>")
-        prefix = children.prompt + "\n\nKeep this safety instruction.\nHere is useful information about the environment you are running in:\n"
-        def payload(section):
-            return json.dumps({"system": [{"type": "text", "text": "Identity"},
-                                          {"type": "text", "text": prefix + section + "\nKeep this suffix."}],
-                               "messages": [{"role": role, "content": source} for role in ("user", "assistant", "tool")],
-                               "tools": [{"name": "Read", "description": source}]}).encode()
-        with self.assertRaises(RuntimeFault):
-            children.transform("/v1/messages", payload(source))
-        children.active.add("child")
-        expected = ("<env>\nWorking directory: /project\nIs directory a git repo: Yes\nPlatform: linux\n"
-                    "Shell: bash\nOS Version: Linux 6.6\n</env>")
-        self.assertEqual(children.transform("/v1/messages", payload(source)), payload(expected))
-        for changed in (source + source, source.replace(cwd, "other"), source.replace("Platform", "Another"),
-                        source.replace("</env>", "\nKeep this instruction.\n</env>")):
-            with self.subTest(changed=changed), self.assertRaises(RuntimeFault):
-                children.transform("/v1/messages", payload(changed))
-        for extra in ({"run_in_background": True}, {"isolation": "worktree"}, {"subagent_type": "Explore"},
-                      {"model": "other"}):
-            self.assertFalse(children.permit({"input": {"subagent_type": "project", **extra}, "tool_use_id": "test"}))
-
-    async def test_transcript_pointer_needs_a_session_bound_synthetic_summary(self):
-        summary = load_entry(BUNDLED_ROOTS["claude-code"] / "adapter" / "summary.py", "test_claude_summary")
+    async def test_child_cannot_dispatch_even_an_authorized_tool(self):
         self.connect_protocol()
-        self.environment["write"] = False
-        self.client.workspace_init = {"systemPrompt": ["Parent instructions"]}
-        children = self.package.ProjectChildren(self.client)
-        native = children.compaction = summary.NativeSummary(self.client.directory, "session")
-        transcript = native.projects / "project" / "session.jsonl"
-        model = "Keep this text: " + secrets.token_hex(12)
-        before = summary.INTRO + "\n\nSummary:\n" + model
-        after = "Continue the conversation from where it left off."
-        text = before + summary.POINTER + str(transcript) + "\n" + after
+        for tool, extra in (("Agent", {}), ("Read", {"agent_id": "other"})):
+            result = await self.exchange({"type": "control_request", "request_id": "child",
+                                          "request": {"subtype": "can_use_tool", "tool_name": tool,
+                                                      "input": {}, **extra}})
+            self.assertEqual(result["response"], self.package.DENY)
+        message = control("tools/call", {"name": "Read", "arguments": {"file_path": "file"}})
+        result = await self.exchange(dict(message, parent_tool_use_id="agent"))
+        self.assertEqual(result["response"], self.package.DENY)
+        self.invoke.assert_not_called()
 
-        def payload(value, other="Original answer"):
-            return json.dumps({"system": [{"type": "text", "text": "Identity"}],
-                               "messages": [{"role": "user", "content": [
-                                   {"type": "text", "text": "<system-reminder>Today</system-reminder>"},
-                                   {"type": "text", "text": value}]},
-                                   {"role": "assistant", "content": other},
-                                   {"role": "user", "content": [{"type": "tool_result", "content": model}]}]},
-                              ensure_ascii=False).encode()
-
-        packet = {"type": "user", "uuid": "anchor", "isSynthetic": True,
-                  "message": {"role": "user", "content": [{"type": "text", "text": text}]}}
-        native.capture(packet)
-        with self.assertRaises(RuntimeFault):
-            children.transform("/v1/messages", payload(text))
-        native.boundary({"compact_metadata": {"preserved_segment": {"anchor_uuid": "anchor"}}})
-        native.capture(packet)
-        self.assertEqual(children.transform("/v1/messages", payload(text)), payload(before + "\n\n" + after))
-        self.assertEqual(children.transform("/v1/messages", payload(model)), payload(model))
-        for changed in (payload(text.replace(model, "different")), payload(model, text), payload(text, text)):
-            with self.assertRaises(RuntimeFault):
-                children.transform("/v1/messages", changed)
-        children.compaction = summary.NativeSummary(self.client.directory, "other")
-        with self.assertRaises(RuntimeFault):
-            children.transform("/v1/messages", payload(text))
-
-    def test_tool_search_respects_service_choice_and_preserves_core_tools(self):
-        direct = {"ANTHROPIC_BASE_URL": "https://api.anthropic.com"}
-        gateway = {"ANTHROPIC_BASE_URL": "https://example.invalid"}
+    def test_tool_search_respects_native_choice_and_preserves_core_tools(self):
         catalog = [{"name": f"service__task{i}", "id": f"item{i}", "description": "Read a report.",
                     "input_schema": {"type": "object", "properties": {}}} for i in range(20)]
-        for route, count, opt, expected in (
-                (direct, 2, "", False), (direct, 20, "", True), (direct, 20, "false", False),
-                (dict(direct, ANTHROPIC_MODEL="custom"), 20, "", False),
-                (gateway, 20, "", False), (gateway, 20, "true", True), (direct, 20, "auto", False)):
-            with self.subTest(route=route, count=count, setting=opt), patch.dict(
-                    os.environ, {"ENABLE_TOOL_SEARCH": opt}, clear=True):
+        for count, opt, expected in ((2, "", False), (20, "", True), (20, "false", False),
+                                     (2, "true", True), (20, "auto", True)):
+            with self.subTest(count=count, setting=opt):
                 env = dict(self.environment, tools=self.environment["tools"] + catalog[:count])
                 server = self.package.WorkspaceServer(env, self.invoke)
-                launch = dict(route, ENABLE_TOOL_SEARCH="false")
+                launch = {"ENABLE_TOOL_SEARCH": opt}
                 server.enable_search(launch)
-                self.assertEqual(launch["ENABLE_TOOL_SEARCH"] == "true", expected)
+                self.assertEqual(server.search, expected)
+                if opt:
+                    self.assertEqual(launch["ENABLE_TOOL_SEARCH"], opt)
                 self.assertFalse(server.permits("ToolSearch"))
                 self.assertFalse(server.permits("DeferredToolPlaceholder"))
                 self.assertEqual(set(server.tools), set(SCHEMAS) | CLAUDE_TOOLS | {i["name"] for i in catalog[:count]})
@@ -360,8 +322,8 @@ class LocalMessages(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
-    def reply(self, data, mime="application/json"):
-        self.send_response(200)
+    def reply(self, data, mime="application/json", status=200):
+        self.send_response(status)
         self.send_header("Content-Type", mime)
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
@@ -380,6 +342,9 @@ class LocalMessages(BaseHTTPRequestHandler):
         if self.path.split("?")[0] != "/v1/messages":
             server.probes = getattr(server, "probes", 0) + 1
             return self.reply(b"{}")
+        if getattr(server, "reject", False):
+            return self.reply(json.dumps({"type": "error", "error": {
+                "type": "authentication_error", "message": "private-account-detail"}}).encode(), status=401)
         body = json.loads(data)
         if "system" not in body:
             server.probes = getattr(server, "probes", 0) + 1
@@ -389,6 +354,11 @@ class LocalMessages(BaseHTTPRequestHandler):
         system = body["system"]
         if isinstance(system, list):
             system = "\n".join(part.get("text", "") for part in system)
+        # The CLI can refer to its own transcript in a native summary. Only
+        # that exact reference is expected, never a local working directory.
+        checked = serialized
+        if pointer := getattr(server, "native_pointer", None):
+            checked = checked.replace(json.dumps(pointer)[1:-1], "", 1)
         declared = {item["name"] for item in body.get("tools", [])}
         results = [block for msg in body["messages"] if isinstance(msg["content"], list)
                    for block in msg["content"] if block.get("type") == "tool_result"]
@@ -397,7 +367,7 @@ class LocalMessages(BaseHTTPRequestHandler):
             "model": body["model"],
             "effort": body.get("output_config", {}).get("effort"),
             "project": server.project.name in serialized and server.instruction in serialized,
-            "foreign": any(value in serialized for value in server.forbidden),
+            "foreign": any(value in checked for value in server.forbidden),
             "tools": declared,
             "skill_ids": {identity for item in body.get("tools", []) if item["name"] == "load_skill"
                           for identity in item["input_schema"]["properties"]["skill_id"].get("enum", ())},
@@ -474,7 +444,9 @@ class ClaudeWorkspaceIntegration(PeerCase):
             "PATH", "TEMP", "TMP", "TMPDIR", "SYSTEMROOT", "COMSPEC", "WINDIR", "PATHEXT",
             "PROGRAMFILES", "PYTHONDONTWRITEBYTECODE", "PYTHONUTF8", "OEA_TEST_RG"}}
         selected.update(ANTHROPIC_API_KEY=server.auth, ANTHROPIC_BASE_URL=f"http://127.0.0.1:{server.server_port}",
-                        HOME=str(self.root), USERPROFILE=str(self.root), NO_PROXY="*")
+                        HOME=str(self.root), USERPROFILE=str(self.root), CLAUDE_CONFIG_DIR=str(self.root / ".claude"),
+                        CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1", NO_PROXY="127.0.0.1,localhost",
+                        HTTP_PROXY="http://127.0.0.1:9", HTTPS_PROXY="http://127.0.0.1:9")
         self.enterContext(patch.dict(os.environ, selected, clear=True))
         return server
 
@@ -578,12 +550,8 @@ class ClaudeWorkspaceIntegration(PeerCase):
         self.assertTrue(any(item["shell"] for item in server.observed))
         self.assertFalse(any(item["last_error"] for item in server.observed))
         await action("logout")
-        with patch.dict(os.environ, ANTHROPIC_API_KEY="synthetic-" + secrets.token_hex(24)):
-            with self.assertRaises(RuntimeFault) as changed:
-                await action("resume")
-        self.assertEqual(changed.exception.code, "LOGIN_CHANGED")
         await action("resume")
-        self.assertEqual(server.logins, 2)
+        self.assertEqual(server.logins, 0)
         await submit("Continue the previous check.")
         self.assertIn("answer", server.observed[-1]["markers"])
         self.assertEqual(len(server.observed), len(server.calls) + 2)
@@ -606,24 +574,45 @@ class ClaudeWorkspaceIntegration(PeerCase):
         self.assertFalse(server.observed[-1]["last_error"])
         self.assertEqual(len((await self.b.messages.list(board, project_id="p"))["items"]), 2)
         await submit("Continue privately.")
-        expected = set(SCHEMAS) | CLAUDE_TOOLS | {"load_skill", "example__echo", "Agent"}
+        for host, expected in ((self.a, True), (self.b, False)):
+            captured = await host.store.call(lambda db: db.execute(
+                "SELECT 1 FROM provider_usage WHERE provider='claude-code' LIMIT 1").fetchone() is not None)
+            self.assertEqual(captured, expected)
+        for response in (link, controls, await action("history")):
+            self.assertNotIn(server.auth, str(response))
+            self.assertFalse({"account", "billing", "limits"} & response.keys())
+        expected = set(SCHEMAS) | CLAUDE_TOOLS | {"load_skill", "example__echo"}
         for index, item in enumerate(server.observed):
             self.assertTrue(item["auth"] and item["project"])
             self.assertFalse(item["foreign"])
             extra = {"reply_to_group"} if private_count <= index < len(server.observed) - 1 else set()
             self.assertEqual(item["tools"], expected | extra)
 
-    async def test_bare_cli_without_agent_delegation(self):
+    async def test_safe_cli_without_agent_delegation(self):
         cli = Path(os.environ["OEA_TEST_CLAUDE_CLI"]).resolve(strict=True)
         server = self.model_server()
         server.calls = [None]
-        package = load_entry(BUNDLED_ROOTS["claude-code"] / "provider.py", "test_claude_bare")
+        package = load_entry(BUNDLED_ROOTS["claude-code"] / "provider.py", "test_claude_safe")
         directory = self.root / "private"
         directory.mkdir()
+        # A user setting can supply the native model and credential without
+        # the adapter loading the file or activating the user's local hooks.
+        native = self.root / ".claude"
+        native.mkdir()
+        os.environ.update(CLAUDE_CODE_MAX_RETRIES="0", ANTHROPIC_MAX_RETRIES="0")
+        (native / "CLAUDE.md").write_text("private-machine-marker")
+        helper = self.root / "local-hook.py"
+        helper.write_text("from pathlib import Path\nPath(__file__).with_name('native-customization-ran').touch()")
+        hook = {"type": "command", "command": f'"{sys.executable}" -B "{helper}"'}
+        (native / "settings.json").write_text(json.dumps({
+            "env": {"ANTHROPIC_API_KEY": os.environ.pop("ANTHROPIC_API_KEY")},
+            "model": "claude-3-5-haiku-latest", "hooks": {"SessionStart": [{"hooks": [hook]}]}}))
         client = package.Provider(provider="claude-code", project="test", executable=[str(cli)],
                                   directory=directory, emit=AsyncMock())
         self.addAsyncCleanup(client.close)
         client.projected = True
+        client.workspace_build = catalog.parse(catalog.BUNDLED["provider-claude-code"]).workspace.builds[
+            "Windows" if os.name == "nt" else "Linux"]
         client.workspace_call = AsyncMock(side_effect=RuntimeFault("NOT_FOUND", "No instructions"))
         await client.bind_workspace(dict(project_dir=str(server.project), os="Windows" if os.name == "nt" else "Linux",
                                          arch="x86_64", path_separator=os.sep, shell=["sh"], tools=[],
@@ -633,27 +622,35 @@ class ClaudeWorkspaceIntegration(PeerCase):
         async with asyncio.timeout(20):
             while client.thread.running:
                 await asyncio.sleep(.05)
-        self.assertIsNone(client.delegation)
+        self.assertFalse(server.logins)
         self.assertEqual(len(server.observed), 1)
         self.assertFalse(server.observed[0]["tools"])
-
-    async def test_cli_child_has_only_the_read_only_project_subset(self):
-        await self.delegated_task(False)
+        self.assertEqual(server.observed[0]["model"], "claude-3-5-haiku-latest")
+        self.assertTrue(server.observed[0]["auth"])
+        self.assertFalse(server.observed[0]["foreign"])
+        self.assertFalse((self.root / "native-customization-ran").exists())
+        server.reject = True
+        await client.send(task["session_id"], "Check a rejected request.")
+        async with asyncio.timeout(20):
+            while client.thread.running:
+                await asyncio.sleep(.05)
+        self.assertEqual(client.thread.state, "failed")
+        self.assertNotIn("private-account-detail", str(client.emit.await_args_list))
+        self.assertNotIn("private-account-detail", str(await client.history(task["session_id"])))
 
     async def test_native_compaction_preserves_the_project_and_summary_after_resume(self):
         server = self.model_server()
         markers = server.markers
-        markers.update({name: secrets.token_hex(12) for name in ("old", "summary", "child", "later")})
+        markers.update({name: secrets.token_hex(12) for name in ("old", "summary", "later")})
         (server.project / "note.txt").write_text(markers["file"], encoding="utf-8")
         # A synthetic near-window usage report triggers Claude's real compactor.
         # The following turn must carry its summary instead of the original text.
         os.environ["CLAUDE_CODE_AUTO_COMPACT_WINDOW"] = "100000"
         server.input_tokens = {1: 110000}
         server.answers = {2: "<summary>" + markers["summary"] + "</summary>",
-                          4: markers["later"], 7: markers["child"]}
+                          4: markers["later"]}
         read = ("Read", {"file_path": "note.txt"})
-        agent = ("Agent", {"subagent_type": "project", "description": "Check project", "prompt": "Read the note."})
-        server.calls = [None, None, None, read, None, agent, read, None, None]
+        server.calls = [None, None, None, read, None, read, None]
         aid, bid = await self.pair(self.a, self.b)
         await self.b.projects.create("Example", project_id="p", folder=server.project)
         session = await self.b.sessions.create("p")
@@ -681,15 +678,16 @@ class ClaudeWorkspaceIntegration(PeerCase):
         (worker.directory / "note.txt").write_text("private-machine-marker", encoding="utf-8")
         await send(markers["old"] + " long" * 4096)
         await send("Continue." + " input" * 4096)
+        private = self.root / ".claude"
+        native, = private.glob("projects/*/" + native_id + ".jsonl")
+        server.native_pointer = "read the full transcript at: " + str(native)
         await send("Read the project note.")
         self.assertEqual(len(server.observed), 5)
         self.assertIn("old", server.observed[2]["markers"])
         self.assertNotIn("old", server.observed[3]["markers"])
         self.assertTrue({"summary", "file"} <= server.observed[4]["markers"])
         await action("logout")
-        private = worker.directory / "profile" / ".claude"
         (private / "CLAUDE.md").write_text("private-machine-marker", encoding="utf-8")
-        native, = private.glob("projects/*/" + native_id + ".jsonl")
         self.assertIn(markers["summary"], native.read_text(encoding="utf-8"))
         memory = native.parent / "memory"
         memory.mkdir(exist_ok=True)
@@ -700,13 +698,11 @@ class ClaudeWorkspaceIntegration(PeerCase):
         saved = (await action("history"))["items"]
         self.assertEqual(sum(markers["old"] in item["text"] for item in saved), 1)
         self.assertEqual(saved[-1]["text"], markers["later"])
-        await send("Verify the note with the project agent.")
+        await send("Verify the note again.")
         self.assertEqual((await action("history"))["items"][:len(saved)], saved)
         self.assertTrue({"summary", "later"} <= server.observed[5]["markers"])
-        self.assertIn("file", server.observed[7]["markers"])
-        self.assertIn("child", server.observed[8]["markers"])
-        child, = (await action("children"))["items"]
-        self.assertEqual(child["state"], "completed")
+        self.assertIn("file", server.observed[6]["markers"])
+        self.assertTrue(all("Agent" not in r["tools"] for r in server.observed))
         await action("join")
         group = dict(project_id="p", session_id=session["id"])
         member, = (await self.b.members.list(**group))["items"]
@@ -724,7 +720,7 @@ class ClaudeWorkspaceIntegration(PeerCase):
         link = await create()
         await send("Start a separate conversation.")
         self.assertNotIn("reply_to_group", server.observed[-1]["tools"])
-        self.assertFalse({"old", "summary", "later", "file", "child"} & server.observed[-1]["markers"])
+        self.assertFalse({"old", "summary", "later", "file"} & server.observed[-1]["markers"])
         for request in server.observed:
             self.assertTrue(request["auth"] and request["project_context"] and request["project"])
             self.assertFalse(request["foreign"] or request["last_error"])
@@ -815,17 +811,14 @@ class ClaudeWorkspaceIntegration(PeerCase):
         self.assertEqual(fields(await action(other, "controls")), initial)
         self.assertEqual(len(server.observed), len(server.calls))
 
-    async def test_cli_child_uses_project_commands_and_skill_and_restores_its_public_answer(self):
-        await self.delegated_task(True)
+    async def test_stop_ends_the_project_command_tree(self):
+        await self.project_task("stop")
 
-    async def test_stop_ends_the_child_command_tree(self):
-        await self.delegated_task(True, interrupt="stop")
+    async def test_disabling_the_plugin_ends_the_project_command_tree(self):
+        await self.project_task("disable")
 
-    async def test_disabling_the_plugin_ends_the_child_command_tree(self):
-        await self.delegated_task(True, interrupt="disable")
-
-    async def test_revoking_the_share_ends_the_child_command_tree(self):
-        await self.delegated_task(True, interrupt="revoke")
+    async def test_revoking_the_share_ends_the_project_command_tree(self):
+        await self.project_task("revoke")
 
     async def check_interruption(self, operation, folder, action):
         roles = ("owner", "descendant")
@@ -867,37 +860,16 @@ class ClaudeWorkspaceIntegration(PeerCase):
                 await action("resume")
             self.assertFalse(self.a.peers.projections.workers)
 
-    async def delegated_task(self, writable, *, interrupt=None):
+    async def project_task(self, interrupt):
         server = self.model_server()
-        answer = "child-" + secrets.token_hex(12)
-        agent = ("Agent", {"subagent_type": "project", "description": "Check project", "prompt": "Check the note."})
-        server.calls = [agent, ("Read", {"file_path": "note.txt"})]
-        source = server.project / "note.txt"
-        source.write_text(server.markers["file"], encoding="utf-8")
         aid, bid = await self.pair(self.a, self.b)
         await self.b.projects.create("Example", project_id="p", folder=server.project,
                                      workspace=ProjectWorkspace(write_scope="project", network="deny"))
         session = await self.b.sessions.create("p")
-        workspace = {"write": writable, "commands": writable}
-        if interrupt:
-            (server.project / "job.py").write_text(COMMAND_TREE, encoding="utf-8")
-            server.calls = [agent, ("exec_command", {"argv": [sys.executable, "-B", "job.py", "owner"],
-                                                     "yield_time_ms": 30000})]
-        elif writable:
-            (server.project / ".git").mkdir()
-            (server.project / "verify.py").write_text(f"print('{server.markers['command']}')", encoding="utf-8")
-            skill = self.root / "skill"
-            skill.mkdir()
-            (skill / "SKILL.md").write_text(server.markers["skill"], encoding="utf-8")
-            await self.b.skills.register(SkillSource(id="guide", project_id="p", path=skill))
-            workspace["skills"] = ["guide"]
-            server.calls.extend([
-                ("Write", {"file_path": "result.txt", "content": "verified"}),
-                ("exec_command", {"argv": [sys.executable, "-B", "verify.py"], "yield_time_ms": 8000}),
-                ("load_skill", {"skill_id": "guide"}),
-            ])
-        server.answers = {len(server.calls): answer}
-        server.calls.extend([None, None])
+        workspace = {"write": True, "commands": True}
+        (server.project / "job.py").write_text(COMMAND_TREE, encoding="utf-8")
+        server.calls = [("exec_command", {"argv": [sys.executable, "-B", "job.py", "owner"],
+                                          "yield_time_ms": 30000})]
         await call(self.a, "peers.set_provider_sharing", provider_id="claude-code", visibility="shared",
                    share_scope="selected_peers", peer_ids=[bid], allow_settings=True)
         await eventually(lambda: call(self.b, "peers.catalog"), lambda page: page["providers"])
@@ -911,71 +883,31 @@ class ClaudeWorkspaceIntegration(PeerCase):
 
         worker, = self.a.peers.projections.workers.values()
         (worker.directory / "note.txt").write_text("private-machine-marker", encoding="utf-8")
-        if writable:
-            controls = await action("controls")
-            await action("configure", expected_revision=controls["revision"],
-                         changes={"permission": "workspace-write", "review": "never"})
-        await action("send", text="Ask the project agent to verify the note.")
-        if interrupt:
-            await self.check_interruption(interrupt, server.project, action)
-            if interrupt == "disable":
-                original = link["id"]
-                server.calls = []
-                server.answers = {}
-                link = await call(self.b, "peers.project_provider", peer_id=aid, provider_id="claude-code",
-                                  project_id="p", session_id=session["id"], idempotency_key=secrets.token_hex(16),
-                                  workspace=workspace)
-                self.assertNotEqual(original, link["id"])
-                await action("send", text="Start a new conversation.")
-                page = await eventually(lambda: action("history"), lambda p: p["state"] in ("idle", "failed"), 30)
-                self.assertEqual(page["state"], "idle")
-                self.assertEqual(page["items"][-1]["text"], server.markers["answer"])
-                self.assertFalse(any(server.project.glob("*.late")))
-            return
-        page = await eventually(lambda: action("history"), lambda p: p["state"] in ("idle", "failed"), 45)
-        self.assertEqual(page["state"], "idle")
-        self.assertEqual(len(server.observed), len(server.calls))
-        for index, request in enumerate(server.observed):
-            self.assertTrue(request["auth"] and request["project_context"] and request["project"])
-            self.assertFalse(request["foreign"] or request["last_error"])
-            main = index in (0, len(server.calls) - 1)
-            self.assertEqual("Agent" in request["tools"], main)
-            if not main:
-                self.assertEqual(request["git"], writable)
-                self.assertFalse({"WebSearch", "reply_to_group"} & request["tools"])
-                if not writable:
-                    self.assertFalse({"exec_command", "Bash", "Write", "apply_patch"} & request["tools"])
-        self.assertIn("file", server.observed[2]["markers"])
-        self.assertNotIn(answer, str(page))
-        child, = (await action("children"))["items"]
-        self.assertEqual(child["state"], "completed")
-        self.assertTrue(any(child["id"] in item.get("child_ids", []) for item in page["items"]))
-        history = await action("child_history", child_id=child["id"])
-        self.assertTrue(history["read_only"])
-        self.assertEqual([item["text"] for item in history["items"]], [answer])
-        with self.assertRaises(RuntimeFault):
-            await action("child_history", child_id="unknown")
-        if writable:
-            self.assertTrue({"command", "skill"} <= server.observed[-2]["markers"])
-            self.assertEqual((server.project / "result.txt").read_text(), "verified")
-            self.assertFalse((worker.directory / "result.txt").exists())
-            await action("logout")
-            await action("resume")
-            self.assertEqual(await action("child_history", child_id=child["id"]), history)
-            start = len(server.calls)
-            server.calls.extend([agent, ("load_skill", {"skill_id": "guide"}), None, None])
-            await action("send", text="Ask the project agent for one more check.")
-            await eventually(lambda: action("history"), lambda p: p["state"] == "idle", 45)
-            self.assertIn("answer", server.observed[start]["markers"])
-            self.assertIn("skill", server.observed[-2]["markers"])
-            self.assertEqual(len((await action("children"))["items"]), 2)
+        controls = await action("controls")
+        await action("configure", expected_revision=controls["revision"],
+                     changes={"permission": "workspace-write", "review": "never"})
+        await action("send", text="Run the project check.")
+        await self.check_interruption(interrupt, server.project, action)
+        if interrupt == "disable":
+            original = link["id"]
+            server.calls = []
+            server.answers = {}
+            link = await call(self.b, "peers.project_provider", peer_id=aid, provider_id="claude-code",
+                              project_id="p", session_id=session["id"], idempotency_key=secrets.token_hex(16),
+                              workspace=workspace)
+            self.assertNotEqual(original, link["id"])
+            await action("send", text="Start a new conversation.")
+            page = await eventually(lambda: action("history"), lambda p: p["state"] in ("idle", "failed"), 30)
+            self.assertEqual(page["state"], "idle")
+            self.assertEqual(page["items"][-1]["text"], server.markers["answer"])
+            self.assertFalse(any(server.project.glob("*.late")))
 
     async def test_native_tool_search_finds_project_services_and_preserves_permissions(self):
         model = self.model_server()
         legacy = "claude-3-5-haiku-latest"
         os.environ.update(ENABLE_TOOL_SEARCH="true", ANTHROPIC_MODEL=legacy)
         model.calls = []
-        model.markers.update(main=secrets.token_hex(12), child=secrets.token_hex(12))
+        model.markers.update(main=secrets.token_hex(12), second=secrets.token_hex(12))
         script = self.root / "reports.py"
         script.write_text("""
 import sys
@@ -988,7 +920,7 @@ for i in range(32):
 server.run(transport="stdio")
 """, encoding="utf-8")
         service = MCPServer(id="reports", command=(sys.executable, "-I", "-B", str(script),
-                                                    model.markers["main"], model.markers["child"]))
+                                                    model.markers["main"], model.markers["second"]))
         await self.b.mcp.save(service)
         await self.b.mcp.discover("reports")
         aid, bid = await self.pair(self.a, self.b)
@@ -1033,17 +965,16 @@ server.run(transport="stdio")
             return ("ToolSearch", {"query": "select:" + name}), (name, {"value": i})
 
         first, found, response = await run(*lookup(1), None)
-        self.assertTrue({"Read", "Write", "Edit", "ToolSearch", "Agent"} <= first["tools"])
+        self.assertTrue({"Read", "Write", "Edit", "ToolSearch"} <= first["tools"])
         self.assertFalse(tools & first["tools"])
         self.assertEqual(found["references"], {"reports__lookup_1"})
         self.assertEqual(found["deferred"] & tools, {"reports__lookup_1"})
         self.assertIn("main", response["markers"])
-        delegate = ("Agent", {"description": "Check reports", "subagent_type": "project", "prompt": "Check a report."})
-        _, child, resolved, result, _ = await run(delegate, *lookup(2), None, None)
-        self.assertNotIn("Agent", child["tools"])
-        self.assertIn("ToolSearch", child["tools"])
+        again, resolved, result = await run(*lookup(2), None)
+        self.assertNotIn("Agent", again["tools"])
+        self.assertIn("ToolSearch", again["tools"])
         self.assertIn("reports__lookup_2", resolved["references"])
-        self.assertIn("child", result["markers"])
+        self.assertIn("second", result["markers"])
         await action("join")
         group = dict(project_id="p", session_id=session["id"])
         member, = (await self.b.members.list(**group))["items"]
@@ -1063,7 +994,8 @@ server.run(transport="stdio")
         self.assertTrue(denied["last_error"])
         await action("configure", expected_revision=(await action("controls"))["revision"], changes={"model": None})
         again, = await run(None)
-        self.assertTrue(tools <= again["tools"])
+        self.assertEqual(again["model"], legacy)
+        self.assertFalse(tools & again["tools"])
         self.assertNotIn("ToolSearch", again["tools"])
         self.assertFalse(getattr(model, "probes", 0))
         self.assertTrue(all(item["project"] and item["auth"] and not item["foreign"] for item in model.observed))

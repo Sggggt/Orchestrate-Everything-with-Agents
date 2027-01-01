@@ -131,10 +131,9 @@ class ProjectMCP:
         }
 
     async def reload(self, thread_id):
-        config = self.client.directory / "profile" / "config.toml"
+        config = self.client.directory / ".codex" / "config.toml"
         require(not config.is_symlink(), "PERMISSION_DENIED", "Invalid profile file")
-        settings = tomlkit.parse(config.read_text(encoding="utf-8"))
-        settings.pop("mcp_servers", None)
+        settings = {}
         await self.open(settings, {})
         atomic_write(config, tomlkit.dumps(settings).encode())
         await self.client.rpc.request("config/mcpServer/reload", None)

@@ -10,7 +10,7 @@ import sqlite3
 
 import zstandard
 
-from oea.budgets.metering import MODEL, account_key, billing_type, claude_billing, fingerprint, number, sample
+from oea.budgets.metering import MODEL, account_key, billing_type, claude_billing, fingerprint, limit_id, number, sample
 from oea.budgets.measurement import count
 
 TOOLS = ("codex", "claude-code", "antigravity", "deepseek-harness", "hermes")
@@ -37,6 +37,7 @@ def codex_identity(data, state):
         if billing != state.get("billing") and not account:
             state.pop("account", None)
         state["billing"] = billing
+        return billing
     elif data.get("plan_type") not in (None, "", "unknown"):
         state["billing"] = "subscription"
 
@@ -44,6 +45,7 @@ def codex_identity(data, state):
 def codex(item, state, stamp):
     kind = item.get("type")
     payload = item.get("payload") or (item if kind == "token_usage_record" else {})
+    mode = None
     if kind == "session_meta":
         state["id"] = payload.get("id")
         state["fork"] = bool(payload.get("forked_from_id"))
@@ -52,7 +54,7 @@ def codex(item, state, stamp):
         state.pop("total", None)
     if (kind in ("session_meta", "turn_context", "token_usage_record")
             or payload.get("type") in ("token_count", "token_usage_record")):
-        codex_identity(payload, state)
+        mode = codex_identity(payload, state)
     if kind == "turn_context":
         model = payload.get("model")
         state["model"] = model if isinstance(model, str) and MODEL.fullmatch(model) else ""
@@ -71,11 +73,16 @@ def codex(item, state, stamp):
                       covered=fingerprint("codex", [thread, total]) if total else None), None
     if kind != "event_msg" or payload.get("type") != "token_count":
         return None, None
-    quota = payload.get("rate_limits") or {}
+    # A stale plan on a quota snapshot cannot reclassify an explicit API call.
+    quota = {} if mode == "api" else payload.get("rate_limits") or {}
     windows = {k: dict(usedPercent=v.get("used_percent"), windowDurationMins=v.get("window_minutes"),
                        resetsAt=v.get("resets_at")) for k, v in quota.items()
                if k in ("primary", "secondary") and isinstance(v, dict)}
     codex_identity(quota, state)
+    if windows:
+        windows["limitId"] = quota.get("limit_id", quota.get("limitId"))
+        if state.get("billing") == "api":
+            windows = {}
     info = payload.get("info") or {}
     total = count((info.get("total_token_usage") or {}).get("total_tokens"))
     thread = state.get("id")
@@ -294,8 +301,9 @@ def scan(provider, cursors, since):
                         value, windows = parse(provider, item, state, stamp)
                         if windows and stamp:
                             account = state.get("account", "")
-                            if account not in latest or latest[account][0] <= stamp:
-                                latest[account] = stamp, windows
+                            key = account, limit_id(provider, windows)
+                            if key not in latest or latest[key][0] <= stamp:
+                                latest[key] = stamp, windows
                         if value and stamp and stamp >= since:
                             batch.append(value)
                         if len(batch) >= 500:

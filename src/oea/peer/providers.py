@@ -832,7 +832,7 @@ class Projections:
         elif action in {"send", "wake"}:
             worker.preparing_turn = key
         try:
-            mode = await provider_session.attach(worker, binding, binding["account"], revision=revision)
+            mode = await provider_session.attach(worker, binding, restoring=True, revision=revision)
             if mode == "resumed":
                 last = await self.store.call(lambda db: one(db,
                     "SELECT max(position) AS last FROM projection_messages WHERE dir_token=?", (worker.worker,))["last"])

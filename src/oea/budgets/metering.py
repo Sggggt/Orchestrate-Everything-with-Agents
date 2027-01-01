@@ -35,6 +35,7 @@ def fingerprint(*parts):
 
 def account_key(provider, data):
     """Only portable account identifiers can link quota observations across devices."""
+    response = data
     if isinstance(data.get("account"), dict):
         data = data["account"]
     for field in ("accountId", "account_id", "email"):
@@ -45,6 +46,13 @@ def account_key(provider, data):
                 # Match the original Codex adapter's pseudonym.
                 return hashlib.sha256(f"{provider}:{key.casefold()}".encode()).hexdigest()
             return fingerprint(provider, "account", key)
+    if provider == "codex":
+        # Email-less ChatGPT accounts may only have a user ID on account/read.
+        # A workspace ID on its own identifies neither a user nor their limits.
+        for source in (response, data):
+            user = source.get("userId") or source.get("user_id")
+            if isinstance(user, str) and user.strip():
+                return fingerprint(provider, "user", user.strip())
     return ""
 
 
@@ -116,18 +124,37 @@ def windows(data):
     return result[:24]
 
 
+def limit_id(provider, data):
+    """Codex's single-bucket view and the named codex bucket share a slot."""
+    if provider != "codex":
+        return ""
+    key = data.get("limitId")
+    if key in (None, "", "codex"):
+        return ""
+    if isinstance(key, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,119}", key):
+        return key
+
+
 def limits(db, provider, account, data, timestamp, *, imported=False):
     values = windows(data) if isinstance(data, dict) else []
     if not values:
         return
-    if not account and imported:
+    bucket = limit_id(provider, data)
+    if bucket is None:
+        return
+    # Account fingerprints are hex. Suffix only secondary meters so existing
+    # snapshots stay valid and a live reading supersedes just its own meter.
+    slot = account or ("imported" if imported else "")
+    if bucket:
+        slot += ":" + bucket
+    elif not account and imported:
         # Older imports used the same empty key as anonymous live readings.
         db.execute("DELETE FROM provider_limits WHERE provider=? AND account='' AND imported=1", (provider,))
     db.execute("""INSERT INTO provider_limits VALUES(?,?,?,?,?)
         ON CONFLICT(provider,account) DO UPDATE SET measured_at=excluded.measured_at,windows_json=excluded.windows_json,imported=excluded.imported
         WHERE excluded.imported<provider_limits.imported OR
               (excluded.imported=provider_limits.imported AND excluded.measured_at>=provider_limits.measured_at)""",
-        (provider, account or ("imported" if imported else ""), timestamp, encode(values), int(imported)))
+        (provider, slot, timestamp, encode(values), int(imported)))
 
 
 def sample(provider, thread, record, timestamp, model, billing, usage, *, amount=None, actual=False,

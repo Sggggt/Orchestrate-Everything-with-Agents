@@ -4,11 +4,11 @@ import asyncio
 import json
 import os
 import subprocess
-from contextlib import suppress
+from contextlib import AsyncExitStack, suppress
 from pathlib import Path
 
 from oea import __version__
-from oea.budgets.metering import account_key, billing_type
+from oea.budgets.metering import account_key, billing_type, fingerprint
 from oea.contracts.errors import RuntimeFault, require
 from oea.plugins.providers.cli import CLIProvider, Thread, identity, messages
 from oea.plugins.providers.group_reply import prompt as group_prompt
@@ -23,7 +23,8 @@ from .adapter.children import ChildViews, Delegation
 from .adapter.mcp import ProjectMCP
 from .adapter.options import Controls, codex_models, codex_skills
 from .adapter.workspace import ExecServer
-from .adapter.profile import connection_models, isolated_environment, launch_profile, model_profile
+from .adapter.profile import (DISABLED, ENABLED, confirm_login, isolated_environment, launch_profile,
+                              login_identity, model_profile, verify_login_home)
 
 
 def codex_message(item):
@@ -55,17 +56,15 @@ class Provider(CLIProvider):
         self.overridden = {}
         self.owner_settings = None
         self.catalog_dirty = False
+        self.account_revision = 0
+        self.refresh = None
+        self.login_reference = None
+        self.login = None
 
     async def bind_workspace(self, environment):
         require(not self.rpc and self.projected, "PERMISSION_DENIED", "Bind before starting the client")
         home = self.directory / "profile"
         home.mkdir(mode=0o700, exist_ok=True)
-        enabled = ("skip_host_skill_discovery", "multi_agent_v2", "multi_agent_v2_dynamic_tools",
-                   "subagent_thread_environments")
-        self.startup_arguments = tuple(arg for feature in enabled for arg in ("--enable", feature)) + tuple(arg for feature in (
-            "hooks", "plugins", "apps", "shell_snapshot", "memories", "external_agent_memory_import", "remote_plugin",
-            "in_app_browser", "browser_use", "image_generation",
-            "unified_exec_tty", "skill_mcp_dependency_install") for arg in ("--disable", feature))
         version = await asyncio.create_subprocess_exec(*self.executable, "--version", cwd=home,
             env=isolated_environment(home), stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
@@ -76,30 +75,22 @@ class Provider(CLIProvider):
         selection = self.directory / "selection.json"
         original = json.loads(selection.read_bytes()).get("dynamic", {}) if selection.is_file() else None
         self.services = ProjectMCP(self.executor, original=original)
-        self.launch_environment, selected, self.profile_identity, key, self.model_ids = await launch_profile(
-            home, self.services)
-        self.model_provider = selected
+        self.launch_environment, self.startup_arguments = await launch_profile(self, self.services)
         self.project_skills = await required_skills(environment, self.workspace_call)
-        await self.executor.open(home)
         await self.connect()
+        await self.executor.open(self.rpc)
         modes = (await self.rpc.request("collaborationMode/list", {}))["data"]
         self.executor.presets = {item["mode"]: item for item in modes if item["mode"] in {"default", "plan"}}
-        actual = (await self.rpc.request("config/read", {"includeLayers": False}))["config"]
-        require(actual["features"].get("memories") is False and all(actual["features"].get(name) is True for name in enabled),
+        actual = await self.rpc.request("experimentalFeature/list", {"names": list(ENABLED + DISABLED), "limit": 100})
+        features = {item["name"]: item["enabled"] for item in actual["data"]}
+        require(all(features.get(name) is True for name in ENABLED)
+                and all(features.get(name) is False for name in DISABLED),
                 "PROVIDER_UNSUPPORTED", "Codex could not isolate the project environment")
-        if key:
-            await self.rpc.request("account/login/start", {"type": "apiKey", "apiKey": key})
-            account = (await self.rpc.request("account/read", {"refreshToken": False})).get("account") or {}
-            require(account.get("type") == "apiKey", "PROVIDER_LOGIN", "Codex did not confirm API authentication")
-        else:
-            require(actual.get("model_provider") == selected and not self.account,
-                    "LOGIN_CHANGED", "The active Codex model provider changed")
-        self.account = self.profile_identity
-        self.login = self.account
         remote = await self.rpc.request("environment/info", {"environmentId": "workspace"})
         require(self.executor.decode(remote["cwd"]) == str(self.executor.path(environment["project_dir"])),
                 "PROVIDER_UNSUPPORTED", "Codex did not select the project environment")
-        return {"build": output.decode().strip(), "account": self.account, "write": False, "confirm": True, "reload": True,
+        return {"build": output.decode().strip(), "account": fingerprint(self.profile_identity, self.source_identity),
+                "write": False, "confirm": True, "reload": True,
                 "routes": {"files": "project", "commands": "project", "tools": "project",
                            "instructions": "project", "network": "project" if environment["network"] == "allow" else "disabled",
                            "children": "project", "background": "project"}}
@@ -127,19 +118,21 @@ class Provider(CLIProvider):
         await super().disconnected()
 
     async def close(self):
-        try:
+        if self.refresh:
+            self.refresh.cancel()
+            await asyncio.gather(self.refresh, return_exceptions=True)
+        async with AsyncExitStack() as cleanup:
+            if self.login_reference and self.login_reference.is_symlink():
+                cleanup.callback(self.login_reference.unlink, missing_ok=True)
+            if self.executor:
+                cleanup.push_async_callback(self.executor.close)
+            if self.services:
+                cleanup.push_async_callback(self.services.close)
             await super().close()
-        finally:
-            try:
-                if self.services:
-                    await self.services.close()
-            finally:
-                if self.executor:
-                    await self.executor.close()
 
     async def follow_profile(self, thread, *, restoring=False):
         """Refresh only the owner defaults. Accepted turns retain their original selections."""
-        profile, credentials, identity = model_profile()
+        profile, identity = model_profile(self.owner_home)
         require(identity == self.profile_identity and self.account == self.login,
                 "LOGIN_CHANGED", "Codex profile changed")
         values = {"model": profile.get("model"), "effort": profile.get("model_reasoning_effort"),
@@ -149,12 +142,10 @@ class Provider(CLIProvider):
             return
         if (self.catalog is None or self.catalog_dirty
                 or self.owner_settings and self.owner_settings["model"] != values["model"]):
-            if self.owner_settings is not None:
-                self.model_ids = await connection_models(profile, credentials)
-            native = await codex_models(self.rpc, provider=self.model_provider)
-            named = bool(profile.get("model_providers"))
-            self.catalog = {key: native.get(key) or {"displayName": key} for key in self.model_ids
-                            if named or key in native}
+            self.catalog = await codex_models(self.rpc, provider=self.model_provider)
+            if profile.get("model_providers") and values["model"]:
+                # A named gateway's configured model need not be a bundled picker preset.
+                self.catalog.setdefault(values["model"], {"displayName": values["model"]})
             self.catalog_dirty = False
         model = values["model"] or next((key for key, row in self.catalog.items() if row.get("isDefault")), None)
         require(model in self.catalog, "PROVIDER_CONFIG", "Select a default model offered by the Codex connection")
@@ -237,20 +228,53 @@ class Provider(CLIProvider):
         server = await rpc.request("initialize", params)
         await rpc.write({"method": "initialized", "params": {}})
         self.billing, self.account = "unknown", ""
-        if server.get("userAgent"):
-            # Account reads are optional on older app servers and never start a model turn.
+        if self.executor:
+            providers = await rpc.request("modelProvider/list", {})
+            require(providers["defaultProviderId"] == self.model_provider,
+                    "LOGIN_CHANGED", "The active Codex model provider changed")
+            await self.read_login(rpc)
+            require(self.login is not None, "LOGIN_CHANGED", "Codex login changed during startup")
+        elif server.get("userAgent"):
+            with suppress(RuntimeFault, TimeoutError):
+                async with asyncio.timeout(3):
+                    await self.read_login(rpc)
+
+    async def read_login(self, rpc):
+        revision = self.account_revision
+        response = await rpc.request("account/read", {"refreshToken": False})
+        if self.executor:
+            if response.get("requiresOpenaiAuth") and not response.get("account"):
+                raise RuntimeFault("PROVIDER_LOGIN", "请在程序电脑上用原账号登录 Codex 的 oea-workspace 专用目录。")
+            require(login_identity(response) == self.source_identity,
+                    "LOGIN_CHANGED", "The active Codex account changed")
+        if revision != self.account_revision:
+            return
+        self.billing = billing_type((response.get("account") or {}).get("type"))
+        if self.executor and response.get("requiresOpenaiAuth") is False:
+            self.billing = "api"
+        self.account = account_key("codex", response) if self.billing == "subscription" else ""
+        if self.executor:
+            self.login = self.account
+        if self.billing == "subscription" and self.account:
             with suppress(RuntimeFault, TimeoutError):
                 async with asyncio.timeout(2):
-                    account = (await rpc.request("account/read", {"refreshToken": False})).get("account") or {}
-                self.billing = billing_type(account.get("type"))
-                if self.billing == "subscription":
-                    self.account = account_key("codex", account)
-                    async with asyncio.timeout(2):
-                        await self.report_limits(await rpc.request("account/rateLimits/read", {}))
+                    limits = await rpc.request("account/rateLimits/read", {})
+                    if revision == self.account_revision:
+                        await self.report_limits(limits)
+
+    async def refresh_login(self):
+        # The reader must stay available to receive account/read's reply.
+        with suppress(RuntimeFault):
+            await self.read_login(self.rpc)
 
     async def report_limits(self, params):
-        limits = params.get("rateLimits") or {}
-        if limits:
+        if self.billing != "subscription" or not self.account:
+            return
+        buckets = params.get("rateLimitsByLimitId")
+        if buckets:
+            for name, limits in buckets.items():
+                await self.emit({"kind": "provider.usage", "limits": dict(limits, limitId=name), "account": self.account})
+        elif limits := params.get("rateLimits"):
             await self.emit({"kind": "provider.usage", "limits": limits, "account": self.account})
 
     async def native_thread(self, tid):
@@ -270,7 +294,8 @@ class Provider(CLIProvider):
 
     def codex_options(self, window=None):
         if self.executor:
-            params = {"cwd": str(self.directory), "environments": self.executor.selection()}
+            params = {"cwd": str(self.directory), "environments": self.executor.selection(),
+                      "modelProvider": self.model_provider, "sandbox": "read-only"}
             if self.project_skills:
                 params["developerInstructions"] = self.project_skills
             return params
@@ -452,6 +477,10 @@ class Provider(CLIProvider):
     async def submit(self, thread, text, images=()):
         require(not self.closed, "PERMISSION_DENIED", "连接已撤销。")
         require(not thread.stopping, "PROVIDER_BUSY", "正在停止，请等待当前回合结束。")
+        if self.executor:
+            verify_login_home(self.login_home)
+            await self.follow_profile(thread)
+            await confirm_login(self)
         blocks = [{"type": "text", "text": text}] if text.strip() else []
         blocks.extend({"type": "image", "url": f"data:{i['mime_type']};base64,{i['data']}"} for i in images)
         if text.strip() and self.skills and (skill := self.skills.get(text.split(maxsplit=1)[0])):
@@ -466,6 +495,9 @@ class Provider(CLIProvider):
         steering = thread.running
         if not steering:
             thread.running, thread.state, thread.detail = True, "running", ""
+            thread.usage_owner = self.billing, self.account
+            if self.executor:
+                thread.controls.model = self.settings["model"]
         try:
             if steering:
                 require(thread.turn, "PROVIDER_BUSY", "等待 Codex 确认当前回合。")
@@ -565,8 +597,9 @@ class Provider(CLIProvider):
     async def report_usage(self, root, tid, model, usage):
         total = usage.get("total", {}).get("totalTokens")
         if total is not None:
+            billing, account = getattr(self.threads.get(root), "usage_owner", (self.billing, self.account))
             await self.emit({"kind": "provider.usage", "thread_id": root, "record": [tid, total],
-                             "usage": usage["last"], "model": model, "billing": self.billing, "account": self.account})
+                             "usage": usage["last"], "model": model, "billing": billing, "account": account})
 
     async def receive(self, packet):
         method, params = packet["method"], packet.get("params") or {}
@@ -583,13 +616,19 @@ class Provider(CLIProvider):
         elif self.executor and method == "model/list/changed" and params.get("modelProvider") == self.model_provider:
             self.catalog_dirty = True
         elif method == "account/updated":
-            account = params.get("account") or params
-            self.billing = billing_type(params.get("authMode") or account.get("type"))
-            if self.executor and params.get("authMode") == "apiKey":
-                self.account = self.profile_identity
-            else:
-                self.account = account_key("codex", account) if self.billing == "subscription" else ""
+            if self.executor and params.get("reason") == "workspaceRoutingReady":
+                # The pinned server explicitly uses this only for the same authenticated owner.
+                return
+            self.account_revision += 1
+            self.billing = billing_type(params.get("authMode") or (params.get("account") or {}).get("type"))
+            self.account = account_key("codex", params) if self.billing == "subscription" and not self.executor else ""
+            if self.executor:
+                self.login = None
             await self.emit({"kind": "provider.usage", "account": self.account})
+            if self.rpc and not self.closed and (self.executor or self.billing == "subscription" and not self.account):
+                if self.refresh:
+                    self.refresh.cancel()
+                self.refresh = asyncio.create_task(self.refresh_login())
         elif method == "account/rateLimits/updated":
             await self.report_limits(params)
         elif method == "skills/changed":

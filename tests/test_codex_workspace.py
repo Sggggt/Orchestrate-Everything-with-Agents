@@ -3,15 +3,76 @@
 import asyncio
 from types import SimpleNamespace
 import unittest
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 import httpx
 
+from oea.budgets.metering import account_key
+from oea.contracts.errors import RuntimeFault
 from oea.plugins.providers.catalog import BUNDLED_ROOTS
 from test_optional_agent_plugins import load_entry
 
 
 class CodexWorkspaceTests(unittest.IsolatedAsyncioTestCase):
+    async def test_only_changed_login_metadata_requires_a_new_native_probe(self):
+        module = load_entry(BUNDLED_ROOTS["codex"] / "adapter/profile.py", "test_codex_login_watch")
+        response = {"account": {"type": "chatgpt"}, "userId": "member",
+                    "workspaceRouting": {"chatgptAccountId": "workspace"}, "requiresOpenaiAuth": True}
+        client = SimpleNamespace(owner_home="owner", model_provider="openai", source_identity=module.login_identity(response),
+                                 login_revisions={"owner": 1})
+        with patch.object(module, "login_revision", side_effect=[1, 2, 2, 3]), \
+                patch.object(module, "source_login", AsyncMock(return_value=response)) as probe:
+            await module.confirm_login(client)
+            probe.assert_not_called()
+            await module.confirm_login(client)
+            await module.confirm_login(client)
+            probe.assert_awaited_once_with(client, "openai", "owner")
+            response["userId"] = "someone-else"
+            with self.assertRaises(RuntimeFault) as changed:
+                await module.confirm_login(client)
+            self.assertEqual(changed.exception.code, "LOGIN_CHANGED")
+
+    async def test_native_login_events_and_limits_remain_with_the_verified_subscription(self):
+        package = load_entry(BUNDLED_ROOTS["codex"] / "provider.py", "test_codex_account")
+        emitted = []
+        response = {"account": {"type": "chatgpt"}, "userId": "member",
+                    "workspaceRouting": {"chatgptAccountId": "personal"}, "requiresOpenaiAuth": True}
+        requests = []
+
+        async def request(method, params):
+            requests.append((method, params))
+            if method == "account/read":
+                return response
+            if method == "account/rateLimits/read":
+                return {"rateLimits": {"limitId": "default"}, "rateLimitsByLimitId": {
+                    "default": {"primary": {"usedPercent": 7}}, "extra": {"secondary": {"usedPercent": 10}}}}
+            self.fail(method)
+
+        async def emit(event):
+            emitted.append(event)
+
+        client = package.Provider(project="p", provider="codex", directory=None, emit=emit, executable=())
+        client.executor = object()
+        client.rpc = SimpleNamespace(request=request)
+        client.source_identity = package.login_identity(response)
+        await client.read_login(client.rpc)
+        self.assertEqual(requests[0], ("account/read", {"refreshToken": False}))
+        self.assertEqual([event["limits"]["limitId"] for event in emitted], ["default", "extra"])
+        self.assertEqual({event["account"] for event in emitted}, {account_key("codex", response)})
+        self.assertNotIn("member", str(emitted))
+        self.assertNotIn("personal", str(emitted))
+        emitted.clear()
+        response["workspaceRouting"] = {"chatgptAccountId": "other"}
+        await client.receive({"method": "account/updated", "params": {"authMode": "chatgpt"}})
+        await client.refresh
+        self.assertNotEqual(client.login, client.account)
+        await client.report_limits({"rateLimits": {"limitId": "other"}})
+        self.assertEqual(emitted, [{"kind": "provider.usage", "account": ""}])
+        response["account"] = {"type": "apiKey"}
+        with self.assertRaisesRegex(RuntimeFault, "changed"):
+            await client.read_login(client.rpc)
+        self.assertEqual(sum(method == "account/rateLimits/read" for method, _ in requests), 1)
+
     async def test_project_mcp_is_private_and_bound_to_the_calling_turn(self):
         package = load_entry(BUNDLED_ROOTS["codex"] / "provider.py", "test_codex_mcp")
         thread = SimpleNamespace(running=True, stopping=False, turn="active")

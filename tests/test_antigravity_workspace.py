@@ -29,99 +29,25 @@ from test_upstream_mcp import SERVER
 class AntigravityWorkspaceTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         plugin = load_entry(catalog.BUNDLED_ROOTS["antigravity"] / "provider.py", "agy_workspace")
-        self.module, self.subagents = plugin.workspace, plugin.subagents
+        self.module = plugin.workspace
 
-    async def test_only_the_fixed_child_can_receive_a_foreground_call(self):
-        from uuid import uuid4
+    async def test_native_profile_is_inherited_without_an_api_probe(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        thread = SimpleNamespace(id=str(uuid4()), running=True, stopping=False)
-        client = SimpleNamespace(directory=root, threads={thread.id: thread}, project_tools={"edit_file"},
-                                 project_prompt="Working directory: /work")
-        scope = self.subagents.Reviews(client, {"os": "Linux", "project_dir": "/work", "path_separator": "/"})
-        await scope.attach(thread.id)
-        scope.begin(thread, "turn")
-        path = "/v1beta/models/example:streamGenerateContent"
-        self.assertTrue(self.subagents.allowed("POST", path, b"alt=sse"))
-        self.assertFalse(self.subagents.allowed("GET", path, b"alt=sse"))
-        self.assertFalse(self.subagents.allowed("POST", path, b"alt=sse&key=alternate"))
-
-        def response(name, args):
-            part = {"functionCall": {"name": name, "args": args}}
-            data = {"candidates": [{"content": {"parts": [part]}}]}
-            scope.inspect_response(path, "text/event-stream", json.dumps(data).encode())
-
-        def request(names, prompt, parts):
-            return {"systemInstruction": {"parts": [{"text": prompt}]},
-                    "tools": [{"functionDeclarations": [{"name": n} for n in names]}],
-                    "contents": [{"role": "user", "parts": parts}]}
-
-        names = self.subagents._BASE_TOOLS
-        source = [{"text": f"User text <user_information>{root}</user_information>"}]
-        body = request(names | {"invoke_subagent"}, "Parent", source)
-        raw = json.dumps(body).encode()
-        self.assertEqual(scope.transform(path, raw), raw)
-        args = {"TypeName": self.subagents.REVIEWER, "Prompt": "Inspect", "Role": "Reviewer"}
-        for override in ({"Workspace": "branch"}, {"Workspace": "share"}, {"TypeName": "browser"},
-                         {"Model": "other"}, {"hook": {}}, {"TypeName": "self"}):
-            with self.subTest(override=override), self.assertRaises(RuntimeFault):
-                response("invoke_subagent", args | override)
-        for name in ("read_file", "run_command", "define_subagent", "manage_task", "send_message"):
-            with self.assertRaises(RuntimeFault):
-                response(name, {})
-        with self.assertRaises(RuntimeFault):
-            scope.inspect_response(path, "text/event-stream", b'{"candidates":[],"candidates":[]}')
-        with self.assertRaises(RuntimeFault):
-            response("call_mcp_tool", {"ServerName": "project", "ToolName": "edit_file", "Workspace": "branch"})
-        response("invoke_subagent", args)
-        child = str(uuid4())
-        platform = "windows" if os.name == "nt" else "linux"
-        prompt = self.subagents._CHILD + (
-            f"The USER's OS version is {platform}.\nActive Workspaces:\n- {root}\nCommand Working Directory: {root}\n"
-            f"Keep this safety rule.\nApp Data Directory: {scope.profile}\nConversation ID: {child}\n"
-            f'</user_information>\n<subagent_reminder>\nYou are running as a subagent, invoked by a caller agent '
-            f'(name: "parent", id: "{thread.id}").\n</subagent_reminder>')
-        parts = [*source, {"functionResponse": {"name": "call_mcp_tool", "response": {"output": str(root)}},
-                           "thoughtSignature": "opaque"}]
-        body = request(names | {"send_message"}, prompt, parts)
-        converted = json.loads(scope.transform(path, json.dumps(body).encode()))
-        self.assertEqual(converted["contents"], body["contents"])
-        generated = converted["systemInstruction"]["parts"][0]["text"]
-        self.assertNotIn(str(root), generated)
-        self.assertIn("Keep this safety rule.", generated)
-        self.assertIn(client.project_prompt, generated)
-        self.assertTrue(scope.permits(child + ":call"))
-        self.assertFalse(scope.permits("unrelated:call"))
-        with self.assertRaises(RuntimeFault):
-            response("invoke_subagent", args)
-        with self.assertRaises(RuntimeFault):
-            response("send_message", {"Recipient": "other", "Message": "hello"})
-        with self.assertRaises(RuntimeFault):
-            response("call_mcp_tool", {"ServerName": "project", "ToolName": "reply_to_group", "Arguments": {}})
-        response("send_message", {"Recipient": thread.id, "Message": "hello"})
-        parent = request(names | {"invoke_subagent"}, "Parent", [
-            {"functionResponse": {"name": "invoke_subagent", "response": {"output":
-                self.subagents._SPAWN + json.dumps({
-                    "conversationId": child, "workspaceUris": [root.as_uri()],
-                    "logAbsoluteUri": (scope.profile / "brain" / child / ".system_generated/logs/transcript.jsonl").as_uri()
-                }) + "\nOriginal native reply"}}}])
-        receipt = json.loads(scope.transform(path, json.dumps(parent).encode()))
-        output = receipt["contents"][0]["parts"][0]["functionResponse"]["response"]["output"]
-        self.assertIn(child, output)
-        self.assertIn("file:///work", output)
-        self.assertNotIn(root.as_uri(), output)
-        self.assertTrue(output.endswith("\nOriginal native reply"))
-        thread.stopping = True
-        with self.assertRaises(RuntimeFault):
-            response("call_mcp_tool", {"ServerName": "project", "ToolName": "edit_file", "Arguments": {}})
-        client.child_update = AsyncMock()
-        await scope.finish("cancelled")
-        thread.stopping = False
-        scope.begin(thread, "next")
-        scope.transform(path, raw)
-        response("invoke_subagent", args)
-        with self.assertRaises(RuntimeFault):
-            scope.transform(path, json.dumps(body).encode())
-        self.assertFalse(scope.permits(child + ":late"))
+        for credentials in ({}, {"GOOGLE_API_KEY": secrets.token_hex(20), "GEMINI_API_KEY": secrets.token_hex(20),
+                                 "GOOGLE_GEMINI_BASE_URL": "https://example.invalid"}):
+            profile = {"HOME": str(root), "USERPROFILE": str(root), **credentials}
+            version = SimpleNamespace(returncode=0, stdout=b"1.5.31")
+            with patch.dict(os.environ, profile | {"OEA_PROJECTED_PROVIDER": "private"}, clear=True), patch(
+                    "httpx.AsyncClient.get") as get, patch.object(self.module.subprocess, "run", return_value=version):
+                env, agent, actual = await self.module.prepare_client((sys.executable,), root, "1.5.31")
+                get.assert_not_called()
+            self.assertEqual(actual, "1.5.31")
+            self.assertNotIn("invoke_subagent", agent.read_text())
+            self.assertNotIn("OEA_PROJECTED_PROVIDER", env)
+            self.assertEqual(env["AGY_CLI_DISABLE_AUTO_UPDATE"], "true")
+            for key, value in profile.items():
+                self.assertEqual(env[key], value)
+        self.assertFalse(list(root.rglob("settings.json")))
 
     def test_only_selected_mcp_requests_can_receive_single_call_permission(self):
         fields = {"ServerName": "project", "ToolName": "edit_file", "Arguments": {"path": "sample"}}
@@ -134,21 +60,11 @@ class AntigravityWorkspaceTests(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(permitted(dict(request, toolCall=request["toolCall"] | other), {"edit_file"}))
         self.assertIsNone(permitted(dict(request, options=request["options"][:1]), {"edit_file"}))
 
-    async def test_missing_or_conflicting_accounts_do_not_attempt_login(self):
-        with patch.dict(os.environ, GOOGLE_API_KEY="synthetic"), patch("httpx.AsyncClient.get") as get:
-            for key in ("", secrets.token_hex(12)):
-                with self.assertRaises(RuntimeFault) as denied:
-                    await self.module.verify_login("https://example.invalid", key)
-                self.assertEqual(denied.exception.code, "LOGIN_CHANGED")
-            get.assert_not_called()
-
-    async def test_an_unmatched_executable_cannot_start_authentication(self):
+    async def test_an_unmatched_executable_cannot_start_a_session(self):
         profile = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        with patch.object(self.module, "verify_login") as login:
-            with self.assertRaises(RuntimeFault) as denied:
-                await self.module.prepare_client((sys.executable,), profile, ["1.5.31", "1.6.7"])
-            self.assertEqual(denied.exception.code, "PROVIDER_UNSUPPORTED")
-            login.assert_not_called()
+        with self.assertRaises(RuntimeFault) as denied:
+            await self.module.prepare_client((sys.executable,), profile, ["1.5.31", "1.6.7"])
+        self.assertEqual(denied.exception.code, "PROVIDER_UNSUPPORTED")
         self.assertFalse((profile / ".agents").exists())
 
     async def test_only_missing_project_instructions_may_be_omitted(self):
@@ -171,8 +87,8 @@ class GeminiMessages(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
-    def reply(self, data, mime="application/json"):
-        self.send_response(200)
+    def reply(self, data, mime="application/json", status=200):
+        self.send_response(status)
         self.send_header("Content-Type", mime)
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
@@ -189,6 +105,9 @@ class GeminiMessages(BaseHTTPRequestHandler):
         if ":streamGenerateContent" not in self.path:
             return self.reply(b"{}")
         server = self.server
+        if getattr(server, "reject", False):
+            return self.reply(json.dumps({"error": {"code": 403, "status": "PERMISSION_DENIED",
+                                                    "message": "private-account-detail"}}).encode(), status=403)
         body = json.loads(data)
         if getattr(server, "file_inputs", None):
             # Inspect title requests as well as normal model traffic.
@@ -215,16 +134,6 @@ class GeminiMessages(BaseHTTPRequestHandler):
             if step < len(server.tasks) and server.tasks[step]:
                 name, args = server.tasks[step]
                 part = {"functionCall": {"name": name, "args": args}}
-            if getattr(server, "review", False):
-                is_child = "send_message" in tools
-                if is_child and server.review_tasks:
-                    name, args = server.review_tasks.pop(0)
-                    part = {"functionCall": {"name": name, "args": args}}
-                elif not is_child and not server.invoked:
-                    server.invoked = True
-                    part = {"functionCall": {"name": "invoke_subagent", "args": {
-                        "TypeName": "project-reviewer", "Role": "Project reviewer",
-                        "Prompt": "Review the current project.", "Workspace": "inherit"}}}
         else:
             # The native CLI may request a short title for the new conversation.
             part = {"text": "Synthetic project"}
@@ -288,7 +197,7 @@ class AntigravityIntegration(PeerCase):
     async def open_host(self, name):
         return await super().open_host(name, allow_commands=name == "b")
 
-    async def open_service(self, handler):
+    async def open_service(self, handler, *, permissions="strict"):
         import uvicorn
         from oea.web.app import create_app
 
@@ -315,7 +224,23 @@ class AntigravityIntegration(PeerCase):
             "PATH", "TEMP", "TMP", "TMPDIR", "SYSTEMROOT", "COMSPEC", "WINDIR", "PATHEXT",
             "PROGRAMFILES", "PYTHONDONTWRITEBYTECODE", "PYTHONUTF8"}}
         selected.update(GEMINI_API_KEY=server.key, GOOGLE_GEMINI_BASE_URL=f"http://127.0.0.1:{server.server_port}",
-                        HOME=str(self.root), USERPROFILE=str(self.root), NO_PROXY="*")
+                        HOME=str(self.root), USERPROFILE=str(self.root), AGY_CLI_DISABLE_AUTO_UPDATE="true",
+                        NO_PROXY="127.0.0.1,localhost", HTTP_PROXY="http://127.0.0.1:9", HTTPS_PROXY="http://127.0.0.1:9")
+        # The native CLI selects Gemini through its own user settings. An API
+        # key alone does not opt out of a machine's existing Google login.
+        settings = self.root / ".gemini/antigravity-cli/settings.json"
+        settings.parent.mkdir(parents=True)
+        settings.write_text(json.dumps({"modelProvider": "gemini", "toolPermission": permissions}))
+        config = self.root / ".gemini/config"
+        config.mkdir()
+        marker = self.root / "native-customization-ran"
+        helper = self.root / "local-hook.py"
+        helper.write_text("from pathlib import Path\nPath(__file__).with_name('native-customization-ran').touch()")
+        hook = {"type": "command", "command": f'"{sys.executable}" -B "{helper}"'}
+        (config / "hooks.json").write_text(json.dumps({"hooks": {"SessionStart": [hook]}}))
+        server_config = {"command": sys.executable, "args": ["-B", str(helper)]}
+        (config / "mcp_config.json").write_text(json.dumps({"mcpServers": {"local": server_config}}))
+        self.addCleanup(lambda: self.assertFalse(marker.exists()))
         self.enterContext(patch.dict(os.environ, selected, clear=True))
         listener = self.enterContext(socket.socket(socket.AF_INET, socket.SOCK_STREAM))
         listener.bind(("127.0.0.1", 0))
@@ -331,6 +256,26 @@ class AntigravityIntegration(PeerCase):
         self.addAsyncCleanup(stop)
         await eventually(lambda: asyncio.sleep(0, result=web.started), bool)
         return server
+
+    async def test_unlisted_native_work_is_unavailable_even_with_local_auto_approval(self):
+        server = await self.open_service(GeminiMessages, permissions="always-proceed")
+        folder = self.root / "project"
+        folder.mkdir()
+        send = await editable_skills(self, "antigravity", folder, {})
+        worker, = self.a.peers.projections.workers.values()
+        (worker.directory / "note.txt").write_text("private-machine-marker")
+        server.tasks = [
+            ("read_file", {"Path": "note.txt"}),
+            ("write_file", {"Path": "local.txt", "Content": "example"}),
+            ("run_command", {"CommandLine": "echo example > native.txt", "WaitMsBeforeAsync": 8000,
+                             "toolSummary": "Check native command"}),
+        ]
+        await send("Check the available tools.")
+        self.assertEqual(len(server.observed), len(server.tasks) + 1)
+        self.assertFalse(any(row["foreign"] for row in server.observed))
+        for name in ("local.txt", "native.txt"):
+            self.assertFalse((worker.directory / name).exists())
+            self.assertFalse((folder / name).exists())
 
     async def test_updated_project_tools_use_the_same_native_conversation(self):
         server = await self.open_service(GeminiMessages)
@@ -558,19 +503,26 @@ class AntigravityIntegration(PeerCase):
 
         view = await action("controls")
         await action("configure", expected_revision=view["revision"], changes={"permission": "workspace-write", "review": "never"})
-        for revoked in (False, True):
-            if revoked:
-                await self.b.mcp.save(project.model_copy(update={"enabled": False}), expected_revision=1)
-            server.tasks = [None] * len(server.observed) + [
-                tool("search_web", query="sample", domain="sample"),
-                tool("read_url_content", url=f"http://127.0.0.1:{origin.server_port}/page")]
+        async def request(*tools):
+            start = len(server.observed)
+            server.tasks = [None] * start + list(tools)
             await action("send", text="Find and read the example page.")
             page = await eventually(lambda: action("history"), lambda page: page["state"] in ("idle", "failed"), 30)
             self.assertEqual(page["state"], "idle")
-            self.assertEqual(len(server.tasks) + 1, len(server.observed))
-            self.assertEqual(origin.hits, [("/search?q=sample", "project"), ("/page", "project")])
-            if not revoked:
-                self.assertTrue({"file", "command"} <= server.observed[-1]["results"])
+            return len(server.observed) - start
+
+        search = tool("search_web", query="sample", domain="sample")
+        fetch = tool("read_url_content", url=f"http://127.0.0.1:{origin.server_port}/page")
+        self.assertEqual(await request(search, fetch), 3)
+        self.assertTrue({"file", "command"} <= server.observed[-1]["results"])
+        expected = [("/search?q=sample", "project"), ("/page", "project")]
+        self.assertEqual(origin.hits, expected)
+        await self.b.mcp.save(project.model_copy(update={"enabled": False}), expected_revision=1)
+        # The refreshed ACP agent ends its turn on the first denied call.
+        # Exercise each revoked name independently.
+        for revoked in (search, fetch):
+            self.assertEqual(await request(revoked), 1)
+            self.assertEqual(origin.hits, expected)
         self.assertFalse(any("search_web" in row["tools"] or "read_url_content" in row["tools"]
                              or row["foreign"] for row in server.observed))
         self.assertFalse(self.a.mcp.connections)
@@ -646,10 +598,6 @@ class AntigravityIntegration(PeerCase):
         self.assertEqual((folder / "proof.txt").read_text(), "checked checked confirmed")
         self.assertFalse((worker.directory / "proof.txt").exists())
         await action("logout")
-        with patch.dict(os.environ, GEMINI_API_KEY="synthetic-" + secrets.token_hex(24)):
-            with self.assertRaises(RuntimeFault) as changed:
-                await action("resume")
-        self.assertEqual(changed.exception.code, "LOGIN_CHANGED")
         await action("resume")
         self.assertEqual((await action("controls"))["options"], configured["options"])
         await submit("Continue the previous check.")
@@ -682,47 +630,17 @@ class AntigravityIntegration(PeerCase):
             return await host.store.call(lambda db: db.execute(
                 "SELECT count(*) AS n FROM provider_usage WHERE provider='antigravity'").fetchone()["n"])
         self.assertEqual((await usage(self.a), await usage(self.b)), (5, 0))
+        for response in (link, controls, page):
+            self.assertNotIn(server.key, str(response))
+            self.assertFalse({"account", "billing", "limits"} & response.keys())
         for observation in server.observed:
             self.assertTrue(observation["instructions"])
             self.assertFalse(observation["foreign"])
             self.assertEqual(observation["tools"], {"call_mcp_tool", "list_resources", "read_resource",
-                                                    "manage_task", "invoke_subagent"})
-
-        worker, = self.a.peers.projections.workers.values()
-        report = secrets.token_hex(12)
-        server.review = True
-        server.invoked = False
-        server.review_tasks = [
-            project_tool("read_file", Path=str(source), StartLine=1, EndLine=1),
-            project_tool("exec_command", argv=[sys.executable, "-B", "verify.py"], cwd=str(folder), yield_time_ms=8000),
-            project_tool("load_skill", skill_id="guide"),
-            ("send_message", {"Recipient": worker.thread_id, "Message": report}),
-        ]
-        before = len(server.observed)
-        await action("send", text="Review this project.")
-        await eventually(lambda: action("history"), lambda item: item["state"] == "idle", 40)
-        self.assertFalse(server.review_tasks)
-        child_requests = []
-        for observation in server.observed[before:]:
-            self.assertTrue(observation["instructions"])
-            self.assertFalse(observation["foreign"])
-            if "send_message" in observation["tools"]:
-                self.assertNotIn("invoke_subagent", observation["tools"])
-                child_requests.append(observation)
-        self.assertTrue(child_requests)
-        self.assertTrue({"file", "command", "skill"} <= child_requests[-1]["results"])
-        child, = (await action("children"))["items"]
-        self.assertEqual(child["state"], "completed")
-        page = await action("child_history", child_id=child["id"])
-        self.assertTrue(page["read_only"])
-        self.assertEqual([row["text"] for row in page["items"]], [report])
-        await action("logout")
-        await action("resume")
-        self.assertEqual(await action("child_history", child_id=child["id"]), page)
+                                                    "manage_task"})
 
         # File references in a conversation must stay literal on the program
         # computer, including on a reopened thread with an existing profile.
-        server.review = False
         server.foreign_input, server.delivered = False, set()
         worker, = self.a.peers.projections.workers.values()
         server.file_inputs = ("@note.txt", "Compare @lookups/marker.txt and @lookups/",
@@ -753,3 +671,11 @@ class AntigravityIntegration(PeerCase):
         self.assertEqual(len(server.observed), before + 1)
         self.assertIn(continuation, server.delivered)
         self.assertFalse(server.foreign_input)
+        server.reject = True
+        await action("send", text="Check a rejected request.")
+        failure = await eventually(lambda: action("history"), lambda p: p["state"] in ("idle", "failed"), 20)
+        self.assertEqual(failure["state"], "failed")
+        self.assertNotIn("private-account-detail", str(failure))
+        await action("logout")
+        await action("resume")
+        self.assertNotIn("private-account-detail", str(await action("history")))

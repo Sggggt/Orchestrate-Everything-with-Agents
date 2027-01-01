@@ -56,7 +56,9 @@ On the computer that runs the tools, open **Usage settings** and choose which co
 
 ### Shared operations
 
-Quota windows are matched by provider and a fingerprint of a stable account identifier. Unidentified readings remain available by device without assigning account numbers. A live window takes precedence over history only for the same identified account.
+Quota readings match by provider, stable account identity and meter. Desktop and Android show each identified account once, with separate limits for different meters. A live observation takes precedence over imported history for the same account and meter. A Codex chat shows only its own account's main limit. Without a confirmed Codex identity the chat shows no quota.
+
+Expand **Unattributed quota readings** to see snapshots without an account ID. These can come from a previously displayed account. If a provider has no identified account in the selected view, the most recent unidentified reading stays visible and the remaining readings can be expanded. These display rules leave historical usage and provider billing unchanged.
 
 - `usage.summary` accepts `days` (1, 7, 30 or 90), `offset` (minutes east of UTC), optional `project_id` and `refresh`. Each device returns `items`, `limits`, `updated_at`, inclusive `period_start` and exclusive `period_end` in milliseconds. An offline snapshot is used only within its original reporting period. Manual refresh also asks authorized computers to scan history, with one forced scan per receiving computer per ten seconds. Amounts are integer millionths of the indicated currency. An item with `time_precision=aggregate` has `bucket=-1`.
 - `usage.settings` reads local source choices, device grants, built-in prices and overrides.

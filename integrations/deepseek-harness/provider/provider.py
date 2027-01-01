@@ -8,8 +8,9 @@ import re
 import shutil
 import subprocess
 import sys
+from urllib.parse import urlsplit
 
-import httpx
+import yaml
 
 from oea.contracts.errors import RuntimeFault, require
 from oea.plugins.providers.acp_workspace import ACPWorkspaceProvider
@@ -31,21 +32,118 @@ SESSION_PLUGINS = frozenset("""
     subagent subagent-spawn-in-process tool-subagent tool-fs web
     session-persistence-jsonl session-data-persisted session-projection storage storage-json
     storage-domain sandbox-policy approval token-meter compaction-basic session-checkpoint-policy
-    tool-result-pruner tools tool-registry-native system-prompt agent-loop llm-deepseek
+    tool-result-pruner tools tool-registry-native system-prompt agent-loop
     acp-app-startup acp
 """.split())
+MODEL_ROUTES = {"deepseek-official": "llm-deepseek", "deepseek-account": "llm-deepseek-account"}
+MODEL_FIELDS = {"id", "name", "description", "contextWindow", "maxTokens", "imagePixelBudget", "imageTargetBytes",
+                "systemPromptUpdate", "toolUpdate", "inputModalities"}
+UNSUPPORTED_MODEL = "请在 DeepSeek Harness 中选择可用的原生模型连接。"
 
 
-def workspace_overlay(tree, sessions):
+def model_entries(data, names, *, preset=False):
+    """Read only named configuration nodes. Never evaluate Cordis expressions or inserts."""
+    loader = yaml.SafeLoader(data)
+    try:
+        document = loader.get_single_node()
+        if document is None:
+            return {}
+        require(isinstance(document, yaml.SequenceNode), "PROVIDER_UNSUPPORTED", UNSUPPORTED_MODEL)
+        selected = {}
+        for entry in document.value:
+            if not isinstance(entry, yaml.MappingNode):
+                continue
+            name = next((v.value for k, v in entry.value if k.value == "id" and isinstance(v, yaml.ScalarNode)), None)
+            if name not in names:
+                continue
+            require(name != "credentials", "PROVIDER_UNSUPPORTED", UNSUPPORTED_MODEL)
+            layer = loader.construct_object(entry, deep=True)
+            config = layer.get("config")
+            require(isinstance(config, dict) and not layer.get("disabled") and
+                    (preset or not layer.keys() - {"id", "config", "disabled"}), "PROVIDER_UNSUPPORTED", UNSUPPORTED_MODEL)
+            selected.setdefault(name, {}).update(config)
+        return selected
+    except (yaml.YAMLError, RecursionError):
+        raise RuntimeFault("PROVIDER_UNSUPPORTED", UNSUPPORTED_MODEL) from None
+    finally:
+        loader.dispose()
+
+
+def model_profile(home, desktop, *, workspace):
+    """Only the public selection and built-in model services can cross the profile boundary."""
+    settings = {}
+    for profile in ("desktop" if desktop else "tui", "acp"):
+        path = home / "profiles" / profile / "cordis.patch.yml"
+        if not path.is_file():
+            continue
+        require(path.resolve() == path, "PROVIDER_UNSUPPORTED", UNSUPPORTED_MODEL)
+        names = {"agent-default-model"}
+        if workspace:
+            names.update(("credentials", *MODEL_ROUTES.values()))
+        if profile == "acp":
+            names.add("acp")
+        try:
+            settings.update(model_entries(path.read_bytes(), names))
+        except OSError:
+            raise RuntimeFault("PROVIDER_UNSUPPORTED", UNSUPPORTED_MODEL) from None
+    return settings
+
+
+def model_selection(tree, settings):
+    # The bundled ACP entry can lag behind the agent default. A user's explicit
+    # ACP selection takes precedence; never replace it with a hard-coded alias.
+    default = model_entries(tree, {"agent-default-model"}, preset=True).get("agent-default-model", {})
+    route = {**default, **settings.get("agent-default-model", {}), **settings.get("acp", {})}
+    require(all(isinstance(route.get(k), str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,119}", route[k])
+                for k in ("provider", "model")), "PROVIDER_UNSUPPORTED", UNSUPPORTED_MODEL)
+    return {k: route[k] for k in ("provider", "model")}
+
+
+def check_model_config(service, config):
+    """Accept only declarative settings of the selected built-in route."""
+    specific = {"apiKeyEnv", "models"} if service == "llm-deepseek" else {"modelOverrides"}
+    common = {"baseURL", "thinking", "reasoningEffort", "maxTokens", "defaultContextWindow"}
+    require(config.keys() <= common | specific and config.get("apiKeyEnv", "DEEPSEEK_API_KEY") == "DEEPSEEK_API_KEY"
+            and all(isinstance(config.get(k), (str, int, type(None))) for k in common),
+            "PROVIDER_UNSUPPORTED", UNSUPPORTED_MODEL)
+    models, overrides = config.get("models") or [], config.get("modelOverrides") or {}
+    require(isinstance(models, list) and isinstance(overrides, dict), "PROVIDER_UNSUPPORTED", UNSUPPORTED_MODEL)
+    for item in [*models, *overrides.values()]:
+        require(isinstance(item, dict) and item.keys() <= MODEL_FIELDS, "PROVIDER_UNSUPPORTED", UNSUPPORTED_MODEL)
+        for key, value in item.items():
+            if key == "inputModalities" and isinstance(value, list):
+                require(all(isinstance(v, str) for v in value), "PROVIDER_UNSUPPORTED", UNSUPPORTED_MODEL)
+            else:
+                require(isinstance(value, (str, int, type(None))), "PROVIDER_UNSUPPORTED", UNSUPPORTED_MODEL)
+    if config.get("baseURL"):
+        try:
+            url = urlsplit(config["baseURL"])
+            require(not url.username and not url.password and not url.query and not url.fragment and url.hostname and
+                    (url.scheme == "https" or url.scheme == "http" and url.hostname in ("127.0.0.1", "::1")),
+                    "PROVIDER_UNSUPPORTED", UNSUPPORTED_MODEL)
+        except (ValueError, AttributeError):
+            raise RuntimeFault("PROVIDER_UNSUPPORTED", UNSUPPORTED_MODEL) from None
+
+
+def workspace_overlay(tree, sessions, home, desktop):
     """Keep the native session and tool layers without local execution backends."""
     require(hashlib.sha256(tree).hexdigest() == ACP_TREE, "PROVIDER_UNSUPPORTED", "Harness ACP preset changed")
+    settings = model_profile(home, desktop, workspace=True)
+    selection = model_selection(tree, settings)
+    service = MODEL_ROUTES.get(selection["provider"])
+    require(service, "PROVIDER_UNSUPPORTED", UNSUPPORTED_MODEL)
     layers = [{"id": name, "disabled": True} for name in re.findall(r"^- id: (.+)$", tree.decode(), re.M)
-              if name not in SESSION_PLUGINS]
+              if name not in SESSION_PLUGINS and name != service]
+    config = settings.get(service, {})
+    if config:
+        check_model_config(service, config)
+        layers.append({"id": service, "config": config})
     layers.extend([
+        {"id": "credentials", "config": {"dshHome": str(home)}},
+        {"id": "agent-default-model", "config": selection},
         {"id": "session-persistence-jsonl", "config": {"root": str(sessions)}},
         {"id": "web", "config": {"searchProvider": "project", "fetchProvider": "project"}},
-        {"id": "acp", "inject": ["acpAppStartup", "projectRuntime"],
-         "config": {"provider": "deepseek-official", "model": "deepseek-flash"}},
+        {"id": "acp", "inject": ["acpAppStartup", "projectRuntime"], "config": selection},
     ])
     return layers
 
@@ -85,26 +183,6 @@ def inspect_client(executable, home, env, *args):
     return result.stdout
 
 
-async def verify_identity(endpoint, key):
-    """Use the native API-key provider's own authenticated model listing, without starting a turn."""
-    require(key, "LOGIN_CHANGED", "DeepSeek Harness requires a configured API key")
-    try:
-        url = httpx.URL(endpoint)
-        require(not url.userinfo and not url.query and not url.fragment and url.host and
-                (url.scheme == "https" or url.scheme == "http" and url.host in ("127.0.0.1", "::1")),
-                "PROVIDER_UNSUPPORTED", "Unsupported DeepSeek endpoint")
-        async with httpx.AsyncClient(follow_redirects=False, trust_env=False) as client:
-            response = await client.get(url.copy_with(path="/models"), headers={"Authorization": "Bearer " + key})
-            response.raise_for_status()
-            listing = response.json()
-    except (httpx.HTTPError, httpx.InvalidURL, ValueError):
-        raise RuntimeFault("LOGIN_CHANGED", "Could not verify DeepSeek API access") from None
-    require(isinstance(listing, dict) and isinstance(listing.get("data"), list)
-            and any(isinstance(item, dict) and item.get("id") for item in listing["data"]),
-            "LOGIN_CHANGED", "No available DeepSeek models")
-    return hashlib.sha256((endpoint + "\0" + key).encode()).hexdigest()
-
-
 class Provider(ACPWorkspaceProvider, ACP):
     native_id_field = "session_id"
     archive = True
@@ -125,11 +203,29 @@ class Provider(ACPWorkspaceProvider, ACP):
             binary = shutil.which("dsh")
             require(binary and Path(binary).is_absolute(), "PROVIDER_MISSING", "未找到 dsh。")
             self.executable = [binary]
-        # The bundled ACP preset can still reference a retired alias. Only override this worker.
+
+    def set_overlay(self, layers):
         overlay = Path(self.runtime.name) / "profile.yml"
-        overlay.write_text(json.dumps([{"id": "acp", "config": {
-            "provider": "deepseek-official", "model": "deepseek-flash"}}]), encoding="utf-8")
+        overlay.write_text(json.dumps(layers, ensure_ascii=False), encoding="utf-8")
         self.startup_arguments = ("--patch", str(overlay))
+
+    @staticmethod
+    def native_home():
+        home = Path(os.environ.get("DSH_HOME") or Path.home() / ".dsh")
+        require(home.is_absolute(), "PROVIDER_UNSUPPORTED", UNSUPPORTED_MODEL)
+        return home
+
+    def clean_environment(self):
+        home = Path(self.runtime.name)
+        env = {k: os.environ[k] for k in os.environ if k.upper() in
+               {"PATH", "SYSTEMROOT", "COMSPEC", "WINDIR", "LANG", "PATHEXT"}}
+        env.update({k: str(home) for k in ("HOME", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "TEMP", "TMP")})
+        if self.desktop:
+            env["ELECTRON_RUN_AS_NODE"] = "1"
+        else:
+            env.update(TMPDIR=str(home), XDG_CONFIG_HOME=str(home / "config"), XDG_CACHE_HOME=str(home / "cache"))
+        env.update(DSH_HOME=str(home / "profile"), DSH_PERMISSION_MODE="read-only")
+        return env
 
     async def project_context(self, environment):
         path = PureWindowsPath if environment["path_separator"] == "\\" else PurePosixPath
@@ -151,22 +247,14 @@ class Provider(ACPWorkspaceProvider, ACP):
         online = environment["network"] == "allow"
         require(not online or environment["commands"] or any(t.get("id") for t in environment["tools"]),
                 "PROVIDER_UNSUPPORTED", "Enable commands or a project service to use its network")
-        # A clean profile excludes saved plugins, account switches, startup hooks
-        # and user configuration. Only native conversation logs survive a restart.
+        # A clean profile excludes user plugins, commands and startup hooks.
         home = Path(self.runtime.name)
-        env = {k: v for k, v in os.environ.items() if k.upper() in
-               {"PATH", "SYSTEMROOT", "COMSPEC", "WINDIR", "LANG", "PATHEXT"}}
-        env.update({k: str(home) for k in ("HOME", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "TEMP", "TMP")})
-        if self.desktop:
-            env["ELECTRON_RUN_AS_NODE"] = "1"
-        else:
-            env.update(TMPDIR=str(home), XDG_CONFIG_HOME=str(home / "config"), XDG_CACHE_HOME=str(home / "cache"))
-        env.update(DSH_HOME=str(home / "profile"), DSH_PERMISSION_MODE="read-only")
+        env = self.clean_environment()
 
         version = await asyncio.to_thread(inspect_client, self.executable, home, env, "--version")
         require(version.decode().strip() == BUILD, "PROVIDER_UNSUPPORTED", "Unsupported Harness version")
         tree = await asyncio.to_thread(inspect_client, self.executable, home, env, "acp", "--dump-config")
-        overlay = workspace_overlay(tree, self.directory / "sessions")
+        overlay = workspace_overlay(tree, self.directory / "sessions", self.native_home(), self.desktop)
         policy = {"workspaceRoot": environment["project_dir"],
                   "mode": "workspace-write" if environment["write"] else "read-only"}
         if linux_cli and environment["os"] == "Windows":
@@ -189,17 +277,14 @@ class Provider(ACPWorkspaceProvider, ACP):
                                                     "write": environment["write"], "edit": environment["write"]}})
         if rg:
             overlay.append({"id": "tool-fs-search", "disabled": False})
-        endpoint = os.environ.get("DEEPSEEK_BASE_URL") or "https://api.deepseek.com/anthropic"
-        key = os.environ.get("DEEPSEEK_API_KEY")
-        account = await verify_identity(endpoint, key)
         context = await self.project_context(environment)
         # The system-prompt plugin interprets template variables in this field.
         require("}}" not in context.partition("{{")[2], "PROVIDER_UNSUPPORTED",
                 "Harness cannot preserve literal template references")
         overlay.append({"id": "system-prompt", "config": {"personaSuffix": context}})
-        Path(self.startup_arguments[1]).write_text(json.dumps(overlay, ensure_ascii=False), encoding="utf-8")
-        self.launch_environment = dict(env, DEEPSEEK_API_KEY=key, DEEPSEEK_BASE_URL=endpoint)
-        return {"build": BUILD, "account": account, "write": environment["write"], "confirm": True,
+        self.set_overlay(overlay)
+        self.launch_environment = env
+        return {"build": BUILD, "write": environment["write"], "confirm": True,
                 "routes": {"files": "project", "tools": "project", "instructions": "project",
                            "commands": "project" if environment["commands"] else "disabled",
                            "network": "project" if online else "disabled", "children": "project", "background": "disabled"}}
@@ -384,10 +469,28 @@ class Provider(ACPWorkspaceProvider, ACP):
     async def connect(self):
         # Environment is local to the isolated worker, never the OEA host.
         if self.workspace_client:
-            if not self.rpc or self.rpc.reader.done():
-                self.runtime_ready = False
-                self.native_policy = None
-            return await super().connect()
+            if self.rpc and not self.rpc.reader.done():
+                return await super().connect()
+            self.runtime_ready = False
+            self.native_policy = None
+            # Forward only the native client's declared environment at launch.
+            # Authentication and model discovery belong to Harness.
+            clean = self.launch_environment
+            self.launch_environment = {**clean, **{k: v for k, v in os.environ.items()
+                                       if k in {"DEEPSEEK_API_KEY", "DEEPSEEK_BASE_URL"}}}
+            try:
+                return await super().connect()
+            finally:
+                self.launch_environment = clean
+        if not self.startup_arguments and (self.desktop or len(self.executable) == 1):
+            tree = await asyncio.to_thread(inspect_client, self.executable, Path(self.runtime.name),
+                                           self.clean_environment(), "acp", "--dump-default-config")
+            # Ordinary ACP sessions load their own profile and credential service.
+            route = model_selection(tree, model_profile(self.native_home(), self.desktop, workspace=False))
+            self.set_overlay([{"id": "acp", "config": route}])
+        elif not self.startup_arguments:
+            # A custom ACP launcher owns its model selection but still expects a patch list.
+            self.set_overlay([])
         if self.desktop:
             os.environ["ELECTRON_RUN_AS_NODE"] = "1"
         if self.projected:

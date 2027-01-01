@@ -12,11 +12,10 @@ from oea.plugins.providers.projection import elicitation, mcp_server
 from oea.plugins.providers.acp_children import ACPChildren
 from oea.plugins.providers.acp_workspace import ACPWorkspaceProvider
 from oea.plugins.providers.group_reply import prompt as group_prompt
-from oea.plugins.providers.model_channel import ModelChannel
 from oea.plugins.providers.workspace import WorkspaceTools
 from oea.security.files import atomic_write
 from . import workspace
-from .adapter import project_tools, subagents
+from .adapter import project_tools
 from .adapter.prompts import permission
 from oea.storage.persistence import encode
 from oea.plugins.providers.activity import activity, joined, plan_text
@@ -328,6 +327,13 @@ class Antigravity(ACPChildren, CLIProvider):
                                       content["text"], replay=replay)
             elif kind in ("agent_message_chunk", "user_message_chunk") and content.get("type") == "text":
                 text = content["text"]
+                # The CLI sends executor diagnostics as a single ordinary ACP
+                # text chunk and may report end_turn even on an API rejection.
+                if (self.workspace_client and kind == "agent_message_chunk"
+                        and text.startswith("\n⚠ agent executor error:")):
+                    if thread.running:
+                        self.executor_error = True
+                    return
                 if thread.running:
                     if kind == "agent_message_chunk":
                         await thread.changed(text)
@@ -355,8 +361,6 @@ class Antigravity(ACPChildren, CLIProvider):
                 thread.detail = failure
                 await thread.changed()
         elif failure:
-            if self.workspace_client:
-                await self.reviews.finish("failed")
             await thread.finish("failed", failure)
         else:
             if self.workspace_client and result.get("usage"):
@@ -365,62 +369,43 @@ class Antigravity(ACPChildren, CLIProvider):
                 model = thread.controls.options.get("model")
                 usage = result["usage"]
                 await self.emit({"kind": "provider.usage", "thread_id": thread.id, "record": self.turn_id,
-                                 "billing": "api", "model": model[1]["value"] if model else None,
+                                 "billing": "unknown", "model": model[1]["value"] if model else None,
                                  "usage": {"input_tokens": usage.get("inputTokens"),
                                            "output_tokens": usage.get("outputTokens"),
                                            "cached_input_tokens": usage.get("cachedReadTokens"),
                                            "cache_write_tokens": usage.get("cachedWriteTokens")}})
             reason = result["stopReason"]
-            if self.workspace_client:
-                await self.reviews.finish(reason)
             if reason == "cancelled":
                 await thread.finish("interrupted")
-            elif reason == "end_turn":
+            elif reason == "end_turn" and not (self.workspace_client and self.executor_error):
                 await thread.finish("idle")
             else:
                 await thread.finish("failed", "Antigravity 未能完成本次请求，请检查电脑端。")
 
 
 class Provider(ACPWorkspaceProvider, Antigravity):
-    channel = None
 
     async def verify_workspace(self, environment):
         require((environment.get("os"), environment.get("path_separator")) in {("Windows", "\\"), ("Linux", "/")},
                 "PROVIDER_UNSUPPORTED", "Expected a Windows or Linux project")
-        self.launch_environment, account, self.definition, self.build = await workspace.prepare_client(
+        self.launch_environment, self.definition, self.build = await workspace.prepare_client(
             self.executable, self.directory, getattr(self, "workspace_build", None))
-        self.startup_arguments = ("--agent", workspace.AGENT, "--disable-telemetry",
-                                  "--include-default-customizations=false")
+        self.startup_arguments = workspace.arguments(self.directory)
         preferred = project_tools.web_names(environment)
         project = WorkspaceTools(environment, self.workspace_call, preferred=preferred)
         tools = project_tools.declarations(project.declarations())
         self.project_prompt = await workspace.project_prompt(environment, self.workspace_call, tools)
         self.project_tools = {item["name"] for item in tools}
-        self.reviewer = self.definition.with_name(subagents.REVIEWER + ".md")
-        atomic_write(self.reviewer, subagents.DEFINITION.encode())
-        self.reviews = subagents.Reviews(self, environment)
-        env = self.launch_environment
-        self.channel = ModelChannel(env.pop("GOOGLE_GEMINI_BASE_URL"), auth_header="x-goog-api-key",
-                                    api_key=env.pop("GEMINI_API_KEY"), allowed=subagents.allowed,
-                                    transform=self.reviews.transform, inspect_response=self.reviews.inspect_response)
-        env.update(GOOGLE_GEMINI_BASE_URL=await self.channel.start(), GEMINI_API_KEY=self.channel.token)
         self.options_file = self.directory / "project-options.json"
         self.permissions = json.loads(self.options_file.read_bytes()) if self.options_file.is_file() else {}
         self.writable = environment["write"]
-        return {"build": self.build, "account": account, "preferred_tools": preferred,
+        return {"build": self.build, "preferred_tools": preferred,
                 "write": self.writable and self.permissions.get("permission") == "workspace-write",
                 "confirm": self.permissions.get("review") != "never",
                 "routes": {"files": "project", "commands": "project" if environment["commands"] else "disabled",
                            "tools": "project", "instructions": "project",
                            "network": "project" if environment["network"] == "allow" else "disabled",
-                           "children": "project", "background": "disabled"}}
-
-    async def close(self):
-        try:
-            await super().close()
-        finally:
-            if self.channel:
-                await self.channel.close()
+                           "children": "disabled", "background": "disabled"}}
 
     async def initialize(self, rpc):
         if not self.workspace_client:
@@ -440,8 +425,7 @@ class Provider(ACPWorkspaceProvider, Antigravity):
             return super().session_options()
         # A missing --agent definition makes the CLI fall back to its general
         # agent. Do not allow that fallback on session creation or reload.
-        require(self.definition.is_file() and self.definition.read_bytes() == workspace.DEFINITION.encode()
-                and self.reviewer.is_file() and self.reviewer.read_bytes() == subagents.DEFINITION.encode(),
+        require(self.definition.is_file() and self.definition.read_bytes() == workspace.DEFINITION.encode(),
                 "PROVIDER_UNSUPPORTED", "The dedicated Antigravity agent is unavailable")
         bridge = mcp_server(self.provider, workspace=True)
         bridge["args"] = ["-I", "-B", str(Path(project_tools.__file__).resolve())]
@@ -456,8 +440,8 @@ class Provider(ACPWorkspaceProvider, Antigravity):
             return
         active = thread and thread.running and not thread.stopping and thread.id == params.get("sessionId")
         identity = params.get("toolCall", {}).get("toolCallId", "")
-        active = active and self.reviews.permits(identity)
-        group = getattr(self, "group_active", False) and active and ":" not in identity
+        active = active and isinstance(identity, str) and identity and ":" not in identity
+        group = getattr(self, "group_active", False) and active
         names = self.project_tools | {"reply_to_group"} if group else self.project_tools
         choice = workspace.permission(params, names) if active else None
         result = {"outcome": "selected", "optionId": choice} if choice else {"outcome": "cancelled"}
@@ -542,16 +526,11 @@ class Provider(ACPWorkspaceProvider, Antigravity):
             require(not text.lstrip().startswith("/"), "PERMISSION_DENIED",
                     "Use the project conversation settings instead of CLI commands")
             self.turn_id = identity()
-            self.reviews.begin(thread, self.turn_id)
-        try:
-            return await super().submit(thread, text, images)
-        except BaseException:
-            if self.workspace_client:
-                await self.reviews.finish("failed")
-            raise
+            if not thread.running:
+                self.executor_error = False
+        return await super().submit(thread, text, images)
 
     async def acp_mode(self, thread, result):
         if self.workspace_client:
             self.workspace_client.update(thread, result)
-            await self.reviews.attach(thread.id)
         await super().acp_mode(thread, result)

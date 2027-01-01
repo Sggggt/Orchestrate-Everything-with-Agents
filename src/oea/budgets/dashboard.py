@@ -61,15 +61,26 @@ def summary_rows(records, prefs, start, step):
     return list(groups.values())
 
 
-def quota_rows(db, provider=None):
+def quota_rows(db, provider=None, account=None):
     result = []
-    for row in rows(db, "SELECT * FROM provider_limits WHERE (? IS NULL OR provider=?) ORDER BY imported,measured_at DESC",
-                    (provider, provider)):
-        row["windows"] = json.loads(row.pop("windows_json"))
-        # Known accounts are unique by (provider, account) in storage. An
-        # unidentified history snapshot never supersedes a live observation.
+    accounts = {}
+    for row in rows(db, """SELECT * FROM provider_limits WHERE (? IS NULL OR provider=?)
+                    ORDER BY instr(account, ':')>0,imported,measured_at DESC""", (provider, provider)):
+        row["account"], _, bucket = row["account"].partition(":")
         if row["account"] == "imported":
             row["account"] = ""
+        if account is not None and (row["account"] != account or bucket):
+            continue
+        row["windows"] = json.loads(row.pop("windows_json"))
+        if bucket:
+            for window in row["windows"]:
+                window.update(limit_id=bucket, measured_at=row["measured_at"], imported=row["imported"])
+        if row["account"]:
+            key = row["provider"], row["account"]
+            if key in accounts:
+                accounts[key]["windows"].extend(row["windows"])
+                continue
+            accounts[key] = row
         result.append(row)
     return result
 
@@ -139,9 +150,11 @@ class UsageCenter:
         records = provider_rows(db, 0, now_ms() + 1, conversation=route["conversation_id"])
         items = summary_rows(records, prefs, 0, 0)
         api = any(r["billing"] == "api" for r in items)
-        quotas = [] if limited or api else quota_rows(db, route["provider"])
-        if account is not None:
-            quotas = [q for q in quotas if q["account"] == account]
+        # A session with no confirmed Codex identity cannot claim an old
+        # anonymous reading (or the only known account on this computer).
+        # Match the exact slot. Other meters may apply to another model or tool.
+        provider = route["provider"]
+        quotas = [] if limited or api or (provider == "codex" and not account) else quota_rows(db, provider, account)
         return {"items": items, "limits": quotas if len(quotas) == 1 else []}
 
     async def settings(self):
@@ -224,7 +237,7 @@ class UsageCenter:
                     origins = {}
                     for value in values:
                         metering.save(db, value, imported=True, origins=origins)
-                    for account, (stamp, windows) in (latest or {}).items():
+                    for (account, _), (stamp, windows) in (latest or {}).items():
                         metering.limits(db, provider, account, windows, stamp, imported=True)
                     if state is not None:
                         db.execute("INSERT OR REPLACE INTO usage_files VALUES(?,?,?)", (provider, source, encode(state)))

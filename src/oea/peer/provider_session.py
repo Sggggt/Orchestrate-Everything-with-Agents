@@ -80,21 +80,21 @@ async def reset_writer(worker):
     projections.routes[worker.projection] = worker, worker.project
 
 
-async def attach(worker, binding, expected=None, *, revision=None):
+async def attach(worker, binding, *, restoring=False, revision=None):
     """No native operation, including resume and automatic discovery, precedes this handshake."""
     builds = catalog.workspace_build(worker.registration)
     offered = binding["build"]
-    compatible = offered == builds if expected is None else catalog.accepts_build(builds, offered)
+    compatible = offered == builds if not restoring else catalog.accepts_build(builds, offered)
     require(builds and compatible and binding["revision"] == worker.registration.revision,
             "PROVIDER_UNSUPPORTED", "The client or adapter changed")
     previous = worker.workspace
     worker.workspace = binding
     env = binding["environment"]
-    if expected and not revision and not binding.get("catalog_revision"):
+    if restoring and not revision and not binding.get("catalog_revision"):
         # An older saved binding may predate workspace edits. Probe only on its first restoration.
         description = await work_call(worker.authority, worker, None, {"action": "describe"})
         binding["catalog_revision"] = description.get("catalog_revision")
-    if expected and (revision or binding.get("catalog_revision")):
+    if restoring and (revision or binding.get("catalog_revision")):
         snapshot = await work_call(worker.authority, worker, None,
                                    {"action": "catalog", "declarations": True, "snapshot": True})
         require(not revision or snapshot["catalog_revision"] == revision,
@@ -116,7 +116,7 @@ async def attach(worker, binding, expected=None, *, revision=None):
     if tools:
         bind_names(tools, binding)
         env = dict(env, tools=[*env["tools"], *tools])
-    if (expected and worker.provider in {"deepseek-harness", "hermes"} and not env["commands"]
+    if (restoring and worker.provider in {"deepseek-harness", "hermes"} and not env["commands"]
             and env["network"] == "allow" and not any(t.get("id") for t in tools)):
         env = dict(env, network="deny")
     if previous:
@@ -127,8 +127,8 @@ async def attach(worker, binding, expected=None, *, revision=None):
                 return "live"
         await reset_writer(worker)
     result = await worker.call("bind_workspace", environment=env)
-    require(catalog.accepts_build(offered, result.get("build")) and isinstance(result.get("account"), str) and result["account"],
-            "PROVIDER_UNSUPPORTED", "A verified client and login are required")
+    require(catalog.accepts_build(offered, result.get("build")),
+            "PROVIDER_UNSUPPORTED", "A verified native client is required")
     routes = result.get("routes")
     require(isinstance(routes, dict) and set(routes) == {"files", "commands", "network", "tools", "instructions",
             "background", "children"} and all(v in ("project", "disabled", "unsupported") for v in routes.values()),
@@ -146,8 +146,14 @@ async def attach(worker, binding, expected=None, *, revision=None):
             required.add(field)
     require(all(routes[field] == "project" for field in required), "PROVIDER_UNSUPPORTED",
             "The adapter cannot use all selected project capabilities")
-    account = fingerprint(result["account"])
-    require(expected is None or expected == account, "LOGIN_CHANGED", "The provider login changed")
+    # Only a native client that reports a stable identity can pin one. Tool
+    # and thread checks apply equally to clients without an account concept.
+    identity = result.get("account")
+    require(identity is None or isinstance(identity, str) and bool(identity),
+            "PROVIDER_UNSUPPORTED", "Invalid native account identity")
+    account = fingerprint(identity) if identity else None
+    require(not restoring or binding.get("account") == account,
+            "LOGIN_CHANGED", "The native session owner changed")
     # A stdio bridge is a separate process. Keep its public names identical
     # to the tool catalog the adapter supplied to the native client.
     preferred = result.get("preferred_tools", [])
@@ -155,10 +161,10 @@ async def attach(worker, binding, expected=None, *, revision=None):
             "PROVIDER_UNSUPPORTED", "Invalid project tool names")
     binding.update(build=result["build"], account=account, routes=routes, preferred_tools=preferred,
                    reload=result.get("reload") is True)
-    if expected is None:
+    if not restoring:
         binding["policy"] = policy(result)
     worker.workspace = dict(binding, environment=env)
-    return "resumed" if expected else "created"
+    return "resumed" if restoring else "created"
 
 
 def options(response, allowed):

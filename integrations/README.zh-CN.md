@@ -28,13 +28,29 @@ python -B scripts/build_agent_plugins.py --output ../oea-plugins
 
 ## 安装对话插件
 
-OEA 5.2.2 内置 Codex、Antigravity 和 Claude Code 对话插件。共享 DeepSeek Harness 和 Hermes 或在私密项目中使用另一台电脑上的这两款程序，需要本版附带的 **2.2.0** 对话插件。已有 2.0.0 或 2.1.x 插件可继续在本机使用。更新插件会结束当前登录，保留会话记录，更新后请重新登录。宿主会核对插件包内容，自定义或修改过的适配器只在本机使用。详见[跨机对话](../docs/api.md#cross-device-conversations)和[手机确认](../docs/mobile.md#provider-operations)。
+OEA 5.2.3 内置 Codex、Antigravity 和 Claude Code 对话插件。共享 DeepSeek Harness 和 Hermes 或在私密项目中使用另一台电脑上的这两款程序，需要本版附带的 **2.3.0** 对话插件。更早的 2.x 版插件仅供本机使用。更新插件会结束当前登录，保留会话记录，更新后请重新登录。宿主会核对插件包内容，自定义或修改过的适配器只在本机使用。详见[跨机对话](../docs/api.md#cross-device-conversations)和[手机确认](../docs/mobile.md#provider-operations)。
 
-1. 在电脑上启动带 MCP 支持的 OEA 5.2.2，在原生客户端配置好模型。Harness 在 Windows 上使用当前用户的默认桌面安装位置，其他系统需要能从 PATH 找到 `dsh`。Hermes 需要支持 ACP 的 `hermes` 可执行文件。Claude Code 需要本机 CLI。
-2. 在工作台「构建 → 插件」中按需导入 `packages/provider-deepseek-harness-2.2.0.zip` 或 `packages/provider-hermes-2.2.0.zip` 并确认启用。已有同名登记时使用「更新插件」。Claude Code 对话插件已随宿主提供。
+1. 在电脑上启动带 MCP 支持的 OEA 5.2.3，在原生客户端配置好模型。Harness 在 Windows 上使用当前用户的默认桌面安装位置，其他系统需要能从 PATH 找到 `dsh`。Hermes 需要支持 ACP 的 `hermes` 可执行文件。Claude Code 需要本机 CLI。
+2. 在工作台「构建 → 插件」中按需导入 `packages/provider-deepseek-harness-2.3.0.zip` 或 `packages/provider-hermes-2.3.0.zip` 并确认启用。已有同名登记时使用「更新插件」。Claude Code 对话插件已随宿主提供。
 3. 为项目绑定本地目录。在电脑端主页或已配对手机的会话中打开「外部智能体」，选择产品即可私聊。需要协作时点「加入群聊」使用群聊身份。在群聊中定向提及该注册号并选择「请求处理」即可唤醒会话。登出会释放注册号，历史会话继续留在列表中。
 
-ACP 插件以电脑当前用户身份运行，发送消息需要宿主允许命令执行。原生工具权限仍然生效。Harness 默认选择 `deepseek-flash`，其 ACP 恢复接口不回放旧消息，私聊展示记录由 OEA 保存。Hermes 沿用当前模型设置并从原生会话回放历史。图片支持和可选设置取决于客户端及模型。
+ACP 插件以电脑当前用户身份运行，发送消息需要宿主允许命令执行。原生工具权限仍然生效。Harness 沿用 ACP 或助手默认模型。其 ACP 恢复接口不回放旧消息，私聊展示记录由 OEA 保存。Hermes 沿用当前模型设置并从原生会话回放历史。图片支持和可选设置取决于客户端及模型。
+
+## 原生模型连接
+
+**远程工作仍为实验性功能。** 在运行电脑上选择模型连接，由原生客户端处理登录、API 访问和计费。OEA 不复制登录文件、不验证 API 密钥、不转发或改写模型请求，也不自动切换付费方式。项目电脑负责文件、命令、业务联网、工具和工作审批。无法隔离工作操作时，会话不会启动。请核对[客户端版本](../docs/releases/5.2.3.md#compatible-main-conversations)。
+
+| 程序 | 运行电脑上的设置 |
+| --- | --- |
+| Codex | 沿用基础配置的 ChatGPT 登录、原生 API 登录，或兼容的具名 Responses 服务。服务可引用自己的 `env_key`，也可使用原生 OpenAI 认证。指定配置档、全局端点覆盖或自定义 `environments.toml` 会阻止隔离启动。 |
+| Claude Code | 沿用原生登录或用户配置、启动环境中的 API 设置。通过[安全模式](https://code.claude.com/docs/en/cli-reference)和项目 MCP 目录隔离运行电脑的本机项目设置、钩子和工作工具。原生压缩摘要可能包含本机会话记录路径，该路径不授予文件访问权。 |
+| Antigravity | 使用 [CLI](https://antigravity.google/docs/cli/reference/) 当前选择的连接。使用 Gemini API 时请在客户端核对 `modelProvider`。仅设置密钥时，客户端仍可能沿用 Google 登录。ACP 会话关闭自动更新，隔离全局钩子和 MCP。Windows 上运行电脑的 OEA 数据目录与用户主目录须在同一卷。 |
+| DeepSeek Harness | 支持内置的 `deepseek-account` 和 `deepseek-official`。ACP 显式选择优先于桌面或终端的默认模型，凭据由原生程序读取。跨机工作不加载自定义凭据服务和第三方模型插件。 |
+| Hermes Agent | 在原生 Hermes 配置或支持的环境变量中选择模型和服务。独立的 Hermes SDK 进程解析模型连接，隔离会话状态和记忆。需要启动外部程序的连接不可用，包括调用 Codex app-server 的连接。 |
+
+**Codex 一次性登录。** 文件登录通常由 Codex 通过临时符号链接读取。如果系统不允许创建该链接，请在运行电脑另开终端，按[对应系统的登录命令](../docs/releases/5.2.3.md#codex-sign-in)，仅对这次 `codex login` 使用原 `CODEX_HOME` 下的 `oea-workspace` 目录。原目录默认是 `~/.codex`。选择相同的 ChatGPT 账号和工作区，完成后重新打开会话。不要复制 `auth.json` 或永久更改宿主的 `CODEX_HOME`。
+
+此模式下，Codex、Harness 和 Hermes 可使用原生子代理。Claude Code 与 Antigravity 关闭子代理和后台执行。更新程序或适配器后，如果原会话无法续接，可以回看已同步的历史，并另开对话。
 
 ## 安装客户端插件
 

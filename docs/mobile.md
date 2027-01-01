@@ -4,7 +4,7 @@
 
 [Connected devices](peer-ui.md) pairs personal and teammate phones using mobile protocol 4. An owner phone can access private projects. Restricting it to selected projects hides other computers’ projects, non-project messages and computer-wide approvals. A teammate’s phone follows each project’s sharing settings.
 
-Both devices must use protocol 4. Pair again after upgrading from 4.7.x. OEA Agent settings are read-only on phones. Archived sessions are read-only. Application data and private workflow execution stay outside this scope. OEA 5.2.2 uses control protocol 9.0, OAP 1.0 and state schema 21.
+Both devices must use protocol 4. Pair again after upgrading from 4.7.x. OEA Agent settings are read-only on phones. Archived sessions are read-only. Application data and private workflow execution stay outside this scope. OEA 5.2.3 uses control protocol 9.0, OAP 1.0 and state schema 21.
 
 ## Pairing and transport
 
@@ -164,14 +164,16 @@ A group message can carry `product` separately from the sender's display name. E
 
 ### Usage views
 
-When the ready frame advertises `usage_center`, a personal phone can request `usage.summary`. Limited pairings supply an authorized `project_id`. Full personal pairings also support `usage.settings` and `usage.configure`. In `devices`, `local` identifies the paired computer. The phone has no usage row. See the [usage contract](budgets/README.md#usage-center).
+When the ready frame advertises `usage_center`, a personal phone can request `usage.summary`. Limited pairings supply an authorized `project_id`. Full personal pairings also support `usage.settings` and `usage.configure`. In `devices`, `local` identifies the paired computer. The phone has no usage row. Account limits keep their separate meters. Expand **Unattributed quota readings** to see additional snapshots without an account ID. See the [usage contract](budgets/README.md#usage-center).
 
-## Project conversations in 5.2.2
+<a id="project-conversations-in-522"></a>
+## Project conversations in 5.2.3
 
 The Host rejects `agent.update`, `agent.archive` and `instance.model` with `PERMISSION_DENIED` for both phone roles. The project computer controls Agent definitions, models and lifecycle. For collaborators, direct chat and group mention permissions are independent.
 
-An unrestricted personal phone can use `peers.catalog` and `peers.request` for authorized shared projects. With `provider_workspace` enabled, use `peers.provider_workspace`, `peers.project_provider`, `peers.projected_providers` and `peers.provider_action` for [remote work](api.md#cross-device-conversations). A teammate phone or a restricted pairing cannot relay access to another computer. See [compatibility](releases/5.2.2.md).
+An unrestricted personal phone can use `peers.catalog` and `peers.request` for authorized shared projects. With `provider_workspace` enabled, use `peers.provider_workspace`, `peers.project_provider`, `peers.projected_providers` and `peers.provider_action` for [remote work](api.md#cross-device-conversations). A teammate phone or a restricted pairing cannot relay access to another computer. See [compatibility](releases/5.2.3.md).
 
-## Review and control in 5.2.2
+<a id="review-and-control-in-522"></a>
+## Review and control in 5.2.3
 
 An unrestricted personal connection may invoke `projects.git_review`, `peers.reclaim_provider` and `peers.provider_action` with `action=update_workspace` on its own project host. When viewing another computer's shared project, use `peers.request` for [conversation control](peer/README.md#conversation-control). The host checks the paired desktop's rights on both computers. A project-limited personal phone and a collaborator phone cannot proxy these operations. Protocol 4 is unchanged.

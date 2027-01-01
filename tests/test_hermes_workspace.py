@@ -119,10 +119,11 @@ class HermesWorkspaceTests(unittest.IsolatedAsyncioTestCase):
         rpc = AsyncMock()
         rpc.request.return_value = {"build": "other"}
         with patch.object(self.plugin, "HermesConnection", return_value=rpc), \
-                patch.object(self.plugin, "model_access", AsyncMock()) as access, self.assertRaises(RuntimeFault):
+                patch.dict(os.environ, OPENAI_API_KEY="not-for-bootstrap"), self.assertRaises(RuntimeFault):
             await client.bind_workspace(dict(self.env, os="Linux", network="deny", tools=[]))
         rpc.request.assert_awaited_once_with("version", {})
-        access.assert_not_awaited()
+        self.assertNotIn("OPENAI_API_KEY", rpc.open.await_args.kwargs["env"])
+        self.assertNotIn("OEA_HERMES_SOURCE", rpc.open.await_args.kwargs["env"])
         client.workspace_call.assert_not_awaited()
 
     async def test_terminal_stream_uses_project_paths_and_byte_cursors(self):

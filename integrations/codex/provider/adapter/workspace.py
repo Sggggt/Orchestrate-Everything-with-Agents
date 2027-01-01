@@ -4,7 +4,6 @@ import asyncio
 import base64
 from collections import deque
 import json
-import os
 from pathlib import PureWindowsPath, PurePosixPath
 import secrets
 from urllib.parse import unquote, urlsplit
@@ -199,7 +198,7 @@ class ExecServer:
             text, success = exc.safe_message, False
         return {"contentItems": [{"type": "inputText", "text": text}], "success": success}
 
-    async def open(self, home):
+    async def open(self, rpc):
         from websockets.asyncio.server import serve
         from http import HTTPStatus
 
@@ -210,16 +209,15 @@ class ExecServer:
         self.listener = await serve(self.serve, "127.0.0.1", 0, process_request=authenticate,
                                     origins=[None], max_size=8 * 1024 * 1024, ping_interval=None)
         port = self.listener.sockets[0].getsockname()[1]
-        self.config = home / "environments.toml"
-        with os.fdopen(os.open(self.config, os.O_CREAT | os.O_TRUNC | os.O_WRONLY, 0o600), "w", encoding="utf-8") as f:
-            f.write('default = "workspace"\ninclude_local = false\n[[environments]]\nid = "workspace"\n'
-                    f'url = "ws://127.0.0.1:{port}"\nauth_bearer_token = "{self.secret}"\n')
+        local = await rpc.request("environment/status", {"environmentId": "local"})
+        require(local.get("status") == "unknown", "PROVIDER_UNSUPPORTED", "Codex has a local executor")
+        await rpc.request("environment/add", {"environmentId": "workspace",
+                          "execServerUrl": f"ws://127.0.0.1:{port}", "authBearerToken": self.secret})
 
     async def close(self):
         if self.listener:
             self.listener.close()
             await self.listener.wait_closed()
-            self.config.unlink(missing_ok=True)
         for task in self.tasks:
             task.cancel()
         await asyncio.gather(*self.tasks, return_exceptions=True)

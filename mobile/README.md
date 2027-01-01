@@ -1,4 +1,4 @@
-# OEA for Android 5.2.2
+# OEA for Android 5.2.3
 
 Start Agent work on the computer, follow the response from your phone and answer a question without reopening the desktop workbench. The app supports Chinese and English navigation. Some controls use Chinese labels. [中文使用指南](../docs/user-guide.zh-CN.md#android-手机直连)
 
@@ -6,9 +6,9 @@ Start Agent work on the computer, follow the response from your phone and answer
 
 ## Install
 
-Choose the matching desktop Setup and signed APK from [OEA 5.2.2](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v5.2.2). Verify both files against [`SHA256SUMS`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.2.2/SHA256SUMS). For a source build, use the same revision for the [Host](../docs/native/README.md#build-and-package) and the [app](#build).
+Choose the matching desktop Setup and signed APK from [OEA 5.2.3](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v5.2.3). Verify both files against [`SHA256SUMS`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.2.3/SHA256SUMS). For a source build, use the same revision for the [Host](../docs/native/README.md#build-and-package) and the [app](#build).
 
-[Install the Host](../docs/getting-started.md#quick-install) with the `web` extra and install [oea-mobile.apk](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.2.2/oea-mobile.apk) on Android 10 or later. Run `oea start` to launch (or reuse) the Host and open the workbench, or start the Host with `oea serve` and open the workbench with `oea open` in another terminal.
+[Install the Host](../docs/getting-started.md#quick-install) with the `web` extra and install [oea-mobile.apk](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.2.3/oea-mobile.apk) on Android 10 or later. Run `oea start` to launch (or reuse) the Host and open the workbench, or start the Host with `oea serve` and open the workbench with `oea open` in another terminal.
 
 After upgrading from 4.7.x, pair again. Android checks the app’s signing identity and version code. The app removes saved pairings from protocols 2 and 3 and prompts for a fresh invitation.
 
@@ -51,6 +51,8 @@ OEA, Codex and Antigravity show live replies with expandable tool activity, comm
 
 ### Provider setup
 
+For experimental cross-device work, use the [supported builds and native connections](../docs/releases/5.2.3.md#compatible-main-conversations). The program computer handles model sign-in. The project computer supplies the work tools. The setup below covers conversations that run alongside their project.
+
 The Host supplies tabs and controls from its enabled [conversation plugins](../docs/plugins/agent-providers.md). Codex, Antigravity and Claude Code ship with the Host. The [optional bundle](../integrations/README.md) adds DeepSeek Harness and Hermes Agent. Install an adapter in the computer workbench under **Plugins**. Disable it there to remove the tab and invalidate its group routes. After an update, reconnect the client integration and join again.
 
 These tabs use native CLI processes on the computer. The provider controls its own tools, account, execution permissions and approvals. The [MCP and Skill plugins](../docs/mcp.md) let external Agents use OEA and join group chats. They are optional for Android. Installing a plugin does not sign in to the provider or transfer control of a desktop window.
@@ -88,7 +90,7 @@ Antigravity reports the standard session modes through ACP. With command access 
 
 ## Build
 
-The Android package is `org.oea.mobile` with `versionName` 5.2.2 and `versionCode` 50202. Use JDK 21, Gradle 8.14.3 and Android SDK Platform 36. Set `ANDROID_HOME`. Copy the mobile source directory to an empty external build directory and set `GRADLE_USER_HOME` outside the checkout. Run these commands in the copy.
+The Android package is `org.oea.mobile` with `versionName` 5.2.3 and `versionCode` 50203. Use JDK 21, Gradle 8.14.3 and Android SDK Platform 36. Set `ANDROID_HOME`. Copy the mobile source directory to an empty external build directory and set `GRADLE_USER_HOME` outside the checkout. Run these commands in the copy.
 
 ```sh
 gradle :app:assembleDebug
@@ -111,7 +113,7 @@ Only an increasing Android version code offers an upgrade. The app derives the t
 
 ### Usage center
 
-Tap **用量** in the bottom bar. The account card shows remaining quota. Select a computer or tap its row to filter cost and tokens. **Connected computer** identifies the paired Host. Usage follows the computer running the Agent or projected tool. Phone actions have no separate usage row. In a subscription chat, tap the most constrained limit for details. See [usage and privacy](../docs/budgets/README.md#usage-center).
+Tap **用量** in the bottom bar. The account card shows remaining quota and separates different meters. Tap **无法确认归属的额度记录** to view additional unidentified readings. Codex chats show the main limit only for a confirmed matching account. Select a computer or tap its row to filter cost and tokens. **Connected computer** identifies the paired Host. Usage follows the computer running the Agent or projected tool. Phone actions have no separate usage row. In a subscription chat, tap the most constrained limit for details. See [usage and privacy](../docs/budgets/README.md#usage-center).
 
 ## Continuing work on Android
 

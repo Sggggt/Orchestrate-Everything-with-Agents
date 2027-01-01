@@ -114,8 +114,20 @@ class NativeHermesTests(PeerCase):
         self.addCleanup(serving.join, 5)
         self.addCleanup(server.shutdown)
         key = secrets.token_hex(16)
-        self.enterContext(patch.dict(os.environ, OPENAI_BASE_URL=f"http://127.0.0.1:{server.server_port}/v1",
-                                     HERMES_MODEL=server.models[0], OPENAI_API_KEY=key))
+        profile = self.root / "native-profile"
+        profile.mkdir()
+        gateway = f"http://127.0.0.1:{server.server_port}/v1"
+        # The native client owns the profile and its model picker. OEA
+        # cannot depend on a custom gateway implementing model discovery.
+        models = {name: {"supports_vision": True} for name in server.models}
+        models[server.models[1]]["reasoning_efforts"] = ["medium", "high"]
+        models[server.models[2]]["supports_reasoning"] = False
+        (profile / "config.yaml").write_text(json.dumps({"model": {
+            "provider": "custom", "base_url": gateway, "default": server.models[0], "models": models}}),
+            encoding="utf-8")
+        self.enterContext(patch.dict(os.environ, HERMES_HOME=str(profile), OPENAI_API_KEY=key))
+        for name in ("HERMES_INFERENCE_PROVIDER", "HERMES_MODEL", "OPENAI_BASE_URL"):
+            os.environ.pop(name, None)
         build_provider("hermes", self.root)
         bundle, = self.root.glob("provider-hermes-*.zip")
         await self.a.plugins.install(str(bundle), "install-hermes")
@@ -266,10 +278,13 @@ class NativeHermesTests(PeerCase):
         await self.b.mcp.save(service.model_copy(update={"enabled": False}), expected_revision=1)
         revoked = await run(action, search, extract)
         self.assertEqual(len(revoked), 3)
-        for request in revoked[1:]:
+        for request, name in zip(revoked[1:], ("web_search", "web_extract"), strict=True):
+            # The native catalog is rebuilt after revocation. Hermes rejects
+            # requests for the old tools before they can reach the project.
+            self.assertNotIn(name, tools(request))
             last = request["messages"][-1]
             self.assertEqual(last["role"], "tool")
-            self.assertRegex(last["content"], r'"isError"\s*:\s*true')
+            self.assertIn(f"Tool '{name}' does not exist in this session", last["content"])
         self.assertEqual(origin.hits, expected)
         self.assertFalse(self.a.mcp.connections)
         for host, count in ((self.a, 0), (self.b, len(expected))):
@@ -442,7 +457,7 @@ class NativeHermesTests(PeerCase):
         self.assertEqual(restored, original)
         await run(primary, restored, add("restored"), approve=(True,))
         self.assertEqual((self.folder / "restored").read_text(), "written")
-        self.assertEqual(os.environ["HERMES_MODEL"], server.models[0])
+        self.assertNotIn("HERMES_MODEL", os.environ)
         # Following the program means the next launch also follows a changed
         # owner default, with no edits to either account's global settings.
         await primary("logout")
@@ -618,7 +633,12 @@ class NativeHermesTests(PeerCase):
                          lambda page: page["state"] == "idle", 25)
         self.assertNotIn(private_note, json.dumps(server.requests[-1]))
         await call(self.b, "peers.provider_action", link_id=second["id"], action="logout", idempotency_key=secrets.token_hex(16))
-        os.environ["OPENAI_API_KEY"] = secrets.token_hex(16)
+        # Moving to a different native profile cannot silently reuse this
+        # conversation. A refreshed token alone does not define an account.
+        other = self.root / "other-profile"
+        other.mkdir()
+        (other / "config.yaml").write_bytes((Path(os.environ["HERMES_HOME"]) / "config.yaml").read_bytes())
+        os.environ["HERMES_HOME"] = str(other)
         with self.assertRaises(RuntimeFault) as changed:
             await action("resume")
         self.assertEqual(changed.exception.code, "LOGIN_CHANGED")

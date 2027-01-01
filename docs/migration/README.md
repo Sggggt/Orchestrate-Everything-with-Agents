@@ -2,9 +2,9 @@
 
 ## Peer collaboration in 5.0.0
 
-When upgrading to 5.2.2, review the per-assistant conversation and mention grants. Pending requests to change Agent definitions expire. Previous cross-device Agent bindings retain history only. The inspection result lists earlier program directories in `retained_provider_directories`. Their files remain in place and are never imported automatically.
+Moving between 5.2.x releases keeps state schema 21. When converting an earlier schema to 5.2.3, review the per-assistant conversation and mention grants. Pending requests to change Agent definitions expire. Previous cross-device Agent bindings retain history only. The inspection result lists earlier program directories in `retained_provider_directories`. Their files remain in place and are never imported automatically.
 
-OEA 5.2.2 uses control protocol 9.0 and state schema 21. Versions 5.1.1 and 5.1.2 use revision 20. Versions 5.0.3 and 5.1.0 use revision 19. Upgrade offline to add per-assistant permissions and provider workspace records. The upgrade preserves existing sharing rules and does not infer privileged modes from old conversations. OEA 5.0.0 through 5.0.2 use schema 18. Their offline upgrade preserves project visibility, device grants, group membership and existing conversation IDs. It makes group registration optional and adds usage records. A 4.12.1 Host uses protocol 8.0 and schema 17. Stop the Host and its clients, keep the old installation available and use the matching 5.2.2 tools to inspect the stopped directory.
+OEA 5.2.3 uses control protocol 9.0 and state schema 21. Versions 5.1.1 and 5.1.2 use revision 20. Versions 5.0.3 and 5.1.0 use revision 19. Upgrade offline to add per-assistant permissions and provider workspace records. The upgrade preserves existing sharing rules and does not infer privileged modes from old conversations. OEA 5.0.0 through 5.0.2 use schema 18. Their offline upgrade preserves project visibility, device grants, group membership and existing conversation IDs. It makes group registration optional and adds usage records. A 4.12.1 Host uses protocol 8.0 and schema 17. Stop the Host and its clients, keep the old installation available and use the matching 5.2.3 tools to inspect the stopped directory.
 
 ```sh
 oea upgrade-state --data-dir STATE_DIRECTORY --in-place
@@ -41,7 +41,7 @@ The first command inspects only. The second verifies the backup, copies and hash
 
 ## Schema upgrades
 
-Offline conversion reads a stopped source. OEA 5.2.2 uses control protocol 9.0 and state schema 21. Protocol-four and newer state can use a separate target or the backed-up [in-place upgrade to schema 21](#peer-collaboration-in-500). Earlier formats use a separate target. Normal startup accepts only the current protocol and schema; it never migrates a database or selects an old execution path.
+Offline conversion reads a stopped source. OEA 5.2.3 uses control protocol 9.0 and state schema 21. Protocol-four and newer state can use a separate target or the backed-up [in-place upgrade to schema 21](#peer-collaboration-in-500). Earlier formats use a separate target. Normal startup accepts only the current protocol and schema; it never migrates a database or selects an old execution path.
 
 ```console
 oea migrate --source /path/to/old-state
@@ -162,7 +162,7 @@ Stop the Host, inspect `oea upgrade-state --data-dir STATE_DIRECTORY --in-place`
 
 ## Environment permissions in 4.6.0
 
-OEA 5.2.2 uses control protocol 9.0 and state schema 21. Its schema-15 environment transition remains part of the offline chain. The offline upgrade fills missing legacy workspace fields with `read_scope="configured"` and `environment_mode="isolated"`, preserving explicit network settings and Agent network inheritance. Old configurations and accepted Run snapshots do not gain host filesystem or development-environment access. Project defaults, Agent/instance/Run configuration, configuration archives and application grants are normalized; directory bindings, business inputs, immutable graphs, plugin packages, identities, budgets and original action receipts remain intact.
+OEA 5.2.3 uses control protocol 9.0 and state schema 21. Its schema-15 environment transition remains part of the offline chain. The offline upgrade fills missing legacy workspace fields with `read_scope="configured"` and `environment_mode="isolated"`, preserving explicit network settings and Agent network inheritance. Old configurations and accepted Run snapshots do not gain host filesystem or development-environment access. Project defaults, Agent/instance/Run configuration, configuration archives and application grants are normalized; directory bindings, business inputs, immutable graphs, plugin packages, identities, budgets and original action receipts remain intact.
 
 Stop the Host, inspect `oea upgrade-state --data-dir STATE_DIRECTORY --in-place`, then supply a new `--backup-dir` and `--apply`. Alternatively choose a new `--target`. Normal startup never performs this migration. New ordinary platform configurations use host defaults; legacy configurations require an explicit edit to opt in. Application grants remain isolated.
 

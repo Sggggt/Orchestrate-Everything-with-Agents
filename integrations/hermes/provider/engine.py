@@ -3,6 +3,7 @@
 from concurrent.futures import Future, ThreadPoolExecutor
 import hashlib
 import json
+import os
 from pathlib import Path
 import sys
 import threading
@@ -10,6 +11,60 @@ import uuid
 
 
 DELEGATE = "delegate"
+
+
+def native_route(profile):
+    """Resolve the active model with Hermes' own config and provider registry.
+
+    Scope only the lookup to the owner's profile. Never start its plugins,
+    commands or memory providers, or serialize the resolved client options.
+    """
+    from hermes_constants import set_hermes_home_override, reset_hermes_home_override
+    from hermes_cli.runtime_provider import resolve_runtime_provider, _get_model_config
+    from hermes_cli.models import cached_provider_model_ids
+    from gateway.run import _runtime_agent_kwargs
+
+    token = set_hermes_home_override(profile)
+    try:
+        config = _get_model_config()
+        model = os.getenv("HERMES_MODEL") or config.get("default")
+        if not model:
+            raise ValueError("Choose a model in Hermes")
+        # A previously supported, explicitly configured endpoint remains a
+        # native custom route. A missing key must not select a different route.
+        custom = bool(os.getenv("OPENAI_BASE_URL") and os.getenv("HERMES_MODEL")
+                      and not os.getenv("HERMES_INFERENCE_PROVIDER") and not Path(profile, "config.yaml").exists())
+        runtime = resolve_runtime_provider(requested="custom" if custom else None, target_model=model,
+                                           explicit_base_url=os.getenv("OPENAI_BASE_URL") if custom else None)
+        if runtime.get("command") or runtime.get("api_mode") == "codex_app_server" or runtime.get("auth_error"):
+            raise ValueError("Hermes requires a model route without a second local agent")
+        options = _runtime_agent_kwargs(runtime)
+        provider = options["provider"]
+        # Use the profile's model declarations and Hermes' own provider
+        # picker. A private gateway need not implement a listing endpoint.
+        metadata = config.get("models") or {}
+        if isinstance(metadata, list):
+            metadata = {entry: {} for entry in metadata if isinstance(entry, str)}
+        if not isinstance(metadata, dict):
+            metadata = {}
+        catalog = [] if provider == "custom" else cached_provider_model_ids(
+            options.get("requested_provider") or provider, non_blocking=True)
+        models = list(dict.fromkeys([model, *metadata, *catalog]))
+    finally:
+        reset_hermes_home_override(token)
+    identity = hashlib.sha256(json.dumps([profile, options.get("requested_provider"), provider,
+                                          options.get("base_url"), runtime.get("account_id")]).encode()).hexdigest()
+    info = {"model": model, "models": models, "identity": identity, "efforts": {}, "vision": []}
+    for name, item in metadata.items():
+        if not isinstance(item, dict):
+            continue
+        if item.get("supports_reasoning") is False:
+            info["efforts"][name] = []
+        elif isinstance(item.get("reasoning_efforts"), list):
+            info["efforts"][name] = item["reasoning_efforts"]
+        if item.get("supports_vision") or "image" in (item.get("input_modalities") or []):
+            info["vision"].append(name)
+    return options, info
 
 
 def reasoning_options(agent, catalog):
@@ -180,7 +235,8 @@ class Engine:
         build = version("hermes-agent")
         if self.db is not None or build != params["build"]:
             raise ValueError("Incompatible Hermes version")
-        self.settings = params
+        self.route, capabilities = native_route(params.pop("profile"))
+        self.settings = {**params, **capabilities}
         self.permissions = ["workspace-write", "read-only"] if params["write"] else ["read-only"]
         self.reviews = ["ask", "never"] if params["write"] or params["commands"] else ["ask"]
         self.db = SessionDB(Path(params["state"]) / "state.db")
@@ -215,7 +271,8 @@ class Engine:
                                   "parameters": {"type": "object", "properties": {"goal": {"type": "string", "minLength": 1}},
                                                  "required": ["goal"], "additionalProperties": False}},
                           handler=self.delegate)
-        return {"build": build, "tools": self.tools, "delegation": "foreground"}
+        return {"build": build, "tools": self.tools, "delegation": "foreground",
+                "model": capabilities["model"], "identity": capabilities["identity"]}
 
     def handler(self, name):
         def execute(args, session_id=None):
@@ -310,8 +367,7 @@ class Engine:
         if model not in self.settings["models"] or not allowed:
             raise ValueError("No eligible native model or tools")
         candidate = ProjectAgent(
-            base_url=self.settings["endpoint"], api_key=self.settings["key"], model=model,
-            provider="custom", api_mode="chat_completions", platform="sdk", session_db=self.db,
+            **self.route, model=model, platform="sdk", session_db=self.db,
             session_id=self.group if mention else self.session, enabled_toolsets=toolsets, skip_context_files=True,
             skip_memory=True, skip_background_review=True, quiet_mode=True,
         )

@@ -6,7 +6,7 @@ Use the [Android workbench](#android) to follow tasks from your phone.
 
 Start with [device pairing, sharing and approvals](peer-ui.md). Projects start private. Choose **Shared** to review the devices that can run agents using your model quota. [Offline conversion](migration/README.md#peer-collaboration-in-500) keeps existing 5.0.x and 5.1.x sharing choices and makes projects from 4.x private.
 
-This guide describes OEA 5.2.2 for local conversations, tools, collaboration and workflows. Control protocol is 9.0, OAP is 1.0 and state schema is revision 21. Browser labels appear alongside English descriptions. Use the matching source or installed-package version when following the SDK and MCP examples.
+This guide describes OEA 5.2.3 for local conversations, tools, collaboration and workflows. Control protocol is 9.0, OAP is 1.0 and state schema is revision 21. Browser labels appear alongside English descriptions. Use the matching source or installed-package version when following the SDK and MCP examples.
 
 
 The overview instance picker and instance management show only instances from the selected session, including when loading more entries. Workflow instances belong to their engine-owned sessions and remain available in the workflow interface.
@@ -14,7 +14,7 @@ The overview instance picker and instance management show only instances from th
 <a id="android"></a>
 ## Android workbench
 
-[Download the signed Android 5.2.2 APK](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.2.2/oea-mobile.apk). Starting with 4.8.0, the app checks on launch and when you return on another day. To check manually, tap **检查更新** on the pairing screen or in **设置**. Tap **下载更新**, then **安装更新** and confirm in Android. Allow OEA as an installation source if prompted. Update the computer separately.
+[Download the signed Android 5.2.3 APK](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.2.3/oea-mobile.apk). Starting with 4.8.0, the app checks on launch and when you return on another day. To check manually, tap **检查更新** on the pairing screen or in **设置**. Tap **下载更新**, then **安装更新** and confirm in Android. Allow OEA as an installation source if prompted. Update the computer separately.
 
 [Install the matching OEA release](getting-started.md#quick-install) on the computer. On Android 10 or later, install the matching signed APK. Check both downloads against the same release’s `SHA256SUMS`. Pair again after upgrading from 4.7.x. Some phone controls use Chinese labels.
 
@@ -496,7 +496,7 @@ Finish work and uploads, select **Exit OEA** from the Windows Start menu or Linu
 
 ### State upgrades and migration
 
-OEA 5.2.2 uses control protocol 9.0 and state schema 21. Stop the Host before running Setup. State from 4.x and 5.0.0 through 5.1.2 needs conversion. Follow the [offline upgrade instructions](migration/README.md#peer-collaboration-in-500) to check the version, backup and target. Projects migrated from 4.x start private. Existing 5.0.x and 5.1.x sharing choices are preserved. Original identities, history, receipts, artifacts, checkpoints, credentials and budgets are retained. Retired manager business checkpoints remain on hold for review.
+OEA 5.2.3 uses control protocol 9.0 and state schema 21. Stop the Host before running Setup. State from 4.x and 5.0.0 through 5.1.2 needs conversion. Follow the [offline upgrade instructions](migration/README.md#peer-collaboration-in-500) to check the version, backup and target. Projects migrated from 4.x start private. Existing 5.0.x and 5.1.x sharing choices are preserved. Original identities, history, receipts, artifacts, checkpoints, credentials and budgets are retained. Retired manager business checkpoints remain on hold for review.
 
 Inspect protocol-2 state with `oea upgrade-state --data-dir SOURCE`, then convert with `--target NEW_TARGET --apply`. Old graphs and unknown effects remain for review and are not replayed. Other supported legacy formats use `oea migrate`, also into a separate new target.
 
@@ -619,7 +619,7 @@ The advanced **Shared file change awareness** setting is lazy: no directory watc
 
 ## Usage center
 
-Open **Usage** in the sidebar or the Android workbench. Select a computer, source and period, then switch between API cost, subscription equivalent and tokens. Usage belongs to the computer running the Agent or projected tool. On Android, **Connected computer** means the paired Host. OEA assistants run on the project computer. [Data sources and privacy](budgets/README.md#usage-center) explain how to include local history, share totals and adjust model rates.
+Open **Usage** in the sidebar or the Android workbench. A Codex chat shows the main limit for its confirmed account. Different meters appear separately on the account card. Expand **Unattributed quota readings** to inspect additional snapshots without an account ID. Select a computer, source and period, then switch between API cost, subscription equivalent and tokens. Usage belongs to the computer running the Agent or projected tool. On Android, **Connected computer** means the paired Host. OEA assistants run on the project computer. [Data sources and privacy](budgets/README.md#usage-center) explain how to include local history, share totals and adjust model rates.
 
 ## Using a shared assistant
 
@@ -627,9 +627,9 @@ In project sharing settings, choose which devices can see the project. Enable di
 
 Share a program with selected devices on the computer where it runs. On the project computer, open **Other agents** and choose the computer and program. Choose the workspace permissions, plugins, MCP servers and Skills. You can keep the project private.
 
-All five supported programs can delegate to a native child with the project’s permissions. Open **Subagents** in the conversation header to view progress and returned answers. Claude Code and Antigravity support a foreground project task with no further delegation.
+For experimental cross-device work, choose the [native model connection](../integrations/README.md#native-model-connections) in the client on the program computer. OEA leaves sign-in and billing to that client. If the program owner grants settings access, you can change supported model and reasoning options for this conversation. Codex, Harness and Hermes can delegate within the project's permissions. Open **Subagents** to see available results. Claude Code and Antigravity disable subagents and background work in this mode.
 
-Check [client versions and model connections](releases/5.2.2.md#compatible-main-conversations) before opening the main conversation. Approve work on the project computer. Network access uses project commands or selected MCP services. Messages, file excerpts and tool results reach the program and its model service. Usage is attributed to the computer running the program. See [Connected devices](peer-ui.md).
+Check [client versions and model connections](releases/5.2.3.md#compatible-main-conversations) before opening the main conversation. Approve work on the project computer. Network access uses project commands or selected MCP services. Messages, file excerpts and tool results reach the program and its model service. Usage is attributed to the computer running the program. See [Connected devices](peer-ui.md).
 
 ## Continue a conversation, review code and change tools
 

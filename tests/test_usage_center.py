@@ -211,6 +211,76 @@ class UsageCenterTests(unittest.IsolatedAsyncioTestCase):
             await self.call("usage.configure", {"provider": "codex", "billing": mode})
             self.assertEqual({r["billing"] for r in (await self.summary())["items"]}, expected)
 
+    async def test_codex_chat_never_inherits_unidentified_or_other_account_limits(self):
+        identity = metering.account_key("codex", {"userId": "one", "account": {"type": "chatgpt", "email": None}})
+        self.assertEqual(identity, metering.account_key("codex", {"user_id": "one"}))
+        self.assertNotEqual(identity, metering.account_key("codex", {"userId": "two"}))
+        self.assertFalse(metering.account_key("codex", {"workspaceRouting": {"chatgptAccountId": "shared"}}))
+        self.assertEqual(metering.account_key("codex", {"email": "test@example.org"}),
+                         metering.account_key("codex", {"userId": "one", "account": {"email": "Test@Example.org"}}))
+        route = dict(conversation_id="chat", provider="codex")
+
+        async def report(account, used, bucket=None):
+            await self.host.usage.capture(dict(project_id="p", worker=None, provider="codex", account=account,
+                limits=dict(limitId=bucket, primary=dict(usedPercent=used, windowDurationMins=10080))))
+
+        async def chat(account, limited=False):
+            return (await self.host.store.call(lambda db: self.host.usage.conversation(db, route, limited, account)))["limits"]
+
+        await report(identity, 25)
+        self.assertFalse(await chat(None))
+        await report("", 30)
+        await report(identity, 40, "codex")
+        await report(identity, 90, "codex_other")
+        await report(identity, 50, "codex")
+        await report(identity, 99, "invalid/name")
+        page = await self.summary()
+        self.assertEqual(page["items"], [])
+        self.assertEqual(len(page["limits"]), 2)
+        known, = [row for row in page["limits"] if row["account"]]
+        self.assertEqual(known["account"], identity)
+        self.assertEqual([(w.get("limit_id"), w["remaining"]) for w in known["windows"]],
+                         [(None, 50), ("codex_other", 10)])
+        for account in (None, "", metering.account_key("codex", {"userId": "two"})):
+            self.assertFalse(await chat(account))
+        self.assertFalse(await chat(identity, limited=True))
+        current, = await chat(identity)
+        self.assertEqual([w["remaining"] for w in current["windows"]], [50])
+
+    async def test_codex_history_and_live_meters_do_not_replace_one_another_or_charge_twice(self):
+        file = self.root / "cli" / "sessions" / "limits.jsonl"
+        file.parent.mkdir(parents=True)
+        account = metering.account_key("codex", {"accountId": "example"})
+        records = [dict(type="session_meta", payload=dict(id="thread", account_id="example", auth_mode="chatgpt")),
+                   dict(type="turn_context", payload=dict(model="gpt-5.4"))]
+        for bucket, used in (("codex", 10), ("other", 15), ("other", 45)):
+            records.append(dict(type="event_msg", timestamp=now_ms()-100, payload=dict(type="token_count",
+                rate_limits=dict(limit_id=bucket, primary=dict(used_percent=used, window_minutes=300)),
+                info=dict(total_token_usage=dict(total_tokens=100),
+                          last_token_usage=dict(input_tokens=80, cached_input_tokens=40, output_tokens=20)))))
+        records.append(dict(type="event_msg", timestamp=now_ms()-50, payload=dict(type="token_count", auth_mode="apiKey",
+            rate_limits=dict(plan_type="plus", primary=dict(used_percent=99, window_minutes=300)),
+            info=dict(total_token_usage=dict(total_tokens=111),
+                      last_token_usage=dict(input_tokens=10, cached_input_tokens=0, output_tokens=1)))))
+        file.write_text("".join(json.dumps(record) + "\n" for record in records), encoding="utf-8")
+        await self.call("usage.configure", {"provider": "codex", "enabled": True})
+        first = await self.summary()
+        imported, = first["limits"]
+        self.assertEqual([w["remaining"] for w in imported["windows"]], [90, 55])
+        self.assertEqual({r["billing"]: (r["count"], r["amount_micros"]) for r in first["items"]},
+                         {"subscription": (1, 410), "api": (1, 40)})
+        await self.host.usage.capture(dict(project_id="p", worker=None, provider="codex", account=account,
+            limits=dict(limitId="other", primary=dict(usedPercent=75, windowDurationMins=300))))
+        page = await self.summary()
+        self.assertEqual(page["items"], first["items"])
+        current, = page["limits"]
+        self.assertEqual([w["remaining"] for w in current["windows"]], [90, 25])
+        await self.call("usage.configure", {"provider": "codex", "enabled": False})
+        cleared = await self.summary()
+        self.assertFalse(cleared["items"])
+        live, = cleared["limits"]
+        self.assertEqual([(w["limit_id"], w["remaining"]) for w in live["windows"]], [("other", 25)])
+
     async def test_hermes_single_increment_preserves_yesterdays_observed_amount(self):
         self.enterContext(patch.dict(self.host.providers.registry, {"hermes": self.host.providers.registry["codex"]}))
         today = dashboard.period(now_ms(), 1, 0)[0] / 1000

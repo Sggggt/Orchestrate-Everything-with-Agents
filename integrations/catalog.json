@@ -11,8 +11,8 @@
     }
   },
   "projection_digests": {
-    "hermes": "f238769498d84685e31849c969372885924c79b6bfe2a615fc563927d0c481b4",
-    "deepseek-harness": "bdf78497057d984218b299df88b6fcab2375453bca651ec2389ff12051d93f6f"
+    "hermes": "f11fb4f13e6c431734a814ba0f7d877e660afee848097edd58a6a1b24033f71e",
+    "deepseek-harness": "76db76b8fa1161614903d945254832938974cb77ddbd96d811504b1fdd75c223"
   },
   "legacy_identities": [
     {"match": "claude code", "key": "claude code", "name": "Claude Code"}

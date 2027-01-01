@@ -12,6 +12,8 @@
 .uc-actions select{max-width:min(270px,70vw)}
 .uc-actions select,.uc-options select{padding-inline-end:32px}
 .uc-accounts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(310px,100%),1fr));gap:16px}
+.uc-unidentified summary{cursor:pointer;color:var(--muted);font-size:13px;padding:12px 0}
+.uc-meter span{overflow-wrap:anywhere}
 .uc-account{border:1px solid var(--line);background:var(--panel);padding:18px 20px;border-radius:16px;display:grid;gap:15px}
 .uc-account header b{display:flex;align-items:center;gap:9px;font-size:16px}
 .uc-account header b::before{content:"";background:var(--accent);width:9px;height:9px;border-radius:50%}

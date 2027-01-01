@@ -24,7 +24,7 @@ function quota(card){
   return `<article class="uc-account"><header><b>${card.logo?`<img width="24" height="24" alt="" src="${esc(card.logo)}">`:""}${esc(names[card.provider]||card.provider)}${code?`<small>${esc(code)}</small>`:""}</b>
     <small>${esc(card.subtitle||"")}</small></header>
     ${card.windows.map(w=>`<div class="uc-meter ${!fresh(w)?"is-old":w.remaining<=20?"is-low":""}">
-      <div><span>${esc(w.name||duration(w.minutes))} <b>${!fresh(w)?t("待更新","Pending"):w.remaining===0?t("已用尽","Exhausted"):t("剩余 ","")+w.remaining+"%"+t(""," left")}</b></span>
+      <div><span>${w.limit_id?esc(w.limit_id)+" · ":""}${esc(w.name||duration(w.minutes))} <b>${!fresh(w)?t("待更新","Pending"):w.remaining===0?t("已用尽","Exhausted"):t("剩余 ","")+w.remaining+"%"+t(""," left")}</b></span>
       <small>${w.reset_at?esc(periodEnd(w))+" "+t("重置","reset"):""}</small></div>
       <div class="uc-track"><i data-width="${fresh(w)?Math.min(100,Math.max(0,+w.remaining)):0}"></i></div></div>`).join("")}
     ${stale?`<small>${t("上次更新","Updated")} ${esc(new Date(card.measured_at).toLocaleString())}</small>`:""}</article>`;
@@ -39,6 +39,35 @@ export function quotaGroups(devices,visible){
   }
   return [...groups.values()].filter(group=>group.some(x=>visible.includes(x.device)))
     .map(group=>group.sort((a,b)=>b.card.measured_at-a.card.measured_at));
+}
+export function quotaViews(devices,visible){
+  const groups=quotaGroups(devices,visible);
+  const known=new Set(groups.map(g=>g[0].card).filter(c=>c.account).map(c=>c.provider));
+  const cards=[],other=[];
+  for(const group of groups){
+    const {card,device}=group[0];
+    if(!card.account){
+      // A missing identity is an observation, never evidence of another login.
+      if(!known.has(card.provider))cards.push({card,device,count:1});
+      other.push(...group.slice(known.has(card.provider)?0:1));
+      continue;
+    }
+    // Select a whole snapshot per meter so its short and long windows stay together.
+    const meters=new Map();
+    for(const {card:report} of group)for(const w of report.windows){
+      const id=w.limit_id||"",time=w.measured_at??report.measured_at,history=!!(w.imported??report.imported);
+      let best=meters.get(id);
+      if(!best||(best.history!==history?!history:time>best.time)){
+        best={report,time,history,windows:[]};
+        meters.set(id,best);
+      }
+      if(best.report===report)best.windows.push(w);
+    }
+    const selected=meters.get("")?.report??card;
+    const windows=[...meters.values()].flatMap(m=>m.windows);
+    cards.push({card:{...selected,windows},device,count:group.length});
+  }
+  return {cards,other};
 }
 export function measure(items,metric){
   const values=new Map();
@@ -188,20 +217,15 @@ export async function renderUsage(app,root){
     const visible=devices.filter(d=>!state.device||state.device===d.id);
     const filtered=visible.map(d=>({...d,items:d.items.filter(r=>!state.source||r.origin===state.source)}));
     const items=filtered.flatMap(d=>d.items);
-    const quotas=quotaGroups(devices,visible);
-    function cardView(group){
-      const {card,device}=group[0];
+    const {cards,other}=quotaViews(devices,visible);
+    function cardView({card,device,count}){
       const logo=devices[0]?.logos?.[card.provider];
-      if(!card.account){
-        const observation=({device,card})=>quota({...card,logo,subtitle:device.label+(card.imported?t(" · 历史"," · History"):"")});
-        if(group.length===1)return observation(group[0]);
-        return `<div>${observation(group[0])}<details><summary>${t("其他记录，账号可能重复","Other readings, possibly the same account")}</summary>${group.slice(1).map(observation).join("")}</details></div>`;
-      }
-      const accountsForTool=quotas.map(g=>g[0].card).filter(c=>c.account&&c.provider===card.provider)
+      if(!card.account)return quota({...card,logo,subtitle:device.label+(card.imported?t(" · 历史"," · History"):"")});
+      const accountsForTool=cards.map(g=>g.card).filter(c=>c.account&&c.provider===card.provider)
         .sort((a,b)=>a.account.localeCompare(b.account));
       const number=accountsForTool.indexOf(card)+1;
       return quota({...card,logo,code:accountsForTool.length>1?t("账号 ","Account ")+number:"",
-        subtitle:group.length>1?group.length+t(" 台设备共用"," computers"):device.label});
+        subtitle:count>1?count+t(" 台设备共用"," computers"):device.label});
     }
     const metrics=metricNames().map((title,i)=>({...measure(items,i),title}));
     const current=metrics[state.metric];
@@ -211,8 +235,11 @@ export async function renderUsage(app,root){
       <button class="icon-btn" data-reload aria-label="${t("刷新","Refresh")}">${icon("refresh")}</button>
       <button class="icon-btn" data-settings aria-label="${t("用量设置","Usage settings")}">${icon("settings")}</button></div></div>
       <div class="uc-line"><h2>${t("账号额度","Account limits")}</h2><small>${t("当前剩余","Remaining")}</small></div>
-      <div class="uc-accounts">${quotas.map(cardView).join("")||
+      <div class="uc-accounts">${cards.map(cardView).join("")||
         `<p>${t("暂未收到额度信息。","No limits reported yet.")}</p>`}</div>
+      ${other.length?`<details class="uc-unidentified"><summary>${t("无法确认归属的额度记录","Unattributed quota readings")} (${other.length})</summary>
+        <p>${t("这些记录缺少账号标识，可能来自上方已显示的账号。","These readings lack an account ID and may belong to an account shown above.")}</p>
+        <div class="uc-accounts">${other.map(cardView).join("")}</div></details>`:""}
       <div class="uc-line"><h2>${t("费用与用量","Cost and tokens")}</h2>
         <div class="uc-actions"><select data-source aria-label="${t("来源","Source")}">${options([["",t("全部来源","All sources")],...["oea","conversation","external"].map(k=>[k,origin(k)])],state.source)}</select>
         <div class="uc-period">${[1,7,30,90].map(n=>`<button data-days="${n}" aria-pressed="${state.days===n}">${n===1?t("今天","Today"):n+t(" 天","d")}</button>`).join("")}</div></div></div>

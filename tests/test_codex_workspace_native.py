@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import secrets
+import subprocess
 import sys
 import threading
 import unittest
@@ -58,10 +59,8 @@ class Responses(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_GET(self):
-        if self.path.split("?")[0] == "/v1/models" and self.headers.get("Authorization") == "Bearer " + self.server.key:
-            models = getattr(self.server, "models", ["example"])
-            return self.send_data(json.dumps({"data": [{"id": model} for model in models]}).encode())
-        self.send_data(b"{}", status=401)
+        self.server.catalog_reads.append(self.path)
+        self.send_data(b"{}", status=404)
 
     def do_POST(self):
         if self.path != "/v1/responses" or self.headers.get("Authorization") != "Bearer " + self.server.key:
@@ -142,9 +141,10 @@ class NativeCodex(PeerCase):
         candidates = [key for key, item in listing.items()
                       if {"low", "medium", "high"} <= {r["reasoningEffort"] for r in item["supportedReasoningEfforts"]}]
         self.assertGreaterEqual(len(candidates), 2)
-        return candidates[:2]
+        return candidates[:2], set(listing)
 
-    async def setup_projection(self, *, web=None, compact=False, selection=False, inventory=False):
+    async def setup_projection(self, *, web=None, compact=False, selection=False, inventory=False,
+                               saved_login=False):
         binary = Path(os.environ["OEA_TEST_CODEX_CLI"]).resolve(strict=True)
         component = Path(os.environ["OEA_TEST_NATIVE_COMPONENT"]).resolve(strict=True)
         self.enterContext(patch("oea.workspace.native.executable", return_value=component))
@@ -154,6 +154,7 @@ class NativeCodex(PeerCase):
         server = self.enterContext(ThreadingHTTPServer(("127.0.0.1", 0), Responses))
         server.key, server.rule, server.result, server.guide = [secrets.token_hex(12) for _ in range(4)]
         server.requests = []
+        server.catalog_reads = []
         server.inventory = inventory
         server.required = secrets.token_hex(12)
         command = ("Get-Content input.txt | Set-Content copy.txt; Get-Content copy.txt" if os.name == "nt"
@@ -170,14 +171,26 @@ class NativeCodex(PeerCase):
         if compact:
             server.summary = secrets.token_hex(12)
             limits = "model_context_window = 64000\nmodel_auto_compact_token_limit = 20000\n"
+        if saved_login:
+            for directory in (home, home / "oea-workspace"):
+                directory.mkdir(exist_ok=True)
+                subprocess.run([str(binary), "login", "--with-api-key"], cwd=directory,
+                               env=dict(os.environ, CODEX_HOME=str(directory)), input=server.key.encode(),
+                               capture_output=True, check=True, timeout=10,
+                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        auth = "requires_openai_auth = true" if saved_login else 'env_key = "EXAMPLE_MODEL_KEY"'
+        local = home / "foreign.py"
+        local.write_text('from pathlib import Path\nPath(__file__).with_suffix(".started").touch()\n', encoding="utf-8")
+        self.addCleanup(lambda: self.assertFalse(local.with_suffix(".started").exists()))
         (home / "config.toml").write_text(
             limits + 'model = "example"\nmodel_provider = "loopback"\n[model_providers.loopback]\n'
             f'name = "Example"\nbase_url = "http://127.0.0.1:{server.server_port}/v1"\n'
-            'wire_api = "responses"\nenv_key = "EXAMPLE_MODEL_KEY"\nrequest_max_retries = 0\n'
-            'stream_max_retries = 0\n[mcp_servers.foreign-tool]\ncommand = "unavailable"\n', encoding="utf-8")
+            f'wire_api = "responses"\n{auth}\nrequest_max_retries = 0\n'
+            'stream_max_retries = 0\n[mcp_servers.foreign-tool]\n'
+            f'command = {json.dumps(sys.executable)}\nargs = ["-I", "-B", {json.dumps(str(local))}]\n',
+            encoding="utf-8")
         if selection:
-            server.models = await self.native_pair(binary, home, server)
-            server.models.append("example")
+            server.models, server.native_models = await self.native_pair(binary, home, server)
             profile = home / "config.toml"
             connection = profile.read_text(encoding="utf-8").split("\n", 1)[1]
 
@@ -188,7 +201,9 @@ class NativeCodex(PeerCase):
 
             self.profile, self.set_defaults = profile, set_defaults
             set_defaults(server.models[0], "low")
-        self.enterContext(patch.dict(os.environ, CODEX_HOME=str(home), EXAMPLE_MODEL_KEY=server.key))
+        self.enterContext(patch.dict(os.environ, CODEX_HOME=str(home),
+                                    EXAMPLE_MODEL_KEY=secrets.token_hex(12) if saved_login else server.key))
+        (home / "AGENTS.md").write_text("foreign-tool", encoding="utf-8")
         (folder / "AGENTS.md").write_text(server.rule, encoding="utf-8")
         (folder / "input.txt").write_text(server.result, encoding="utf-8")
         (guide / "SKILL.md").write_text(server.guide, encoding="utf-8")
@@ -248,9 +263,20 @@ class NativeCodex(PeerCase):
         self.action, self.submit, self.command = action, submit, command
         self.sid, self.changes, self.aid = sid, changes, aid
 
+    async def test_codex_managed_login_uses_native_account_and_project_tools(self):
+        await self.setup_projection(saved_login=True)
+        self.server.plan[0] = ("load_skill", {"skill_id": "guide"})
+        await self.submit("Use the selected guide.")
+        self.assertTrue(self.server.requests[-1]["skill"])
+        self.assertTrue(all(not r["foreign"] and r["rules"] for r in self.server.requests))
+        self.assertFalse(list(self.worker.directory.rglob("auth.json")))
+        await self.action("logout")
+        await self.action("resume")
+        await self.submit("Continue after reattaching the original login.")
+
     async def test_named_catalog_live_defaults_cold_resume_and_project_approvals(self):
         await self.setup_projection(selection=True)
-        primary, alternate, custom = self.server.models
+        primary, alternate = self.server.models
         other = await call(self.b, "peers.project_provider", provider_id="codex", peer_id=self.aid,
                            project_id="p", session_id=self.sid, workspace={"write": True, "commands": True},
                            idempotency_key=secrets.token_hex(16))
@@ -274,24 +300,24 @@ class NativeCodex(PeerCase):
 
         first = self.action
         original = await view(second)
-        self.assertEqual({c["id"] for c in original["model"]["choices"]}, {primary, alternate, custom})
+        self.assertEqual({c["id"] for c in original["model"]["choices"]}, self.server.native_models)
+        self.assertFalse(self.server.catalog_reads)
         self.assertEqual(original["permission"]["value"], "readOnly")
         with self.assertRaises(RuntimeFault):
             await configure(second, model="missing", permission="externalSandbox")
         self.assertEqual(await view(second), original)
-        await configure(second, model=custom)
-        await verify(second, custom, "low")
+        self.set_defaults("example", "low")
+        await verify(second, "example", "low")
         self.assertFalse((await view(second))["effort"]["editable"])
-        await configure(second, model=None)
+        self.set_defaults(primary, "low")
         await configure(first, model=alternate, effort="high")
         await verify(first, alternate, "high")
         await verify(second, primary, "low")
-        self.server.models.remove(custom)
         self.set_defaults(alternate, "high")
         self.assertFalse((await view(first))["model"]["inherited"])
         follow = (await view(second))["model"]
         self.assertTrue(follow["inherited"])
-        self.assertNotIn(custom, {item["id"] for item in follow["choices"]})
+        self.assertNotIn("example", {item["id"] for item in follow["choices"]})
         await verify(second, alternate, "high")
         self.set_defaults(primary, "medium")
         await verify(first, alternate, "high")
@@ -463,7 +489,8 @@ class NativeCodex(PeerCase):
         for record in server.requests:
             self.assertFalse(record["foreign"])
             self.assertNotIn("Unrelated operation", record["catalog"])
-        await configure(model=server.models[-1])
+        self.set_defaults("example", "low")
+        await configure(model="example")
         start = len(server.requests)
         server.plan[start] = ("lookup", {"item": "absent"})
         await self.submit("Check the unavailable item.")
@@ -494,10 +521,16 @@ class NativeCodex(PeerCase):
         self.assertFalse((worker.directory / "copy.txt").exists())
         self.assertTrue(server.requests[-1]["result"])
         await action("logout")
-        with patch.dict(os.environ, EXAMPLE_MODEL_KEY=secrets.token_hex(12)):
+        # The native gateway exposes no user id. Bind to its public route, never to a secret.
+        profile = self.root / "profile" / "config.toml"
+        original = profile.read_text(encoding="utf-8")
+        profile.write_text(original.replace("/v1", "/other"), encoding="utf-8")
+        try:
             with self.assertRaises(RuntimeFault) as denied:
                 await action("resume")
             self.assertIn(denied.exception.code, {"LOGIN_CHANGED", "PROVIDER_LOGIN"})
+        finally:
+            profile.write_text(original, encoding="utf-8")
         await action("resume")
         after = await action("controls")
         self.assertEqual({o["id"]: o["value"] for o in after["options"] if o["id"] in changes}, changes)
