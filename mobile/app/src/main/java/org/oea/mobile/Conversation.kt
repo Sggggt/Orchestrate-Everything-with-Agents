@@ -38,7 +38,6 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.Locale
 
 @Composable
 internal fun Conversation(state: Screen, model: ChatModel) {
@@ -184,7 +183,7 @@ private fun TaskBanner(task: Task, enabled: Boolean, model: ChatModel) {
         if (task.running && task.request.isEmpty())
             CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
         TaskState(task.state)
-        Text(if (task.detail.isBlank()) "" else titleForUi(task.detail, usageText("操作未完成", "Action incomplete")), Modifier.weight(1f).clickable(enabled = task.detail.isNotEmpty()) { expanded = !expanded },
+        Text(if (task.detail.isBlank()) "" else titleForUi(hostHint(task.detail), usageText("操作未完成", "Action incomplete")), Modifier.weight(1f).clickable(enabled = task.detail.isNotEmpty()) { expanded = !expanded },
             color = if (task.state == "failed") palette.error else palette.onSurfaceVariant,
             style = MaterialTheme.typography.bodyLarge, maxLines = if (expanded) 8 else 2,
             overflow = TextOverflow.Ellipsis)
@@ -377,7 +376,8 @@ internal fun TranscriptMessage(
     var expand by remember(msg.id) { mutableStateOf<Boolean?>(null) }
     val expanded = expand ?: (msg.state == "running")
     val label = when {
-        msg.groupSender != null -> usageText("群聊 @ · ", "Group mention · ") + msg.groupSender.ifBlank { usageText("群成员", "Group member") }
+        msg.groupSender != null -> usageText("群聊 @ · ", "Group mention · ") +
+            if (msg.groupMentionByUser) usageText("我", "You") else titleForUi(msg.groupSender, usageText("群成员", "Group member"))
         user -> usageText("我", "You")
         msg.name.isNotEmpty() -> titleForUi(msg.name, usageText("成员", "Member"))
         activity -> when (msg.kind) {
@@ -394,7 +394,8 @@ internal fun TranscriptMessage(
     Column(Modifier.fillMaxWidth(), horizontalAlignment = if (user) Alignment.End else Alignment.Start,
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (activity) {
-            val detail = msg.title.ifBlank { if (msg.kind.isBlank()) msg.text.lineSequence().first() else "" }
+            val detail = if (msg.kind == "reasoning" && msg.title == "思考摘要") label
+                else msg.title.ifBlank { if (msg.kind.isBlank()) msg.text.lineSequence().first() else "" }
             Row(Modifier.fillMaxWidth().clickable { expand = !expanded }.heightIn(min = 40.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 Icon(painterResource(R.drawable.terminal), null, Modifier.size(16.dp), palette.onSurfaceVariant)
@@ -431,7 +432,9 @@ internal fun TranscriptMessage(
                     fontWeight = titleWeight, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (streaming) Text(if (route.page == Page.Group) usageText("正在接收…", "Receiving…") else usageText("正在回复…", "Replying…"), color = palette.primary, fontSize = 14.sp)
                 else if (msg.time > 0) {
-                    val time = remember(msg.time) { SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(msg.time)) }
+                    val time = remember(msg.time, AppLanguage.locale) {
+                        SimpleDateFormat("MM-dd HH:mm", AppLanguage.locale).format(Date(msg.time))
+                    }
                     Text(time, color = palette.onSurfaceVariant, fontSize = 12.sp)
                 }
             }

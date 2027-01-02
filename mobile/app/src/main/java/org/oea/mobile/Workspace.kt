@@ -209,7 +209,7 @@ internal data class GroupReceipt(
                 if (target.errorCode.isNotBlank()) add(target.errorCode)
                 pending.remove(target.id)?.forEach { add(it.label(r)) }
             }
-            add(target.name + " · " + statuses.joinToString(" · "))
+            add(titleForUi(target.name, r.getString(R.string.chat_recipient)) + " · " + statuses.joinToString(" · "))
         }
         for ((target, notices) in pending) {
             val name = titleForUi(target, r.getString(R.string.chat_recipient))
@@ -224,7 +224,7 @@ internal data class Message(
     val position: Long = 0, val kind: String = "", val title: String = "",
     val state: String = "", val sequence: Long = 0,
     val images: List<String> = emptyList(), val product: String = "", val groupSender: String? = null,
-    val childIds: List<String> = emptyList(), val sourceKind: String = ""
+    val childIds: List<String> = emptyList(), val sourceKind: String = "", val groupMentionByUser: Boolean = false
 ) {
     constructor(row: JSONObject) : this(
         row.getString("id"), if (row.optBoolean("user") && row.string("source_kind") != "remote_user") "user" else row.string("role"),
@@ -233,9 +233,9 @@ internal data class Message(
         row.string("kind"), row.string("title"), row.string("state"), row.optLong("sequence"),
         row.optJSONArray("image_ids")?.let { ids -> List(ids.length()) { ids.getString(it) } }.orEmpty(),
         row.string("product").ifEmpty { row.optJSONObject("group_mention")?.string("product").orEmpty() },
-        row.optJSONObject("group_mention")?.let { if (it.optBoolean("user")) usageText("我", "You") else it.string("sender") },
+        row.optJSONObject("group_mention")?.string("sender"),
         row.optJSONArray("child_ids")?.let { ids -> List(ids.length()) { ids.getString(it) } }.orEmpty(),
-        row.string("source_kind")
+        row.string("source_kind"), row.optJSONObject("group_mention")?.optBoolean("user") == true
     )
 }
 
@@ -275,12 +275,13 @@ internal data class Task(
     }
 }
 
-internal data class ProviderGroup(val project: Entry, val session: Entry, val detail: String) {
+internal data class ProviderGroup(val project: Entry, val session: Entry, val total: Int) {
     constructor(row: JSONObject) : this(
         Entry(row.getString("project_id"), row.getString("project")),
         Entry(row.getString("session_id"), row.getString("chat")),
-        usageText("${row.getInt("total")} 条对话", "${row.getInt("total")} chats")
+        row.getInt("total")
     )
+    val detail get() = usageText("$total 条对话", if (total == 1) "1 chat" else "$total chats")
 }
 
 internal data class Directory(val items: List<Item> = emptyList(), val cursor: Any? = null,
@@ -320,8 +321,7 @@ internal data class Controls(
             commands = data.choices("commands"), notice = data.string("notice")
         )
         fun agent(data: JSONObject) = Controls(
-            model = Setting(data.string("model_ref"), listOf(Choice(data.string("model_ref"),
-                data.string("model_name").ifBlank { usageText("默认模型", "Default model") }))),
+            model = Setting(data.string("model_ref"), listOf(Choice(data.string("model_ref"), data.string("model_name")))),
             capacity = data.optLong("window").takeIf { it > 0 }
         )
     }

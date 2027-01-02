@@ -1,23 +1,25 @@
-# OEA for Android 5.2.3
+# OEA for Android 5.2.4
 
-Start Agent work on the computer, follow the response from your phone and answer a question without reopening the desktop workbench. The app supports Chinese and English navigation. Some controls use Chinese labels. [中文使用指南](../docs/user-guide.zh-CN.md#android-手机直连)
+Start Agent work on the computer, follow the response from your phone and answer a question without reopening the desktop workbench. The app follows the phone’s language, using Simplified Chinese for Chinese and English otherwise. [中文使用指南](../docs/user-guide.zh-CN.md#android-手机直连)
 
 **Choose the phone’s role before pairing.** **My phone** can access private projects and the approval inbox. If you limit it to selected projects, it cannot access other computers’ projects, direct messages or computer-wide approvals. **Teammate’s phone** follows each project’s sharing settings. Project selection does not change tool filesystem permissions. Application conversations and private workflows remain isolated.
 
+Choose **System default**, **简体中文** or **English** from the globe on the pairing screen or **Settings → Language**. On Android 13 and later, the selection also appears in [Android’s app language settings](https://developer.android.com/guide/topics/resources/app-languages). Changing the interface language keeps your chats, drafts and pairing. Messages, code and custom provider content stay in their original language.
+
 ## Install
 
-Choose the matching desktop Setup and signed APK from [OEA 5.2.3](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v5.2.3). Verify both files against [`SHA256SUMS`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.2.3/SHA256SUMS). For a source build, use the same revision for the [Host](../docs/native/README.md#build-and-package) and the [app](#build).
+Choose the matching desktop Setup and signed APK from [OEA 5.2.4](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v5.2.4). Verify both files against [`SHA256SUMS`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.2.4/SHA256SUMS). For a source build, use the same revision for the [Host](../docs/native/README.md#build-and-package) and the [app](#build).
 
-[Install the Host](../docs/getting-started.md#quick-install) with the `web` extra and install [oea-mobile.apk](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.2.3/oea-mobile.apk) on Android 10 or later. Run `oea start` to launch (or reuse) the Host and open the workbench, or start the Host with `oea serve` and open the workbench with `oea open` in another terminal.
+[Install the Host](../docs/getting-started.md#quick-install) with the `web` extra and install [oea-mobile.apk](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.2.4/oea-mobile.apk) on Android 10 or later. Run `oea start` to launch (or reuse) the Host and open the workbench, or start the Host with `oea serve` and open the workbench with `oea open` in another terminal.
 
 After upgrading from 4.7.x, pair again. Android checks the app’s signing identity and version code. The app removes saved pairings from protocols 2 and 3 and prompts for a fresh invitation.
 
 ## Connect
 
 1. Open **Connected devices → Add device → Add phone** on the computer. Choose the role and connection mode, then **Create one-time invitation**. Keep the computer awake.
-2. On the phone, tap **扫码** and scan the QR code. To pair without a camera, choose **Copy invitation** on the computer, transfer the entire invitation privately and tap **粘贴邀请** on the phone.
-3. Check that both screens show the same six digits, then tap **连接** and choose **Approve** on the computer. The digits alone cannot locate the computer. Keep the invitation private. It expires after five minutes or five unsuccessful proof attempts. Successful pairing consumes it.
-4. To revoke access, choose **Remove device** on the computer or **断开连接** on the connected phone. If you clear a pairing offline, remove the device on the computer as well.
+2. On the phone, tap **Scan** and scan the QR code. To pair without a camera, choose **Copy invitation** on the computer, transfer the entire invitation privately and tap **Paste invite** on the phone.
+3. Check that both screens show the same six digits, then tap **Connect** and choose **Approve** on the computer. The digits alone cannot locate the computer. Keep the invitation private. It expires after five minutes or five unsuccessful proof attempts. Successful pairing consumes it.
+4. To revoke access, choose **Remove device** on the computer or **Settings → Remove this computer** on the connected phone. If you clear a pairing offline, remove the device on the computer as well.
 
 ### Connection modes
 
@@ -31,7 +33,7 @@ All three modes use end-to-end encrypted iroh QUIC. The computer displays **Dire
 
 ### Remember this computer
 
-**记住此电脑** is on by default. Android encrypts the phone’s endpoint key, device token, Host ticket, relay settings and recent project and session selection with an Android Keystore key. The app’s no-backup directory holds the encrypted record. Drafts and transcripts stay in phone memory. The Host saves the pairing locally. Use **Remove device** to revoke it. Management credentials stay on the computer.
+**Remember this computer** is on by default. Android encrypts the phone’s endpoint key, device token, Host ticket, relay settings and recent project and session selection with an Android Keystore key. The app’s no-backup directory holds the encrypted record. Drafts and transcripts stay in phone memory. The Host saves the pairing locally. Use **Remove device** to revoke it. Management credentials stay on the computer.
 
 ## Work from a phone
 
@@ -39,19 +41,19 @@ The conversation directory, native thread header, group messages and @ picker us
 
 The app typesets common inline and display LaTeX locally with [Compose LaTeX](https://github.com/huarangmeng/latex) 1.6.3-kt2.1.2 and bundled KaTeX fonts. See the [renderer license](app/src/main/assets/ComposeLatex-LICENSE.txt) and [font notices](app/src/main/assets/KaTeX-LICENSE.txt). No WebView or network formula service is needed.
 
-On a personal phone, use **更多 → 归档** beside a local session to archive it. Choose **恢复** in the session list to restore it.
+On a personal phone, use **More actions → Archive** beside a local session to archive it. Choose **Restore** in the session list to restore it.
 
 OEA, Codex and Antigravity show live replies with expandable tool activity, command output and public summaries when available. Only user messages have a bubble in these conversations. Markdown supports tables, lists, quotations, code blocks, emphasis and HTTP links. Swipe sideways to read wide tables or code.
 
-- **Sessions.** Use **项目** to browse sessions and **最近** to return to a conversation. **收件箱** and **用量** stay available across lists on authorized devices. Use **设置** to switch computers. Open or create sessions, browse earlier messages and jump between recent conversations. Archived sessions are read-only. Application conversations and private workflow executions remain isolated.
-- **Group chat.** Open **群聊** and select recipients with the **@** button. A directed message can ask an OEA instance or manager to handle work. Choose **仅通知** for a notice. Replies link to an earlier message. Use the recipient picker for delivery and check the counts. A plain broadcast starts no model. Requests can wake the exact conversation signed in to the addressed account through an enabled provider. The Agent can use the OEA plugin to reply. Its private output is never forwarded automatically.
+- **Sessions.** Use **Projects** to browse sessions and **Recent** to return to a conversation. **Inbox** and **Usage** stay available across lists on authorized devices. Use **Settings** to switch computers. Open or create sessions, browse earlier messages and jump between recent conversations. Archived sessions are read-only. Application conversations and private workflow executions remain isolated.
+- **Group chat.** Open **Group chat** and select recipients with the **@** button. A directed message can ask an OEA instance or manager to handle work. Choose **Notify only** for a notice. Replies link to an earlier message. Use the recipient picker for delivery and check the counts. A plain broadcast starts no model. Requests can wake the exact conversation signed in to the addressed account through an enabled provider. The Agent can use the OEA plugin to reply. Its private output is never forwarded automatically.
 - **Agent conversations.** Create an instance with an optional first message, follow live responses, answer requests for input and request cancellation. Previously accepted OEA runs have their own lifecycle when a phone disconnects.
 - **OEA Agents.** Manage definitions, models, workspaces and archiving on the project computer. Collaborators need separate permissions for private conversations and group mentions. [Check remote work and collaboration settings](../docs/peer-ui.md).
-- **Third-party conversations.** Bind the project folder on the computer and sign in to the appropriate CLI. Open a session, tap **外部智能体** and choose an enabled product such as Codex, Antigravity or Claude Code. Saved conversations remain listed after logout and Host restarts. Open a signed-in conversation directly. New and reopened conversations start privately. Use **加入群聊** to select an identity or create one for this group. A signed-out number can be reused even if it remains a member elsewhere. Under **其他会话**, select an authorized group to open its own history. **退出账号** releases the current login and keeps the conversation, membership and offline inbox. On the user's request the Agent can call `external_agents.logout` for its own login. **群聊账号** lets you create, rename or delete registrations. Deleting a signed-out registration preserves history. Choose **退出群聊** in its menu to leave. Support for steering, confirmations and interruption depends on the CLI. Switching views leaves other work running. Ending the pairing closes the provider processes managed for this link.
+- **Third-party conversations.** Bind the project folder on the computer and sign in to the appropriate CLI. Open a session, tap **Other agents** and choose an enabled product such as Codex, Antigravity or Claude Code. Saved conversations remain listed after logout and Host restarts. Open a signed-in conversation directly. New and reopened conversations start privately. Use **Join group** to select an identity or create one for this group. A signed-out number can be reused even if it remains a member elsewhere. Under **Other sessions**, select an authorized group to open its own history. **Sign out** releases the current login and keeps the conversation, membership and offline inbox. On the user's request the Agent can call `external_agents.logout` for its own login. **Group accounts** lets you create, rename or delete registrations. Deleting a signed-out registration preserves history. Choose **Leave group** in its menu to leave. Support for steering, confirmations and interruption depends on the CLI. Switching views leaves other work running. Ending the pairing closes the provider processes managed for this link.
 
 ### Provider setup
 
-For experimental cross-device work, use the [supported builds and native connections](../docs/releases/5.2.3.md#compatible-main-conversations). The program computer handles model sign-in. The project computer supplies the work tools. The setup below covers conversations that run alongside their project.
+For experimental cross-device work, use the [supported builds and native connections](../docs/releases/5.2.4.md#compatible-main-conversations). The program computer handles model sign-in. The project computer supplies the work tools. The setup below covers conversations that run alongside their project.
 
 The Host supplies tabs and controls from its enabled [conversation plugins](../docs/plugins/agent-providers.md). Codex, Antigravity and Claude Code ship with the Host. The [optional bundle](../integrations/README.md) adds DeepSeek Harness and Hermes Agent. Install an adapter in the computer workbench under **Plugins**. Disable it there to remove the tab and invalidate its group routes. After an update, reconnect the client integration and join again.
 
@@ -59,7 +61,7 @@ These tabs use native CLI processes on the computer. The provider controls its o
 
 [Codex App Server](https://learn.chatgpt.com/docs/app-server) uses a native Codex executable on the Host’s `PATH` or a supported Windows npm installation. Sign in to Codex on the computer. The initial sandbox is read-only with on-request approvals. With command access enabled on the Host, the phone can also select workspace write or full access. Full access permits operations outside the project folder. A saved thread can be visible while a separate process still owns it. Finish or release the conversation in the original client before trying to continue. For independently owned desktop work, check the devices supported by [official remote connections](https://learn.chatgpt.com/docs/remote-connections).
 
-Tap **/** to insert a Codex Skill or an ACP command offered by the connected client. In Codex, tap the sandbox label to change sandbox scope or **审批方式** independently. Approve once, answer a form or select a session grant when offered. Unsupported and expired requests have separate diagnostics. Antigravity retains the selected ACP mode within the Host grant. After a Host restart, sign in to the group again and check any interrupted submission before sending again.
+Tap **/** to insert a Codex Skill or an ACP command offered by the connected client. In Codex, tap the sandbox label to change sandbox scope or **Approval** independently. Approve once, answer a form or select a session grant when offered. Unsupported and expired requests have separate diagnostics. Antigravity retains the selected ACP mode within the Host grant. After a Host restart, sign in to the group again and check any interrupted submission before sending again.
 
 The composer reads model and reasoning choices from the connected provider. Tap the model, permission label or effort level to change it between turns. The ring shows reported context usage and available window settings. See [conversation controls](../docs/mobile.md#event-recovery) for streaming and recovery.
 
@@ -73,11 +75,11 @@ Use the microphone in group chat and any conversation to dictate locally. Androi
 
 [Claude Code](https://code.claude.com/docs/en/cli-reference) uses a dedicated stream-json process. A new conversation gets a fresh session ID. Reopening a saved conversation retains its original ID. Install the latest native CLI and log in first. OEA reads the model list at initialization. With Host commands disabled, the provider starts in restricted mode with Read, Glob and Grep. With commands enabled, the client's permission policy applies. Tools requiring approval are denied in this noninteractive mode. Configure the OEA control MCP in the client separately for explicit public replies. No private responses are reposted automatically.
 
-Consecutive activity entries collapse into a work log. During a turn, use the send arrow to steer or tap **排队** to send after the turn finishes. The queue lives in phone memory and pauses on a thread switch, stopping a turn or losing the connection. Returning from the background with a live connection keeps the queue active.
+Consecutive activity entries collapse into a work log. During a turn, use the send arrow to steer or tap **Queue** to send after the turn finishes. The queue lives in phone memory and pauses on a thread switch, stopping a turn or losing the connection. Returning from the background with a live connection keeps the queue active.
 
-In **完全访问**, Codex automatically accepts an explicit MCP tool approval for this invocation when the request has no form fields. Login and data-entry requests still appear. The command approval policy is independent.
+In **Full access**, Codex automatically accepts an explicit MCP tool approval for this invocation when the request has no form fields. Login and data-entry requests still appear. The command approval policy is independent.
 
-Antigravity reports the standard session modes through ACP. With command access enabled on the Host, choose **新建 Turbo 对话** from the conversation menu or permission panel. This explicitly starts an isolated process with the [CLI permission flag](https://antigravity.google/docs/ide/extensions/acp/). It skips most tool approvals, including on group mentions. Existing conversations retain their own permissions.
+Antigravity reports the standard session modes through ACP. With command access enabled on the Host, choose **New Turbo chat** from the conversation menu or permission panel. This explicitly starts an isolated process with the [CLI permission flag](https://antigravity.google/docs/ide/extensions/acp/). It skips most tool approvals, including on group mentions. Existing conversations retain their own permissions.
 
 ### Reconnect and troubleshoot
 
@@ -90,7 +92,7 @@ Antigravity reports the standard session modes through ACP. With command access 
 
 ## Build
 
-The Android package is `org.oea.mobile` with `versionName` 5.2.3 and `versionCode` 50203. Use JDK 21, Gradle 8.14.3 and Android SDK Platform 36. Set `ANDROID_HOME`. Copy the mobile source directory to an empty external build directory and set `GRADLE_USER_HOME` outside the checkout. Run these commands in the copy.
+The Android package is `org.oea.mobile` with `versionName` 5.2.4 and `versionCode` 50204. Use JDK 21, Gradle 8.14.3 and Android SDK Platform 36. Set `ANDROID_HOME`. Copy the mobile source directory to an empty external build directory and set `GRADLE_USER_HOME` outside the checkout. Run these commands in the copy.
 
 ```sh
 gradle :app:assembleDebug
@@ -107,13 +109,13 @@ The [direct-link protocol 4](../docs/mobile.md) runs independently of control pr
 
 ## Updates
 
-The [stable download](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/latest/download/oea-mobile.apk) and [update manifest](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/latest/download/oea-android.json) follow the latest public GitHub release. The app checks at launch and on the first foreground entry of a new day. Tap **检查更新** on the pairing page or in **设置** to check again. A failed automatic check leaves the conversation undisturbed.
+The [stable download](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/latest/download/oea-mobile.apk) and [update manifest](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/latest/download/oea-android.json) follow the latest public GitHub release. The app checks at launch and on the first foreground entry of a new day. Tap **Check for updates** on the pairing page or in **Settings** to check again. A failed automatic check leaves the conversation undisturbed.
 
 Only an increasing Android version code offers an upgrade. The app derives the tagged APK path from the version, checks SHA-256, package identity, version name, version code and the installed signing certificate, then invokes the Android package installer. The user chooses to download and confirms installation on the phone. The system may request permission to install apps from this source. A test-signed installation cannot be upgraded with a differently signed APK.
 
 ### Usage center
 
-Tap **用量** in the bottom bar. The account card shows remaining quota and separates different meters. Tap **无法确认归属的额度记录** to view additional unidentified readings. Codex chats show the main limit only for a confirmed matching account. Select a computer or tap its row to filter cost and tokens. **Connected computer** identifies the paired Host. Usage follows the computer running the Agent or projected tool. Phone actions have no separate usage row. In a subscription chat, tap the most constrained limit for details. See [usage and privacy](../docs/budgets/README.md#usage-center).
+Tap **Usage** in the bottom bar. The account card shows remaining quota and separates different meters. Tap **Unattributed quota readings** to view additional unidentified readings. Codex chats show the main limit only for a confirmed matching account. Select a computer or tap its row to filter cost and tokens. **Connected computer** identifies the paired Host. Usage follows the computer running the Agent or projected tool. Phone actions have no separate usage row. In a subscription chat, tap the most constrained limit for details. See [usage and privacy](../docs/budgets/README.md#usage-center).
 
 ## Continuing work on Android
 

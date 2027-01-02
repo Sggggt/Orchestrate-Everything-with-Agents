@@ -363,6 +363,7 @@ private fun Preferences(state: Screen, model: ChatModel, checkUpdate: () -> Unit
                 }
             }
         }
+        item { LanguagePicker() }
         item { Shortcut(R.drawable.note, usageText("检查更新", "Check for updates"), subtitle = "OEA " + version) { checkUpdate() } }
         item { TextButton(onClick = leave, enabled = state.phase != Phase.Closing) { Text(usageText("移除此电脑", "Remove this computer"), color = palette.error) } }
     }
@@ -410,7 +411,7 @@ private fun ProviderPicker(model: ChatModel, dismiss: () -> Unit, open: (Item) -
                         modifier = Modifier.clickable(enabled = enabled) { dismiss(); model.panel(Panel.Workspace(tool)) })
                 }
                 items(state.projections.filter { it.computer == selected }.asReversed()) { chat ->
-                    val date = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT)
+                    val date = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT, AppLanguage.locale)
                     ListItem(headlineContent = { Text(chat.name, fontWeight = titleWeight) },
                         leadingContent = { Icon(painterResource(R.drawable.history), null) },
                         supportingContent = { Text(date.format(java.util.Date(chat.created))) },
@@ -547,7 +548,7 @@ private fun DirectoryPage(state: Screen, model: ChatModel) {
                 else -> R.drawable.agent
             }
             val subtitle = if (page == Page.Providers) {
-                val date = java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.getDefault())
+                val date = java.text.SimpleDateFormat("MM-dd HH:mm", AppLanguage.locale)
                 date.format(java.util.Date(row.updatedAt))
             } else null
             Shortcut(icon, if (page == Page.Providers) row.name else titleForUi(row.name), stateLabel, row.state,
@@ -663,7 +664,7 @@ internal fun TaskState(state: String) {
 internal fun Warning(text: String, model: ChatModel) {
     Row(Modifier.fillMaxWidth().background(palette.errorContainer).padding(start = 14.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Text(text, Modifier.weight(1f).padding(vertical = 8.dp), style = MaterialTheme.typography.bodyMedium,
+        Text(hostHint(text), Modifier.weight(1f).padding(vertical = 8.dp), style = MaterialTheme.typography.bodyMedium,
             color = palette.onErrorContainer, maxLines = 5, overflow = TextOverflow.Ellipsis)
         IconButton(onClick = { model.errorMessage(null) }) { Icon(Icons.Rounded.Close, usageText("关闭提示", "Dismiss"), tint = palette.onErrorContainer) }
     }

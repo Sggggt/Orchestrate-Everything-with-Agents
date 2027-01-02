@@ -125,6 +125,11 @@ def build(wheel, work, output):
             if not schema:
                 raise ValueError("The wheel must declare its state revision")
             package.writestr("schema.txt", schema[1])
+            catalog = json.loads(z.read("oea-integrations/catalog.json"))
+            bundled = {name: json.loads(z.read(f"oea-integrations/{name}/provider/plugin.json"))
+                       for name in catalog["providers"]}
+            package.writestr("compatibility.py", z.read("oea/plugins/providers/compatibility.py"))
+            package.writestr("compatibility.json", json.dumps([bundled, catalog["projection_digests"]]))
         package.writestr("wizard.png", png(128))
         for entry in (HERE / "desktop.py", HERE / "wizard.py", HERE / "maintenance.py",
                       HERE / "uninstall.py", launcher, uninstaller, icon):

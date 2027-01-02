@@ -228,6 +228,25 @@ function renderPluginPreview(info) {
   </div>`;
 }
 
+export async function confirmProviderUpdate(app, pluginId) {
+  if (!pluginId?.startsWith("provider-")) return true;
+  const { affected } = await app.rpc("peers.provider_compatibility", {
+    provider_id: pluginId.slice("provider-".length), replace_adapter: true,
+  });
+  if (!affected) return true;
+  const body = element(`<div class="peer-form">
+    <div>${uiText("更换插件后，{0} 个远程对话可能无法继续。如需继续原对话，请保留当前插件。也可以查看已同步的历史后新建对话。",
+      (affected===1?"{0} remote chat":"{0} remote chats")+" may not resume after the update. Keep the current plugin, or review synced history and start a new chat.", affected)}</div>
+    <footer class="dialog-footer"><button class="btn" data-cancel>${uiText("取消","Cancel")}</button>
+      <button class="btn primary" data-update>${uiText("仍要更新","Update anyway")}</button></footer></div>`);
+  const close = modal(uiMessage("检查远程对话","Check remote chats"), body, {size:"medium"});
+  return new Promise(resolve => {
+    close.onclose = () => resolve(false);
+    $("[data-cancel]", body).onclick = close;
+    $("[data-update]", body).onclick = () => { resolve(true); close(); };
+  });
+}
+
 export async function openAddPluginDialog(app, installFn, onInstalled) {
   const content = element(`<div>
     <div class="segmented-bar" role="tablist" ${uiAttr("aria-label","插件来源","Plugin sources")}>
@@ -249,9 +268,11 @@ export async function openAddPluginDialog(app, installFn, onInstalled) {
 
   let tab = "catalog";
   let selectedSource = "";
+  let pluginId;
   let catalogEntries = null;
 
   function setPreview(info, errorMessage = "", allowDirect = false) {
+    pluginId = info?.name;
     if (errorMessage) {
       preview.innerHTML = `<div class="integration-error">${escape(errorMessage)}</div>`;
       submitBtn.disabled = !allowDirect;
@@ -394,7 +415,12 @@ export async function openAddPluginDialog(app, installFn, onInstalled) {
     if (!selectedSource || submitBtn.disabled) return;
     submitBtn.disabled = true;
     try {
-      const installed = await installFn(selectedSource);
+      const source = selectedSource;
+      if (!await confirmProviderUpdate(app, pluginId) || source !== selectedSource || !content.isConnected) {
+        submitBtn.disabled = false;
+        return;
+      }
+      const installed = await installFn(source);
       content.innerHTML = `<div class="result-banner">
         <div class="result-banner-head">${icon("check")}${uiText("已安装 {0}","Installed {0}",pluginName(installed))}</div>
       </div>

@@ -229,6 +229,20 @@ def register_windows(home, receipt, undo, *, remove=False):
         broadcast_environment()
 
 
+def vacated(home):
+    """Recheck the old uninstall location before committing a different one."""
+    if (not home.is_absolute() or home == home.parent or not home.parent.is_dir()
+            or home.is_symlink() or home.is_junction()):
+        return False
+    for name in ("data", "runtime", "bin", "setup.lock"):
+        try:
+            (home / name).lstat()
+        except FileNotFoundError:
+            continue
+        return False
+    return True
+
+
 def integrate(home, version, override, root, python, old, undo):
     receipt = {"product": "OEA", "home": str(home), "version": version, "isolated": bool(override),
                "path_added": old.get("path_added", False), "created_path": old.get("created_path", False),
@@ -254,10 +268,15 @@ def integrate(home, version, override, root, python, old, undo):
     for name, digest in old.get("entries", {}).items():
         if name not in receipt["entries"] and owned_entry(Path(name), digest, home):
             change_file(undo, Path(name), None)
-    custom = home != POINTER.parent.resolve()
-    if not override and custom and (not os.getenv("OEA_HOME") or old.get("pointer")):
-        if POINTER.is_symlink() or (POINTER.exists() and Path(POINTER.read_text(encoding="utf-8")) != home):
+    if not override and (not os.getenv("OEA_HOME") or old.get("pointer")):
+        if POINTER.is_symlink():
             raise ValueError("Another OEA installation is already registered.")
-        change_file(undo, POINTER, str(home).encode("utf-8"), 0o600)
-        receipt["pointer"] = True
+        saved = Path(POINTER.read_text(encoding="utf-8").rstrip("\r\n")) if POINTER.exists() else None
+        if saved and saved != home and not vacated(saved):
+            raise ValueError("Another OEA installation is already registered.")
+        if home != POINTER.parent.resolve():
+            change_file(undo, POINTER, str(home).encode("utf-8"), 0o600)
+            receipt["pointer"] = True
+        elif saved:
+            change_file(undo, POINTER, None)
     (home / "runtime" / RECEIPT).write_text(json.dumps(receipt, ensure_ascii=False), encoding="utf-8")

@@ -16,7 +16,7 @@ from oea.peer.provider_work import ProviderWork
 from oea.peer import provider_assets, provider_session
 from oea.peer.server import check_fields, fingerprint, receipt, record
 from oea.peer.store import allowed_projects, can_use_provider, device, is_owner, project
-from oea.plugins.providers import catalog
+from oea.plugins.providers import catalog, compatibility
 from oea.plugins.providers.client import Client
 from oea.storage.persistence import encode, event, new_id, now_ms, one, rows
 
@@ -81,6 +81,7 @@ class Projections:
         self.proxy = Proxy(self)
         self.work = ProviderWork(self)
         self.host.registry.register("peers.provider_workspace", self.provider_workspace, read_only=True)
+        self.host.registry.register("peers.provider_compatibility", self.provider_compatibility, read_only=True)
         for name in ("project_provider", "projected_providers", "provider_action", "provider_wake_policy",
                      "hosted_providers", "provider_decide"):
             self.host.registry.register("peers." + name, getattr(self, name), read_only=name in {"projected_providers", "hosted_providers"})
@@ -88,6 +89,27 @@ class Projections:
     def supported(self, provider):
         plugin = self.host.providers.registry.get(provider)
         return bool(plugin and plugin.projectable)
+
+    async def provider_compatibility(self, provider_id: str | None = None, target_build: str | None = None,
+                                     replace_adapter: bool = False):
+        """Compare saved remote conversations with a proposed native build or adapter replacement."""
+        require(target_build is None or provider_id and target_build.strip() and len(target_build) <= 256,
+                "INVALID_REQUEST", "Select a program and its target build")
+        require(not replace_adapter or provider_id, "INVALID_REQUEST", "Select a program to update")
+        registry = self.host.providers.registry
+        pins = await self.store.call(lambda db: compatibility.bindings(db, provider_id))
+        items = []
+        for pin in pins:
+            entry = registry.get(pin["provider"])
+            reason = compatibility.assess(pin, entry.adapter_revision if entry else None,
+                catalog.workspace_build(entry) if entry else None, target_build=target_build,
+                replace_adapter=replace_adapter)
+            items.append(dict(provider_id=pin["provider"], name=entry.spec.name if entry else pin["provider"],
+                              build=pin["build"], count=pin["total"], reason=reason))
+        entry = registry.get(provider_id)
+        builds = catalog.workspace_build(entry) if entry else None
+        return {"items": items, "affected": sum(item["count"] for item in items if item["reason"]),
+                "supported_builds": builds if isinstance(builds, list) else [builds] if builds else []}
 
     async def provider_workspace(self, project_id: str, link_id: str | None = None):
         """List eligible project resources without exposing launch settings or credentials."""
@@ -112,7 +134,7 @@ class Projections:
         build = catalog.workspace_build(entry)
         available = bool(build and catalog.command(entry.spec) is not None)
         return {"provider_id": provider, "name": entry.spec.name, "workspace_protocol": 1 if build else None,
-                "adapter_revision": entry.revision,
+                "adapter_revision": entry.adapter_revision,
                 "targets": entry.spec.workspace.targets if build else [],
                 "disabled": entry.spec.workspace.disabled if build else [],
                 "capabilities": [cap for cap in entry.spec.capabilities if cap in {"children", "stop", "images", "controls"}],
@@ -206,12 +228,14 @@ class Projections:
         def read(db):
             self.owner_access(db, phone)
             return rows(db, """SELECT h.dir_token,h.owner_peer_id AS peer_id,
+                h.local_project_id IS NULL AND h.workspace_json IS NOT NULL AS workspace_bound,
                 p.display_name,h.provider,h.state,h.wake_scope,h.excluded_peer_ids_json FROM hosted_provider_projections h
                 JOIN peers p ON p.peer_id=h.owner_peer_id WHERE h.local_project_id IS NULL OR EXISTS
                 (SELECT 1 FROM chat_threads WHERE worker=h.dir_token) ORDER BY h.created_at""")
         entries = await self.store.call(read)
         for item in entries:
             entry = self.host.providers.registry.get(item["provider"])
+            item["workspace_bound"] = bool(item["workspace_bound"])
             item["tool_name"] = entry.spec.name if entry else item["provider"]
             item["excluded_peer_ids"] = json.loads(item.pop("excluded_peer_ids_json"))
             item["pending"] = None
@@ -302,7 +326,9 @@ class Projections:
     def summary(self, link):
         tool = self.remote_tool(link["remote_peer_id"], link["remote_provider"])
         workspace = json.loads(link["workspace_json"]) if link["workspace_json"] else None
-        available = bool(workspace and tool["available"] and link["state"] == "active")
+        changed = bool(workspace and tool["available"]
+                       and workspace.get("adapter_revision") != tool.get("adapter_revision"))
+        available = bool(workspace and tool["available"] and not changed and link["state"] == "active")
         return {"id": link["id"], "project_id": link["local_project_id"], "session_id": link["local_session_id"],
                 "peer_id": link["remote_peer_id"], "provider_id": link["remote_provider"],
                 "display_name": link.get("device_name") or link["display_name"], "tool_name": link["display_name"],
@@ -312,7 +338,8 @@ class Projections:
                 "available": available, "online": available, "capabilities": tool.get("capabilities", []),
                 "disabled": tool.get("disabled", []),
                 "allow_settings": tool.get("allow_settings", False),
-                "reason": "upgrade_required" if not workspace else "signed_out" if link["state"] == "signed_out"
+                "reason": "upgrade_required" if not workspace else "incompatible" if changed
+                else "signed_out" if link["state"] == "signed_out"
                 else tool.get("reason")}
 
     async def projected_providers(self, project_id: str, session_id: str):
@@ -457,6 +484,8 @@ class Projections:
         peer, token = link["remote_peer_id"], link["remote_dir_token"]
         if action == "history" and not self.summary(link)["available"]:
             saved = await self.saved_history(lookup, params.get("cursor"))
+            if not saved and self.summary(link)["reason"] == "incompatible":
+                raise RuntimeFault("PROVIDER_CHANGED", "Restore the original client and adapter or start a new conversation")
             require(saved, "NOT_FOUND", "No saved history for this page")
             return saved
         payload = dict(params, dir_token=token)
@@ -754,7 +783,7 @@ class Projections:
             require(row["workspace_json"], "PROVIDER_UNSUPPORTED", "Start a new workspace conversation")
             binding = json.loads(row["workspace_json"])
             require(catalog.accepts_build(catalog.workspace_build(registration), binding["build"])
-                    and binding["revision"] == registration.revision, "PROVIDER_UNSUPPORTED", "Adapter changed")
+                    and binding["revision"] == registration.adapter_revision, "PROVIDER_UNSUPPORTED", "Adapter changed")
         if row["local_project_id"]:
             self.group(db, owner, row["local_project_id"], row["remote_session_id"], write=action not in READ)
             thread = one(db, "SELECT member_id,route,registration_no FROM chat_threads WHERE worker=? AND thread_id=?", (token, row["thread_id"]))
@@ -890,7 +919,7 @@ class Projections:
         try:
             worker.preparation = key
             binding = {"environment": params["environment"], "binding": params["binding"],
-                       "revision": registration.revision, "build": catalog.workspace_build(registration)}
+                       "revision": registration.adapter_revision, "build": catalog.workspace_build(registration)}
             await provider_session.attach(worker, binding)
             creating = True
             created = await worker.call("new")
@@ -899,7 +928,7 @@ class Projections:
             if "controls" in registration.spec.capabilities:
                 binding["policy"] = provider_session.policy(await worker.call("workspace_controls", created["id"]))
             result = {"dir_token": token, "thread_id": created["id"], "display_name": registration.spec.name,
-                      "policy": binding["policy"], "build": binding["build"], "adapter_revision": registration.revision}
+                      "policy": binding["policy"], "build": binding["build"], "adapter_revision": registration.adapter_revision}
             def save(db):
                 require(self.registration(db, owner, provider) is registration, "PLUGIN_DISABLED", "Provider changed")
                 db.execute("""INSERT INTO hosted_provider_projections(dir_token,owner_peer_id,remote_project_id,

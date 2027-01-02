@@ -1,7 +1,6 @@
 """Declarative provider discovery. Plugin code is only imported in a worker."""
 
 import json
-import hashlib
 import os
 import platform
 import shutil
@@ -14,6 +13,7 @@ import zlib
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from oea.contracts.errors import RuntimeFault, require
+from oea.plugins.providers.compatibility import accepts_build, verified_package
 from oea.workspace.paths import user_home
 
 
@@ -38,31 +38,13 @@ def projection_supported(spec, root):
         return False
     if spec.id in BUNDLED_ROOTS:
         return root == BUNDLED_ROOTS[spec.id]
-    return _verified_package(spec.id, root)
+    return verified_package(root, CATALOG["projection_digests"].get(spec.id))
 
 
 def verified_provider_files(product, root):
     """Export only the bytes verified in this read, even if the directory changes later."""
     files = {}
-    return files if _verified_package(product, root, files) else None
-
-
-def _verified_package(product, root, files=None):
-    expected = CATALOG["projection_digests"].get(product)
-    if expected is None:
-        return False
-    fingerprint = hashlib.sha256()
-    for relative in sorted(path.relative_to(root).as_posix() for path in root.rglob("*") if path.is_file()):
-        path = root / relative
-        if path.resolve() != path:
-            return False
-        data = path.read_bytes()
-        if files is not None:
-            files[relative] = data
-        if path.suffix in {".py", ".txt", ".json", ".mjs"} or relative == "LICENSE":
-            data = data.replace(b"\r\n", b"\n")
-        fingerprint.update(relative.encode() + b"\0" + hashlib.sha256(data).digest())
-    return fingerprint.hexdigest() == expected
+    return files if verified_package(root, CATALOG["projection_digests"].get(product), files) else None
 
 
 def workspace_build(registration):
@@ -71,12 +53,6 @@ def workspace_build(registration):
     if not profile or not registration.projectable:
         return None
     return profile.builds.get(platform.system())
-
-
-def accepts_build(declared, actual):
-    """Initial negotiation can offer several builds. A saved session pins one."""
-    return isinstance(actual, str) and bool(actual) and (
-        actual in declared if isinstance(declared, list) else actual == declared)
 
 
 Build = Annotated[str, Field(min_length=1)]

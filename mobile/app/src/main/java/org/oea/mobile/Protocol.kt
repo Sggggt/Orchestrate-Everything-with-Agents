@@ -50,9 +50,9 @@ internal class HostTicket private constructor(
 ) {
     val computerId = id.hex()
     val display get() = when (mode) {
-        "disabled" -> "仅直连"
-        "custom" -> "自建中继"
-        else -> "自动选择路径"
+        "disabled" -> usageText("仅直连", "Direct only")
+        "custom" -> usageText("自建中继", "Custom relay")
+        else -> usageText("自动选择路径", "Automatic")
     }
 
     fun relayMode(): RelayMode = when (mode) {

@@ -72,7 +72,7 @@ internal fun PhotoPicker(model: ChatModel, enabled: Boolean) {
     var loading by remember { mutableStateOf(false) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(4)) { uris ->
         if (uris.isEmpty()) return@rememberLauncherForActivityResult
-        if (uris.size + model.draft.images.size > 4) return@rememberLauncherForActivityResult model.errorMessage("每条消息最多 4 张图片")
+        if (uris.size + model.draft.images.size > 4) return@rememberLauncherForActivityResult model.errorMessage(usageText("每条消息最多 4 张图片", "Attach up to 4 images per message."))
         scope.launch {
             loading = true
             try {
@@ -81,7 +81,7 @@ internal fun PhotoPicker(model: ChatModel, enabled: Boolean) {
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (_: Exception) {
-                model.errorMessage("图片无法读取或处理后超过 5 MiB，请选择较小的图片")
+                model.errorMessage(usageText("图片无法读取或处理后超过 5 MiB，请选择较小的图片", "The image couldn’t be read or is over 5 MiB. Choose a smaller image."))
             } finally { loading = false }
         }
     }
@@ -130,7 +130,7 @@ internal fun MessagePhotos(model: ChatModel, ids: List<String>) {
                             }
                             if (thumbnail) small = bitmap else preview = bitmap
                         } catch (_: java.io.IOException) {
-                            model.notice("图片无法解码")
+                            model.notice(usageText("图片无法解码", "Can’t open this image."))
                         }
                     }
                 }
@@ -163,7 +163,7 @@ internal fun Dictation(model: ChatModel, enabled: Boolean) {
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { clear() }
     fun listen() {
         if (Build.VERSION.SDK_INT < 31 || !SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) {
-            model.notice("此手机未提供本地听写，请检查系统语音服务和离线语言包")
+            model.notice(usageText("此手机未提供本地听写，请检查系统语音服务和离线语言包", "On-device dictation is unavailable. Check your speech service and offline language pack."))
             return
         }
         val speech = SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
@@ -182,9 +182,9 @@ internal fun Dictation(model: ChatModel, enabled: Boolean) {
                 if (recognizer !== speech) return
                 clear()
                 model.notice(when (error) {
-                    SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "没有听清，请重试"
-                    SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE, SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED -> "请在系统语音服务中安装当前语言的离线包"
-                    else -> "本地听写不可用，请检查麦克风和系统语音服务"
+                    SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> usageText("没有听清，请重试", "Didn’t catch that. Try again.")
+                    SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE, SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED -> usageText("请在系统语音服务中安装当前语言的离线包", "Install the offline language pack in your speech service settings.")
+                    else -> usageText("本地听写不可用，请检查麦克风和系统语音服务", "Dictation is unavailable. Check your microphone and speech service.")
                 })
             }
             override fun onReadyForSpeech(params: Bundle?) {}
@@ -199,14 +199,14 @@ internal fun Dictation(model: ChatModel, enabled: Boolean) {
             .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true))
     }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        if (it) listen() else model.notice("开启麦克风权限后可使用本地听写")
+        if (it) listen() else model.notice(usageText("开启麦克风权限后可使用本地听写", "Allow microphone access to dictate."))
     }
     IconButton(enabled = enabled, onClick = {
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) listen()
         else permission.launch(Manifest.permission.RECORD_AUDIO)
     }) { Icon(painterResource(R.drawable.mic), usageText("本地听写", "Dictate")) }
     if (recognizer != null) AlertDialog(onDismissRequest = { clear() },
-        title = { Text("正在听写") }, text = { Text(interim.ifBlank { "请说话，识别后可编辑" }) },
-        confirmButton = { TextButton(onClick = { recognizer?.stopListening() }) { Text("完成") } },
-        dismissButton = { TextButton(onClick = { clear() }) { Text("取消") } })
+        title = { Text(usageText("正在听写", "Listening")) }, text = { Text(interim.ifBlank { usageText("请说话，识别后可编辑", "Speak now. You can edit the text before sending.") }) },
+        confirmButton = { TextButton(onClick = { recognizer?.stopListening() }) { Text(usageText("完成", "Done")) } },
+        dismissButton = { TextButton(onClick = { clear() }) { Text(usageText("取消", "Cancel")) } })
 }

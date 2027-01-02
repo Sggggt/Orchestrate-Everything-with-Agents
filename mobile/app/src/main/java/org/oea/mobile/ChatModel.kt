@@ -35,7 +35,7 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
     private var keepingLink = false
     private var closing: Job? = null
     private var saved by mutableStateOf<List<Peer>>(emptyList())
-    val computers get() = saved.map { Entry(it.id, it.name.ifBlank { "已配对的电脑" }) }
+    val computers get() = saved.map { Entry(it.id, it.name.ifBlank { usageText("已配对的电脑", "Paired computer") }) }
     val activeId get() = peer?.id
     val managesSessions get() = peer?.canManageSessions == true && route.project?.computer == null
     val canLeaveGroup get() = route.page == Page.Group && !managesSessions && !route.archived
@@ -110,8 +110,8 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
                 store.restore()
             } catch (failure: Exception) {
                 ensureActive()
-                val message = if (failure is PairingRejected) "请重新扫码或粘贴电脑端的新配对信息"
-                    else "无法读取已保存的配对，请重新连接"
+                val message = if (failure is PairingRejected) usageText("请重新扫码或粘贴电脑端的新配对信息", "Scan or paste a new invitation from the computer.")
+                    else usageText("无法读取已保存的配对，请重新连接", "Can’t read saved pairings. Connect again.")
                 screen = Screen(phase = Phase.Idle, error = message)
                 return@launch
             }
@@ -156,7 +156,7 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
             } catch (failure: Exception) {
                 ensureActive()
                 savedHome = null
-                errorMessage("无法保存电脑列表，请检查设备存储空间")
+                errorMessage(usageText("无法保存电脑列表，请检查设备存储空间", "Couldn’t save the computer list. Check your phone’s storage."))
             }
         }
     }
@@ -168,7 +168,7 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
         savedHome = if (restoring) next.home else null
         screen = Screen(
             phase = if (restoring) Phase.Reconnecting else Phase.Connecting,
-            host = if (restoring) next.name.ifBlank { "已配对的电脑" } else "", address = next.host.display, route = next.home
+            host = if (restoring) next.name.ifBlank { usageText("已配对的电脑", "Paired computer") } else "", address = next.host.display, route = next.home
         )
         val network = getApplication<Application>().getSystemService(ConnectivityManager::class.java)
         link = Connection(viewModelScope, next, network,
@@ -211,7 +211,7 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
             keepingLink = true
         } catch (_: IllegalStateException) {
             // The activity may have stopped during authentication. Retry when visible.
-            notice("系统暂不允许启动后台服务，当前连接仍可使用")
+            notice(usageText("系统暂不允许启动后台服务，当前连接仍可使用", "Android blocked background access. You can still use the current connection."))
         }
     }
 
@@ -225,12 +225,12 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
     private fun phase(phase: Phase) {
         runQueue = false
         if (phase == Phase.Offline) releaseService()
-        if (screen.phase == Phase.Closing) return end("已移除电脑，请在电脑端核对配对状态", remove = true)
+        if (screen.phase == Phase.Closing) return end(usageText("已移除电脑，请在电脑端核对配对状态", "Computer removed. Check the pairing status on the computer."), remove = true)
         val unknown = pending.values.any { it.write && !it.replayable }
         pending.entries.removeAll { !it.value.replayable }
         stopReads()
         screen = screen.copy(phase = phase, loading = false, picking = false)
-        if (unknown) errorMessage("连接中断，上次操作结果待核对，请检查电脑端状态")
+        if (unknown) errorMessage(usageText("连接中断，上次操作结果待核对，请检查电脑端状态", "Connection lost. Check the result of your last action on the computer before retrying."))
     }
 
     private fun ready(host: String) {
@@ -273,15 +273,15 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
             if (route.page == Page.Thread && !route.projected) {
                 screen = screen.copy(route = route.back(), feed = Feed(), controls = Controls(),
                     panel = null, directory = Directory(), loaded = false)
-                notice("电脑已重启，请从列表重新选择第三方对话")
+                notice(usageText("电脑已重启，请从列表重新选择第三方对话", "The computer restarted. Reopen the chat from the list."))
             }
-            if (unknown) errorMessage("电脑已重启，第三方操作结果待核对。请先查看原对话记录。")
+            if (unknown) errorMessage(usageText("电脑已重启，第三方操作结果待核对。请先查看原对话记录。", "The computer restarted. Check the original chat before retrying your last action."))
         }
-        if (peer?.chatControls != true) notice("更新电脑端后可使用对话设置")
+        if (peer?.chatControls != true) notice(usageText("更新电脑端后可使用对话设置", "Update OEA on the computer to use chat settings."))
         rememberHome()
         // Restore only requests with server-side idempotency, including the original key and arguments.
         pending.values.toList().forEach { request ->
-            if (link?.send(request.frame) != true) errorMessage("仍有操作等待确认，请重连后检查")
+            if (link?.send(request.frame) != true) errorMessage(usageText("仍有操作等待确认，请重连后检查", "Some actions are still unconfirmed. Reconnect to check."))
         }
         loadPage()
         refreshInbox()
@@ -295,7 +295,7 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
         screen = screen.copy(phase = Phase.Closing)
         closing = viewModelScope.launch {
             delay(3000)
-            end("已移除电脑，请在电脑端核对配对状态", remove = true)
+            end(usageText("已移除电脑，请在电脑端核对配对状态", "Computer removed. Check the pairing status on the computer."), remove = true)
         }
         request("disconnect", JSONObject()) { end(null, remove = true) }
     }
@@ -327,7 +327,7 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
         runQueue = false
         persist()
         screen = Screen(phase = Phase.Idle, error = if (unconfirmed)
-            (reason ?: "已断开") + "。有操作未收到回执，请在电脑上核对" else reason)
+            (reason ?: usageText("已断开", "Disconnected")) + usageText("。有操作未收到回执，请在电脑上核对", " Check unconfirmed actions on the computer.") else reason)
     }
 
     override fun onCleared() {
@@ -363,7 +363,7 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
                 "provider.stop" -> "shared.stop"
                 "provider.send" -> "shared.send"
                 "provider.approve" -> "shared.answer"
-                else -> return errorMessage("此操作仅限电脑端")
+                else -> return errorMessage(usageText("此操作仅限电脑端", "This action is available only on the computer."))
             }
             args.put("dir_token", args.remove("thread_id"))
             args.remove("provider")
@@ -405,7 +405,7 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
                 "input.reply" -> "inputs.reply"
                 "run.cancel" -> "runs.cancel"
                 "image.upload", "image.read", "artifacts.read" -> op
-                else -> return errorMessage("请在项目所属电脑上操作")
+                else -> return errorMessage(usageText("请在项目所属电脑上操作", "Use the computer that hosts this project."))
             }
             if (peer?.canProxyPeers != true || sharedProjects.none { it.computer == computer && it.id == route.project?.id }) {
                 screen = screen.copy(loading = false, picking = false)
@@ -418,14 +418,14 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
             frame.put("op", "peers.request").put("args", forwarded)
         }
         if (write && frame.toString().toByteArray().size >= MAX_REQUEST) {
-            errorMessage("内容太长，请分开发送")
+            errorMessage(usageText("内容太长，请分开发送", "Message too long. Split it into smaller messages."))
             return
         }
         if (link?.send(frame) == true) pending[id] = Request(frame, route, write, receive)
         else {
             screen = screen.copy(loading = false, picking = false)
             if (op == "artifacts.read") transfer?.cancel()
-            errorMessage("暂时无法发送，请检查连接后重试")
+            errorMessage(usageText("暂时无法发送，请检查连接后重试", "Couldn’t send. Check your connection and try again."))
         }
     }
 
@@ -441,7 +441,7 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
         if (frame.getString("type") == "error") {
             val op = call.frame.getString("op")
             val action = if (op == "peers.request") call.frame.getJSONObject("args").string("operation") else op
-            val accessError = providerAccessError(frame.string("code"))
+            val accessError = providerAccessError(frame.string("code"), call.route.linked && call.route.page == Page.Thread)
             if (op == "projects.git_review" || action == "handoff.review") {
                 if (screen.panel == Panel.GitReview) screen = screen.copy(changes = JSONObject().put("state", "unavailable"))
                 return
@@ -452,7 +452,7 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
                     open(route.back())
                 else if (action != "handoff.history") refresh()
                 else screen = screen.copy(handoffState = "", handoffRevision = "")
-                return errorMessage(usageText("对话控制已变化，请刷新后再试。", "Conversation access changed. Refresh to try again."))
+                return errorMessage(accessError ?: usageText("对话控制已变化，请刷新后再试。", "Conversation access changed. Refresh to try again."))
             }
             if (op in setOf("peers.project_provider","peers.provider_workspace")) {
                 val message = accessError ?: when (frame.string("code")) {
@@ -542,8 +542,8 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
             if (op == "provider.logo") return // A changed revision falls back to the generic avatar.
             if (op == "provider.send" && call.route.identity() == route.identity()) runQueue = false
             val message = when (frame.string("code")) {
-                "INTERNAL_ERROR" -> "电脑端无法完成操作，请检查服务状态"
-                else -> frame.string("message").ifBlank { "操作失败，请刷新后重试" }
+                "INTERNAL_ERROR" -> usageText("电脑端无法完成操作，请检查服务状态", "Couldn’t complete the action. Check that OEA is running on the computer.")
+                else -> frame.string("message").ifBlank { usageText("操作失败，请刷新后重试", "Action failed. Refresh and try again.") }
             }
             if (op == "disconnect") return end(message, remove = true)
             if (op == "inbox.resolve") refreshInbox()
@@ -580,7 +580,7 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
             }
             if (screen.panel is Panel.Accounts && call.route.identity() == route.identity() && call.write) loadChoices()
             if (op == choicesSource()) screen = screen.copy(picking = false)
-            errorMessage(if (route == call.route) message else "「${call.route.title}」$message")
+            errorMessage(if (route == call.route) message else usageText("「${call.route.title}」$message", "${call.route.title} · $message"))
         } else {
             val result = frame.getJSONObject("result")
             if (!call.write && call.route.page == Page.Thread && call.route.target?.loginId != route.target?.loginId) {
@@ -602,7 +602,7 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun errorMessage(text: String?) { screen = screen.copy(error = text?.let { titleForUi(it, "操作未完成") }) }
+    fun errorMessage(text: String?) { screen = screen.copy(error = text?.let { titleForUi(it, usageText("操作未完成", "Action incomplete")) }) }
     fun notice(text: String?) { screen = screen.copy(notice = text) }
 
     private fun stopReads() {
@@ -662,7 +662,7 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
             providerApprovals = page.rows { row ->
                 row.optJSONObject("pending")?.let { item ->
                     InboxEntry(JSONObject().put("id", item.getString("id")).put("kind", "provider")
-                        .put("display_name", row.string("display_name")).put("title", row.string("tool_name") + " · 本机操作确认")
+                        .put("display_name", row.string("display_name")).put("title", row.string("tool_name"))
                         .put("summary", item.string("prompt")).put("status", "pending").put("dir_token", row.getString("dir_token")))
                 }
             }.filterNotNull()
@@ -717,11 +717,11 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
         request(if (approve == null) "inbox.read" else "inbox.resolve", args, write = true) {
             refreshInbox()
             notice(when (it.string("status")) {
-                "approved" -> "已同意"
-                "rejected" -> "已拒绝"
-                "conflict" -> "项目内容已变化，请重新核对"
-                "read" -> "已读"
-                else -> "已更新，请查看处理结果"
+                "approved" -> usageText("已同意", "Approved")
+                "rejected" -> usageText("已拒绝", "Declined")
+                "conflict" -> usageText("项目内容已变化，请重新核对", "The project changed. Review it again.")
+                "read" -> usageText("已读", "Read")
+                else -> usageText("已更新，请查看处理结果", "Updated. Check the result.")
             })
         }
     }
@@ -1430,7 +1430,7 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
             followUps.remove(thread.identity())
             if (same) {
                 if (route.page == Page.Thread) open(route.back()) else refresh()
-                notice("已退出账号，仍可离线收信")
+                notice(usageText("已退出账号，仍可离线收信", "Signed out. You can still receive messages offline."))
             }
         }
     }
@@ -1547,7 +1547,7 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
         if (route.page != Page.Thread || !screen.feed.task.running || busy) return
         val text = draft.text
         if (text.isBlank()) return
-        if (text.codePointCount(0, text.length) > 65536) return errorMessage("单条消息最多 65,536 个字符，请分开发送")
+        if (text.codePointCount(0, text.length) > 65536) return errorMessage(usageText("单条消息最多 65,536 个字符，请分开发送", "Messages are limited to 65,536 characters. Split your message and try again."))
         if (queued.isEmpty()) runQueue = true
         followUps[route.identity()] = queued + text
         draft = Draft()
@@ -1586,7 +1586,7 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
         val current = draft
         if (current.text.isBlank() && current.images.isEmpty()) return
         if (current.text.codePointCount(0, current.text.length) > 65536) {
-            return errorMessage("单条消息最多 65,536 个字符，请分开发送")
+            return errorMessage(usageText("单条消息最多 65,536 个字符，请分开发送", "Messages are limited to 65,536 characters. Split your message and try again."))
         }
         val key = draftKey
         val task = screen.feed.task
@@ -1617,7 +1617,8 @@ internal class ChatModel(app: Application) : AndroidViewModel(app) {
             if (drafts[key] == current) drafts.remove(key)
             val issues = result.optJSONArray("issues")
             if (issues != null && issues.length() > 0) {
-                errorMessage("留言已保存，" + (0 until issues.length()).joinToString("、") { issues.getString(it) })
+                errorMessage(usageText("留言已保存，", "Message saved. ") +
+                    (0 until issues.length()).joinToString(usageText("、", " ")) { hostHint(issues.getString(it)) })
             } else if (op == "chat.send" && current.mentions.isNotEmpty()) {
                 notice(GroupReceipt(result).label(getApplication<Application>().resources).ifBlank { null })
             } else if (op == "run.send" && task.running && result.string("state") == "accepted") {

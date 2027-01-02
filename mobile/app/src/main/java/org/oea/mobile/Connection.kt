@@ -11,7 +11,7 @@ import java.io.IOException
 private class Revoked : IOException()
 private val heartbeat = "{\"ping\":1}\n".toByteArray()
 
-internal const val CONNECTION_ERROR = "无法连接电脑，请检查两端网络及电脑端直连状态"
+internal const val CONNECTION_ERROR = "Can’t connect. Check the network on both devices and the connection settings on your computer."
 
 /** Lifecycle and workbench callbacks run on main. One IO coroutine owns each endpoint. */
 internal class Connection(
@@ -65,14 +65,14 @@ internal class Connection(
                 }
             } catch (_: Revoked) {
                 currentCoroutineContext().ensureActive()
-                return fail("电脑已关闭直连，请重新开启后扫码配对")
+                return fail(usageText("电脑已关闭直连，请重新开启后扫码配对", "Turn on direct connections on the computer and scan the QR code again."))
             } catch (_: PairingRejected) {
                 currentCoroutineContext().ensureActive()
-                return fail(if (peer.code == null) "配对已失效，请使用电脑端的新邀请重新连接"
-                    else "配对信息错误或已过期，请重新扫码或粘贴配对信息")
+                return fail(if (peer.code == null) usageText("配对已失效，请使用电脑端的新邀请重新连接", "Pairing expired. Create a new invitation on the computer.")
+                    else usageText("配对信息错误或已过期，请重新扫码或粘贴配对信息", "This invitation is invalid or expired. Scan or paste a new one."))
             } catch (_: JSONException) {
                 currentCoroutineContext().ensureActive()
-                return fail("收到不兼容的消息，请检查两端版本")
+                return fail(usageText("收到不兼容的消息，请检查两端版本", "Incompatible message. Check the OEA version on both devices."))
             } catch (_: IOException) {
                 currentCoroutineContext().ensureActive()
                 val reason = CONNECTION_ERROR

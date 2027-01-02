@@ -1,6 +1,6 @@
 {
   "name": "oea",
-  "version": "5.2.3",
+  "version": "5.2.4",
   "description": "Connect Claude Code to a local OEA host for Agent orchestration and group collaboration.",
   "author": {
     "name": "OEA contributors"

@@ -6,6 +6,7 @@ import { markdown } from "./markdown.mjs";
 import { describeLaunch, buildLaunch } from "./launch.mjs";
 import { FILTERS, pickPath, uiCall, uploadPluginZip } from "./file-picker.mjs";
 import { listChoices } from "./api-box.mjs";
+import { confirmProviderUpdate } from "./plugin-dialogs.mjs";
 
 const launchModes = {
   "python-script": uiMessage("Python 脚本","Python script"),
@@ -195,6 +196,10 @@ async function openUpdateDialog(app, plugin, refresh) {
     }
     submitBtn.disabled = true;
     try {
+      if (!await confirmProviderUpdate(app, plugin.id) || keySource !== selectedSource || !body.isConnected) {
+        submitBtn.disabled = false;
+        return;
+      }
       const updated = await app.rpc("plugins.update", {
         plugin_id: plugin.id,
         source: selectedSource,

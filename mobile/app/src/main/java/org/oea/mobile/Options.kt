@@ -25,7 +25,7 @@ internal fun Options(panel: Panel, model: ChatModel) {
             title = { Text(usageText("新建 ${panel.mode.name} 对话？", "New ${panel.mode.name} chat?")) },
             text = {
                 Column {
-                    Text("${panel.mode.description}")
+                    Text(permissionText(panel.mode.description))
                     state.error?.let { Warning(it, model) }
                 }
             }, confirmButton = {

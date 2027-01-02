@@ -1,8 +1,8 @@
 # Documentation
 
-[OEA 5.2.3](releases/5.2.3.md) uses control protocol 9.0, state schema 21, OAP 1.0 and MXC SDK 1.0.1. See the [usage center](budgets/README.md#usage-center), [peer collaboration](peer/README.md), [device and sharing controls](peer-ui.md) and [offline upgrades](migration/README.md#peer-collaboration-in-500).
+[OEA 5.2.4](releases/5.2.4.md) uses control protocol 9.0, state schema 21, OAP 1.0 and MXC SDK 1.0.1. See the [usage center](budgets/README.md#usage-center), [peer collaboration](peer/README.md), [device and sharing controls](peer-ui.md) and [offline upgrades](migration/README.md#peer-collaboration-in-500).
 
-The [Android workbench](../mobile/README.md) uses [direct-link protocol 4](mobile.md). Upgrade both devices. Earlier mobile protocols require a fresh invitation. See the [release notes](releases/5.2.3.md), [downloads](getting-started.md#quick-install), [update instructions](getting-started.md#update-tool) and [uninstall options](getting-started.md#uninstall).
+The [Android workbench](../mobile/README.md) uses [direct-link protocol 4](mobile.md). Upgrade both devices. Earlier mobile protocols require a fresh invitation. See the [release notes](releases/5.2.4.md), [downloads](getting-started.md#quick-install), [update instructions](getting-started.md#update-tool) and [uninstall options](getting-started.md#uninstall).
 
 Start with the **[User Guide](user-guide.md)** or **[中文用户指南](user-guide.zh-CN.md)** for a complete path from installation and a first task to tools, collaboration, workflows and troubleshooting. Use the focused guides below for more detail.
 
@@ -18,8 +18,8 @@ Start with the **[User Guide](user-guide.md)** or **[中文用户指南](user-gu
 | [Workflows](workflows.md) | Canvas, nodes, variables, versioning and run lifecycle |
 | [Collaboration](collaboration.md) | Direct and collaborative modes, main/manager models, root authority and handover |
 | [MCP and client Skills](mcp.md) | Connect Codex, Antigravity or another MCP client, discover operations and install the supplied Skill |
-| [Plugins](plugins/README.md) | Import and export packages, manage catalog sources and bind global capabilities |
-| [Agent Provider v2](plugins/agent-providers.md) · [第三方 Agent 插件开发指南](plugins/agent-providers.zh-CN.md) | Connect native conversations to group mentions and Android using the [runnable template](../examples/provider-example-chat/) |
+| [Plugins](plugins/README.md) · [Build an MCP and Skill package](plugins/packages.md) · [工具与 Skill 插件开发指南](plugins/packages.zh-CN.md) | Install the [text counter](../examples/plugin-text-count/), configure connections, bind an Agent and publish a catalog |
+| [Agent Provider v2](plugins/agent-providers.md) · [第三方 Agent 插件开发指南](plugins/agent-providers.zh-CN.md) | Connect desktop, group mentions and Android with [Example Chat](../examples/provider-example-chat/) or try all six optional capabilities in [Text Review](../examples/provider-text-review/) |
 | [Skills and execution policies](skills.md) | Shared Skill packages, Agent associations and task-scoped constraints |
 | [Result requirements and execution evidence](execution-quality.md) | Delivery checks, retained partial results, stage timings and classified model errors |
 | [Operations and guidance](operations.md) | Active diagnostics, passive receiving, Agent reports and checked guidance |

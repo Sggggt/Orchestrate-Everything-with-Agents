@@ -178,7 +178,7 @@ private fun CodeBlock(text: String, language: String) {
     Column(Modifier.fillMaxWidth().background(palette.surfaceContainerLow, cardShape)
         .border(1.dp, palette.outlineVariant, cardShape).padding(horizontal = 14.dp, vertical = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(language.ifBlank { "代码" }, Modifier.weight(1f), color = palette.onSurfaceVariant,
+            Text(language.ifBlank { usageText("代码", "Code") }, Modifier.weight(1f), color = palette.onSurfaceVariant,
                 fontFamily = FontFamily.Monospace, fontSize = 15.sp, maxLines = 1)
             CopyButton(text)
         }

@@ -2,6 +2,7 @@
 
 import asyncio
 import base64
+from dataclasses import replace
 import json
 import os
 import secrets
@@ -304,6 +305,50 @@ class ProjectWorkspaceTests(PeerCase):
         self.assertFalse(projections.workers)
         await self.action("resume")
         self.assertTrue((await self.action("history"))["projection"]["available"])
+
+    async def test_upgrade_preview_and_packaging_only_update_keep_the_original_thread(self):
+        from oea.plugins.providers.catalog import BUNDLED
+
+        await self.submit({"action": "catalog"})
+        worker, = self.b.peers.projections.workers.values()
+        thread = worker.thread_id
+        operation = "peers.provider_compatibility"
+        preview = await call(self.b, operation, provider_id="codex", target_build="fixture-v2")
+        self.assertEqual(preview["affected"], 1)
+        self.assertEqual(preview["items"], [dict(provider_id="codex", name=self.fixture.spec.name,
+            count=1, build="fixture-v1", reason="client_changed")])
+        self.assertEqual((await call(self.b, operation, provider_id="codex", replace_adapter=True))["affected"], 1)
+        self.assertEqual((await call(self.b, operation, provider_id="codex", target_build="fixture-v1"))["affected"], 0)
+        self.assertEqual((await call(self.a, operation))["items"], [])
+        self.assertIs(self.b.peers.projections.workers[worker.worker], worker)
+
+        previous = json.dumps(dict(BUNDLED["provider-codex"], version="5.2.3"))
+        def set_previous(db):
+            db.execute("UPDATE plugins SET version='5.2.3',manifest_json=? WHERE id='provider-codex'", (previous,))
+            db.execute("UPDATE plugin_versions SET manifest_json=? WHERE plugin_id='provider-codex'", (previous,))
+        await self.b.store.call(set_previous, transaction=True)
+        await self.b.aclose()
+        await self.online(self.a, self.bid, False)
+        self.b = await self.open_host("b")
+        updated = self.b.providers.registry["codex"]
+        self.assertGreater(updated.revision, self.fixture.revision)
+        self.assertEqual(updated.adapter_revision, self.fixture.revision)
+        self.enterContext(patch.dict(self.b.providers.registry,
+                                     codex=replace(updated, root=self.fixture.root, spec=self.fixture.spec)))
+        await self.online(self.a, self.bid)
+        await eventually(lambda: call(self.a, "peers.catalog"), lambda data: bool(data["providers"]))
+        await self.submit({"action": "catalog"})
+        resumed, = self.b.peers.projections.workers.values()
+        self.assertEqual(resumed.thread_id, thread)
+        await self.b.plugins.set_enabled("provider-codex", False, updated.revision)
+        await self.b.plugins.set_enabled("provider-codex", True, updated.revision + 1)
+        self.assertNotEqual(self.b.providers.registry["codex"].adapter_revision, updated.adapter_revision)
+        self.assertEqual((await call(self.b, operation))["items"][0]["reason"], "adapter_changed")
+        await eventually(lambda: call(self.a, "peers.projected_providers", project_id="p",
+                                     session_id=self.session), lambda p: p["items"][0]["reason"] == "incompatible")
+        page = await self.action("history")
+        self.assertTrue(page["read_only"])
+        self.assertEqual(page["projection"]["reason"], "incompatible")
 
     async def test_display_history_is_scoped_paged_and_removed_with_its_binding(self):
         from oea.plugins.providers.api import HISTORY_ROWS

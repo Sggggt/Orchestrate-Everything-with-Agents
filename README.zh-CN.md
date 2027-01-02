@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="README.md">English</a> · 简体中文 · <a href="docs/user-guide.zh-CN.md">中文用户指南</a> · <a href="docs/getting-started.md">安装与启动</a> · <a href="https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v5.2.3">版本下载（v5.2.3）</a> · <a href="docs/README.md">文档目录</a>
+  <a href="README.md">English</a> · 简体中文 · <a href="docs/user-guide.zh-CN.md">中文用户指南</a> · <a href="docs/getting-started.md">安装与启动</a> · <a href="https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v5.2.4">版本下载（v5.2.4）</a> · <a href="docs/README.md">文档目录</a>
 </p>
 
 <p align="center">
@@ -61,7 +61,7 @@ OEA 内置 **Codex**、**Antigravity** 和 **Claude Code**，另提供 **DeepSee
 
 ## 实际使用体验
 
-> 工作环境和多机协作截图来自 OEA 5.2.0。其他桌面截图展示 5.1.0 的合成工作区。Android 配图为界面示意图。
+> 工作环境和多机协作截图来自 OEA 5.2.0。其他桌面截图展示 5.1.0 的合成工作区。手机语言选择截图来自 5.2.4，对话与用量中心为 5.1.0 示意图。
 
 ### 1. 多产品原生标签页、独立私聊与子代理只读透视
 
@@ -101,7 +101,7 @@ OEA 内置 **Codex**、**Antigravity** 和 **Claude Code**，另提供 **DeepSee
 
 在运行程序的电脑上打开 **已连接设备 → 第三方工具共享**，把程序共享给项目电脑。在项目电脑的 **外部智能体** 里选择运行设备和程序，确认“运行于”和“工作于”，再勾选这次对话需要的权限、插件、MCP 服务和 Skills。
 
-例如，在 Linux 笔记本上打开私密项目，借用 Windows 工作站的 Codex 修复测试。文件修改、编译、测试和业务联网都在笔记本执行。工作站保留登录、原生会话和模型用量。程序及其模型服务会收到对话、必要文件片段与工具结果。连接中断时，工作不会转到工作站执行。[查看兼容版本和模型连接](docs/releases/5.2.3.md#compatible-main-conversations)
+例如，在 Linux 笔记本上打开私密项目，借用 Windows 工作站的 Codex 修复测试。文件修改、编译、测试和业务联网都在笔记本执行。工作站保留登录、原生会话和模型用量。程序及其模型服务会收到对话、必要文件片段与工具结果。连接中断时，工作不会转到工作站执行。[查看兼容版本和模型连接](docs/releases/5.2.4.md#compatible-main-conversations)
 
 <p align="center">
   <img src="docs/assets/remote-work-zh.png" alt="在项目电脑新建 Codex 对话，选用实验室工作站上的程序并授权本机命令、联网、接口文档和代码审查 Skill" width="86%">
@@ -132,24 +132,24 @@ OEA 内置 **Codex**、**Antigravity** 和 **Claude Code**，另提供 **DeepSee
 
 ### 6. 离开电脑，依然掌控全局（Android 移动工作台）
 
-无需开放公网端口，也无需把代码上传云端。通过端到端加密的 **iroh QUIC** 在 **Android 10+** 随时连回你的工作站，支持深色和浅色 Material 3 主题。底栏提供 **项目、最近、设置**，按授权显示 **收件箱、用量**。
+无需开放公网端口，也无需把代码上传云端。通过端到端加密的 **iroh QUIC** 在 **Android 10+** 随时连回你的工作站，支持深色和浅色 Material 3 主题。点配对页的地球图标，或打开 **设置 → 语言**，可选择跟随系统、简体中文或英语。底栏提供 **项目、最近、设置**，按授权显示 **收件箱、用量**。
 
 - **核验加密配对：** 扫码或粘贴一次性邀请，核对两端六位数字并在电脑同意；可选 **自动**、**自建中继** 或 **仅直连**。
 - **两种手机角色：** **我的手机** 可访问私密项目、用量汇总与审批收件箱（支持限定项目范围）；**协作手机** 仅见获准共享项目，电脑端随时撤销。
 - **离桌实时接管：** 流式回复、后台前台服务保活、执行中追加指令或排队、实时工具与命令审批、图片上传、设备端离线语音听写（Android 12+）、离线 LaTeX 排版与移动端 **用量中心**。
 
 <p align="center">
-  <img src="docs/assets/android-hub-zh.png" alt="OEA 5.1.0 Android 会话与适配器入口——显示 iroh QUIC 加密连接、五款适配器与已授权的 5 栏底栏导航" width="31%">
+  <img src="docs/assets/android-language-zh.png" alt="OEA 5.2.4 手机配对页的语言选项，当前选中简体中文" width="31%">
   &nbsp;
   <img src="docs/assets/android-thread-zh.png" alt="OEA 5.1.0 Android 全屏原生对话——含可折叠工具调用、实时命令确认审批与底栏剩余额度提示" width="31%">
   &nbsp;
   <img src="docs/assets/android-usage-zh.png" alt="OEA 5.1.0 Android 用量中心——查看 Codex 与 Claude Code 额度、API 消费、订阅折算与多设备对比图" width="31%">
 </p>
-<p align="center"><em>依据 OEA 5.1.0 Android 界面规范制作的纯合成演示图：会话与适配器入口 · 全屏对话与实时工具审批 · 移动端用量中心。</em></p>
+<p align="center"><em>手机端语言选择（5.2.4 实拍） · 对话与工具审批、用量中心（5.1.0 示意图）。</em></p>
 
 <p align="center">
-  <sub>建议电脑与手机保持同一版本（5.2.3，构建号 50203）。</sub><br>
-  <a href="https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.2.3/oea-mobile.apk">下载 APK</a> · <a href="mobile/README.md#connect">配对指南</a> · <a href="mobile/README.md#connection-modes">连接模式</a> · <a href="mobile/README.md#conversation-controls">操作说明</a>
+  <sub>建议电脑与手机保持同一版本（5.2.4，构建号 50204）。</sub><br>
+  <a href="https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.2.4/oea-mobile.apk">下载 APK</a> · <a href="mobile/README.md#connect">配对指南</a> · <a href="mobile/README.md#connection-modes">连接模式</a> · <a href="mobile/README.md#conversation-controls">操作说明</a>
 </p>
 
 ### 7. 超出对话范围时，双层白盒 LangGraph 画布接管
@@ -179,14 +179,14 @@ OEA 内置 **Codex**、**Antigravity** 和 **Claude Code**，另提供 **DeepSee
 
 ### 1. 安装并打开工作台
 
-下载 [Windows x64 安装程序](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.2.3/OEA-Setup-5.2.3-windows-x64.exe) 或 [Linux x86_64 安装程序](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.2.3/OEA-Setup-5.2.3-linux-x86_64.run)。Windows 双击运行，Linux 允许文件作为程序执行后打开。安装向导提供目录选择、进度和错误提示，内含 Python、应用依赖和原生组件。
+下载 [Windows x64 安装程序](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.2.4/OEA-Setup-5.2.4-windows-x64.exe) 或 [Linux x86_64 安装程序](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.2.4/OEA-Setup-5.2.4-linux-x86_64.run)。Windows 双击运行，Linux 允许文件作为程序执行后打开。安装向导提供目录选择、进度和错误提示，内含 Python、应用依赖和原生组件。
 
 安装后双击桌面的 **OEA** 图标即可打开工作台。系统托盘可查看后台任务、检查更新和退出。安装更新前会征求确认。[安装、升级与卸载](docs/getting-started.md#update-tool) · [5.1.1 下载迁移说明](docs/releases/desktop-downloads.md)
 
 <details>
 <summary><strong>校验摘要、Windows 运行库与旧版升级</strong></summary>
 
-- 请对照 [`SHA256SUMS`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.2.3/SHA256SUMS) 校验下载包。
+- 请对照 [`SHA256SUMS`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.2.4/SHA256SUMS) 校验下载包。
 - Windows Setup 会检查 [Microsoft Visual C++ v14 x64 运行库](docs/getting-started.md#windows-runtime)。缺失或版本偏低时，按提示从微软获取并安装或修复。
 - **macOS：** 暂不支持原生 OS 沙箱；文档、SDK 客户端与外部集成可使用，本地沙箱命令执行需 Windows x64 或 Linux x64。
 - **从 4.x 至 5.1.2 升级**　停止宿主和客户端 MCP，备份后[离线转换到 Schema 21](docs/migration/README.md#peer-collaboration-in-500)。4.x 项目默认私密，5.x 保留原共享范围。升级后逐个选择允许对话和群聊 @ 的助手。
@@ -196,7 +196,7 @@ OEA 内置 **Codex**、**Antigravity** 和 **Claude Code**，另提供 **DeepSee
 ### 2. 接入工具与设备
 
 - **内置客户端：** 打开 **构建 → 插件 → MCP**，或运行 `oea install-integration --client codex` / `antigravity`。
-- **可选适配器包：** 下载 [`OEA-client-plugins-5.2.3.zip`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.2.3/OEA-client-plugins-5.2.3.zip)（含 DeepSeek Harness 与 Hermes Agent），或从 [`integrations/`](integrations/README.zh-CN.md) 构建。
+- **可选适配器包：** 下载 [`OEA-client-plugins-5.2.4.zip`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.2.4/OEA-client-plugins-5.2.4.zip)（含 DeepSeek Harness 与 Hermes Agent），或从 [`integrations/`](integrations/README.zh-CN.md) 构建。
 - **自研产品接入：** 阅读 **[Agent Provider v2 规范](docs/plugins/agent-providers.zh-CN.md)**，从免密钥**[通用模板](examples/provider-example-chat/)**起步。
 - **连接电脑或手机：** 打开 **已连接设备 → 添加设备**，选择 **连接电脑** 或 **添加手机**，选定角色与连接方式并生成一次性邀请。粘贴到另一台电脑或用 Android 扫码，核对两端六位数字，手机点 **连接**，再在电脑点 **同意连接**。
 
@@ -260,7 +260,7 @@ graph = (WorkflowBuilder()
 
 | 主题 | 推荐阅读 |
 | --- | --- |
-| **新手入门** | **[中文用户指南](docs/user-guide.zh-CN.md)**（[English](docs/user-guide.md)） · **[安装与快速开始](docs/getting-started.md)** · **[OEA 5.2.3 说明](docs/releases/5.2.3.md)** · **[历史版本](docs/releases/README.md)** |
+| **新手入门** | **[中文用户指南](docs/user-guide.zh-CN.md)**（[English](docs/user-guide.md)） · **[安装与快速开始](docs/getting-started.md)** · **[OEA 5.2.4 说明](docs/releases/5.2.4.md)** · **[历史版本](docs/releases/README.md)** |
 | **开放接入协议** | **[Agent Provider v2](docs/plugins/agent-providers.zh-CN.md)** · **[OAP 1.0 应用接入](docs/applications/README.md)** · **[MCP](docs/mcp.md)** · **[插件体系](docs/plugins/README.md)** · **[Skill 策略](docs/skills.md)** |
 | **图编排与协作** | **[可编程 Agent 架构](docs/agent-architectures.md)** · **[业务工作流](docs/workflows.md)** · **[交付要求与执行证据](docs/execution-quality.md)** · **[群聊协作](docs/collaboration.md)** |
 | **多机与用量** | **[设备配对与共享](docs/peer-ui.md)** · **[协作机制](docs/peer/README.md)** · **[用量中心与预算](docs/budgets/README.md#usage-center)** · **[离线迁移](docs/migration/README.md)** |

@@ -85,7 +85,7 @@ async def attach(worker, binding, *, restoring=False, revision=None):
     builds = catalog.workspace_build(worker.registration)
     offered = binding["build"]
     compatible = offered == builds if not restoring else catalog.accepts_build(builds, offered)
-    require(builds and compatible and binding["revision"] == worker.registration.revision,
+    require(builds and compatible and binding["revision"] == worker.registration.adapter_revision,
             "PROVIDER_UNSUPPORTED", "The client or adapter changed")
     previous = worker.workspace
     worker.workspace = binding

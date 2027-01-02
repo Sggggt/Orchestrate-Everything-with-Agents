@@ -247,10 +247,63 @@ export function decideRequest(app,button,request_id,decision){
   },null);
 }
 
+function checkUpgrade(provider_id,name){
+  const form=element(`<form class="peer-form" data-lock>${skeleton()}</form>`);
+  const close=modal(message("检查 {0} 升级兼容性","Check {0} upgrade compatibility",name),form,{size:"medium"});
+  const controller=new AbortController();
+  close.onclose=()=>controller.abort();
+  const check=target_build=>rpc("peers.provider_compatibility",{provider_id,target_build},controller.signal);
+  check().then(({items,supported_builds})=>{
+    if(!form.isConnected)return;
+    if(!items.length){
+      form.innerHTML=t("没有需要核对的远程对话。","No remote conversations to check.");
+      return;
+    }
+    const counts=new Map();
+    for(const {build,count} of items)counts.set(build,(counts.get(build)||0)+count);
+    form.innerHTML=`<strong>${t("原对话使用的版本","Versions used by existing chats")}</strong>
+      ${[...counts].map(([build,count])=>`<div class="peer-row">${e(build)} · ${t("{0} 个对话",count===1?"{0} chat":"{0} chats",count)}</div>`).join("")}
+      <label>${t("计划安装的版本","Version to install")}
+        <input name="build" list="oea-client-builds" required maxlength="256" autocomplete="off"
+          ${uiAttr("placeholder","选择或输入完整版本","Choose or enter the full version")}></label>
+      <datalist id="oea-client-builds">${supported_builds.map(v=>`<option value="${e(v)}"></option>`).join("")}</datalist>
+      <button type="submit" class="btn primary">${t("检查","Check")}</button>
+      <div role="status"></div>`;
+    const result=$('[role="status"]',form);
+    form.oninput=()=>result.replaceChildren();
+    form.onsubmit=event=>{
+      event.preventDefault();
+      const build=form.elements.build.value.trim();
+      if(!build)return;
+      action($("button",form),async()=>{
+        const {affected,supported_builds,items}=await check(build);
+        if(!items.length){
+          result.innerHTML=t("没有需要核对的远程对话。","No remote conversations to check.");
+        }else if(!supported_builds.includes(build)){
+          result.innerHTML=t("此版本暂不支持跨机对话，影响 {0} 个对话。请核对完整版本号，或保留原客户端和插件。",
+            "This version doesn’t support remote chats. "+(affected===1?"{0} chat is":"{0} chats are")+" affected. Check the full version or keep the original app and plugin.",affected);
+        }else if(affected){
+          result.innerHTML=t("有 {0} 个对话可能无法继续。请保留原客户端和插件版本，或查看已同步的历史后新建对话。",
+            (affected===1?"{0} chat":"{0} chats")+" may not resume. Keep the original app and plugin, or review synced history and start a new chat.",affected);
+        }else{
+          result.innerHTML=t("所选版本与现有对话匹配。恢复时仍需使用原账号和工作区。","The version matches. Resume with the original account and workspace.");
+        }
+      },null);
+    };
+  }).catch(error=>{close();failure(error);});
+}
+
 function hostedTools(app,root,tool){
-  const active=(app.state.hostedTools||[]).filter(item=>item.state==="active"&&(tool==="*"||item.provider===tool));
+  const entries=(app.state.hostedTools||[]).filter(item=>tool==="*"||item.provider===tool);
+  const active=entries.filter(item=>item.state==="active");
   root.replaceChildren();
-  root.hidden=!active.length;
+  const bound=entries.find(item=>item.workspace_bound);
+  root.hidden=!active.length&&!(bound&&tool!=="*");
+  if(bound&&tool!=="*"){
+    const button=element(`<button class="btn">${t("检查升级兼容性","Check upgrade compatibility")}</button>`);
+    button.onclick=()=>checkUpgrade(tool,bound.tool_name);
+    root.append(button);
+  }
   if(!active.length)return;
   root.append(element(`<strong>${t("活跃会话（{0}）","Active conversations ({0})",active.length)}</strong>`));
   for(const item of active){

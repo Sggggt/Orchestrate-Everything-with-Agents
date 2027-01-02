@@ -19,7 +19,7 @@ const reasons={
   unsupported:["程序暂不支持跨机工作","This app does not support working across computers"],
   upgrade_required:["请先更新运行设备上的程序","Update the app on the host computer"],
   offline:["运行设备已离线","Host computer offline"],
-  incompatible:["请使用原程序版本恢复会话，或新建对话","Use the original app version to resume or start a new conversation"],
+  incompatible:["请在运行电脑上恢复原客户端和插件版本，或查看已同步的历史后新建对话。","Restore the original app and plugin on the host computer, or review synced history and start a new chat."],
   login_required:["请在运行设备上登录原账号","Sign in to the original account on the host computer"],
   signed_out:["会话已登出","Signed out"],
   missing:["程序不可用或已停止共享","App unavailable or no longer shared"]
@@ -234,7 +234,7 @@ export function renderProjection(app,root){
       if(history.projection)Object.assign(link,history.projection);
       const signedOut=link.state==="signed_out";
       mountHandoff(app,find("[data-reclaim]"),link,load);
-      login.hidden=!ready||!!link.handoff;
+      login.hidden=!ready||!!link.handoff||link.reason==="incompatible";
       find("[data-remove]").hidden=archived||!!link.handoff;
       workspace.disabled=archived;
       login.innerHTML=signedOut?t("恢复会话","Resume conversation"):t("登出会话","Sign out of conversation");
@@ -269,7 +269,10 @@ export function renderProjection(app,root){
       lock();
       login.innerHTML=link.state==="signed_out"?t("恢复会话","Resume conversation"):t("登出会话","Sign out of conversation");
       if(!painted)paintFeed();
-      if(ready&&link.state==="signed_out")status.innerHTML=reasonText("signed_out");
+      if(ready&&["PROVIDER_CHANGED","PROVIDER_UNSUPPORTED"].includes(error.code)){
+        login.hidden=true;
+        status.innerHTML=reasonText("incompatible");
+      }else if(ready&&link.state==="signed_out")status.innerHTML=reasonText("signed_out");
       else if(ready)status.innerHTML=["PERMISSION_DENIED","NOT_FOUND"].includes(error.code)?reasonText("missing"):
         t("暂时无法同步对话，请刷新。","Couldn’t sync. Refresh to try again.");
     }

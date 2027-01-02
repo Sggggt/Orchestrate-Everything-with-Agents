@@ -1,0 +1,18 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "provider-text-review",
+  "version": "1.0.0",
+  "description": "Local, in-memory review example with settings, a question and a read-only child.",
+  "extensions": {
+    "org.oea": {
+      "agent_provider": {
+        "protocol": 2,
+        "id": "text-review",
+        "name": "Text Review",
+        "native_id": "thread_id",
+        "logo": "logo.png",
+        "capabilities": ["controls", "context_window", "approve", "stop", "images", "children"]
+      }
+    }
+  }
+}

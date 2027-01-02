@@ -1,6 +1,7 @@
 """Desktop front end for the offline installer, using only the private Python runtime."""
 
 from collections import deque
+import json
 import locale
 import os
 from pathlib import Path
@@ -42,6 +43,8 @@ def run_installer(command, events):
                 line = raw.strip()
                 if line == "OEA_UPGRADE_CONFIRM":
                     events.put(("confirm", process.stdin))
+                elif line.startswith("OEA_SESSIONS "):
+                    events.put(("confirm", process.stdin, json.loads(line.split(" ", 1)[1])))
                 elif line.startswith("OEA_PROGRESS "):
                     _, value, label = line.split(" ", 2)
                     events.put(("progress", int(value), label))
@@ -209,7 +212,7 @@ class Wizard:
                 self.root.after(60, self.receive)
                 return
             if kind == "confirm":
-                self.confirm(values[0])
+                self.confirm(*values)
             elif kind == "progress":
                 self.progress(*values)
             elif kind == "complete":
@@ -217,11 +220,18 @@ class Wizard:
             else:
                 self.error(values[0])
 
-    def confirm(self, stream):
-        text = self.tr("当前工作区需要离线升级。是否先备份数据，再升级到新版本？\n\n备份目录",
-                       "Your workspace needs an offline upgrade. Back up your data and upgrade now?\n\nBackup folder")
-        self.declined = not messagebox.askyesno(self.tr("升级工作区", "Upgrade workspace"),
-                                               f"{text}\n{self.home / 'backups'}", parent=self.root, default="no")
+    def confirm(self, stream, sessions=None):
+        if sessions:
+            title = self.tr("检查远程对话", "Check remote conversations")
+            summary = ", ".join(f"{name} ({count})" for name, count in sessions.items())
+            text = self.tr("更新后，以下远程对话可能无法继续。\n\n{0}\n\n如需继续原对话，请保留原客户端和插件版本。也可以查看已同步的历史后新建对话。\n\n仍要更新吗？",
+                           "These remote conversations may not resume after the update.\n\n{0}\n\nKeep the original app and plugin to continue them, or review synced history and start a new chat.\n\nUpdate anyway?").format(summary)
+        else:
+            title = self.tr("升级工作区", "Upgrade workspace")
+            text = self.tr("当前工作区需要离线升级。是否先备份数据，再升级到新版本？\n\n备份目录",
+                           "Your workspace needs an offline upgrade. Back up your data and upgrade now?\n\nBackup folder")
+            text += f"\n{self.home / 'backups'}"
+        self.declined = not messagebox.askyesno(title, text, parent=self.root, default="no")
         try:
             stream.write("no\n" if self.declined else "yes\n")
             stream.flush()
@@ -241,7 +251,7 @@ class Wizard:
         self.info.configure(text="")
         self.title.configure(text=self.tr("安装未完成", "Installation incomplete"))
         if self.declined:
-            detail = self.tr("已取消数据升级，程序和数据保持原样。", "Upgrade declined. Your program and data are unchanged.")
+            detail = self.tr("已取消更新，程序和数据保持原样。", "Update cancelled. Your program and data are unchanged.")
         self.subtitle.configure(text=self.tr("请根据提示处理后重试。", "Review the message below, then try again."))
         self.detail.configure(state="normal")
         self.detail.delete("1.0", "end")

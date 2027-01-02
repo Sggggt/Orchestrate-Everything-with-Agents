@@ -68,7 +68,7 @@ internal fun WorkbenchTheme(content: @Composable () -> Unit) {
             extraSmall = RoundedCornerShape(7.dp), small = RoundedCornerShape(10.dp),
             medium = RoundedCornerShape(14.dp), large = RoundedCornerShape(18.dp),
             extraLarge = RoundedCornerShape(22.dp)
-        ), content = content)
+        )) { LanguageResources(content) }
 }
 
 // Animate a single layer. Retain one interactive tree and follow the system motion scale.

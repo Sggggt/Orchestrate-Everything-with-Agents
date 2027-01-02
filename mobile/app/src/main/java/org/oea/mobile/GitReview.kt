@@ -133,7 +133,7 @@ internal fun GitReview(model: ChatModel, enabled: Boolean) {
         }
     }
     if (anchor >= 0) {
-        val location = remember(lines, range) { noteLocation(lines.slice(range)) }
+        val location = remember(lines, range, AppLanguage.locale) { noteLocation(lines.slice(range)) }
         OutlinedTextField(note, { note = it }, label = { Text(location) }, maxLines = 4, modifier = Modifier.fillMaxWidth())
         Button(enabled = enabled && note.isNotBlank(), onClick = {
             val title = usageText("请修改", "Please update") + " " + JSONObject.quote(target.string("path"))

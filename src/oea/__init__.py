@@ -6,7 +6,7 @@ if TYPE_CHECKING:
     from ._exports import *
 
 
-__version__ = "5.2.3"
+__version__ = "5.2.4"
 
 __all__ = ["AgentCreation", "RunConfiguration", "RunHandlingSelection", "AgentArchitecture", "ArchitectureGraph", "ArchitectureNode", "ArchitectureEdge", "ArchitectureBuilder", "ArchitectureOptions", "ArchitectureClient", "StateField", "ArchitectureBinding",
            "Agent", "AgentInstance", "AgentDefinition", "Model", "ModelPricing", "SummaryPolicy", "Instructions", "Tools", "ToolKit", "tool", "FunctionTool", "ResumeExecutionLimits",

@@ -117,13 +117,13 @@ DeepSeek Harness and Hermes use the
 [optional provider packages](../../integrations/README.md#conversation-providers).
 The host checks the installed adapter before offering it for sharing.
 For projects on a different computer, a separate workspace compatibility check
-applies. See [5.2.3 support](../releases/5.2.3.md). The project computer owns
+applies. See [5.2.4 support](../releases/5.2.4.md). The project computer owns
 the sandbox, permissions, tools, files and approval receipts. The program
 computer owns the native login and records model usage.
 Approve work on the project computer. Choose the [native model connection](../../integrations/README.md#native-model-connections) on the program computer. OEA does not collect login files, test API keys or relay model requests. Network permission covers project commands and
 selected business services. A configured model connection is separate.
 Changing a session setting requires the program owner's grant and affects
-only that conversation. On disconnect, unfinished work remains unconfirmed. The project computer stops owned command trees and withdraws pending approvals. A completed action can be recovered from its original receipt. Disabling or replacing a program invalidates the earlier workspace revision.
+only that conversation. On disconnect, unfinished work remains unconfirmed. The project computer stops owned command trees and withdraws pending approvals. A completed action can be recovered from its original receipt. Disabling or replacing an adapter invalidates its earlier workspace revision. Before updating the program, [check which remote chats can resume](compatibility.md).
 
 New conversations start privately. Joining and leaving a group are explicit
 [provider operations](../api.md#cross-device-conversations).
@@ -141,7 +141,7 @@ and the group shows that status until the recipient acknowledges it.
 
 Codex, Harness and Hermes support native child conversations with the
 project's grants. Claude Code and Antigravity disable subagents and background
-work in [cross-device workspaces](../releases/5.2.3.md#compatible-main-conversations). Open a verified child conversation from the
+work in [cross-device workspaces](../releases/5.2.4.md#compatible-main-conversations). Open a verified child conversation from the
 parent activity or the conversation header. The dialog preserves the parent
 draft and reading position. A remote view is limited to public content and
 navigation. The project owner reviews work requests. The program owner manages
@@ -154,4 +154,4 @@ for the supported native relationships.
 
 Use `peers.request` on the project computer connection with `project_id`, `session_id` and `link_id` in `params`. Read `handoff.history` for the current `control` and opaque `revision`. Supply that revision for `handoff.take`, `handoff.release`, `handoff.send`, `handoff.answer`, `handoff.stop` and `handoff.review`. Preserve the idempotency key for a retry of the same write. Re-read history when control changes. Only the holder can request a Git list or patch through this route.
 
-Control belongs to the current connection. Reclaim, disconnect or withdrawal of either share invalidates it. The program computer retains sign-in and the project computer retains tool selection and work approvals. No device can forward control to an unpaired device. Use matching 5.2.3 hosts for handoff and workspace updates.
+Control belongs to the current connection. Reclaim, disconnect or withdrawal of either share invalidates it. The program computer retains sign-in and the project computer retains tool selection and work approvals. No device can forward control to an unpaired device. Use matching 5.2.4 hosts for handoff and workspace updates.

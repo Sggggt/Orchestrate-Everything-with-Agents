@@ -26,6 +26,7 @@ var bundle []byte
 
 var digest, version string
 var upgradeState = flag.Bool("upgrade-state", false, "back up and upgrade stopped older state")
+var allowIncompatible = flag.Bool("allow-incompatible-sessions", false, "continue a silent upgrade when remote conversations may no longer resume")
 var desktop = flag.String("desktop-dir", "", "override the desktop shortcut directory")
 var waitFor = flag.Int("wait-for", 0, "wait for the previous OEA desktop process to exit")
 
@@ -53,9 +54,34 @@ func installationHome() (string, error) {
 		return "", errors.New("the saved OEA location is invalid. Check install-location or specify OEA_HOME")
 	}
 	if !installed(home) {
+		// Older uninstallers kept the pointer even before the first launch.
+		// Only a completed install may replace it, after checking again.
+		if vacated(home) {
+			return base, nil
+		}
 		return "", fmt.Errorf("the saved OEA installation is unavailable at %s. Reconnect the drive or specify the original OEA_HOME", home)
 	}
 	return filepath.Clean(home), nil
+}
+
+func vacated(home string) bool {
+	parent := filepath.Dir(home)
+	if info, err := os.Stat(parent); err != nil || !info.IsDir() || parent == home {
+		return false
+	}
+	info, err := os.Lstat(home)
+	if err != nil {
+		return os.IsNotExist(err)
+	}
+	if !info.IsDir() {
+		return false
+	}
+	for _, name := range []string{"data", "runtime", "bin", "setup.lock"} {
+		if _, err := os.Lstat(filepath.Join(home, name)); !os.IsNotExist(err) {
+			return false
+		}
+	}
+	return true
 }
 
 func installed(home string) bool {
@@ -167,6 +193,8 @@ func run(gui bool) (err error) {
 	if gui {
 		auto := *waitFor > 0 && os.Getenv("OEA_HOME") != "" && installed(home)
 		args = append(args, strconv.FormatBool(auto))
+	} else if *allowIncompatible {
+		args = append(args, "--allow-incompatible-sessions")
 	}
 	cmd := exec.Command(filepath.Join(dir, "python", pythonPath), args...)
 	cmd.Dir = dir

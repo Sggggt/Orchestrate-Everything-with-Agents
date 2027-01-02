@@ -18,6 +18,11 @@ class Registration:
     spec: catalog.ProviderSpec
     root: Path
     revision: int
+    compatible_revision: int | None = None
+
+    @property
+    def adapter_revision(self):
+        return self.compatible_revision or self.revision
 
     @cached_property
     def projectable(self):

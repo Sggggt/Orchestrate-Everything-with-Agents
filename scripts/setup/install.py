@@ -3,6 +3,7 @@
 from contextlib import ExitStack, closing
 from pathlib import Path
 import hashlib
+import json
 import os
 import shutil
 import sqlite3
@@ -70,12 +71,33 @@ if not (info['version'] == manifest['version'] == oea.__version__ == version('or
     shutil.copytree(ROOT / "notices", runtime / "notices")
 
 
+def check_sessions(db):
+    from compatibility import setup_impact
+
+    db.row_factory = sqlite3.Row
+    affected = setup_impact(db, *json.loads((ROOT / "compatibility.json").read_text(encoding="utf-8")))
+    if not affected:
+        return
+    if sys.argv[4] == "wizard":
+        print("OEA_SESSIONS " + json.dumps(affected), flush=True)
+        if sys.stdin.readline().strip() != "yes":
+            raise ValueError("Update cancelled. Your program and data are unchanged.")
+        return
+    summary = ", ".join(f"{name} ({count})" for name, count in affected.items())
+    print(f"Remote conversations may not resume after this update: {summary}. "
+          "Keep the original app and adapter to continue, or review synced history and start a new chat.", flush=True)
+    if "--allow-incompatible-sessions" not in sys.argv[5:]:
+        raise ValueError("Program and data unchanged. To continue, use --allow-incompatible-sessions.")
+
+
 def confirm_upgrade(data):
     database = data / "oea.sqlite"
     if not database.is_file():
         return False
-    with closing(sqlite3.connect(database.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+    with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
         metadata = dict(db.execute("SELECT key,value FROM metadata"))
+        if db.execute("SELECT 1 FROM pragma_table_info('hosted_provider_projections') WHERE name='workspace_json'").fetchone():
+            check_sessions(db)
     if (metadata.get("schema_revision") == (ROOT / "schema.txt").read_text(encoding="ascii")
             and metadata.get("protocol_version") == "9.0"):
         return False

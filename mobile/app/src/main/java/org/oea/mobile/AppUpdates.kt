@@ -93,14 +93,14 @@ internal class AppUpdates(app: Application) : AndroidViewModel(app) {
                 if (release.code > installed.longVersionCode) state = UpdateState.Available(release)
                 else {
                     withContext(Dispatchers.IO) { File(directory, "oea-mobile.apk").delete() }
-                    if (!automatic) state = UpdateState.Notice("已是最新版本 ${installed.versionName}")
+                    if (!automatic) state = UpdateState.Notice(usageText("已是最新版本 ${installed.versionName}", "OEA ${installed.versionName} is up to date."))
                 }
             } catch (_: IOException) {
-                if (!automatic) state = UpdateState.Notice("无法连接 GitHub，请检查网络后重试。")
+                if (!automatic) state = UpdateState.Notice(usageText("无法连接 GitHub，请检查网络后重试。", "Can’t reach GitHub. Check your connection and try again."))
             } catch (_: JSONException) {
-                if (!automatic) state = UpdateState.Notice("更新清单格式无效。")
+                if (!automatic) state = UpdateState.Notice(usageText("更新清单格式无效。", "The update information is invalid."))
             } catch (_: IllegalArgumentException) {
-                if (!automatic) state = UpdateState.Notice("更新清单校验失败。")
+                if (!automatic) state = UpdateState.Notice(usageText("更新清单校验失败。", "Couldn’t verify the update information."))
             }
         }
     }
@@ -123,9 +123,9 @@ internal class AppUpdates(app: Application) : AndroidViewModel(app) {
                 val apk = withContext(Dispatchers.IO) { fetchAndVerify(release) }
                 state = UpdateState.Verified(release, apk)
             } catch (_: IOException) {
-                state = UpdateState.Notice("下载失败，请检查网络和可用存储空间后重试。")
+                state = UpdateState.Notice(usageText("下载失败，请检查网络和可用存储空间后重试。", "Download failed. Check your connection and available storage, then try again."))
             } catch (_: IllegalArgumentException) {
-                state = UpdateState.Notice("安装包校验失败。请确认当前应用使用 OEA 正式签名。")
+                state = UpdateState.Notice(usageText("安装包校验失败。请确认当前应用使用 OEA 正式签名。", "Couldn’t verify the update. Check that your installed app is an official OEA release."))
             }
         }
     }
@@ -185,7 +185,7 @@ internal fun UpdateDialog(updates: AppUpdates) {
     var problem by remember(state) { mutableStateOf<String?>(null) }
     fun install(update: UpdateState.Verified) {
         if (!update.apk.isFile) {
-            problem = "安装包已清理，请重新下载。"
+            problem = usageText("安装包已清理，请重新下载。", "The download was removed. Download the update again.")
             return
         }
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.updates", update.apk)
@@ -196,22 +196,22 @@ internal fun UpdateDialog(updates: AppUpdates) {
             })
             updates.dismiss()
         } catch (_: ActivityNotFoundException) {
-            problem = "设备上没有可用的系统安装程序。"
+            problem = usageText("设备上没有可用的系统安装程序。", "No app installer is available on this device.")
         } catch (_: SecurityException) {
-            problem = "系统限制了此应用的安装权限。"
+            problem = usageText("系统限制了此应用的安装权限。", "Android has blocked OEA from installing apps.")
         }
     }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         val ready = updates.state as? UpdateState.Verified ?: return@rememberLauncherForActivityResult
         if (context.packageManager.canRequestPackageInstalls()) install(ready)
-        else problem = "请在系统设置中允许 OEA 安装应用。"
+        else problem = usageText("请在系统设置中允许 OEA 安装应用。", "Allow OEA to install apps in Android settings.")
     }
     AlertDialog(onDismissRequest = updates::dismiss, title = {
         Text(when (state) {
-            is UpdateState.Available -> "发现新版本 ${state.release.version}"
-            is UpdateState.Verified -> "准备安装 ${state.release.version}"
-            is UpdateState.Downloading -> "正在下载更新"
-            else -> "检查更新"
+            is UpdateState.Available -> usageText("发现新版本 ${state.release.version}", "OEA ${state.release.version} available")
+            is UpdateState.Verified -> usageText("准备安装 ${state.release.version}", "Ready to install OEA ${state.release.version}")
+            is UpdateState.Downloading -> usageText("正在下载更新", "Downloading update")
+            else -> usageText("检查更新", "Check for updates")
         })
     }, text = {
         when (state) {
@@ -221,27 +221,27 @@ internal fun UpdateDialog(updates: AppUpdates) {
                 if (progress == null) LinearProgressIndicator()
                 else LinearProgressIndicator(progress = { progress / 100f })
             }
-            is UpdateState.Available -> Text("从 GitHub 下载 OEA 安装包。下载完成后会校验版本、摘要和应用签名。")
-            is UpdateState.Verified -> Text(problem ?: "安装包已验证。请在 Android 系统安装界面确认更新。")
+            is UpdateState.Available -> Text(usageText("从 GitHub 下载 OEA 安装包。下载完成后会校验版本、摘要和应用签名。", "OEA will download the update from GitHub and verify the version, file and signing certificate."))
+            is UpdateState.Verified -> Text(problem ?: usageText("安装包已验证。请在 Android 系统安装界面确认更新。", "Update verified. Confirm the installation in Android."))
             is UpdateState.Notice -> Text(state.text)
         }
     }, confirmButton = {
         when (state) {
-            is UpdateState.Available -> TextButton(onClick = { updates.fetch(state.release) }) { Text("下载更新") }
+            is UpdateState.Available -> TextButton(onClick = { updates.fetch(state.release) }) { Text(usageText("下载更新", "Download update")) }
             is UpdateState.Verified -> TextButton(onClick = {
                 if (context.packageManager.canRequestPackageInstalls()) install(state)
                 else try {
                     permission.launch(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                         "package:${context.packageName}".toUri()))
                 } catch (_: ActivityNotFoundException) {
-                    problem = "请在系统设置中为 OEA 开启安装权限。"
+                    problem = usageText("请在系统设置中为 OEA 开启安装权限。", "Allow OEA to install apps in Android settings.")
                 }
-            }) { Text("安装更新") }
-            else -> TextButton(onClick = updates::dismiss) { Text(if (state is UpdateState.Notice) "知道了" else "取消") }
+            }) { Text(usageText("安装更新", "Install update")) }
+            else -> TextButton(onClick = updates::dismiss) { Text(if (state is UpdateState.Notice) usageText("知道了", "OK") else usageText("取消", "Cancel")) }
         }
     }, dismissButton = {
         if (state is UpdateState.Available || state is UpdateState.Verified) {
-            TextButton(onClick = updates::dismiss) { Text("稍后") }
+            TextButton(onClick = updates::dismiss) { Text(usageText("稍后", "Later")) }
         }
     })
 }

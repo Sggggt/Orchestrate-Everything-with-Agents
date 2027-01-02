@@ -1,6 +1,6 @@
 # Connected devices and shared projects · 已连接设备与共享项目
 
-**OEA 5.2.3** · Remote work and remote collaboration are experimental. 远程工作和远程协作均为实验性功能。
+**OEA 5.2.4** · Remote work and remote collaboration are experimental. 远程工作和远程协作均为实验性功能。
 
 ## Connect a device · 连接设备
 
@@ -58,7 +58,9 @@ After an upgrade, ask the project owner to select the assistants you can use. Th
 
 升级后，请项目所有者选择允许协作的助手。项目所属电脑保留历史消息和回执。旧的助手修改申请会失效，跨机复制的助手不能再启动新任务。
 
-Check the [build and native connection](releases/5.2.3.md#compatible-main-conversations) on the program computer. Use that client's usual sign-in or API settings. The project can stay private. The project computer handles work approvals.
+Before updating, [check saved conversations](peer/compatibility.md) in **Connected devices → Tool sharing**. 升级前在运行电脑的「已连接设备 → 第三方工具共享」中选择程序，点「检查升级兼容性」。
+
+Check the [build and native connection](releases/5.2.4.md#compatible-main-conversations) on the program computer. Use that client's usual sign-in or API settings. The project can stay private. The project computer handles work approvals.
 
 在运行电脑核对[程序版本和原生模型连接](../integrations/README.zh-CN.md#原生模型连接)，沿用客户端自身的登录或 API 配置。项目可以保持私密。项目电脑负责工作确认。
 

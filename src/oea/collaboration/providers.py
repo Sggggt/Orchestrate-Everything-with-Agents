@@ -165,7 +165,7 @@ class Providers:
                 spec = catalog.parse(json.loads(row["manifest_json"]))
                 if spec:
                     root = catalog.BUNDLED_ROOTS[key] if row["official"] else Path(row["package_path"])
-                    registration = Registration(spec, root, row["revision"])
+                    registration = Registration(spec, root, row["revision"], row.get("adapter_revision"))
             if registration == self.registry.get(key):
                 continue
             if registration:

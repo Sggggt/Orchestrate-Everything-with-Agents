@@ -38,15 +38,19 @@ internal class Projection(row: JSONObject) {
     fun permits(catalog: JSONObject, key: String) = key !in disabled && catalog.optBoolean(key)
 }
 
-internal fun providerAccessError(code: String) = when (code) {
+internal fun providerAccessError(code: String, existing: Boolean) = when (code) {
     "PROVIDER_LOGIN" -> usageText("请先在运行电脑上登录该程序。", "Sign in to the app on the host computer first.")
     "LOGIN_CHANGED" -> usageText("运行电脑上的登录已更换，请核对原账号。", "The host login changed. Check the original account.")
     "PROVIDER_CONFIG" -> usageText("请先在运行电脑上核对程序的模型设置。", "Check the app’s model settings on the host computer.")
-    "PROVIDER_CHANGED" -> usageText("运行电脑上的程序版本或设置已变化。", "The host app version or settings changed.")
+    "PROVIDER_CHANGED" -> if (existing) projectionReason("incompatible")
+        else usageText("运行电脑上的程序版本或设置已变化。", "The host app version or settings changed.")
+    "PROVIDER_UNSUPPORTED" -> if (existing) projectionReason("incompatible") else null
     else -> null
 }
 
 internal fun projectionReason(reason: String) = when (reason) {
+    "incompatible" -> usageText("在运行电脑上恢复原客户端和插件版本，或查看已同步的历史后新建对话。",
+        "Restore the original client and plugin versions on the host computer, or review the synced history and start a new chat.")
     "upgrade_required" -> usageText("请先更新运行电脑上的程序", "Update the app on the host computer")
     "offline" -> usageText("运行电脑离线，只能查看历史", "Host offline. History only")
     "signed_out" -> usageText("会话已登出", "Signed out")
@@ -201,7 +205,15 @@ internal fun ProjectionOptions(model: ChatModel, enabled: Boolean) {
                 "window" -> usageText("上下文窗口", "Context window")
                 else -> field.string("name")
             }
-            val choices = field.optJSONArray("choices").objects().associate { it.getString("id") to it.string("name") }
+            val choices = field.optJSONArray("choices").objects().associate {
+                val key = it.getString("id")
+                val name = it.string("name")
+                key to when (id) {
+                    "permission", "approval" -> permissionText(name)
+                    "effort" -> effortName(key, name)
+                    else -> name
+                }
+            }
             val effective = choices[field.string("value")] ?: field.string("value")
             val inherited = field.optBoolean("inherited")
             val initial = if (inherited) "" else field.string("value")

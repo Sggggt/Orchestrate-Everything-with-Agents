@@ -35,26 +35,67 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 
-private fun effortName(value: String) = when (value) {
-    "none" -> "关闭"
-    "minimal" -> "最低"
-    "low" -> "低"
-    "medium" -> "中"
-    "high" -> "高"
-    "xhigh" -> "极高"
-    "max" -> "最大"
-    "ultra" -> "超高"
-    "persistent" -> "持续"
-    else -> value
+internal fun effortName(value: String, fallback: String = value) = when (value) {
+    "none" -> usageText("关闭", "Off")
+    "minimal" -> usageText("最低", "Minimal")
+    "low" -> usageText("低", "Low")
+    "medium" -> usageText("中", "Medium")
+    "high" -> usageText("高", "High")
+    "xhigh" -> usageText("极高", "Extra high")
+    "max" -> usageText("最大", "Max")
+    "ultra" -> usageText("超高", "Ultra")
+    "persistent" -> usageText("持续", "Persistent")
+    else -> fallback
 }
 
+// The packaged adapters supply their built-in permission labels in Chinese.
+internal fun permissionText(value: String): String {
+    if (AppLanguage.locale.language == "zh") return value
+    return when (value) {
+        "只读" -> "Read-only"
+        "工作区写入" -> "Workspace write"
+        "完全访问" -> "Full access"
+        "手动审批" -> "Manual approval"
+        "仅信任安全命令" -> "Trust safe commands only"
+        "自动审核" -> "Auto review"
+        "不请求命令审批（超出沙箱范围将失败）" -> "Never ask for command approval (commands outside the sandbox will fail)"
+        "仅已授权工具" -> "Approved tools only"
+        "计划模式" -> "Plan mode"
+        "允许编辑" -> "Allow edits"
+        "每次确认" -> "Always ask"
+        "允许工作区编辑" -> "Allow workspace edits"
+        "允许本会话编辑" -> "Allow edits this session"
+        "只读沙箱，命令审批方式单独设置。" -> "Read-only sandbox. Command approval is configured separately."
+        "允许修改项目中的文件，MCP 工具按客户端规则确认。" -> "Allow changes to project files. The client controls MCP tool approvals."
+        "可读写项目外文件并访问网络。普通 MCP 工具调用自动允许，登录和填表仍需确认。" ->
+            "Allows network access and reading and writing files outside the project. Regular MCP tool calls are allowed automatically. Sign-ins and forms still need confirmation."
+        "完全访问下自动允许普通 MCP 工具调用。表单、登录及其他确认仍需手动处理。" ->
+            "Full access automatically allows regular MCP tool calls. Forms, sign-ins and other approvals still need your attention."
+        "未获许可的工具请求会被拒绝。" -> "Unapproved tool requests will be denied."
+        "仅开放只读工具。" -> "Only read-only tools are available."
+        "允许 Claude Code 自动接受文件编辑。" -> "Allow Claude Code to accept file edits automatically."
+        "允许修改工作区。切换权限会在新的原生进程中恢复同一会话。" ->
+            "Allow changes in the workspace. Changing permissions resumes this chat in a new process."
+        "电脑未授权命令执行，仅可读取历史。" -> "Commands are disabled on the computer. You can only view history."
+        "电脑未授权命令执行，已将权限收窄为逐次确认。" -> "Commands are disabled on the computer. Each action now needs approval."
+        "独立 Turbo 对话会跳过大部分工具审批。需要常规权限时请新建普通对话。" ->
+            "Turbo skips most tool approvals. Start a regular chat to use normal permissions."
+        "此对话会跳过大部分工具审批，包括被群聊 @ 唤醒时的调用。普通对话的权限不变。" ->
+            "This chat skips most tool approvals, including calls triggered by group mentions. Regular chats keep their permissions."
+        else -> value
+    }
+}
+
+private fun Long.tokenCount() = "%,d".format(AppLanguage.locale, this)
+
 private fun WindowUsage.description(): String {
-    val amount = used?.let { (if (estimated) "约 " else "") + "%,d".format(it) }
+    val amount = used?.let { (if (estimated) usageText("约 ", "≈ ") else "") + it.tokenCount() }
+    val capacity = limit?.tokenCount()
     return when {
-        amount != null && limit != null -> "已用 $amount / ${"%,d".format(limit)} tokens"
-        amount != null -> "已用 $amount tokens，窗口容量未知"
-        limit != null -> "窗口容量 ${"%,d".format(limit)} tokens"
-        else -> "尚未收到上下文用量"
+        amount != null && capacity != null -> usageText("已用 $amount / $capacity tokens", "$amount of $capacity tokens used")
+        amount != null -> usageText("已用 $amount tokens，窗口容量未知", "$amount tokens used · Window size unknown")
+        capacity != null -> usageText("窗口容量 $capacity tokens", "Context window · $capacity tokens")
+        else -> usageText("尚未收到上下文用量", "No context usage reported yet")
     }
 }
 
@@ -77,13 +118,14 @@ internal fun ComposerControls(model: ChatModel, enabled: Boolean, modifier: Modi
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         if (settings.commands.isNotEmpty()) Text("/", Modifier.clickable(enabled = enabled, role = Role.Button) {
             model.panel(Panel.Commands)
-        }.semantics { contentDescription = "命令和技能" }.padding(horizontal = 10.dp, vertical = 8.dp),
+        }.semantics { contentDescription = usageText("命令和技能", "Commands and skills") }.padding(horizontal = 10.dp, vertical = 8.dp),
             fontSize = 18.sp, fontWeight = titleWeight, color = palette.primary)
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.Start,
             verticalAlignment = Alignment.CenterVertically) options@{
             if (state.route.page == Page.Agent) {
                 WindowGauge(model)
-                Text(settings.model?.label.orEmpty(), Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(settings.model?.label.orEmpty().ifBlank { usageText("默认模型", "Default model") },
+                    Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 return@options
             }
             val label = settings.model?.label.orEmpty().ifBlank { state.route.providerName }
@@ -92,10 +134,10 @@ internal fun ComposerControls(model: ChatModel, enabled: Boolean, modifier: Modi
                 .padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(label, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis,
                     fontWeight = titleWeight, fontSize = 14.sp)
-                Icon(Icons.Rounded.KeyboardArrowDown, "选择模型", Modifier.size(16.dp))
+                Icon(Icons.Rounded.KeyboardArrowDown, usageText("选择模型", "Choose a model"), Modifier.size(16.dp))
             }
             settings.effort?.takeIf { it.choices.isNotEmpty() }?.let { effort ->
-                Text(effortName(effort.value).ifEmpty { "推理" }, color = palette.onSurfaceVariant, fontSize = 13.sp,
+                Text(effortName(effort.value).ifEmpty { usageText("推理", "Reasoning") }, color = palette.onSurfaceVariant, fontSize = 13.sp,
                     modifier = Modifier.clickable(enabled = active, role = Role.Button) { model.panel(Panel.Effort) }
                         .padding(horizontal = 7.dp, vertical = 12.dp), maxLines = 1)
             }
@@ -115,7 +157,7 @@ private fun WindowGauge(model: ChatModel) {
     val fill = palette.primary
     IconButton(onClick = { model.panel(Panel.Window) }, modifier = Modifier.size(42.dp)) {
         Canvas(Modifier.size(17.dp).semantics {
-            contentDescription = "上下文窗口，" + usage.copy(limit = limit).description()
+            contentDescription = usageText("上下文窗口，", "Context window, ") + usage.copy(limit = limit).description()
         }) {
             val stroke = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round)
             drawCircle(ring.copy(alpha = 0.35f), style = stroke)
@@ -134,7 +176,7 @@ internal fun ProviderStatus(model: ChatModel, enabled: Boolean) {
         val access = settings.permission
         if (access != null) {
             val current = access.choices.find { it.id == access.value }
-            val label = current?.name ?: access.value
+            val label = permissionText(current?.name ?: access.value)
             val elevated = current?.elevated == true
             val color = if (!elevated) palette.onSurfaceVariant else if (palette.surface.red < 0.5f)
                 Color(0xFFFFAD71) else Color(0xFFAC4800)
@@ -213,7 +255,7 @@ internal fun ConversationOptions(panel: Panel, model: ChatModel, enabled: Boolea
                         Slider(value = selected.toFloat(), onValueChange = { choose(it.roundToInt()) },
                             steps = values.size - 2, valueRange = 0f..values.lastIndex.toFloat(), enabled = active,
                             modifier = Modifier.fillMaxWidth().padding(horizontal = inset)
-                                .semantics { contentDescription = "推理强度，$label" },
+                                .semantics { contentDescription = usageText("推理强度，$label", "Reasoning effort, $label") },
                             thumb = {
                                 Box(Modifier.size(24.dp).background(tint, CircleShape).padding(4.dp)
                                     .background(surface, CircleShape).padding(4.dp).background(tint, CircleShape))
@@ -246,21 +288,23 @@ internal fun ConversationOptions(panel: Panel, model: ChatModel, enabled: Boolea
             }
         }
         Button(onClick = { model.select("effort", values[selected].id) },
-            enabled = active && values[selected].id != effort.value, modifier = Modifier.fillMaxWidth()) { Text("应用") }
+            enabled = active && values[selected].id != effort.value, modifier = Modifier.fillMaxWidth()) { Text(usageText("应用", "Apply")) }
         return
     }
     val permissions = panel == Panel.Permission
     val approval = panel == Panel.Approval
     if (permissions) {
-        if (settings.notice.isNotEmpty()) Text(settings.notice, color = palette.onSurfaceVariant)
+        if (settings.notice.isNotEmpty()) Text(permissionText(settings.notice), color = palette.onSurfaceVariant)
         for (mode in state.providerInfo?.launchModes.orEmpty().filter { it.id != settings.permission?.value }) {
             TextButton(onClick = { model.panel(Panel.Launch(mode)) }, enabled = enabled) {
-                Text("新建 ${mode.name} 对话")
+                Text(usageText("新建 ${mode.name} 对话", "New ${mode.name} chat"))
             }
         }
         settings.approval?.let {
-            TextButton(onClick = { model.panel(Panel.Approval) }, enabled = active) { Text("确认方式 · ${it.label}  ›") }
-            Text("文件访问范围", fontWeight = titleWeight)
+            TextButton(onClick = { model.panel(Panel.Approval) }, enabled = active) {
+                Text(usageText("确认方式", "Approval") + " · ${permissionText(it.label)}  ›")
+            }
+            Text(usageText("文件访问范围", "File access"), fontWeight = titleWeight)
         }
     }
     val setting = when { permissions -> settings.permission; approval -> settings.approval; else -> settings.model }
@@ -272,11 +316,11 @@ internal fun ConversationOptions(panel: Panel, model: ChatModel, enabled: Boolea
                 else model.select(when { permissions -> "permission"; approval -> "approval"; else -> "model" }, item.id)
             }.padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(item.name, fontSize = 16.sp)
-                    if (item.description.isNotBlank()) Text(item.description,
+                    Text(if (permissions || approval) permissionText(item.name) else item.name, fontSize = 16.sp)
+                    if (item.description.isNotBlank()) Text(if (permissions || approval) permissionText(item.description) else item.description,
                         color = palette.onSurfaceVariant, fontSize = 13.sp)
                 }
-                if (setting?.value == item.id) Icon(Icons.Rounded.Check, "已选中", tint = palette.primary)
+                if (setting?.value == item.id) Icon(Icons.Rounded.Check, usageText("已选中", "Selected"), tint = palette.primary)
             }
         }
     }
@@ -295,27 +339,27 @@ private fun WindowPanel(model: ChatModel, active: Boolean) {
             LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
         }
         if (state.route.page == Page.Agent) {
-            Text("上次发送时的上下文用量。", color = palette.onSurfaceVariant)
-            settings.capacity?.let { Text("上下文长度   ${"%,d".format(it)} tokens") }
+            Text(usageText("上次发送时的上下文用量。", "Context used when you last sent a message."), color = palette.onSurfaceVariant)
+            settings.capacity?.let { Text(usageText("上下文长度   ", "Context window · ") + "${it.tokenCount()} tokens") }
         } else if (state.supports("context_window") && !state.route.linked) {
             var text by remember(settings.capacity) { mutableStateOf(settings.capacity?.toString().orEmpty()) }
             val value = text.toIntOrNull()
             val canResume = settings.canResume || state.feed.messages.isNotEmpty()
             OutlinedTextField(text, { if (it.length <= 10 && it.all(Char::isDigit)) text = it },
-                label = { Text("上下文长度（Token）") }, placeholder = { Text("模型默认") },
+                label = { Text(usageText("上下文长度（Token）", "Context window (tokens)")) }, placeholder = { Text(usageText("模型默认", "Model default")) },
                 modifier = Modifier.fillMaxWidth(), singleLine = true, enabled = active,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-            Text("留空使用默认值。", color = palette.onSurfaceVariant)
+            Text(usageText("留空使用默认值。", "Leave blank to use the default."), color = palette.onSurfaceVariant)
             Button(onClick = {
                 if (canResume) model.select("window", text) else model.newWindow(value)
             }, enabled = active && (text.isEmpty() || (value ?: 0) > 0) && value?.toLong() != settings.capacity,
                 modifier = Modifier.fillMaxWidth()) {
-                Text(if (canResume) "下轮生效" else "用此窗口新建对话")
+                Text(if (canResume) usageText("下轮生效", "Apply next turn") else usageText("用此窗口新建对话", "Start chat with this window"))
             }
         } else if (settings.window != null) {
             settings.window.choices.forEach { option ->
                 TextButton(onClick = { model.select("window", option.id) }, enabled = active) { Text(option.name) }
             }
-        } else Text("暂不支持调整。", color = palette.onSurfaceVariant)
+        } else Text(usageText("暂不支持调整。", "This setting can’t be changed."), color = palette.onSurfaceVariant)
     }
 }

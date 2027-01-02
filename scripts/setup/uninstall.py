@@ -92,12 +92,15 @@ def uninstall(home, purge):
                     change_file(undo, path, None)
             if WINDOWS:
                 register_windows(home, record, undo, remove=True)
+            # A never-started installation has no workspace to reconnect to.
+            if (record.get("pointer") and not POINTER.is_symlink() and POINTER.is_file()
+                    and Path(POINTER.read_text(encoding="utf-8").rstrip("\r\n")) == home
+                    and (purge or not data.exists() or all(item.name == "host.lock" for item in data.iterdir()))):
+                change_file(undo, POINTER, None)
             if purge:
                 disabled = home / "desktop-updates.disabled"
                 if disabled.is_file() and not disabled.is_symlink() and disabled.stat().st_size == 0:
                     retire(disabled)
-                if record.get("pointer") and not POINTER.is_symlink() and POINTER.is_file() and Path(POINTER.read_text(encoding="utf-8")) == home:
-                    change_file(undo, POINTER, None)
                 offline.close()
                 if data.is_dir():
                     retire(data)

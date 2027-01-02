@@ -34,9 +34,7 @@ import androidx.compose.ui.unit.sp
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.Locale
 
-internal fun usageText(zh: String, en: String) = if (Locale.getDefault().language == "zh") zh else en
 private val series = listOf(Color(0xff3284b5), Color(0xff23a18a), Color(0xffd38b35), Color(0xff7892a2), Color(0xffd46960))
 private val providers = mapOf("codex" to "Codex", "claude-code" to "Claude Code", "antigravity" to "Antigravity",
     "hermes" to "Hermes", "deepseek-harness" to "DeepSeek Harness", "oea" to "OEA")
@@ -48,12 +46,13 @@ private fun JSONObject.deviceName() = string("name").ifBlank { usageText("所连
 private fun JSONObject.modelName() = string("model").ifBlank { providers[string("provider")] ?: string("provider") }
 private fun JSONObject.countTokens() = optLong("input_tokens") + optLong("output_tokens")
 private fun compact(value: Long): String = when {
-    value >= 1000000 -> "%.2fM".format(value / 1000000.0)
-    value >= 1000 -> "%.1fK".format(value / 1000.0)
+    value >= 1000000 -> "%.2fM".format(AppLanguage.locale, value / 1000000.0)
+    value >= 1000 -> "%.1fK".format(AppLanguage.locale, value / 1000.0)
     else -> value.toString()
 }
 private fun amount(value: Long, currency: String): String {
-    val number = if (value in 1..9999) "%.6f".format(value / 1e6).trimEnd('0') else "%.2f".format(value / 1e6)
+    val number = if (value in 1..9999) "%.6f".format(AppLanguage.locale, value / 1e6).trimEnd('0')
+        else "%.2f".format(AppLanguage.locale, value / 1e6)
     return (if (currency == "USD") "$" else "$currency ") + number
 }
 private fun List<JSONObject>.metric(index: Int) = filter {
@@ -84,7 +83,7 @@ private fun JSONObject.period(): String {
     }
 }
 private fun JSONObject.fresh() = isNull("reset_at") || optLong("reset_at") > System.currentTimeMillis()
-private fun date(ms: Long) = SimpleDateFormat("MM/dd HH:mm", Locale.getDefault()).format(Date(ms))
+private fun date(ms: Long) = SimpleDateFormat("MM/dd HH:mm", AppLanguage.locale).format(Date(ms))
 
 private data class Meter(val report: JSONObject, val windows: List<JSONObject>) {
     val id = windows.first().string("limit_id")
@@ -239,7 +238,7 @@ private fun UsageChart(devices: List<JSONObject>, records: List<List<JSONObject>
             }
         }
         Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            val date = SimpleDateFormat("MM/dd", Locale.getDefault())
+            val date = SimpleDateFormat("MM/dd", AppLanguage.locale)
             val ticks = if (count == 7) 4 else 5
             repeat(ticks) {
                 val bucket = (count-1)*it/(ticks-1)

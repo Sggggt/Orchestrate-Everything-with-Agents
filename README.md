@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  English · <a href="README.zh-CN.md">简体中文</a> · <a href="docs/user-guide.md">User Guide</a> · <a href="docs/getting-started.md">Quick Start</a> · <a href="https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v5.2.3">Releases (v5.2.3)</a> · <a href="docs/README.md">Docs</a>
+  English · <a href="README.zh-CN.md">简体中文</a> · <a href="docs/user-guide.md">User Guide</a> · <a href="docs/getting-started.md">Quick Start</a> · <a href="https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/tag/v5.2.4">Releases (v5.2.4)</a> · <a href="docs/README.md">Docs</a>
 </p>
 
 <p align="center">
@@ -61,7 +61,7 @@ OEA includes **Codex**, **Antigravity** and **Claude Code** adapters, plus [opti
 
 ## How It Looks in Practice
 
-> The workspace and device collaboration dialogs show OEA 5.2.0. Other desktop screenshots show a synthetic workspace in 5.1.0. Android images are illustrations.
+> The workspace and device collaboration dialogs show OEA 5.2.0. Other desktop screenshots show a synthetic workspace in 5.1.0. The Android language picker shows 5.2.4. The chat and usage illustrations show 5.1.0 in Chinese.
 
 ### 1. Multi-Agent Tabs, Private Chats & Subagent Inspection
 
@@ -101,7 +101,7 @@ Bring local sandboxed Agents, external products, and paired computers into one p
 
 On the computer with the program, open **Connected devices → Tool sharing** and share it with the project computer. On the project computer, open **Other agents**, choose the device and program, then review where the program runs and where it works. Select permissions, plugins, MCP servers and Skills for this conversation.
 
-For example, ask Codex on a Windows workstation to fix a failing test in a private project on your Linux laptop. The laptop handles edits, builds, tests and project network requests. The workstation keeps the login, native thread and model usage. The program and model service receive messages, relevant file excerpts and tool results. Disconnecting never moves the work to the workstation. [Check supported builds and model connections](docs/releases/5.2.3.md#compatible-main-conversations)
+For example, ask Codex on a Windows workstation to fix a failing test in a private project on your Linux laptop. The laptop handles edits, builds, tests and project network requests. The workstation keeps the login, native thread and model usage. The program and model service receive messages, relevant file excerpts and tool results. Disconnecting never moves the work to the workstation. [Check supported builds and model connections](docs/releases/5.2.4.md#compatible-main-conversations)
 
 <p align="center">
   <img src="docs/assets/remote-work-en.png" alt="New Codex conversation using Lab Workstation with local commands, network access, an API reference and the code review Skill" width="86%">
@@ -132,24 +132,24 @@ Switch between **This computer** and paired machines, filter between conversatio
 
 ### 6. Pocket Workstation on Android
 
-Step away from your desk without opening ports or syncing your codebase to a cloud. Pair an **Android 10+** device over end-to-end encrypted **iroh QUIC** with light and dark Material 3 themes. The navigation bar shows **项目** Projects, **最近** Recent and **设置** Settings. **收件箱** Inbox and **用量** Usage appear when authorized.
+Step away from your desk without opening ports or syncing your codebase to a cloud. Pair an **Android 10+** device over end-to-end encrypted **iroh QUIC** with light and dark Material 3 themes. Tap the globe on the pairing screen or open **Settings → Language** to choose **System default**, **简体中文** or **English**. The navigation bar shows **Projects**, **Recent** and **Settings**. **Inbox** and **Usage** appear when authorized.
 
 - **Verified encrypted pairing:** Scan a one-time QR code (or paste the invitation), verify six digits, and approve on the computer. Choose **Automatic**, **Custom relay**, or **Direct only**.
 - **Two phone roles:** **My phone** accesses personal projects, usage totals, and the approval inbox (with optional per-project limits); **Teammate’s phone** sees only projects shared with it. Revoke access anytime from the computer.
 - **Full control on the move:** Streaming replies, background keep-alive, steering or queueing follow-ups, live tool & command approvals, image attachments, on-device voice dictation (Android 12+), offline KaTeX math, and mobile **Usage Center**.
 
 <p align="center">
-  <img src="docs/assets/android-hub-zh.png" alt="OEA 5.1.0 Android hub with encrypted iroh QUIC status, five adapter entries, and five authorized tabs in the bottom navigation" width="31%">
+  <img src="docs/assets/android-language-en.png" alt="OEA 5.2.4 Android language picker on the pairing screen with English selected" width="31%">
   &nbsp;
   <img src="docs/assets/android-thread-zh.png" alt="OEA 5.1.0 Android full-screen conversation with collapsible tool activity, live command approval, and inline quota summary" width="31%">
   &nbsp;
   <img src="docs/assets/android-usage-zh.png" alt="OEA 5.1.0 Android Usage Center displaying Codex and Claude Code limits, API cost, API equivalent, tokens, and multi-computer chart" width="31%">
 </p>
-<p align="center"><em>Android 5.1.0 illustrations in Chinese · session &amp; adapter hub · full-screen thread with live tool approval · mobile Usage Center.</em></p>
+<p align="center"><em>Language selection in Android 5.2.4 · chat approval and Usage Center illustrated in Chinese (5.1.0).</em></p>
 
 <p align="center">
-  <sub>Keep desktop and Android on the same release (5.2.3, build 50203).</sub><br>
-  <a href="https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.2.3/oea-mobile.apk">Download APK</a> · <a href="mobile/README.md#connect">Pair a phone</a> · <a href="mobile/README.md#connection-modes">Connection modes</a> · <a href="mobile/README.md#conversation-controls">Controls</a>
+  <sub>Keep desktop and Android on the same release (5.2.4, build 50204).</sub><br>
+  <a href="https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.2.4/oea-mobile.apk">Download APK</a> · <a href="mobile/README.md#connect">Pair a phone</a> · <a href="mobile/README.md#connection-modes">Connection modes</a> · <a href="mobile/README.md#conversation-controls">Controls</a>
 </p>
 
 ### 7. White-Box LangGraph Canvases
@@ -179,14 +179,14 @@ Start with a conversation. When a task deserves repeatable structure, open two f
 
 ### 1. Install and open the workbench
 
-Download [Setup for Windows x64](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.2.3/OEA-Setup-5.2.3-windows-x64.exe) or [Setup for Linux x86_64](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.2.3/OEA-Setup-5.2.3-linux-x86_64.run). Double-click the Windows file. On Linux, allow the file to run as a program, then open it. The wizard lets you choose an installation folder and reports progress. Setup includes Python, dependencies and the native component.
+Download [Setup for Windows x64](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.2.4/OEA-Setup-5.2.4-windows-x64.exe) or [Setup for Linux x86_64](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.2.4/OEA-Setup-5.2.4-linux-x86_64.run). Double-click the Windows file. On Linux, allow the file to run as a program, then open it. The wizard lets you choose an installation folder and reports progress. Setup includes Python, dependencies and the native component.
 
 Use the **OEA** desktop icon to open the workbench. The system tray shows background tasks, checks for updates and lets you exit. Installing a downloaded update requires your confirmation. [Install, update or uninstall](docs/getting-started.md#update-tool) · [Moving from 5.1.1 downloads](docs/releases/desktop-downloads.md)
 
 <details>
 <summary><strong>Checksums, Windows runtime and older installations</strong></summary>
 
-- Verify downloads against [`SHA256SUMS`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.2.3/SHA256SUMS).
+- Verify downloads against [`SHA256SUMS`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.2.4/SHA256SUMS).
 - Windows Setup checks the [Visual C++ v14 x64 runtime](docs/getting-started.md#windows-runtime). If needed, follow the prompt to install or repair it using Microsoft’s download.
 - **macOS:** Native OS sandboxing is not yet supported. Documentation, SDK clients, and external integrations work, while local sandboxed command execution requires Windows x64 or Linux x64.
 - **Upgrading from 4.x through 5.1.2** — Stop the Host and client MCP processes, back up state and complete the [offline upgrade to schema 21](docs/migration/README.md#peer-collaboration-in-500). Projects from 4.x start private. Existing 5.x sharing settings are preserved. Review chat and mention permissions for each assistant.
@@ -196,7 +196,7 @@ Use the **OEA** desktop icon to open the workbench. The system tray shows backgr
 ### 2. Connect Tools & Devices
 
 - **Built-in clients:** Open **Build → Plugins → MCP**, or run `oea install-integration --client codex` / `antigravity`.
-- **Optional adapters:** Grab [`OEA-client-plugins-5.2.3.zip`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.2.3/OEA-client-plugins-5.2.3.zip) (DeepSeek Harness & Hermes Agent) or build from [`integrations/`](integrations/README.md).
+- **Optional adapters:** Grab [`OEA-client-plugins-5.2.4.zip`](https://github.com/Sggggt/Orchestrate-Everything-with-Agents/releases/download/v5.2.4/OEA-client-plugins-5.2.4.zip) (DeepSeek Harness & Hermes Agent) or build from [`integrations/`](integrations/README.md).
 - **Custom product:** Follow **[Agent Provider v2](docs/plugins/agent-providers.md)** and start from the zero-key **[example template](examples/provider-example-chat/)**.
 - **Pair a computer or phone:** Open **Connected devices → Add device**, choose **Connect computer** or **Add phone**, select a role and connection mode, and create a one-time invitation. Paste it on the other computer or scan the QR code on Android, verify the six digits, tap **连接** (Connect) on the phone, and click **Approve** on the computer.
 
@@ -260,7 +260,7 @@ Runnable examples: [`examples/`](examples/agent_architecture.py) · **[Python SD
 
 | Topic | Links |
 | --- | --- |
-| **Start** | **[User Guide](docs/user-guide.md)** ([简体中文](docs/user-guide.zh-CN.md)) · **[Getting Started](docs/getting-started.md)** · **[OEA 5.2.3 Notes](docs/releases/5.2.3.md)** · **[All Releases](docs/releases/README.md)** |
+| **Start** | **[User Guide](docs/user-guide.md)** ([简体中文](docs/user-guide.zh-CN.md)) · **[Getting Started](docs/getting-started.md)** · **[OEA 5.2.4 Notes](docs/releases/5.2.4.md)** · **[All Releases](docs/releases/README.md)** |
 | **Open Interfaces** | **[Agent Provider v2](docs/plugins/agent-providers.md)** · **[OAP 1.0](docs/applications/README.md)** · **[MCP](docs/mcp.md)** · **[Plugins](docs/plugins/README.md)** · **[Skills](docs/skills.md)** |
 | **Agents & Graphs** | **[Agent Architectures](docs/agent-architectures.md)** · **[Workflows](docs/workflows.md)** · **[Execution Quality](docs/execution-quality.md)** · **[Collaboration](docs/collaboration.md)** |
 | **Devices & Usage** | **[Pairing & Sharing](docs/peer-ui.md)** · **[Peer Collaboration](docs/peer/README.md)** · **[Usage Center & Budgets](docs/budgets/README.md#usage-center)** · **[Offline Migration](docs/migration/README.md)** |

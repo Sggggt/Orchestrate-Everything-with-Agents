@@ -18,6 +18,7 @@ from oea.plugins.catalog import PluginCatalog
 from oea.plugins.contracts import MCP_SCHEMA, NAMESPACE, OFFICIAL, PLUGIN_SCHEMA, component_id
 from oea.plugins.packages import PluginPackages
 from oea.plugins.providers.catalog import BUNDLED, BUNDLED_ROOTS
+from oea.plugins.providers.compatibility import bundled_revision
 from oea.skills.service import SkillSource
 from oea.storage.persistence import encode, event, new_id, now_ms, one, rows
 
@@ -90,12 +91,18 @@ class Plugins:
 
     async def refresh(self, plugin_id=None):
         def read(db):
-            values = rows(db, "SELECT * FROM plugins" + (" WHERE id=?" if plugin_id else ""), (plugin_id,) if plugin_id else ())
+            values = rows(db, """SELECT p.*, v.manifest_json AS previous FROM plugins p
+                LEFT JOIN plugin_versions v ON p.official AND p.id GLOB 'provider-*'
+                AND v.plugin_id=p.id AND v.revision=p.revision-1""" + (" WHERE p.id=?" if plugin_id else ""),
+                (plugin_id,) if plugin_id else ())
             components = rows(db, "SELECT * FROM plugin_components" + (" WHERE plugin_id=?" if plugin_id else ""), (plugin_id,) if plugin_id else ())
             grouped = {}
             for component in components:
                 grouped.setdefault(component["plugin_id"], []).append(component)
             for value in values:
+                previous = value.pop("previous")
+                if previous and value["id"] in BUNDLED:
+                    value["adapter_revision"] = bundled_revision(BUNDLED[value["id"]], value["revision"], previous)
                 value["components"] = grouped.get(value["id"], [])
             return values
         values = await self.host.store.call(read)
